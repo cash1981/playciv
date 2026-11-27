@@ -713,7 +713,8 @@ restores both. The stored turn number refreshes the allowance next turn. Battle 
   hand, do not move.
   - **Group travel** (`actions/travel-group.ts`: `travelGroup`, `exploreGroup`; `POST /board/travel-group`,
     `/board/explore-group`): the viewer's figures on one square with movement left go along one route, each checked and
-    charged by `travelFigureCollecting` as if alone (its own speed, so the slowest sets the range). All or nothing. The
+    charged by `travelFigureCollecting` as if alone (its own speed, so the slowest sets the range; a square one figure reaches only by a detour longer than the least movement
+    any figure has left is not offered). All or nothing. The
     web (Movement phase only) selects the whole stack; tapping the selected figure again, or the "Moving n of m" button,
     takes one off (the tapped figure always stays).
   - The group stops where any one figure would end its move; then everything works as for one figure: a hut or village is
@@ -733,7 +734,9 @@ restores both. The stored turn number refreshes the allowance next turn. Battle 
   a replay) the figure steps through each recorded route, one square per 320 ms, before resting on its real position.
   Display only; the board is never changed. Moves of one group walk together; others wait for the one before, and figures waiting
   their turn are held on their start square. A reload that leaves the history unchanged does not cut playback short. Plays
-  the newest 4 route moves, also the viewer's own and redo. A walking figure cannot be moved or grabbed until it arrives.
+  the newest 4 route moves (a group the cutoff falls in plays whole), also the viewer's own and redo. Figures of a group keep
+  their slot in every square they pass, so they stay apart. A walking figure cannot be moved, grabbed or nudged with the arrow
+  keys until it arrives.
   Moves without a recorded route, undo and jumps back never animate; off for `prefers-reduced-motion`.
 - **Water:** Sailing, Steam Power and Flight allow crossing and ending in water; England crosses but cannot end there (no
   Navigation needed). An unknown (tile-back) square is not water. Navigation (human, 2026-11-24) crosses but does not end
