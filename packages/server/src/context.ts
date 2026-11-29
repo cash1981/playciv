@@ -13,7 +13,7 @@ import { newId } from './auth.js'
 import { sendEngineError, sendError } from './errors.js'
 import type { Notifications } from './notifications.js'
 import { sameJson } from './revision-delta.js'
-import type { GameRevision, Repository, StoredPlayer } from './store/types.js'
+import type { GameRevision, MailProvider, Repository, StoredPlayer } from './store/types.js'
 
 export interface AppContext {
   readonly repo: Repository
@@ -23,6 +23,9 @@ export interface AppContext {
   readonly notifications: Notifications
   /** Absolute base URL of the web app, used in email links. */
   readonly appOrigin: string
+  /** The mail providers whose keys are set; the admin mail settings report it, never the keys. */
+  readonly mailProviders: readonly MailProvider[]
+  readonly now: () => Date
 }
 
 /** The Hono context variables set once `authenticate` has run. */

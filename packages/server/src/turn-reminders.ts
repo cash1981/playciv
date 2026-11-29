@@ -6,8 +6,12 @@ import { DEFAULT_APP_ORIGIN } from './notifications.js'
 import type { Repository } from './store/types.js'
 
 export const TURN_REMINDER_WAIT_MS = 72 * 60 * 60 * 1000
-// Two scan queries, four queries per game (including rejection release), nine sends: 47.
-export const TURN_REMINDER_SCAN_LIMIT = 9
+// The free plan allows 50 subrequests per run. Two scan queries, then per game four
+// queries (including rejection release) and one send. A send through the mail failover
+// costs 3 subrequests on the default path (state, reservation, provider) and 4 when the
+// other provider sends (plus its count), 6 on a 429 fallback. Worst case per game is 9
+// (3 queries, one release, 5 for the send): 2 + 5 * 9 = 47.
+export const TURN_REMINDER_SCAN_LIMIT = 5
 
 export interface TurnReminderConfig {
   readonly repo: Repository
