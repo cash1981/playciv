@@ -156,6 +156,26 @@ export interface AdminUserUpdate {
   readonly disabled?: boolean
 }
 
+export type MailProviderName = 'resend' | 'mailjet'
+
+/**
+ * The mail provider failover settings (issue #384). `usage` is today's UTC `day`.
+ * `configured` only says whether the server has that provider's keys; no key is
+ * ever sent.
+ */
+export interface MailSettingsDto {
+  readonly defaultProvider: MailProviderName
+  readonly dailyLimit: number
+  readonly day: string
+  readonly usage: Readonly<Record<MailProviderName, number>>
+  readonly configured: Readonly<Record<MailProviderName, boolean>>
+}
+
+export interface MailSettingsUpdate {
+  readonly defaultProvider?: MailProviderName
+  readonly dailyLimit?: number
+}
+
 /** What one admin email broadcast did (issue #92). */
 export interface BroadcastResultDto {
   readonly sent: number
@@ -535,6 +555,9 @@ export const api = {
   updateAdminUser: (userId: string, changes: AdminUserUpdate) =>
     patch<AdminUserDto>(`/api/admin/users/${userId}`, changes),
   deleteAdminUser: (userId: string) => del<void>(`/api/admin/users/${userId}`),
+  mailSettings: () => get<MailSettingsDto>('/api/admin/mail-settings'),
+  saveMailSettings: (changes: MailSettingsUpdate) =>
+    put<MailSettingsDto>('/api/admin/mail-settings', changes),
   /**
    * Issue #92. Sends one personalised mail per eligible account. `exclude`
    * skips addresses already mailed; `limit` caps how many are attempted.

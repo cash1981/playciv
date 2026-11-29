@@ -22,7 +22,8 @@ deployment reports do not establish present health.
   Battle panel and Social policy panel.
 - Revisions use keyframes and deltas; only the supported cleanup/compaction may
   remove rows.
-- Email notifications, broadcast queues and idle-turn reminders exist. Check the
+- Email notifications, broadcast queues and idle-turn reminders exist. Mail goes through
+  Resend or Mailjet with a daily limit and failover set in the admin panel (#384). Check the
   target environment's configuration and migrations before deploying.
 - Assisted play (#260, #264): "Your actions" has a tab per phase with possible
   actions, playable cards, Start of Turn abilities, Research (with the tech tree)

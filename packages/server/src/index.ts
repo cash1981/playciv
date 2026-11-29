@@ -12,8 +12,11 @@
  *   DATA_FILE      where state is mirrored, defaults to ./data/civ.json
  *   TOKEN_SECRET   HMAC secret for session tokens
  *   CORS_ORIGIN    comma separated list, defaults to everything
- *   RESEND_API_KEY Resend API key. When unset, email is a no-op (as Java was
- *                  when its SendGrid variables were missing).
+ *   RESEND_API_KEY Resend API key. With no provider configured, email is a
+ *                  no-op (as Java was when its SendGrid variables were missing).
+ *   MAILJET_API_KEY, MAILJET_SECRET_KEY
+ *                  Mailjet keys (both needed). With both providers set, the
+ *                  admin chooses the default and the daily limit (issue #384).
  *   MAIL_FROM      from address, defaults to noreply@playciv.app
  *   APP_ORIGIN     base URL of the web app, defaults to https://playciv.app.
  *                  Used in the links inside notification email.
@@ -30,8 +33,7 @@ import { resolve } from 'node:path'
 import { serve } from '@hono/node-server'
 
 import { createApp } from './app.js'
-import type { Mailer } from './mail.js'
-import { createResendMailer, noopMailer } from './mail.js'
+import { buildMail } from './mail-failover.js'
 import { DEFAULT_APP_ORIGIN } from './notifications.js'
 import { JsonFileRepository } from './store/json-file.js'
 
@@ -57,13 +59,11 @@ console.log(`Storage: JSON file, mirrored to ${dataFile}`)
 const appOrigin = process.env['APP_ORIGIN'] ?? DEFAULT_APP_ORIGIN
 const mailFrom = process.env['MAIL_FROM'] ?? 'noreply@playciv.app'
 
-let mailer: Mailer = noopMailer
-const resendKey = process.env['RESEND_API_KEY']
-if (resendKey === undefined || resendKey === '') {
-  console.warn('RESEND_API_KEY is not set — email notifications are disabled.')
+const { mailer, providers: mailProviders } = buildMail(process.env, repo)
+if (mailProviders.length === 0) {
+  console.warn('No mail provider is configured (RESEND_API_KEY, MAILJET_API_KEY and MAILJET_SECRET_KEY) — email notifications are disabled.')
 } else {
-  mailer = createResendMailer({ apiKey: resendKey, from: mailFrom })
-  console.log(`Email: Resend, from ${mailFrom}`)
+  console.log(`Email: ${mailProviders.join(' and ')}, from ${mailFrom}`)
 }
 
 const app = createApp({
@@ -72,6 +72,7 @@ const app = createApp({
   logger: true,
   corsOrigin,
   mailer,
+  mailProviders,
   appOrigin,
 })
 

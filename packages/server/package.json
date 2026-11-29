@@ -18,6 +18,7 @@
     "test": "vitest run",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/src/index.js",
+    "mail:test": "tsx src/send-test-mail.ts",
     "migrate:rating": "tsx src/migrate/rating-backfill.ts"
   },
   "dependencies": {
