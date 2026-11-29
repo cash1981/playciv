@@ -21,7 +21,7 @@ import { registerNotificationRoutes } from './routes/notifications.js'
 import { registerPlayRoutes } from './routes/play.js'
 import { registerPublicRoutes } from './routes/public.js'
 import { JsonFileRepository } from './store/json-file.js'
-import type { Repository } from './store/types.js'
+import type { MailProvider, Repository } from './store/types.js'
 
 export interface CreateAppOptions {
   readonly repo: Repository
@@ -35,6 +35,11 @@ export interface CreateAppOptions {
    * environment.
    */
   readonly mailer?: Mailer
+  /**
+   * Which mail providers are configured, for the admin mail settings. The mailer
+   * itself decides what is sent; this only says what the admin card may offer.
+   */
+  readonly mailProviders?: readonly MailProvider[]
   /** Absolute base URL of the web app, used in email links. */
   readonly appOrigin?: string
   /** Injectable clock for the notification cooldowns; for tests. */
@@ -89,6 +94,8 @@ export function createApp(options: CreateAppOptions): App {
       ...(options.now !== undefined ? { now: options.now } : {}),
     }),
     appOrigin,
+    mailProviders: options.mailProviders ?? [],
+    now: options.now ?? (() => new Date()),
   }
 
   // Answer unmatched routes and unhandled throws with the same { error, message }

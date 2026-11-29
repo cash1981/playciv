@@ -34,7 +34,7 @@ import {
   summarizeCompaction,
   utf8Length,
 } from './revision-chain.js'
-import { normalizeChatMessage } from './types.js'
+import { DEFAULT_MAIL_SETTINGS, MAIL_PROVIDERS, normalizeChatMessage } from './types.js'
 import type {
   BroadcastCounts,
   BroadcastRecipientStatus,
@@ -44,6 +44,10 @@ import type {
   FinishedGameRevisionUsage,
   GameRevision,
   GameRevisionMetadata,
+  MailProvider,
+  MailSettings,
+  MailState,
+  MailUsage,
   PlayerUpdate,
   Repository,
   RevisionCompaction,
@@ -1029,6 +1033,101 @@ export class D1Repository implements Repository {
       .bind(gameId, playerId, at, cutoff)
       .run()
     return changes(result) > 0
+  }
+
+  // ---------------------------------------------------------------------
+  // Mail provider failover (issue #384)
+  // ---------------------------------------------------------------------
+
+  async mailState(day: string): Promise<MailState> {
+    // One query (one subrequest): a send reads the settings and the counts
+    // together, and the free plan allows 50 subrequests per invocation.
+    const result = await this.db
+      .prepare(
+        `SELECT 'settings' AS kind, default_provider AS name, daily_limit AS value
+         FROM mail_settings WHERE id = 1
+         UNION ALL
+         SELECT 'usage', provider, count FROM mail_usage WHERE day = ?`,
+      )
+      .bind(day)
+      .all<{ kind: string; name: string; value: number }>()
+    let settings: MailSettings = DEFAULT_MAIL_SETTINGS
+    const usage: Record<MailProvider, number> = { resend: 0, mailjet: 0 }
+    for (const row of result.results) {
+      const provider = MAIL_PROVIDERS.find((candidate) => candidate === row.name)
+      if (row.kind === 'settings') {
+        settings = { defaultProvider: provider ?? DEFAULT_MAIL_SETTINGS.defaultProvider, dailyLimit: row.value }
+      } else if (provider !== undefined) {
+        usage[provider] = row.value
+      }
+    }
+    return { settings, usage: usage satisfies MailUsage }
+  }
+
+  async saveMailSettings(settings: MailSettings): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO mail_settings (id, default_provider, daily_limit) VALUES (1, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           default_provider = excluded.default_provider, daily_limit = excluded.daily_limit`,
+      )
+      .bind(settings.defaultProvider, settings.dailyLimit)
+      .run()
+  }
+
+  async reserveMailSlots(
+    day: string,
+    provider: MailProvider,
+    wanted: number,
+    limit: number,
+  ): Promise<number> {
+    if (wanted <= 0) return 0
+    // One statement, so two concurrent sends cannot both take the last slot:
+    // the grant is worked out from the row as it is at the moment of the update.
+    // It never goes negative when the admin has lowered the limit below the count.
+    const result = await this.db
+      .prepare(
+        `INSERT INTO mail_usage (day, provider, count, last_grant)
+         VALUES (?, ?, MIN(?, ?), MIN(?, ?))
+         ON CONFLICT(day, provider) DO UPDATE SET
+           last_grant = MAX(0, MIN(?, ? - mail_usage.count)),
+           count = mail_usage.count + MAX(0, MIN(?, ? - mail_usage.count))
+         RETURNING last_grant`,
+      )
+      .bind(day, provider, wanted, limit, wanted, limit, wanted, limit, wanted, limit)
+      .all<{ last_grant: number }>()
+    return result.results[0]?.last_grant ?? 0
+  }
+
+  async releaseMailSlots(day: string, provider: MailProvider, count: number): Promise<void> {
+    if (count <= 0) return
+    await this.db
+      .prepare(
+        `UPDATE mail_usage SET count = MAX(0, count - ?) WHERE day = ? AND provider = ?`,
+      )
+      .bind(count, day, provider)
+      .run()
+  }
+
+  async addMailUsage(day: string, provider: MailProvider, count: number): Promise<void> {
+    if (count <= 0) return
+    await this.db
+      .prepare(
+        `INSERT INTO mail_usage (day, provider, count) VALUES (?, ?, ?)
+         ON CONFLICT(day, provider) DO UPDATE SET count = mail_usage.count + excluded.count`,
+      )
+      .bind(day, provider, count)
+      .run()
+  }
+
+  async exhaustMailProvider(day: string, provider: MailProvider, limit: number): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO mail_usage (day, provider, count) VALUES (?, ?, ?)
+         ON CONFLICT(day, provider) DO UPDATE SET count = MAX(mail_usage.count, excluded.count)`,
+      )
+      .bind(day, provider, limit)
+      .run()
   }
 
   // ---------------------------------------------------------------------

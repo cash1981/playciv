@@ -105,6 +105,28 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - Broadcast recipient claims and `lastRunAt` are separate writes in
   `notifications.ts` (a small release-stuck race). Never auto-retry an
   indeterminate send to work around it.
+- Mail failover (#384): apply migration `0008_mail_settings.sql` with the deploy. Until
+  it is, or when the counter cannot be read, mail goes with Resend uncounted (logged
+  as "Mail counter unavailable") and the admin card fails. The count
+  is of mails the app sent, not what the provider reports, so mail sent another way
+  or a provider's own limit change is only noticed through a 429.
+- Mail failover: each call costs D1 subrequests (one read, one reservation, one count
+  for the other provider) on top of the provider request, so a direct broadcast of
+  many batches can reach the free plan's 50 subrequests; use the queue. With one
+  provider configured nothing is counted, so the admin card shows 0.
+- Mail failover: Mailjet reports a bad address per message, so a batch with one bad
+  address is a `PartialSendError` (the rest was sent) and the broadcast treats its
+  group as uncertain and stops instead of splitting it as it does for Resend. The
+  broadcast's 100-recipient groups become two Mailjet requests, which the
+  broadcast's request budget does not count. A 429 on a later chunk is not retried
+  with the other provider. Mailjet's real HTTP status for a partly failed request
+  is not documented; the mailer reads the per-message `Status` whatever it is. Its
+  HTTP status for a fully failed request is likewise unverified: the `MailError` takes
+  the HTTP code of the response. Mailjet's 429 body is unverified too: a 429 from it
+  counts as a used-up quota only if its body names a quota, otherwise as a rate limit.
+- Mail failover: the turn reminders send at most 5 a day per run (`TURN_REMINDER_SCAN_LIMIT`),
+  because one send through the failover costs 3 to 6 subrequests (6 on a 429 fallback) and the
+  free plan allows 50; the worst case is 2 + 5 * 9 = 47.
 - Production deployment, D1 migration and scheduled-mail status must be checked
   in the target environment.
 

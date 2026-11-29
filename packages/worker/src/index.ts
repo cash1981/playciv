@@ -10,16 +10,16 @@
  * `TOKEN_SECRET` is a runtime secret and required; without it the Worker fails
  * closed rather than handing every isolate a different random secret, which
  * would invalidate sessions on every request. Optional secrets:
- * `RESEND_API_KEY`, `MAIL_FROM`, `APP_ORIGIN`.
+ * `RESEND_API_KEY`, `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`, `MAIL_FROM`,
+ * `APP_ORIGIN`.
  */
 
-import type { App, Mailer } from '@civ/server'
+import type { App } from '@civ/server'
 import {
   D1Repository,
   createApp,
+  buildMail,
   createNotifications,
-  createResendMailer,
-  noopMailer,
   runDailyBroadcast,
   runDailyTurnReminders,
 } from '@civ/server'
@@ -31,8 +31,14 @@ interface Env {
   readonly DB: D1Database
   /** HMAC secret for session tokens. Required. */
   readonly TOKEN_SECRET?: string
-  /** Resend API key. Unset disables notification email, as Java's missing key did. */
+  /**
+   * Mail providers (issue #384). With neither configured, notification email is
+   * off, as Java's missing key did; with both, the admin's settings (default
+   * provider and daily limit) decide which one sends.
+   */
   readonly RESEND_API_KEY?: string
+  readonly MAILJET_API_KEY?: string
+  readonly MAILJET_SECRET_KEY?: string
   readonly MAIL_FROM?: string
   readonly APP_ORIGIN?: string
 }
@@ -42,20 +48,15 @@ interface Env {
 // by the binding object because `env` itself is not guaranteed to be stable.
 const apps = new WeakMap<D1Database, App>()
 
-function buildMailer(env: Env): Mailer {
-  return env.RESEND_API_KEY === undefined || env.RESEND_API_KEY === ''
-    ? noopMailer
-    : createResendMailer({
-        apiKey: env.RESEND_API_KEY,
-        from: env.MAIL_FROM ?? 'noreply@playciv.app',
-      })
-}
-
+// The failover mailer counts mails in the repository the app uses, so both share one.
 function buildApp(env: Env): App {
+  const repo = new D1Repository(env.DB)
+  const mail = buildMail(env, repo)
   return createApp({
-    repo: new D1Repository(env.DB),
+    repo,
     tokenSecret: env.TOKEN_SECRET ?? '',
-    mailer: buildMailer(env),
+    mailer: mail.mailer,
+    mailProviders: mail.providers,
     ...(env.APP_ORIGIN !== undefined ? { appOrigin: env.APP_ORIGIN } : {}),
   })
 }
@@ -93,19 +94,21 @@ export default {
    * `runDailyBroadcast` catches and logs its own errors.
    */
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    const repo = new D1Repository(env.DB)
+    const mail = buildMail(env, repo)
     if (controller.cron === '0 16 * * *') {
       const result = await runDailyTurnReminders({
-        repo: new D1Repository(env.DB),
-        mailer: buildMailer(env),
-        enabled: Boolean(env.RESEND_API_KEY?.trim()),
+        repo,
+        mailer: mail.mailer,
+        enabled: mail.providers.length > 0,
         ...(env.APP_ORIGIN !== undefined ? { appOrigin: env.APP_ORIGIN } : {}),
       }, new Date(controller.scheduledTime))
       console.log('Daily turn reminders', result)
       return
     }
     const notifications = createNotifications({
-      repo: new D1Repository(env.DB),
-      mailer: buildMailer(env),
+      repo,
+      mailer: mail.mailer,
       ...(env.APP_ORIGIN !== undefined ? { appOrigin: env.APP_ORIGIN } : {}),
     })
     await runDailyBroadcast(notifications, new Date(controller.scheduledTime))

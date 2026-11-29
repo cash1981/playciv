@@ -2057,12 +2057,40 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`,
 - Queued broadcasts keep indeterminate sends claimed until explicit resolution,
   with a release cooldown, to avoid duplicates. Respect opt-outs and current
   addresses at send time.
+- Mail failover (#384): Resend (free plan, 100 a day) and Mailjet (200) both send
+  through `Mailer`; `createFailoverMailer` chooses per call from the admin's
+  `mail_settings` (default provider, daily limit 1..10000; defaults Resend and 100)
+  and the `mail_usage` counter. The day is the UTC calendar day: the counter resets
+  at 00:00 UTC and is stored (D1, JSON file), so restarts do not lose it. The default
+  provider's room is reserved in one atomic statement before sending, so concurrent
+  sends cannot take the last slot, and a failed send gives it back. A batch crossing
+  the limit is split: the head goes to the default, the rest to the other provider
+  in the same call. A 429 from the default always sends that call with the other
+  provider, but only a 429 whose body names a quota (`/quota/i`, matching Resend's
+  documented `daily_quota_exceeded` and `monthly_quota_exceeded`) raises the default's
+  count to the limit so later calls skip it; Resend's `rate_limit_exceeded` (about 2
+  requests a second) does not, and neither does a 429 body nobody recognises. Mailjet's
+  429 body is unverified: it goes through the same check, so it exhausts Mailjet only if
+  its body names a quota, otherwise it is read as a rate limit. Any other error (a `MailError`,
+  a timeout or a network error) is rethrown as it came, after the reservation is given
+  back. If the counter cannot be read, mail goes with Resend, uncounted, as it
+  did before the failover. The other provider has no limit in the app. One provider configured:
+  used as is, no counting; none: `noopMailer`. Keys: `RESEND_API_KEY`,
+  `MAILJET_API_KEY` plus `MAILJET_SECRET_KEY`, sender `MAIL_FROM` for both; the
+  admin settings route reports only which providers are configured, never a key.
+- A batch that is only partly accepted (Mailjet reports each message on its own;
+  a later 50-message chunk can fail after an earlier one; the other provider can
+  fail after the default took the head) is a `PartialSendError`, deliberately not a
+  `MailError`: `notifications.ts` treats it as an uncertain send and does not
+  resend by itself, so nobody is mailed twice. When the default provider's part of a
+  split batch is partial, the part meant for the other provider is not tried, and the
+  error describes the whole call.
 - Historical ratings use conservative available evidence; current results use
   board culture position and coins. Display scaling by 100 does not change the
   stored rating.
 
 Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`,
-`turn-reminders.ts`, `store/rating.ts`, and tests. README has operational
+`turn-reminders.ts`, `mail.ts`, `mail-failover.ts`, `store/rating.ts`, and tests. README has operational
 configuration and migration instructions.
 
 ### Caching and new deploys

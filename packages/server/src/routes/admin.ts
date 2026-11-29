@@ -6,7 +6,13 @@ import type { AppContext } from '../context.js'
 import { asRecord, currentPlayer, requireAdminWith, requireString } from '../context.js'
 import { sendError } from '../errors.js'
 import { toPlayerDto } from './auth.js'
-import type { PlayerUpdate, StoredPlayer, UserRole } from '../store/types.js'
+import { mailDay } from '../mail-failover.js'
+import {
+  MAIL_PROVIDERS,
+  MAX_MAIL_DAILY_LIMIT,
+  MIN_MAIL_DAILY_LIMIT,
+} from '../store/types.js'
+import type { MailProvider, MailSettings, PlayerUpdate, StoredPlayer, UserRole } from '../store/types.js'
 
 export type AdminUserDto = ReturnType<typeof toPlayerDto> & {
   readonly createdAt: string
@@ -352,6 +358,70 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
       return sendError(c, 409, 'NO_ACTIVE_BROADCAST', 'There is no queued broadcast to cancel')
     }
     return c.json({ queue })
+  })
+
+  /**
+   * The mail provider failover (issue #384): which provider mails go to first, how
+   * many a UTC day it may send before the other takes over, and today's counts.
+   * Only whether each provider is configured leaves the server, never a key.
+   */
+  async function mailSettingsBody(): Promise<{
+    readonly defaultProvider: MailProvider
+    readonly dailyLimit: number
+    readonly day: string
+    readonly usage: Readonly<Record<MailProvider, number>>
+    readonly configured: Readonly<Record<MailProvider, boolean>>
+  }> {
+    const day = mailDay(context.now())
+    const { settings, usage } = await context.repo.mailState(day)
+    return {
+      defaultProvider: settings.defaultProvider,
+      dailyLimit: settings.dailyLimit,
+      day,
+      usage,
+      configured: {
+        resend: context.mailProviders.includes('resend'),
+        mailjet: context.mailProviders.includes('mailjet'),
+      },
+    }
+  }
+
+  app.get('/api/admin/mail-settings', admin, async (c) => c.json(await mailSettingsBody()))
+
+  app.put('/api/admin/mail-settings', admin, async (c) => {
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const current = (await context.repo.mailState(mailDay(context.now()))).settings
+
+    const providerValue = body['defaultProvider']
+    const defaultProvider = MAIL_PROVIDERS.find((provider) => provider === providerValue)
+    if (providerValue !== undefined && defaultProvider === undefined) {
+      return sendError(c, 400, 'BAD_REQUEST', `defaultProvider must be ${MAIL_PROVIDERS.join(' or ')}`)
+    }
+    const limitValue = body['dailyLimit']
+    if (
+      limitValue !== undefined &&
+      (typeof limitValue !== 'number' ||
+        !Number.isInteger(limitValue) ||
+        limitValue < MIN_MAIL_DAILY_LIMIT ||
+        limitValue > MAX_MAIL_DAILY_LIMIT)
+    ) {
+      return sendError(
+        c,
+        400,
+        'BAD_REQUEST',
+        `dailyLimit must be an integer from ${MIN_MAIL_DAILY_LIMIT} to ${MAX_MAIL_DAILY_LIMIT}`,
+      )
+    }
+    if (defaultProvider === undefined && limitValue === undefined) {
+      return sendError(c, 400, 'BAD_REQUEST', 'defaultProvider or dailyLimit is required')
+    }
+
+    const next: MailSettings = {
+      defaultProvider: defaultProvider ?? current.defaultProvider,
+      dailyLimit: typeof limitValue === 'number' ? limitValue : current.dailyLimit,
+    }
+    await context.repo.saveMailSettings(next)
+    return c.json(await mailSettingsBody())
   })
 
   /**

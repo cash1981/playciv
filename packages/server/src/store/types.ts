@@ -226,6 +226,32 @@ export interface StoredBroadcastRecipient {
 
 export type BroadcastCounts = Readonly<Record<BroadcastRecipientStatus, number>>
 
+/** The mail providers the failover mailer can choose between (issue #384). */
+export const MAIL_PROVIDERS = ['resend', 'mailjet'] as const
+export type MailProvider = (typeof MAIL_PROVIDERS)[number]
+
+/** Bounds of the admin's daily limit; the routes and the tables both enforce them. */
+export const MIN_MAIL_DAILY_LIMIT = 1
+export const MAX_MAIL_DAILY_LIMIT = 10_000
+
+/** `resend` and `100` are Resend's free plan, which is what the app ran on before the failover. */
+export const DEFAULT_MAIL_SETTINGS: MailSettings = { defaultProvider: 'resend', dailyLimit: 100 }
+
+export interface MailSettings {
+  /** Used until `dailyLimit` mails have gone out in a UTC day; the other one takes the rest. */
+  readonly defaultProvider: MailProvider
+  readonly dailyLimit: number
+}
+
+/** Mails sent today per provider. A provider that sent none is `0`. */
+export type MailUsage = Readonly<Record<MailProvider, number>>
+
+/** What one send needs to choose a provider, read together so it costs one query. */
+export interface MailState {
+  readonly settings: MailSettings
+  readonly usage: MailUsage
+}
+
 /** Server-only change marker; never part of GameState or a client projection. */
 export interface TurnReminderCandidate {
   readonly gameId: string
@@ -426,6 +452,23 @@ export interface Repository {
     broadcastId: string,
     status: BroadcastRecipientStatus,
   ): Promise<readonly StoredBroadcastRecipient[]>
+
+  /** The settings (defaults while the admin has not saved any) and the counts of the UTC `day` (`YYYY-MM-DD`). */
+  mailState(day: string): Promise<MailState>
+  saveMailSettings(settings: MailSettings): Promise<void>
+  /**
+   * Atomically takes up to `wanted` of the `limit` mails a provider may send on
+   * `day` and returns how many it got (0 to `wanted`; 0 once `count >= limit`).
+   * Must be atomic: two concurrent callers must never be granted more than the
+   * limit in all.
+   */
+  reserveMailSlots(day: string, provider: MailProvider, wanted: number, limit: number): Promise<number>
+  /** Gives back slots a send did not use; the count never goes below 0. */
+  releaseMailSlots(day: string, provider: MailProvider, count: number): Promise<void>
+  /** Counts mails sent without a limit, for the provider that is not the default. */
+  addMailUsage(day: string, provider: MailProvider, count: number): Promise<void>
+  /** Raises the count to `limit` when the provider says its quota is gone, so later sends skip it. */
+  exhaustMailProvider(day: string, provider: MailProvider, limit: number): Promise<void>
 
   /**
    * Finished, won games as a source for `highscore()`, roster included —

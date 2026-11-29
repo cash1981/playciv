@@ -9,15 +9,6 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 
 ## Live claims
 
-### mail-failover-384
-
-- **Owner:** orchestrator + coder (Claude Sonnet 5.5)
-- **Branch:** `feat/mail-failover-384`
-- **Brief:** `docs/agents/tasks/mail-failover-384.md`
-- **Status:** in progress
-- **Claimed paths:** `packages/server/src/` (mail.ts, mail-failover.ts, routes/admin.ts, store/types.ts, store/d1.ts, store/json-file.ts, index.ts, lib.ts), `packages/server/.env.example`, `packages/server/test/` (mail, admin and store tests), `packages/worker/src/index.ts`, `packages/worker/migrations/0008_mail_settings.sql`, `wrangler.jsonc`, `packages/web/src/views/AdminView.tsx`, `packages/web/src/views/AdminView.test.tsx`, `packages/web/src/lib/api.ts`, `docs/agents/decisions.md`, `docs/agents/limitations.md`
-- **Notes:** issue #384.
-
 ## Format
 
 ```markdown
