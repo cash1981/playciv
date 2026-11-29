@@ -110,5 +110,4 @@ non-default provider, retrying failed mails, changing the broadcast queue's per-
 
 ## Open questions
 
-None blocking. The live claim `civ-review-373` lists `api.ts` and `decisions.md`, but its PR
-#373 is merged, so the claim looks stale; this task claims only the files it needs.
+None blocking.
