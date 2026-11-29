@@ -7,7 +7,13 @@
 import { describe, expect, it } from 'vitest'
 
 import type { OutgoingEmail } from '../src/mail.js'
-import { MailError, MAILJET_BATCH_SIZE, PartialSendError, createMailjetMailer } from '../src/mail.js'
+import {
+  MailError,
+  MAILJET_BATCH_SIZE,
+  PartialSendError,
+  createMailjetMailer,
+  splitSender,
+} from '../src/mail.js'
 
 // Obviously fake values: these are test inputs, not credentials.
 const keys = { apiKey: 'public-test', secretKey: 'private-test' }
@@ -94,6 +100,26 @@ describe('Mailjet mailer', () => {
       Email: 'noreply@playciv.app',
       Name: 'Playciv',
     })
+  })
+
+  it.each([
+    ['noreply@playciv.app', { Email: 'noreply@playciv.app' }],
+    ['  noreply@playciv.app  ', { Email: 'noreply@playciv.app' }],
+    ['<noreply@playciv.app>', { Email: 'noreply@playciv.app' }],
+    ['Playciv <noreply@playciv.app>', { Email: 'noreply@playciv.app', Name: 'Playciv' }],
+    ['  "Playciv Team"  <  noreply@playciv.app  >  ', { Email: 'noreply@playciv.app', Name: 'Playciv Team' }],
+    ['"" <noreply@playciv.app>', { Email: 'noreply@playciv.app' }],
+    ['Playciv <>', { Email: 'Playciv <>' }],
+    ['Playciv <a>b>', { Email: 'Playciv <a>b>' }],
+  ])('reads the sender %j', (from, expected) => {
+    expect(splitSender(from)).toEqual(expected)
+  })
+
+  it('parses a sender made of very many spaces in linear time', () => {
+    const hostile = `${' '.repeat(200_000)}x${' '.repeat(200_000)}<`
+    const started = performance.now()
+    expect(splitSender(hostile)).toEqual({ Email: hostile.trim() })
+    expect(performance.now() - started).toBeLessThan(500)
   })
 
   it('throws a MailError with the status and Mailjet\'s ErrorMessage on a 401', async () => {

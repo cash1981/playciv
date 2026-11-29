@@ -188,11 +188,17 @@ export interface MailjetMailerOptions {
 }
 
 /** `Name <address>` is how `MAIL_FROM` may be written for Resend; Mailjet wants the parts apart. */
-function splitSender(from: string): { Email: string; Name?: string } {
-  const match = /^\s*(.*?)\s*<([^<>]+)>\s*$/.exec(from)
-  if (match === null) return { Email: from.trim() }
-  const name = (match[1] ?? '').replace(/^"(.*)"$/, '$1').trim()
-  return { Email: (match[2] ?? '').trim(), ...(name === '' ? {} : { Name: name }) }
+export function splitSender(from: string): { Email: string; Name?: string } {
+  // Plain string parsing, not a regular expression: `\s*(.*?)\s*<` backtracks
+  // polynomially on a long run of spaces (CodeQL js/polynomial-redos).
+  const trimmed = from.trim()
+  const open = trimmed.lastIndexOf('<')
+  if (open === -1 || !trimmed.endsWith('>')) return { Email: trimmed }
+  const address = trimmed.slice(open + 1, -1).trim()
+  if (address === '' || address.includes('>')) return { Email: trimmed }
+  let name = trimmed.slice(0, open).trim()
+  if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) name = name.slice(1, -1).trim()
+  return { Email: address, ...(name === '' ? {} : { Name: name }) }
 }
 
 interface MailjetMessageResult {
