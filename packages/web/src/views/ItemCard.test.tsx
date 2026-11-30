@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
@@ -43,6 +45,13 @@ describe('ItemCard', () => {
   })
 })
 
+/** The text of rendered markup, read through the DOM rather than by stripping tags. */
+function textOf(markup: string): string {
+  const holder = document.createElement('div')
+  holder.innerHTML = markup
+  return holder.textContent ?? ''
+}
+
 describe('ItemCard civ', () => {
   const greeks: Item = {
     kind: 'civ',
@@ -73,7 +82,7 @@ describe('ItemCard civ', () => {
   it('shows the starting tech and its level (issue #388)', () => {
     const markup = renderToStaticMarkup(<ItemCard item={greeks} />)
     // Only the label is marked up, so read the text with the tags stripped
-    expect(markup.replace(/<[^>]*>/g, '')).toContain('Starting Tech: Democracy (2nd level)')
+    expect(textOf(markup)).toContain('Starting Tech: Democracy (2nd level)')
     expect(markup).toContain('<strong>Starting Tech:</strong>')
     // It closes the caption, after the description
     expect(markup.indexOf('Starting Tech')).toBeGreaterThan(markup.indexOf('Greek text'))

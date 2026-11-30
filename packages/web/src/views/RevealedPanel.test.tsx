@@ -22,6 +22,13 @@ const cultureCard: Item = {
   ownerId: 'player-cash1981',
 }
 
+/** The text of rendered markup, read through the DOM rather than by stripping tags. */
+function textOf(markup: string): string {
+  const holder = document.createElement('div')
+  holder.innerHTML = markup
+  return holder.textContent ?? ''
+}
+
 describe('RevealedRow', () => {
   it('shows the card, the revealing player and both statuses', () => {
     const entry: RevealedEntry = {
@@ -80,7 +87,7 @@ describe('RevealedRow', () => {
     }
 
     const markup = renderToStaticMarkup(<RevealedRow entry={entry} />)
-    expect(markup.replace(/<[^>]*>/g, '')).toContain('Starting Tech: Democracy (2nd level)')
+    expect(textOf(markup)).toContain('Starting Tech: Democracy (2nd level)')
     expect(markup.indexOf('Starting Tech')).toBeGreaterThan(markup.indexOf('Greek text'))
     expect(markup.indexOf('Starting Tech')).toBeLessThan(markup.indexOf('by cash1981'))
   })
