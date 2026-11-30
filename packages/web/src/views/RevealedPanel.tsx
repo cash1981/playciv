@@ -34,7 +34,7 @@ import { trackActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
 import type { GameRevisionView, RevealedEntry, RevealedPage } from '../lib/api.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
-import { itemImageUrl } from './ItemCard.js'
+import { itemImageUrl, StartingTech } from './ItemCard.js'
 
 const INITIAL_SIZE = 6
 const LOAD_MORE_SIZE = 5
@@ -170,6 +170,7 @@ export function RevealedRow({ entry }: { readonly entry: RevealedEntry }): React
         {item.description !== null && item.description !== '' && (
           <span className="card-text">{item.description}</span>
         )}
+        {item.kind === 'civ' && <StartingTech civ={item} />}
         <span className="revealed-meta">
           {entry.username !== null && <span className="muted">by {entry.username}</span>}
           {entry.revealed && <span className="tag revealed">revealed</span>}

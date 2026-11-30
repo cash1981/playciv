@@ -631,7 +631,13 @@ label > textarea {
   flex-wrap: wrap;
   gap: 0.3rem;
   align-items: center;
-  margin-top: 0.2rem;
+  /* Pinned to the bottom of its card, so the "by …" rows line up across a grid row of unequal cards. */
+  margin-top: auto;
+  padding-top: 0.2rem;
+}
+
+.card-caption:has(> .revealed-meta) {
+  flex: 1 1 auto;
 }
 
 ul.list {
@@ -1857,9 +1863,9 @@ ul.history > li {
   line-height: 1.35;
 }
 
-/* A civ card's starting tech: a footer set apart from the printed description above it, always the same distance
-   above the buttons (23px). Same font as the description; only the label is highlighted. A card stretched to a taller
-   neighbour puts the extra space above the line, not below it. */
+/* A civ card's starting tech: a footer set apart from the printed description above it. Same font as the description;
+   only the label is highlighted. In a hand it sits a fixed 23px above the buttons, and in the revealed panel about 22px
+   above the "by …" row. A card stretched to a taller neighbour puts the extra space above the line, not below it. */
 .card-caption:has(.card-starting-tech) {
   flex: 1 1 auto;
 }

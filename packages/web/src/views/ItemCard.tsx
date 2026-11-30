@@ -13,12 +13,21 @@
  */
 
 import { itemImage, itemName, revealAll, startingTechLabel } from '@civ/engine'
-import type { Item } from '@civ/engine'
+import type { CivItem, Item } from '@civ/engine'
 
 /** File names may contain spaces and apostrophes, for example "Leonardo's Workshop". */
 export function itemImageUrl(item: Item): string | null {
   const file = itemImage(item)
   return file === null ? null : `/items/${encodeURIComponent(file)}`
+}
+
+/** A civ card's last line, "Starting Tech: Democracy (2nd level)", as on the printed tile. Shared with the revealed panel. */
+export function StartingTech({ civ }: { readonly civ: CivItem }): React.JSX.Element {
+  return (
+    <span className="card-text card-starting-tech">
+      <strong>Starting Tech:</strong> {startingTechLabel(civ)}
+    </span>
+  )
 }
 
 export function ItemCard({
@@ -130,11 +139,7 @@ export function ItemCard({
         {item.description !== null && item.description !== '' && (
           <span className="card-text">{item.description}</span>
         )}
-        {item.kind === 'civ' && reveal === 'all' && (
-          <span className="card-text card-starting-tech">
-            <strong>Starting Tech:</strong> {startingTechLabel(item)}
-          </span>
-        )}
+        {item.kind === 'civ' && reveal === 'all' && <StartingTech civ={item} />}
       </div>
 
       {children !== undefined && <div className="card-actions">{children}</div>}
