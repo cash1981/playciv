@@ -12,7 +12,7 @@
  * the revealed panel only ever gets what its owner has published.
  */
 
-import { itemImage, itemName, revealAll } from '@civ/engine'
+import { itemImage, itemName, revealAll, startingTechLabel } from '@civ/engine'
 import type { Item } from '@civ/engine'
 
 /** File names may contain spaces and apostrophes, for example "Leonardo's Workshop". */
@@ -129,6 +129,11 @@ export function ItemCard({
         </span>
         {item.description !== null && item.description !== '' && (
           <span className="card-text">{item.description}</span>
+        )}
+        {item.kind === 'civ' && reveal === 'all' && (
+          <span className="card-text card-starting-tech">
+            <strong>Starting Tech:</strong> {startingTechLabel(item)}
+          </span>
         )}
       </div>
 

@@ -1857,6 +1857,29 @@ ul.history > li {
   line-height: 1.35;
 }
 
+/* A civ card's starting tech: a footer set apart from the printed description above it, always the same distance
+   above the buttons (23px). Same font as the description; only the label is highlighted. A card stretched to a taller
+   neighbour puts the extra space above the line, not below it. */
+.card-caption:has(.card-starting-tech) {
+  flex: 1 1 auto;
+}
+
+.card-text:has(+ .card-starting-tech) {
+  margin-bottom: 0.5rem;
+}
+
+.card-starting-tech {
+  margin-top: auto;
+  margin-bottom: 1.05rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+
+.card-starting-tech strong {
+  color: var(--accent);
+  font-weight: 700;
+}
+
 .card-actions {
   display: flex;
   flex-wrap: wrap;
