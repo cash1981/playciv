@@ -44,6 +44,47 @@ describe('RevealedRow', () => {
     expect(markup).toContain('/items/')
   })
 
+  it('shows a civ\'s starting tech and its level, before the revealing player (issue #388)', () => {
+    const civ: Item = {
+      kind: 'civ',
+      sheetName: 'CIV',
+      id: 'civ-1',
+      itemNumber: 199,
+      name: 'Greeks',
+      type: null,
+      description: 'Greek text',
+      used: false,
+      hidden: false,
+      ownerId: 'player-cash1981',
+      startingTech: {
+        kind: 'tech',
+        sheetName: 'LEVEL_1_TECH',
+        id: 'tech-1',
+        itemNumber: 200,
+        name: 'Democracy',
+        type: null,
+        description: null,
+        level: 1,
+        used: false,
+        hidden: true,
+        ownerId: null,
+      },
+    }
+    const entry: RevealedEntry = {
+      item: civ,
+      playerId: 'player-cash1981',
+      username: 'cash1981',
+      revealed: true,
+      discarded: false,
+      createdAt: null,
+    }
+
+    const markup = renderToStaticMarkup(<RevealedRow entry={entry} />)
+    expect(markup.replace(/<[^>]*>/g, '')).toContain('Starting Tech: Democracy (2nd level)')
+    expect(markup.indexOf('Starting Tech')).toBeGreaterThan(markup.indexOf('Greek text'))
+    expect(markup.indexOf('Starting Tech')).toBeLessThan(markup.indexOf('by cash1981'))
+  })
+
   it('omits the discarded tag for a revealed-but-kept item with an unknown player', () => {
     const entry: RevealedEntry = {
       item: cultureCard,
