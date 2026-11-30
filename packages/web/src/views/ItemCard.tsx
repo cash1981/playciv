@@ -131,7 +131,7 @@ export function ItemCard({
           <span className="card-text">{item.description}</span>
         )}
         {item.kind === 'civ' && reveal === 'all' && (
-          <span className="card-text">Starting Tech: {startingTechLabel(item)}</span>
+          <span className="card-text card-starting-tech">Starting Tech: {startingTechLabel(item)}</span>
         )}
       </div>
 
