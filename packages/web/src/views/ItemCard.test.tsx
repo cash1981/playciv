@@ -42,3 +42,41 @@ describe('ItemCard', () => {
     expect(markup).toContain('Artillery 1.3')
   })
 })
+
+describe('ItemCard civ', () => {
+  const greeks: Item = {
+    kind: 'civ',
+    sheetName: 'CIV',
+    id: 'civ-1',
+    itemNumber: 5,
+    description: 'Greek text',
+    used: false,
+    hidden: false,
+    ownerId: 'p1',
+    name: 'Greeks',
+    type: null,
+    startingTech: {
+      kind: 'tech',
+      sheetName: 'LEVEL_1_TECH',
+      id: 't-1',
+      itemNumber: 6,
+      description: null,
+      used: false,
+      hidden: true,
+      ownerId: null,
+      name: 'Democracy',
+      type: null,
+      level: 1,
+    },
+  }
+
+  it('shows the starting tech and its level (issue #388)', () => {
+    const markup = renderToStaticMarkup(<ItemCard item={greeks} />)
+    expect(markup).toContain('Starting Tech: Democracy (2nd level)')
+  })
+
+  it('does not show it on a public face', () => {
+    const markup = renderToStaticMarkup(<ItemCard item={greeks} reveal="public" />)
+    expect(markup).not.toContain('Starting Tech')
+  })
+})
