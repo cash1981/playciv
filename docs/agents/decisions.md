@@ -658,6 +658,13 @@ Own map figures move by `travelFigure` (`/travel` route), not free drags: a card
 speed, checking path, water and ownership, writing position and spent movement in one board history entry so board Undo
 restores both. The stored turn number refreshes the allowance next turn. Battle and loot stay manual (human).
 
+A figure on the map never changes square by a free move, in any phase and for anyone (human, 2026-11-30): `movePiece` refuses it
+with `FIGURE_MOVE_ILLEGAL`, so a drag, a tap, the arrow keys and the API all fail, and the web client shows no Move button for a
+map figure. Moving goes through Movement (`travelFigure`, `travelGroup`, the route preview). Arranging a figure inside its own
+square (`arrangeWithinSquare`) stays free, and the engine still accepts moving it to or from a player area (Build and disband
+need that); the web client does not let a map figure be dragged off the map. Tests that need a figure on another square without
+travelling use `moveByHand` (`engine/test/free-move.ts`).
+
 - **Tech speed** (human, 2026-11-14): a revealed tech gives a travel speed (Horseback Riding 3, Sailing 4, Steam Power 5,
   Flight 6; `TECH_SPEEDS`, `techSpeedOf`). The highest counts; they do not add up. The base is the larger of the typed
   base (first term of `mvmt`) and that speed, so a higher typed base (hand correction) wins; typed `+` terms are bonuses

@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { movePiece, placePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
@@ -26,6 +26,7 @@ import { findPlayer, toPlayerView } from '../src/state.js'
 import type { GameState } from '../src/state.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 const AT = '2026-11-24T10:00:00.000Z'
 
@@ -242,7 +243,7 @@ describe('repositioning a built figure', () => {
     expect(describeError(unwrapErr(reposition(travelled, C2)))).toMatch(/has moved this turn/)
     expect(toPlayerView(travelled, CASH1981).you?.repositionableFigures).toEqual([])
 
-    const dragged = unwrap(movePiece(built, { playerId: CASH1981, pieceId: army.id, x: army.x + 2 * SQUARE_SIZE, y: army.y, snap: false }))
+    const dragged = unwrap(moveByHand(built, { playerId: CASH1981, pieceId: army.id, x: army.x + 2 * SQUARE_SIZE, y: army.y, snap: false }))
     expect(describeError(unwrapErr(reposition(dragged, C2)))).toMatch(/has left B3/)
   })
 

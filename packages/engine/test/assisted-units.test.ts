@@ -25,7 +25,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  movePiece,
   placePiece,
   removePiece,
   setCityProductionOverride,
@@ -54,6 +53,7 @@ import { capitalOf, scoutDestinationsOf } from '../src/sot.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
 import { withCardInHand } from './assisted-fixture.js'
+import { moveByHand } from './free-move.js'
 
 const AT = '2026-10-09T10:00:00.000Z'
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
@@ -860,7 +860,7 @@ describe('building a figure', () => {
     const done = build(ready(), ARMY, C2)
     const piece = piecesOf(done, 'figures/redarmy')[0] as BoardPiece
     const moved = unwrap(
-      movePiece(done, { playerId: KARANDRAS1, pieceId: piece.id, x: 3 * SQUARE_SIZE, y: mapTop(done.board) + 3 * SQUARE_SIZE }),
+      moveByHand(done, { playerId: KARANDRAS1, pieceId: piece.id, x: 3 * SQUARE_SIZE, y: mapTop(done.board) + 3 * SQUARE_SIZE }),
     )
     const pending = almostUndone(moved, 'req-1')
     const result = pending.last()

@@ -929,6 +929,23 @@ describe('figures arriving on a stack and moving as a group', () => {
     expect(Math.floor(centreOf(arrived)[0] / SQUARE_SIZE)).toBe(1)
   })
 
+  it('refuses a free move of a figure to another map square, but not arranging it inside its square or leaving the map', () => {
+    const base = withSpeed(place(place(game(), 'figures/redarmy', 1, 1), 'figures/bluearmy', 3, 3, KARANDRAS1), '4')
+    const mine = figures(base).find((piece) => piece.assetId === 'figures/redarmy') as BoardPiece
+    const theirs = figures(base).find((piece) => piece.assetId === 'figures/bluearmy') as BoardPiece
+    // A different square is refused, for the player's own figure and for another player's, whatever the phase
+    for (const piece of [mine, theirs]) {
+      const refused = unwrapErr(movePiece(base, { playerId: CASH1981, pieceId: piece.id, x: piece.x + SQUARE_SIZE, y: piece.y, snap: false }))
+      expect(refused.kind).toBe('FIGURE_MOVE_ILLEGAL')
+    }
+    // A shift inside its own square is fine, and so is lifting it off the map
+    const shifted = unwrap(movePiece(base, { playerId: CASH1981, pieceId: mine.id, x: mine.x + 8, y: mine.y, snap: false }))
+    expect(centreOf(shifted.board.pieces.find((piece) => piece.id === mine.id) as BoardPiece)[0]).toBeGreaterThan(centreOf(mine)[0])
+    unwrap(movePiece(base, { playerId: CASH1981, pieceId: mine.id, x: 0, y: 0, snap: false }))
+    // Movement still works
+    unwrap(travelFigure(base, { playerId: CASH1981, pieceId: mine.id, column: 2, row: 1 }))
+  })
+
   it('moves a stack together along one route, charges each figure and writes one public line', () => {
     const base = withSpeed(place(place(game(), 'figures/redarmy', 1, 1), 'figures/redscout', 1, 1), '4')
     const [a, b] = figures(base) as [BoardPiece, BoardPiece]

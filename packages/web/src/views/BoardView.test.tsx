@@ -2239,14 +2239,14 @@ describe('BoardView mobile placement', () => {
       cleanup()
     })
 
-    it('the Move button makes a tap on another figure the destination', async () => {
+    it('a figure on the map has no Move button: it moves with Movement, not by hand (any figure, any phase)', async () => {
       const { movePiece, el, tap, container } = setup()
       tap(el('army'))
-      fireEvent.click(await screen.findByRole('button', { name: 'Move' }))
-      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Moving Army'))
+      await waitFor(() => expect(container.querySelector('.board-piece.selected')?.getAttribute('data-piece-id')).toBe('army'))
+      expect(screen.queryByRole('button', { name: 'Move' })).toBeNull()
       tap(el('army2'))
-      await waitFor(() => expect(movePiece).toHaveBeenCalledWith('game', 'army', expect.any(Number), expect.any(Number)))
-      expect(container.querySelector('.board-piece.selected')?.getAttribute('data-piece-id')).toBe('army')
+      await waitFor(() => expect(container.querySelector('.board-piece.selected')?.getAttribute('data-piece-id')).toBe('army2'))
+      expect(movePiece).not.toHaveBeenCalled()
       movePiece.mockRestore()
       cleanup()
     })
@@ -2272,26 +2272,42 @@ describe('BoardView mobile placement', () => {
       cleanup()
     })
 
-    it('a mouse click on a tile moves the armed figure there', async () => {
-      const { movePiece, el, container } = setup()
+    it('a drag of another player’s figure into a different square springs back, and the arrow keys only arrange it in its square', async () => {
+      const { movePiece, el, board, figure, container } = setup()
+      const squareOf = (x: number, y: number) => [Math.floor(x / board.squareSize), Math.floor((y - mapTop(board)) / board.squareSize)]
       mouse(el('army'), 'pointerdown', 20, 20)
-      mouse(el('army'), 'pointerup', 20, 20)
-      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Moving Army'))
-      mouse(el('tile-b'), 'pointerdown', 30, 30)
-      mouse(el('tile-b'), 'pointerup', 30, 30)
-      await waitFor(() => expect(movePiece).toHaveBeenCalledWith('game', 'army', expect.any(Number), expect.any(Number)))
-      expect(movePiece).toHaveBeenCalledTimes(1)
-      expect(container.querySelector('.board-piece.selected')?.getAttribute('data-piece-id')).toBe('army')
+      mouse(el('army'), 'pointermove', 400, 220)
+      mouse(el('army'), 'pointerup', 400, 220)
+      await act(async () => {})
+      expect(movePiece).not.toHaveBeenCalled()
+      await waitFor(() => expect(container.querySelector('.board-piece.selected')?.getAttribute('data-piece-id')).toBe('army'))
+      // Arrow keys arrange it: every request stays in the figure's own square
+      for (let step = 0; step < 6; step += 1) fireEvent.keyDown(document, { key: 'ArrowRight' })
+      await act(async () => {})
+      const home = squareOf(figure.x + figure.width / 2, figure.y + figure.height / 2)
+      for (const call of movePiece.mock.calls) {
+        expect(squareOf((call[2] as number) + figure.width / 2, (call[3] as number) + figure.height / 2)).toEqual(home)
+      }
       movePiece.mockRestore()
       cleanup()
     })
 
-    it('an armed figure is sent to the tapped map tile', async () => {
-      const { movePiece, el, tap } = setup()
-      tap(el('army'))
-      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Moving Army'))
+    it('a click or tap on a figure on the map does not arm it, so a tap on a tile never moves it', async () => {
+      const { movePiece, el, tap, container } = setup()
+      mouse(el('army'), 'pointerdown', 20, 20)
+      mouse(el('army'), 'pointerup', 20, 20)
+      await waitFor(() => expect(container.querySelector('.board-piece.selected')?.getAttribute('data-piece-id')).toBe('army'))
+      expect(screen.queryByRole('status')?.textContent ?? '').not.toContain('Moving Army')
+      mouse(el('tile-b'), 'pointerdown', 30, 30)
+      mouse(el('tile-b'), 'pointerup', 30, 30)
+      await act(async () => {})
+      expect(movePiece).not.toHaveBeenCalled()
+      tap(el('army2'))
+      await waitFor(() => expect(container.querySelector('.board-piece.selected')?.getAttribute('data-piece-id')).toBe('army2'))
+      expect(screen.queryByRole('status')?.textContent ?? '').not.toContain('Moving Army Two')
       tap(el('tile-b'))
-      await waitFor(() => expect(movePiece).toHaveBeenCalledWith('game', 'army', expect.any(Number), expect.any(Number)))
+      await act(async () => {})
+      expect(movePiece).not.toHaveBeenCalled()
       movePiece.mockRestore()
       cleanup()
     })

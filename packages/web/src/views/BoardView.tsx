@@ -687,7 +687,7 @@ export function BoardView({
       const step = NUDGE_STEP_PX / zoom
       // A map figure moves to another square by the Movement rules (issue #302); a nudge only arranges
       // it inside its own square, which spends no movement.
-      if (movementOptionsFor(piece) !== null) {
+      if (isMapFigure(piece)) {
         const spot = arrangeWithinSquare(board, piece, piece.x + dx * step, piece.y + dy * step)
         if (spot === undefined || (spot[0] === piece.x && spot[1] === piece.y)) return
         void run(() => api.movePiece(gameId, piece.id, spot[0], spot[1], false))
@@ -1212,6 +1212,14 @@ export function BoardView({
   // --- moving a piece on the board -----------------------------------------
 
   /**
+   * A figure standing on the map, anyone's. It never changes square by a drag, a tap or the arrow keys, in any phase: it
+   * travels with Movement (the highlighted squares and the route preview). Arranging it inside its own square stays free.
+   */
+  function isMapFigure(piece: BoardPiece): boolean {
+    return piece.category === 'figure' && mapCellOf(board, piece) !== null
+  }
+
+  /**
    * With a piece selected, a tap on a map tile is a board tap, not a new
    * selection: an armed figure is sent there, and a selected tile is cleared.
    * A tap on any other piece selects that piece instead.
@@ -1258,9 +1266,9 @@ export function BoardView({
     }
     if (event.button !== 0) return
     setSelectedId(piece.id)
-    // The viewer's own map figure moves to another square through the highlighted
-    // squares, not the Move button (issue #302); a drag only arranges it in its own square.
-    const movementPiece = movementOptionsFor(piece) !== null
+    // A map figure (anyone's) moves to another square through Movement, never by hand (issue #302); a drag only
+    // arranges it in its own square.
+    const movementPiece = isMapFigure(piece)
     if (event.pointerType !== 'mouse' && selectedId !== piece.id) {
       // The first touch marks the piece and, for anything but a map tile, arms
       // destination mode in the same tap, so the next tap on the board moves it
@@ -1350,13 +1358,13 @@ export function BoardView({
       }
       // A tap on the figure that was already selected, standing with others that can go along: one fewer goes
       if (drag.wasSelected && piece !== undefined && piece.id === selectedId && stackMates.length >= 2) cycleGroup()
-      setMoveModeId(piece !== undefined && (isMapTile(piece) || movementOptionsFor(piece) !== null) ? null : drag.id)
+      setMoveModeId(piece !== undefined && (isMapTile(piece) || isMapFigure(piece)) ? null : drag.id)
       return
     }
     // The drag itself already moved the piece; disarm so an unrelated later
     // tap on the board does not move it a second time.
     setMoveModeId(null)
-    if (piece !== undefined && movementOptionsFor(piece) !== null) {
+    if (piece !== undefined && isMapFigure(piece)) {
       // A figure the viewer's Build placed this City Management, dropped on one of the squares it may be put on instead:
       // the same call as tapping the blue square, with no movement spent and no Undo.
       const placedHere = repositionFigures.find((entry) => entry.pieceId === piece.id)
@@ -2067,7 +2075,7 @@ export function BoardView({
                 </span>
               </p>
               <div className="row" style={{ marginBottom: '0.4rem' }}>
-                {movementFigure === null && (
+                {movementFigure === null && !isMapFigure(selected) && (
                   <button
                     className="small"
                     disabled={busy || readOnly}
