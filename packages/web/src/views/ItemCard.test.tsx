@@ -72,7 +72,9 @@ describe('ItemCard civ', () => {
 
   it('shows the starting tech and its level (issue #388)', () => {
     const markup = renderToStaticMarkup(<ItemCard item={greeks} />)
-    expect(markup).toContain('Starting Tech: Democracy (2nd level)')
+    // Only the label is marked up, so read the text with the tags stripped
+    expect(markup.replace(/<[^>]*>/g, '')).toContain('Starting Tech: Democracy (2nd level)')
+    expect(markup).toContain('<strong>Starting Tech:</strong>')
     // It closes the caption, after the description
     expect(markup.indexOf('Starting Tech')).toBeGreaterThan(markup.indexOf('Greek text'))
   })
