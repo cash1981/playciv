@@ -73,6 +73,8 @@ describe('ItemCard civ', () => {
   it('shows the starting tech and its level (issue #388)', () => {
     const markup = renderToStaticMarkup(<ItemCard item={greeks} />)
     expect(markup).toContain('Starting Tech: Democracy (2nd level)')
+    // It closes the caption, after the description
+    expect(markup.indexOf('Starting Tech')).toBeGreaterThan(markup.indexOf('Greek text'))
   })
 
   it('does not show it on a public face', () => {

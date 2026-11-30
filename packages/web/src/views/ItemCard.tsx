@@ -127,11 +127,11 @@ export function ItemCard({
           {/* 0 is no number: not yet dealt, or scrubbed from an ended battle's arena. */}
           {item.sheetName}{item.itemNumber > 0 ? ` · #${item.itemNumber}` : ''}
         </span>
-        {item.kind === 'civ' && reveal === 'all' && (
-          <span className="card-text">Starting Tech: {startingTechLabel(item)}</span>
-        )}
         {item.description !== null && item.description !== '' && (
           <span className="card-text">{item.description}</span>
+        )}
+        {item.kind === 'civ' && reveal === 'all' && (
+          <span className="card-text">Starting Tech: {startingTechLabel(item)}</span>
         )}
       </div>
 
