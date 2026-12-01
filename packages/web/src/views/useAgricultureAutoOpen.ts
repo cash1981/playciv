@@ -5,6 +5,9 @@ import type { PlayerView } from '../lib/api.js'
 /** How long, once the page is idle, the button may still appear (the phase tab renders after the view refresh). */
 const WAIT_MS = 4000
 
+/** How often a missing button is looked for again: a tab switch re-renders only the tabs, not the page that runs the hook. */
+const RETRY_MS = 250
+
 /** The attribute the Agriculture button carries, so the reveal can press it as the player would. */
 export const AUTO_OPEN_ATTRIBUTE = 'data-auto-open'
 
@@ -43,40 +46,50 @@ export function useAgricultureAutoOpen(gameId: string, view: PlayerView | null, 
       // The next view is another game's, or the first of this one: it has no earlier state to compare with
       seen.current = null
       pending.current = null
-      return
+      return undefined
     }
     if (!enabled) {
-      // A past revision is shown: a reveal that arrives meanwhile is not pressed when the live view is back
-      seen.current = { gameId, revealed }
+      // A past revision is shown. The first live view after it is a new baseline, so a reveal that happened meanwhile
+      // (and arrives with the return to live) is not pressed.
+      seen.current = null
       pending.current = null
-      return
+      return undefined
     }
     const before = seen.current
     seen.current = { gameId, revealed }
     if (before === null || before.gameId !== gameId) {
       pending.current = null
-      return
+      return undefined
     }
     if (!before.revealed && revealed) pending.current = { deadline: null }
     const waiting = pending.current
-    if (waiting === null) return
+    if (waiting === null) return undefined
     if (!revealed || picking) {
       pending.current = null
-      return
+      return undefined
     }
-    if (busy) return
+    if (busy) return undefined
     waiting.deadline ??= Date.now() + WAIT_MS
-    // Too late: the press belongs to the reveal, not to whatever the player does a minute later
-    if (Date.now() > waiting.deadline) {
-      pending.current = null
-      return
-    }
-    const button = document.querySelector<HTMLButtonElement>(`button[${AUTO_OPEN_ATTRIBUTE}="agriculture"]`)
-    if (button !== null) {
+    const deadline = waiting.deadline
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // Looks for the button now and, while it is not in the page (another phase tab is open), again a little later until the
+    // wait is over. Any render runs this effect again and clears the timer, so the values read here are the current ones.
+    const look = (): void => {
+      if (pending.current === null) return
+      // Too late: the press belongs to the reveal, not to whatever the player does a minute later
+      if (Date.now() > deadline) {
+        pending.current = null
+        return
+      }
+      const button = document.querySelector<HTMLButtonElement>(`button[${AUTO_OPEN_ATTRIBUTE}="agriculture"]`)
+      if (button === null) {
+        timer = setTimeout(look, RETRY_MS)
+        return
+      }
       pending.current = null
       if (!button.disabled) button.click()
-      return
     }
-    // Not in the current phase tab yet: the next refresh looks again, until the wait is over.
+    look()
+    return () => clearTimeout(timer)
   })
 }

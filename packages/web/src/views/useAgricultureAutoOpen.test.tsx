@@ -138,7 +138,60 @@ describe('useAgricultureAutoOpen', () => {
     expect(clicks).toBe(0)
   })
 
+  it('opens nothing when the reveal arrives in the same render as the return to the live view', () => {
+    addButton()
+    const { rerender } = mount({ gameId: 'g', view: viewWith(true), enabled: true })
+    rerender({ gameId: 'g', view: viewWith(true), enabled: false })
+    // The live view was refreshed while the past revision was shown: both change together
+    rerender({ gameId: 'g', view: viewWith(false), enabled: true })
+    expect(clicks).toBe(0)
+  })
+
+  it('looks again for a button that is not in the page yet, without another render of the page', () => {
+    vi.useFakeTimers()
+    const { rerender } = mount({ gameId: 'g', view: viewWith(true), enabled: true })
+    rerender({ gameId: 'g', view: viewWith(false), enabled: true })
+    expect(clicks).toBe(0)
+    // The phase tab with the button opens: only the tabs render, the page does not
+    addButton()
+    vi.advanceTimersByTime(300)
+    expect(clicks).toBe(1)
+    // Done: nothing is pressed again
+    vi.advanceTimersByTime(10000)
+    expect(clicks).toBe(1)
+  })
+
+  it('stops looking when the page renders again for another reason, or is gone', () => {
+    vi.useFakeTimers()
+    const first = mount({ gameId: 'g', view: viewWith(true), enabled: true })
+    first.rerender({ gameId: 'g', view: viewWith(false), enabled: true })
+    first.unmount()
+    addButton()
+    vi.advanceTimersByTime(1000)
+    expect(clicks).toBe(0)
+
+    // A render for another reason replaces the timer: one is left, not two
+    button?.remove()
+    const third = mount({ gameId: 'h', view: viewWith(true), enabled: true })
+    third.rerender({ gameId: 'h', view: viewWith(false), enabled: true })
+    expect(vi.getTimerCount()).toBe(1)
+    third.rerender({ gameId: 'h', view: viewWith(false), enabled: true })
+    expect(vi.getTimerCount()).toBe(1)
+    third.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+
+    // A pick that opens meanwhile drops the press (the button is not in the page when the reveal comes)
+    button?.remove()
+    const second = mount({ gameId: 'g', view: viewWith(true), enabled: true })
+    second.rerender({ gameId: 'g', view: viewWith(false), enabled: true })
+    second.rerender({ gameId: 'g', view: viewWith(false), enabled: true, picking: true })
+    addButton()
+    vi.advanceTimersByTime(1000)
+    expect(clicks).toBe(0)
+  })
+
   it('stops waiting after a few seconds', () => {
+    // The fake timers also fake Date, which the wait is measured with
     vi.useFakeTimers()
     const { rerender } = mount({ gameId: 'g', view: viewWith(true), enabled: true })
     rerender({ gameId: 'g', view: viewWith(false), enabled: true })
@@ -146,6 +199,7 @@ describe('useAgricultureAutoOpen', () => {
     // The button is there when the next refresh comes, but the wait is over
     addButton()
     rerender({ gameId: 'g', view: viewWith(false), enabled: true })
+    vi.advanceTimersByTime(1000)
     expect(clicks).toBe(0)
   })
 })
