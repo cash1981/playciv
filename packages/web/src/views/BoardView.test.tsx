@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -663,6 +664,32 @@ describe('BoardView layout settings', () => {
       } finally {
         vi.unstubAllGlobals()
       }
+    })
+
+    it('lets the Board height setting shorten the focus box, with Auto filling the window and a phone never shortened (stylesheet)', () => {
+      const css = readFileSync('src/styles.css', 'utf8').replaceAll('\r\n', '\n')
+      const rule = (selector: string): string => new RegExp(`${selector} \\{[^}]*\\}`).exec(css)?.[0] ?? ''
+      // Not set: 100vh, so the box is as tall as the window allows. Set: shorter, but never taller than that.
+      const shortened = 'max-height: min(var(--board-max-height, 100vh), var(--focus-fill))'
+      expect(rule('\\.board-panel\\.board-focus \\.board-scroll')).toContain(shortened)
+      expect(rule('\\.board-panel\\.board-focus \\.board-main > \\.player-status-sidebar')).toContain(shortened)
+      // The phone rules come after and fill the window without reading the setting.
+      const phone = css.slice(css.indexOf('@media (max-width: 700px), (max-height: 500px) and (orientation: landscape) {\n  .board-panel.board-focus'))
+      expect(phone).toContain('.board-panel.board-focus .board-scroll {\n    max-height: var(--focus-fill);')
+      expect(css).toContain(
+        '@media (max-height: 500px) and (orientation: landscape) and (min-width: 901px) {\n  .board-panel.board-focus .board-main > .player-status-sidebar {\n    max-height: var(--focus-fill);',
+      )
+    })
+
+    it('hands a chosen board height to the board box while focus mode is on', () => {
+      const { container } = renderBoard()
+      const main = container.querySelector('.board-main') as HTMLElement
+      fireEvent.click(toggle())
+      expect(main.style.getPropertyValue('--board-max-height')).toBe('')
+      const dialog = openSettings()
+      fireEvent.click(dialog.getByRole('switch', { name: 'Auto height' }))
+      fireEvent.change(dialog.getByLabelText('Board height'), { target: { value: '60' } })
+      expect(main.style.getPropertyValue('--board-max-height')).toBe('60vh')
     })
 
     it('puts the page back where it was scrolled when focus mode ends', () => {

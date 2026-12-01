@@ -171,7 +171,8 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`,
     It is also ignored with a manual zoom.
   - *Focus mode* (not saved, off on every visit): the board panel becomes a fixed, window-filling panel (header toggle, or the
     Display settings switch). Its box is the window height minus the panel header at every width, a phone included, and Auto
-    zoom then fits the whole board at every width. The page behind does not scroll, is `inert` (out of the tab order and
+    zoom then fits the whole board at every width. A Board height setting makes the box shorter than that (never taller),
+    except on a phone, which always fills the window; Auto board height fills it. The page behind does not scroll, is `inert` (out of the tab order and
     away from screen readers) and is put back at its scroll position afterwards.
   - Focus mode ends on Escape, except an Escape that closes Display settings or any open `aria-modal` dialog (some handle it
     after the board's listener has run), cancels a pick or a route, or belongs to a field. It cannot be entered while a

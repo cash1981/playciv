@@ -866,11 +866,14 @@ ul.list.vote-needed {
 /* --- Focus mode ------------------------------------------------------------
    The board panel fills the window (the toggle in its header, or the Focus mode
    switch of Display settings), leaving the page behind it. Auto zoom fits the
-   whole board in the box then (see `fitHeight` in BoardView). The box takes the
-   window height minus the panel's own header at every width, a phone included:
-   the selectors are more specific than the phone rules on purpose. The piece
-   palette sits under the box and is reached by scrolling the panel. */
+   whole board in the box then (see `fitHeight` in BoardView). Auto board height
+   fills the window minus the panel's own header (--focus-fill); a Board height
+   setting (--board-max-height) can make the box shorter, never taller than that.
+   A phone always fills the window: the setting does not reach it, as everywhere
+   else. The selectors are more specific than the phone rules on purpose. The
+   piece palette sits under the box and is reached by scrolling the panel. */
 .board-panel.board-focus {
+  --focus-fill: calc(100vh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -883,20 +886,36 @@ ul.list.vote-needed {
   border: none;
 }
 
+@supports (height: 100dvh) {
+  .board-panel.board-focus {
+    --focus-fill: calc(100dvh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .board-panel.board-focus::before {
   display: none;
 }
 
 .board-panel.board-focus .board-scroll {
-  max-height: calc(100vh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-  max-height: calc(100dvh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: min(var(--board-max-height, 100vh), var(--focus-fill));
 }
 
 @media (min-width: 901px) {
   /* Stacked under the map (900px and below) the sidebar is not limited in height. */
   .board-panel.board-focus .board-main > .player-status-sidebar {
-    max-height: calc(100vh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-    max-height: calc(100dvh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: min(var(--board-max-height, 100vh), var(--focus-fill));
+  }
+}
+
+@media (max-width: 700px), (max-height: 500px) and (orientation: landscape) {
+  .board-panel.board-focus .board-scroll {
+    max-height: var(--focus-fill);
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) and (min-width: 901px) {
+  .board-panel.board-focus .board-main > .player-status-sidebar {
+    max-height: var(--focus-fill);
   }
 }
 

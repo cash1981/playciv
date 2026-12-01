@@ -413,10 +413,11 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
               id={`${idPrefix}-board-height`}
               label="Board height"
               switchLabel="Auto height"
-              autoNote={`${AUTO_BOARD_HEIGHT} % of the window height`}
+              autoNote={focus && !phone ? 'Fills the window in focus mode' : `${AUTO_BOARD_HEIGHT} % of the window height`}
               range={BOARD_HEIGHT_RANGE}
               setting={settings.boardHeight}
-              autoValue={AUTO_BOARD_HEIGHT}
+              // In focus mode Auto fills the window, so turning it off keeps that (100 %) instead of dropping to 80 %.
+              autoValue={focus && !phone ? BOARD_HEIGHT_RANGE.max : AUTO_BOARD_HEIGHT}
               disabled={phone}
               {...(phone ? { note: 'On a phone the board box keeps its own height, so this has no effect.' } : {})}
               onChange={(boardHeight) => onChange({ ...settings, boardHeight })}

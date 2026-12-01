@@ -422,6 +422,29 @@ describe('DisplaySettings', () => {
     expect(dialog.queryByText(/keeps its own height/)).toBeNull()
   })
 
+  it('in focus mode, Auto board height says it fills the window, and turning Auto off keeps that (100 %)', () => {
+    stubMatchMedia(false)
+    render(<Harness />)
+    const dialog = within(openPanel())
+    expect(dialog.getByText('80 % of the window height')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('switch', { name: 'Focus mode' }))
+    expect(dialog.getByText('Fills the window in focus mode')).toBeTruthy()
+    expect((dialog.getByLabelText('Board height') as HTMLInputElement).value).toBe('100')
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto height' }))
+    expect(shown()).toMatchObject({ boardHeight: 100 })
+    fireEvent.change(dialog.getByLabelText('Board height'), { target: { value: '70' } })
+    expect(shown()).toMatchObject({ boardHeight: 70 })
+  })
+
+  it('on a phone, focus mode does not change what Auto board height says', () => {
+    stubMatchMedia(true)
+    render(<Harness />)
+    const dialog = within(openPanel())
+    fireEvent.click(dialog.getByRole('switch', { name: 'Focus mode' }))
+    expect(dialog.getByText('80 % of the window height')).toBeTruthy()
+    expect(dialog.queryByText('Fills the window in focus mode')).toBeNull()
+  })
+
   it('Fit height too is off by default, only works with Auto zoom on a wide screen, and saves', () => {
     stubMatchMedia(false)
     render(<Harness />)
