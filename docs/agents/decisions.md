@@ -156,6 +156,27 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`,
   use CSS `auto-fit` columns that scale with icon size (a group has four stats, so four is the most). Auto zoom snaps to the old
   fitting steps (capped at 100 %); only a manual choice is continuous. Visible labels of the four investments are abbreviations
   (EftA, Infra, MIC, PE); tooltips, alt text and accessible names use the full names.
+- **Board layout settings:** the same sheet has a Layout group. Each setting has an Auto that is the layout from before it
+  existed, so a browser that never touches them sees no change, and settings saved earlier load as Auto.
+  - *Page width* (`pageWidth`, 60-100 % of the window) sets `--app-max-width` on the document (also at startup in `main.tsx`,
+    so it holds on every page); Auto is `min(94vw, 2200px)`. The value is `max(1200px, N vw)`, so a window narrower than
+    1200px is unchanged: the page is `width: auto` there.
+  - *Board height* (`boardHeight`, 50-100 % of the window height) sets `--board-max-height` on `.board-main`, read by the
+    board box and the status sidebar beside it; Auto is 80vh. The phone rules (700px and below, short landscape) set their
+    own `max-height` and never read it.
+  - *Fit height too* (`fitHeight`, off by default): Auto zoom picks the largest 5 % step (30-100 %) at which the whole board
+    fits the box's pixel `max-height`, instead of only fitting its width (the coarse steps). It re-fits on window resize and
+    when the board height setting or focus mode changes. It is ignored (and its switch disabled) where the layout is stacked
+    (900px and below) or a phone (700px and below, short landscape): there the page scrolls or the box keeps its own height.
+    It is also ignored with a manual zoom.
+  - *Focus mode* (not saved, off on every visit): the board panel becomes a fixed, window-filling panel (header toggle, or the
+    Display settings switch). Its box is the window height minus the panel header at every width, a phone included, and Auto
+    zoom then fits the whole board at every width. The page behind does not scroll, is `inert` (out of the tab order and
+    away from screen readers) and is put back at its scroll position afterwards.
+  - Focus mode ends on Escape, except an Escape that closes Display settings or any open `aria-modal` dialog (some handle it
+    after the board's listener has run), cancels a pick or a route, or belongs to a field. It cannot be entered while a
+    square is being picked (the Build bar sits outside the panel, under it), and a pick that starts leaves it.
+  - Turning Auto off for the page width keeps the width on screen: 94 % of the window, but at most 2200px, as a percentage.
 
 Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`,
 `actions/player.ts`; tests `white-figures.test.ts`, `undo-civ-reveal.test.ts`,

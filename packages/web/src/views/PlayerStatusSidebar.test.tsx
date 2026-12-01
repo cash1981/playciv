@@ -1254,7 +1254,8 @@ describe('PlayerStatusSidebar collapsing', () => {
     const layout = readFileSync('src/styles.css', 'utf8').replaceAll('\r\n', '\n')
     // The same 900px as styles.css, whose rules stack .board-main and release the sidebar's max-height.
     const wide = /\.board-main > \.player-status-sidebar \{[^}]*\}/.exec(layout)?.[0] ?? ''
-    expect(wide).toContain('max-height: 80vh')
+    // 80vh unless Display settings set the board height (--board-max-height).
+    expect(wide).toContain('max-height: var(--board-max-height, 80vh)')
     expect(wide).toContain('overflow-y: auto')
     const stacked = /@media \(max-width: 900px\) \{[\s\S]*?\n\}\n/.exec(layout.slice(layout.indexOf('.board-main {')))?.[0] ?? ''
     expect(stacked).toContain('max-height: none')

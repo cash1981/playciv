@@ -2,16 +2,27 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 
-import { DISPLAY_SETTINGS_KEY } from '../lib/displaySettings.js'
+import { DEFAULT_DISPLAY_SETTINGS, DISPLAY_SETTINGS_KEY } from '../lib/displaySettings.js'
 import { DisplaySettings, useDisplaySettings } from './DisplaySettings.js'
 
-function Harness({ autoZoom = 0.65 }: { readonly autoZoom?: number }): React.JSX.Element {
+function Harness({ autoZoom = 0.65, focusBlocked = false }: { readonly autoZoom?: number; readonly focusBlocked?: boolean }): React.JSX.Element {
   const { settings, setSettings, reset } = useDisplaySettings()
+  const [focus, setFocus] = useState(false)
   return (
     <>
       <p data-testid="settings">{JSON.stringify(settings)}</p>
-      <DisplaySettings settings={settings} autoZoom={autoZoom} onChange={setSettings} onReset={reset} />
+      <p data-testid="focus">{String(focus)}</p>
+      <DisplaySettings
+        settings={settings}
+        autoZoom={autoZoom}
+        focus={focus}
+        focusBlocked={focusBlocked}
+        onFocusChange={setFocus}
+        onChange={setSettings}
+        onReset={reset}
+      />
     </>
   )
 }
@@ -30,6 +41,7 @@ function stubMatchMedia(matches: boolean): void {
 beforeEach(() => localStorage.clear())
 afterEach(() => {
   cleanup()
+  document.documentElement.style.removeProperty('--app-max-width')
   vi.unstubAllGlobals()
 })
 
@@ -71,7 +83,7 @@ describe('DisplaySettings', () => {
     fireEvent.change(dialog.getByLabelText('Map zoom'), { target: { value: '0.8' } })
     fireEvent.change(dialog.getByLabelText('Status icon size'), { target: { value: '1.2' } })
     fireEvent.change(dialog.getByLabelText('Status panel width'), { target: { value: '19.5' } })
-    const expected = { mapZoom: 0.8, iconScale: 1.2, sidebarWidth: 19.5, sidebarColumns: 'auto', showLabels: true }
+    const expected = { ...DEFAULT_DISPLAY_SETTINGS, mapZoom: 0.8, iconScale: 1.2, sidebarWidth: 19.5 }
     expect(shown()).toEqual(expected)
     expect(stored()).toEqual(expected)
   })
@@ -79,7 +91,7 @@ describe('DisplaySettings', () => {
   it('reads what an earlier visit saved', () => {
     localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"mapZoom":0.5,"iconScale":1.4,"sidebarWidth":22,"showLabels":false}')
     render(<Harness />)
-    expect(shown()).toEqual({ mapZoom: 0.5, iconScale: 1.4, sidebarWidth: 22, sidebarColumns: 'auto', showLabels: false })
+    expect(shown()).toEqual({ ...DEFAULT_DISPLAY_SETTINGS, mapZoom: 0.5, iconScale: 1.4, sidebarWidth: 22, showLabels: false })
     const dialog = within(openPanel())
     expect((dialog.getByLabelText('Status icon size') as HTMLInputElement).value).toBe('1.4')
     // An explicit off is respected, not replaced by the default.
@@ -112,7 +124,7 @@ describe('DisplaySettings', () => {
     const dialog = within(openPanel())
     expect((dialog.getByRole('switch', { name: 'Show labels' }) as HTMLInputElement).checked).toBe(false)
     fireEvent.click(dialog.getByRole('button', { name: 'Reset to defaults' }))
-    const defaults = { mapZoom: 'auto', iconScale: 1, sidebarWidth: 16.5, sidebarColumns: 'auto', showLabels: true }
+    const defaults = DEFAULT_DISPLAY_SETTINGS
     expect(shown()).toEqual(defaults)
     expect(stored()).toEqual(defaults)
     expect((dialog.getByRole('switch', { name: 'Auto' }) as HTMLInputElement).checked).toBe(true)
@@ -348,6 +360,155 @@ describe('DisplaySettings', () => {
     stubMatchMedia(true)
     fireEvent(window, new Event('resize'))
     expect(width.disabled).toBe(true)
+  })
+
+  it('Board height and Page width are sliders that Auto disables; turning Auto off starts from what Auto stands for, and they save', () => {
+    stubMatchMedia(false)
+    render(<Harness />)
+    const dialog = within(openPanel())
+    const height = dialog.getByLabelText('Board height') as HTMLInputElement
+    const heightAuto = dialog.getByRole('switch', { name: 'Auto height' }) as HTMLInputElement
+    const page = dialog.getByLabelText('Page width') as HTMLInputElement
+    const pageAuto = dialog.getByRole('switch', { name: 'Auto width' }) as HTMLInputElement
+    expect([height.min, height.max, height.step]).toEqual(['50', '100', '5'])
+    expect([page.min, page.max, page.step]).toEqual(['60', '100', '1'])
+    for (const [slider, auto] of [[height, heightAuto], [page, pageAuto]] as const) {
+      expect(auto.checked).toBe(true)
+      expect(slider.disabled).toBe(true)
+      expect(slider.getAttribute('aria-valuetext')).toBe('Auto')
+    }
+    expect(height.value).toBe('80')
+    expect(page.value).toBe('94')
+
+    fireEvent.click(heightAuto)
+    fireEvent.click(pageAuto)
+    expect(shown()).toMatchObject({ boardHeight: 80, pageWidth: 94 })
+    fireEvent.change(height, { target: { value: '95' } })
+    fireEvent.change(page, { target: { value: '99' } })
+    expect(height.getAttribute('aria-valuetext')).toBe('95 %')
+    expect(page.getAttribute('aria-valuetext')).toBe('99 %')
+    expect(shown()).toMatchObject({ boardHeight: 95, pageWidth: 99 })
+    expect(stored()).toMatchObject({ boardHeight: 95, pageWidth: 99 })
+    expect(document.documentElement.style.getPropertyValue('--app-max-width')).toBe('max(1200px, 99vw)')
+
+    fireEvent.click(heightAuto)
+    fireEvent.click(pageAuto)
+    expect(shown()).toMatchObject({ boardHeight: 'auto', pageWidth: 'auto' })
+    expect(document.documentElement.style.getPropertyValue('--app-max-width')).toBe('')
+  })
+
+  it('says why Board height and Page width do nothing on a phone and on a window narrower than the page minimum', () => {
+    stubMatchMedia(true)
+    render(<Harness />)
+    const dialog = within(openPanel())
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto height' }))
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
+    const height = dialog.getByLabelText('Board height') as HTMLInputElement
+    const page = dialog.getByLabelText('Page width') as HTMLInputElement
+    expect(height.disabled).toBe(true)
+    expect(page.disabled).toBe(true)
+    expect(height.getAttribute('aria-describedby')).toBe(dialog.getByText(/keeps its own height/).id)
+    expect(page.getAttribute('aria-describedby')).toBe(dialog.getByText(/always uses its full width/).id)
+  })
+
+  it('leaves them usable on a wide, tall screen', () => {
+    stubMatchMedia(false)
+    render(<Harness />)
+    const dialog = within(openPanel())
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto height' }))
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
+    expect((dialog.getByLabelText('Board height') as HTMLInputElement).disabled).toBe(false)
+    expect((dialog.getByLabelText('Page width') as HTMLInputElement).disabled).toBe(false)
+    expect(dialog.queryByText(/keeps its own height/)).toBeNull()
+  })
+
+  it('Fit height too is off by default, only works with Auto zoom on a wide screen, and saves', () => {
+    stubMatchMedia(false)
+    render(<Harness />)
+    const dialog = within(openPanel())
+    const fit = dialog.getByRole('switch', { name: 'Fit height too' }) as HTMLInputElement
+    expect(fit.checked).toBe(false)
+    expect(fit.disabled).toBe(false)
+    fireEvent.click(fit)
+    expect(shown()).toMatchObject({ fitHeight: true })
+    expect(stored()).toMatchObject({ fitHeight: true })
+
+    // A manual zoom has nothing to fit.
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto' }))
+    expect(fit.disabled).toBe(true)
+    expect(fit.getAttribute('aria-describedby')).toBe(dialog.getByText('Only with Auto zoom.').id)
+  })
+
+  it('Fit height too is disabled with a note where the page scrolls (stacked layout)', () => {
+    stubMatchMedia(true)
+    render(<Harness />)
+    const dialog = within(openPanel())
+    const fit = dialog.getByRole('switch', { name: 'Fit height too' }) as HTMLInputElement
+    expect(fit.disabled).toBe(true)
+    expect(fit.getAttribute('aria-describedby')).toBe(dialog.getByText(/only fits the width/).id)
+  })
+
+  it('Focus mode is a switch that reports to the board, is not saved, and is not touched by Reset', () => {
+    render(<Harness />)
+    const dialog = within(openPanel())
+    const focus = dialog.getByRole('switch', { name: 'Focus mode' }) as HTMLInputElement
+    expect(focus.checked).toBe(false)
+    fireEvent.click(focus)
+    expect(screen.getByTestId('focus').textContent).toBe('true')
+    expect(focus.checked).toBe(true)
+    expect(JSON.stringify(shown())).not.toContain('focus')
+    expect(localStorage.getItem(DISPLAY_SETTINGS_KEY) ?? '').not.toContain('focus')
+    fireEvent.click(dialog.getByRole('button', { name: 'Reset to defaults' }))
+    expect(screen.getByTestId('focus').textContent).toBe('true')
+    fireEvent.click(focus)
+    expect(screen.getByTestId('focus').textContent).toBe('false')
+  })
+
+  it('Focus mode is disabled with a note while a square is being picked', () => {
+    render(<Harness focusBlocked />)
+    const dialog = within(openPanel())
+    const focus = dialog.getByRole('switch', { name: 'Focus mode' }) as HTMLInputElement
+    expect(focus.disabled).toBe(true)
+    expect(focus.getAttribute('aria-describedby')).toBe(dialog.getByText('Not while you pick a square.').id)
+  })
+
+  it('Fit height too is also disabled on a short landscape phone that is not stacked', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('orientation: landscape') }))
+    render(<Harness />)
+    const dialog = within(openPanel())
+    expect((dialog.getByRole('switch', { name: 'Fit height too' }) as HTMLInputElement).disabled).toBe(true)
+    // The width slider is for the stacked layout only, so it stays usable.
+    expect((dialog.getByLabelText('Status panel width') as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('turning Auto off for the page width keeps the page as wide as it is, including past the 2200 px cap', () => {
+    const innerWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 3000 })
+    try {
+      stubMatchMedia(false)
+      render(<Harness />)
+      const dialog = within(openPanel())
+      fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
+      // 2200 px of 3000 px is 73 %, not the 94 % that would make the page jump to 2820 px.
+      expect(shown()).toMatchObject({ pageWidth: 73 })
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth })
+    }
+  })
+
+  it('Reset to defaults gives the layout settings back to Auto', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"pageWidth":99,"boardHeight":95,"fitHeight":true}')
+    render(<Harness />)
+    expect(shown()).toMatchObject({ pageWidth: 99, boardHeight: 95, fitHeight: true })
+    fireEvent.click(within(openPanel()).getByRole('button', { name: 'Reset to defaults' }))
+    expect(shown()).toMatchObject({ pageWidth: 'auto', boardHeight: 'auto', fitHeight: false })
+    expect(document.documentElement.style.getPropertyValue('--app-max-width')).toBe('')
+  })
+
+  it('applies a saved page width as soon as the settings are read', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"pageWidth":96}')
+    render(<Harness />)
+    expect(document.documentElement.style.getPropertyValue('--app-max-width')).toBe('max(1200px, 96vw)')
   })
 
   it('works with storage blocked: the sliders still change the settings', () => {
