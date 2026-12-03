@@ -1093,6 +1093,11 @@ Bureaucracy and Agriculture follow. Democracy and Printing Press were already au
     becomes the walled metropolis (`redcapitalwalled2` to `redmetropoliswalled2`). The marker lies on the capital's
     square and the neighbouring one, one pixel towards the capital so the capital's square stays the anchor centre and
     the city keeps its name ("Metropolis D4"); north and south turn it 90 degrees.
+  - Revealing Agriculture opens the side pick at once (human, 2026-11-30): the page presses the Agriculture button as the
+    player would (`useAgricultureAutoOpen`), and the board scrolls to the map. Only a reveal seen in this session counts: a
+    reload, the first view of a game and a replayed revision open nothing. It waits for the reveal request to finish (the
+    buttons are disabled meanwhile) and is dropped when a map pick is already open. The button and its box stay, so a player
+    who closes the browser before choosing still sees what is left to do.
   - "Once per game" is derived: the capital marker is gone afterwards (`capitalOf` falls back to the metropolis), so the
     button reads "Your capital is already a metropolis."
   - Legality (`metropolis.ts`, `metropolisGrowthsOf`; rulings 116-128 and the founding rules): the new square may be

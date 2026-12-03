@@ -37,6 +37,7 @@ import { PageShortcuts, PhaseSummary, handItemId } from './PhaseSummary.js'
 import { PhaseActionsPanel, currentPhaseOf, notYourTurnQuestion } from './PhaseTabs.js'
 import { PlayerStatusSidebar } from './PlayerStatusSidebar.js'
 import { MapPickerContext } from './mapPick.js'
+import { useAgricultureAutoOpen } from './useAgricultureAutoOpen.js'
 import type { MapPicker, MapPickRequest } from './mapPick.js'
 import { PlayCardControl } from './PlayableCards.js'
 import { RevealedPanel } from './RevealedPanel.js'
@@ -553,6 +554,8 @@ export function GameView({
     [gameId, settleMapPick],
   )
   useEffect(() => () => settleMapPick(null), [gameId, settleMapPick])
+  // Revealing Agriculture opens the capital's side pick on the map, as the button does (not on a replayed revision)
+  useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })
 
   if (view === null) {
     return (
