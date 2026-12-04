@@ -30,7 +30,11 @@
  */
 
 import { blockadedGreatPersonTypes, greatPersonCoinsOf, isBlockaded, isOwnWonderBlockaded, pieceCityOwnerColor } from './blockade.js'
+import { isMapCell } from './board.js'
 import type { BoardPiece } from './board.js'
+import { cityFootprintsOf, mapCellOf } from './blockade.js'
+import { figuresOnMap } from './sot.js'
+import { squareIconsOfCell } from './tile-icons.js'
 import type { GameState, Playerhand } from './state.js'
 
 export interface CoinSource {
@@ -80,7 +84,7 @@ export const COIN_SOURCES = [
     help: "Builder, Merchant and Humanitarian on the map in your cities' outskirts",
     max: null,
   },
-  { key: 'terrain', label: 'Terrain', help: 'Some terrain spots provide 1 coin', max: 1 },
+  { key: 'terrain', label: 'Terrain', help: 'Some terrain spots provide 1 coin; counted from the map where the tile is read, otherwise by hand', max: 1 },
   {
     key: 'panamaCanal',
     label: 'Panama Canal',
@@ -276,9 +280,37 @@ export function coinSourcesOf(state: GameState, player: Playerhand): CoinSources
     bank: Math.max(player.stats.coinSources.bank, banks),
     adamSmith: smithIsUsable ? 1 : 0,
     greatPeople: greatPersonCoinsOf(state, player),
+    terrain: Math.max(player.stats.coinSources.terrain, terrainCoinsOf(state, player)),
     education: educationIsRevealed ? player.stats.coinSources.education : 0,
     panamaCanal,
   }
+}
+
+/**
+ * The printed coin icons the player controls: the squares in the outskirts of their cities and the squares their
+ * scouts stand in (base rules p. 26, "Coins on the Map"), each square once and none under an enemy figure. Only the
+ * tiles whose coins have been read count (`tile-icons.json`: the civilization tiles); the counter's stored value
+ * stays a floor for the rest, so a coin entered by hand is never lost.
+ */
+export function terrainCoinsOf(state: GameState, player: Playerhand): number {
+  const colour = player.color?.toLowerCase()
+  if (colour === undefined) return 0
+  const footprints = cityFootprintsOf(state, colour)
+  const blockaded = (cell: { readonly column: number; readonly row: number }): boolean =>
+    footprints.some((footprint) => footprint.hasEnemyFigureAt(cell))
+  const cells = [
+    ...footprints.flatMap((footprint) => footprint.outskirts),
+    ...figuresOnMap(state, player, 'scout').flatMap((scout) => {
+      const at = mapCellOf(state.board, scout)
+      return at === null ? [] : [at]
+    }),
+  ]
+  const squares = new Set<string>()
+  for (const cell of cells) {
+    if (!isMapCell(state.board, cell.column, cell.row) || blockaded(cell)) continue
+    if ((squareIconsOfCell(state.board, cell)?.coin ?? 0) > 0) squares.add(`${cell.column}:${cell.row}`)
+  }
+  return squares.size
 }
 
 /** What a player's counters add up to — the total the status table shows. */

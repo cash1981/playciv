@@ -169,6 +169,12 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`,
 - Panama's coins belong to the physical wonder and count for its active, unblockaded owner.
 - Bank, Great Person and Adam Smith effects derive from board ownership and revealed cards; `placedBy` is never city
   ownership. The Coins panel lists Adam Smith only while his card is revealed and usable.
+- **Terrain coins** (human, 2026-12-04; `terrainCoinsOf`): the Terrain counter is the larger of its stored value and the
+  printed coin icons the player controls (base rules p. 26, "Coins on the Map"): squares in the outskirts of their cities and
+  squares their scouts stand in, each once, none under an enemy figure. Read from the civilization tiles (`coin` in
+  `tile-icons.json`: Aztec, Germany, Japan, Spain; the other civilization tiles have none). The exploration tiles are not
+  read yet; the stored number stays the way to enter what is not. The setup step that sets the economy dial from a starting
+  map coin is not wired to it. Test: `terrain-coins.test.ts`.
 - Metropolis outskirts are the ten squares around two centres, excluding both.
 - A Great Person with no tracked matching token is not assumed blockaded (compatibility with existing games).
 - Frank Lloyd Wright counts building pieces on map squares in the outskirts of the player's own cities (none without a city);
