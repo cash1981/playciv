@@ -27,6 +27,7 @@ import { battleSummaries, battleWinner, findPlayer, toPlayerView } from '../src/
 
 import { AT, me, put, sotTurn, withAmerica } from './sot-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1 } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
 const C2 = { column: 2, row: 1 }
@@ -270,7 +271,7 @@ describe('a won battle makes an offer', () => {
     // The army left the village square before the battle ended
     const moved = march(villageScene())
     const army = pieceOf(moved, 'figures/redarmy')
-    const away = unwrap(movePiece(moved, { playerId: CASH1981, pieceId: army.id, x: army.x, y: army.y + SQUARE_SIZE, snap: false }))
+    const away = unwrap(moveByHand(moved, { playerId: CASH1981, pieceId: army.id, x: army.x, y: army.y + SQUARE_SIZE, snap: false }))
     expect(offersOf(won(away, 'barbarians'))).toEqual([])
   })
 

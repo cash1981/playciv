@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 import tileIcons from '../data/tile-icons.json' with { type: 'json' }
 import tileTerrain from '../data/tile-terrain.json' with { type: 'json' }
 
-import { movePiece, placePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
 import { chooseSocialPolicy, revealSocialPolicy } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
@@ -38,6 +38,7 @@ import type { GameState, Playerhand } from '../src/state.js'
 import { RESOURCE_KINDS, squareIconsAt, squareIconsOfCell } from '../src/tile-icons.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 const AT = '2026-10-10T10:00:00.000Z'
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
@@ -393,7 +394,7 @@ describe('what a city offers: devote to the arts', () => {
     const scout = state.board.pieces.find((piece) => piece.assetId === 'figures/redscout')
     if (scout === undefined) throw new Error('missing scout')
     const moved = unwrap(
-      movePiece(state, {
+      moveByHand(state, {
         playerId: CASH1981,
         pieceId: scout.id,
         x: scout.x - SQUARE_SIZE,

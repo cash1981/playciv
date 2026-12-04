@@ -658,6 +658,13 @@ Own map figures move by `travelFigure` (`/travel` route), not free drags: a card
 speed, checking path, water and ownership, writing position and spent movement in one board history entry so board Undo
 restores both. The stored turn number refreshes the allowance next turn. Battle and loot stay manual (human).
 
+A figure on the map never changes square by a free move, in any phase and for anyone (human, 2026-11-30): `movePiece` refuses it
+with `FIGURE_MOVE_ILLEGAL`, so a drag, a tap, the arrow keys and the API all fail, and the web client shows no Move button for a
+map figure. Moving goes through Movement (`travelFigure`, `travelGroup`, the route preview). Arranging a figure inside its own
+square (`arrangeWithinSquare`) stays free, and the engine still accepts moving it to or from a player area (Build and disband
+need that); the web client does not let a map figure be dragged off the map. Tests that need a figure on another square without
+travelling use `moveByHand` (`engine/test/free-move.ts`).
+
 - **Tech speed** (human, 2026-11-14): a revealed tech gives a travel speed (Horseback Riding 3, Sailing 4, Steam Power 5,
   Flight 6; `TECH_SPEEDS`, `techSpeedOf`). The highest counts; they do not add up. The base is the larger of the typed
   base (first term of `mvmt`) and that speed, so a higher typed base (hand correction) wins; typed `+` terms are bonuses
@@ -713,7 +720,8 @@ restores both. The stored turn number refreshes the allowance next turn. Battle 
   hand, do not move.
   - **Group travel** (`actions/travel-group.ts`: `travelGroup`, `exploreGroup`; `POST /board/travel-group`,
     `/board/explore-group`): the viewer's figures on one square with movement left go along one route, each checked and
-    charged by `travelFigureCollecting` as if alone (its own speed, so the slowest sets the range). All or nothing. The
+    charged by `travelFigureCollecting` as if alone (its own speed, so the slowest sets the range; a square one figure reaches only by a detour longer than the least movement
+    any figure has left is not offered). All or nothing. The
     web (Movement phase only) selects the whole stack; tapping the selected figure again, or the "Moving n of m" button,
     takes one off (the tapped figure always stays).
   - The group stops where any one figure would end its move; then everything works as for one figure: a hut or village is
@@ -733,7 +741,9 @@ restores both. The stored turn number refreshes the allowance next turn. Battle 
   a replay) the figure steps through each recorded route, one square per 320 ms, before resting on its real position.
   Display only; the board is never changed. Moves of one group walk together; others wait for the one before, and figures waiting
   their turn are held on their start square. A reload that leaves the history unchanged does not cut playback short. Plays
-  the newest 4 route moves, also the viewer's own and redo. A walking figure cannot be moved or grabbed until it arrives.
+  the newest 4 route moves (a group the cutoff falls in plays whole), also the viewer's own and redo. Figures of a group keep
+  their slot in every square they pass, so they stay apart. A walking figure cannot be moved, grabbed or nudged with the arrow
+  keys until it arrives.
   Moves without a recorded route, undo and jumps back never animate; off for `prefers-reduced-motion`.
 - **Water:** Sailing, Steam Power and Flight allow crossing and ending in water; England crosses but cannot end there (no
   Navigation needed). An unknown (tile-back) square is not water. Navigation (human, 2026-11-24) crosses but does not end

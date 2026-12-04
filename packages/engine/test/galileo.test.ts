@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { movePiece, placePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
@@ -23,6 +23,7 @@ import type { GameState } from '../src/state.js'
 import { player, startOfTurn, withCardInHand } from './assisted-fixture.js'
 import { coverMap } from './cover-map.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1 } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 const AT = '2026-10-27T10:00:00.000Z'
 
@@ -233,7 +234,7 @@ describe('playing Galileo Galilei', () => {
     const movedPiece = figuresIn(played, 0, 2)[0]
     if (movedPiece === undefined) throw new Error('missing moved figure')
     const strayed = unwrap(
-      movePiece(played, {
+      moveByHand(played, {
         playerId: CASH1981,
         pieceId: movedPiece.id,
         x: SQUARE_SIZE * 5,

@@ -589,11 +589,24 @@ describe('undo over HTTP', () => {
     const table = await buildTable('UndoMoved')
     expect((await send(table, 'req-1', await revOf(table), ARMY)).status).toBe(200)
     const piece = piecesOf(await stored(table), `figures/${table.colour}army`)[0] as BoardPiece
-    const moved = await post(table.other, `/api/games/${table.gameId}/board/pieces/${piece.id}/move`, {
+    // A free move of a figure to another square is refused, so the figure is put elsewhere in the saved game directly
+    const built = await stored(table)
+    const refusedMove = await post(table.other, `/api/games/${table.gameId}/board/pieces/${piece.id}/move`, {
       x: 3 * SQUARE_SIZE + 4,
-      y: mapTop((await stored(table)).board) + 3 * SQUARE_SIZE + 4,
+      y: mapTop(built.board) + 3 * SQUARE_SIZE + 4,
     })
-    expect(moved.status).toBe(200)
+    expect(refusedMove.status).toBe(400)
+    await repo.saveGame({
+      ...built,
+      board: {
+        ...built.board,
+        pieces: built.board.pieces.map((candidate) =>
+          candidate.id === piece.id
+            ? { ...candidate, x: 3 * SQUARE_SIZE + 4, y: mapTop(built.board) + 3 * SQUARE_SIZE + 4 }
+            : candidate,
+        ),
+      },
+    })
 
     const refusedVote = await voteUndo(table)
 

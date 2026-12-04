@@ -27,6 +27,7 @@ import { tileTokenSquares } from '../src/tile-icons.js'
 import { lookUnderTokens, mapTokensOf } from '../src/zheng-he.js'
 
 import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 function game(): GameState {
   const base = firstCivGame()
@@ -541,7 +542,7 @@ describe('scouts and relics', () => {
     const taken = unwrap(travel(state, pieceOf(state, 'figures/redarmy').id, 3, 1, true))
     // The army moves on and leaves the square; the marker is gone, so nothing keeps the scout out
     const armyId = pieceOf(taken, 'figures/redarmy').id
-    const cleared = unwrap(movePiece(taken, { playerId: CASH1981, pieceId: armyId, x: 0, y: mapTop(taken.board) + 5 * SQUARE_SIZE }))
+    const cleared = unwrap(moveByHand(taken, { playerId: CASH1981, pieceId: armyId, x: 0, y: mapTop(taken.board) + 5 * SQUARE_SIZE }))
     expect(travel(cleared, pieceOf(cleared, 'figures/redscout').id, 3, 1).ok).toBe(true)
   })
 

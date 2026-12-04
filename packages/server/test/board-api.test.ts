@@ -415,6 +415,19 @@ describe('history over HTTP', () => {
     expect(jump.status).toBe(400)
     expect((await jump.json() as { error: string }).error).toBe('FIGURE_MOVE_ILLEGAL')
 
+    // The free move endpoint refuses a figure that changes map square (it travels by Movement), but not a shift inside its square
+    const freeMove = (x: number, y: number) =>
+      inject(app, {
+        method: 'POST',
+        url: `/api/games/${gameId}/board/pieces/${piece.id}/move`,
+        headers: bearer(starter),
+        payload: { x, y, snap: false },
+      })
+    const away = await freeMove(square * 2 + 20, top + square + 20)
+    expect(away.status).toBe(400)
+    expect((await away.json() as { error: string }).error).toBe('FIGURE_MOVE_ILLEGAL')
+    expect((await freeMove(square + 30, top + square + 20)).status).toBe(200)
+
     const route = [{ column: 1, row: 2 }, { column: 2, row: 2 }]
     const moved = await travel({ column: 2, row: 2, route })
     expect(moved.status).toBe(200)

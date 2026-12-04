@@ -27,6 +27,7 @@ import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
 
 import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 const place = (state: GameState, assetId: string, x: number, y: number): GameState =>
   unwrap(placePiece(state, { playerId: CASH1981, assetId, x, y }))
@@ -69,7 +70,7 @@ describe('recording', () => {
     const piece = state.board.pieces[0] as BoardPiece
 
     state = unwrap(
-      movePiece(state, { playerId: CASH1981, pieceId: piece.id, x: 800, y: top + 800 }),
+      moveByHand(state, { playerId: CASH1981, pieceId: piece.id, x: 800, y: top + 800 }),
     )
 
     const entry = state.board.history.at(-1)
@@ -154,7 +155,7 @@ describe('undo', () => {
     const original = snapshot(state.board.pieces)
     const piece = state.board.pieces[0] as BoardPiece
 
-    state = unwrap(movePiece(state, { playerId: CASH1981, pieceId: piece.id, x: 900, y: 900 }))
+    state = unwrap(moveByHand(state, { playerId: CASH1981, pieceId: piece.id, x: 900, y: 900 }))
     state = unwrap(undoLastBoardChange(state, CASH1981))
 
     expect(snapshot(state.board.pieces)).toBe(original)

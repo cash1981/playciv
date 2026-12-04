@@ -47,6 +47,7 @@ import type { GameState, Playerhand } from '../src/state.js'
 import { tileTerrainGrid } from '../src/terrain.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 const AT = '2026-10-09T10:00:00.000Z'
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
@@ -1259,7 +1260,7 @@ describe('removing a built piece by hand', () => {
       }),
     )
     const piece = piecesOf(done, army.assetId)[0] as BoardPiece
-    const moved = unwrap(movePiece(done, { playerId: CASH1981, pieceId: piece.id, x: piece.x + 2 * SQUARE_SIZE, y: piece.y, snap: false }))
+    const moved = unwrap(moveByHand(done, { playerId: CASH1981, pieceId: piece.id, x: piece.x + 2 * SQUARE_SIZE, y: piece.y, snap: false }))
 
     const taken = takenBack(moved, piece.id)
     expect(piecesOf(taken, army.assetId)).toEqual([])
