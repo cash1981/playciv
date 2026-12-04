@@ -1317,7 +1317,8 @@
    {
     "row": 1,
     "column": 1,
-    "trade": 1
+    "trade": 1,
+    "coin": 1
    },
    {
     "row": 1,
@@ -1743,6 +1744,11 @@
    },
    {
     "row": 3,
+    "column": 0,
+    "coin": 1
+   },
+   {
+    "row": 3,
     "column": 2,
     "trade": 1
    },
@@ -1866,6 +1872,11 @@
     "row": 1,
     "column": 3,
     "trade": 1
+   },
+   {
+    "row": 2,
+    "column": 0,
+    "coin": 1
    },
    {
     "row": 2,
@@ -2037,7 +2048,8 @@
    {
     "row": 3,
     "column": 3,
-    "trade": 1
+    "trade": 1,
+    "coin": 1
    }
   ]
  }
