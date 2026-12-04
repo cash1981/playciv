@@ -487,6 +487,33 @@ describe('DisplaySettings', () => {
     expect(screen.getByTestId('focus').textContent).toBe('false')
   })
 
+  it('keeps the page width Auto stands for current when the window is resized while the panel is open', () => {
+    const innerWidth = window.innerWidth
+    const resizeTo = (width: number): void => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+      fireEvent(window, new Event('resize'))
+    }
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 2400 })
+    try {
+      stubMatchMedia(false)
+      render(<Harness />)
+      const dialog = within(openPanel())
+      const page = dialog.getByLabelText('Page width') as HTMLInputElement
+      // 2200 px of 2400 px is 92 %.
+      expect(page.value).toBe('92')
+      resizeTo(3000)
+      expect(page.value).toBe('73')
+      fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
+      expect(shown()).toMatchObject({ pageWidth: 73 })
+      fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
+      // And back down: 94 % of 1800 px is under the cap.
+      resizeTo(1800)
+      expect(page.value).toBe('94')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth })
+    }
+  })
+
   it('Focus mode is disabled with a note while a square is being picked', () => {
     render(<Harness focusBlocked />)
     const dialog = within(openPanel())

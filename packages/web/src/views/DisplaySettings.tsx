@@ -64,6 +64,19 @@ function useMatchMedia(query: string): boolean {
   return matches
 }
 
+/** The window width, kept current while the component is mounted (a resize re-renders it). */
+function useWindowWidth(): number {
+  const [width, setWidth] = useState<number>(() => window.innerWidth)
+  useEffect(() => {
+    const update = () => setWidth(window.innerWidth)
+    // The window may have been resized between the first render and this effect.
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [])
+  return width
+}
+
 export const formatZoom = (zoom: number): string => `${Math.round(zoom * 100)} %`
 const formatScale = (scale: number): string => `${Math.round(scale * 100)} %`
 const formatWidth = (rem: number): string => `${rem} rem`
@@ -227,6 +240,7 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
   const narrowPage = useMatchMedia(`(max-width: ${PAGE_MIN_WIDTH_PX}px)`)
   /** Stacked or a phone: the page scrolls or the box keeps its own height, so there is no height to fit to. */
   const narrow = stacked || phone
+  const windowWidth = useWindowWidth()
   const titleId = useId()
   const idPrefix = useId()
 
@@ -290,7 +304,7 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
   const zoomValue = clampToRange(settings.mapZoom === 'auto' ? autoZoom : settings.mapZoom, MAP_ZOOM_RANGE)
   // What Auto gives on this window, so that turning it off keeps the page as wide as it is: 94 %, but at most 2200 px.
   const autoPageWidth = Math.round(
-    Math.min(AUTO_PAGE_WIDTH_PERCENT, (AUTO_PAGE_WIDTH_CAP_PX / Math.max(window.innerWidth, 1)) * 100),
+    Math.min(AUTO_PAGE_WIDTH_PERCENT, (AUTO_PAGE_WIDTH_CAP_PX / Math.max(windowWidth, 1)) * 100),
   )
 
   return (
