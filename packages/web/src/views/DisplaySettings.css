@@ -65,6 +65,17 @@
   margin-top: 0.9rem;
 }
 
+.ds-section {
+  margin: 1.2rem 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .ds-row-head {
   display: flex;
   align-items: baseline;
