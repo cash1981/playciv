@@ -1880,6 +1880,11 @@
    },
    {
     "row": 3,
+    "column": 2,
+    "trade": 1
+   },
+   {
+    "row": 3,
     "column": 3,
     "trade": 1
    }
