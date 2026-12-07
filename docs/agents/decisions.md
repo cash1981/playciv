@@ -681,9 +681,6 @@ restores both. The stored turn number refreshes the allowance next turn. Battle 
 - **Pool** (human): each travel adds to `movement.used`; the figure may move again while speed is left. It locks when the
   pool is spent or the move ends on a hut, village or another player's figures (`MovementDestination.ends`). Board Undo
   takes moves back one at a time.
-- **Undo of a laid tile** (hotfix): board Undo of a tile that a draw or exploration laid puts only that tile's card back in
-  the tile deck (off the discard pile) and reshuffles the tile deck; Redo draws the same card again. The draw's own
-  log line can no longer be voted back while the card is in the deck. Regression test: `undo-tile-draw.test.ts`.
 - **Routes** (#362): the web preview sends the explicit squares to enter (tap a destination, optional waypoints; tapping
   another destination continues the route with the old one as a waypoint, and the square's label says "Continue the route";
   a square the route already passes, a walk-and-explore preview or an illegal continuation start over with the shortest way;
