@@ -106,6 +106,16 @@ export interface PickSquares {
   readonly describeCell?: (cell: PickableSquare) => string
 }
 
+/** A press on a figure of the selected stack, as it stood before the press selected that figure. */
+interface StackTap {
+  /** The movable figures standing together, in the board's order. */
+  order: readonly string[]
+  selectedId: string | null
+  /** The round in progress, or null while the whole group is selected. */
+  solo: { anchorId: string; figureId: string } | null
+  tappedId: string
+}
+
 interface Props {
   readonly gameId: string
   readonly board: Board
@@ -411,10 +421,11 @@ export function BoardView({
     setRouteDraft((current) => (current !== null && current.pieceId !== selectedId ? null : current))
   }, [selectedId])
   /**
-   * How many of the figures standing with the selected one move together: `null` is all of them. Tapping the
-   * selected figure again takes one off, down to the figure alone, then back to all.
+   * A stack of the viewer's figures is selected as a group first. Each further tap on it (or the Moving button) picks
+   * one figure alone, then the next, and after the last the group again. `anchorId` is the figure the round started
+   * with, `figureId` the one that goes alone now; it only counts while that figure is the selected one.
    */
-  const [groupCount, setGroupCount] = useState<number | null>(null)
+  const [solo, setSolo] = useState<{ anchorId: string; figureId: string } | null>(null)
   const { settings: displaySettings, setSettings: setDisplaySettings, reset: resetDisplaySettings } = useDisplaySettings()
   const [autoZoom, setAutoZoom] = useState<number>(ZOOM_STEPS[0])
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -440,8 +451,8 @@ export function BoardView({
     startClientX: number
     startClientY: number
     moved: boolean
-    /** The piece was already the selected one when the press began: a plain tap then changes the group size. */
-    wasSelected: boolean
+    /** The press landed on a figure of the selected stack: a plain tap then moves on to the next figure or the group. */
+    stackTap?: StackTap
     /**
      * A mouse press on a map tile while another piece was selected. If it turns
      * out to be a click rather than a drag, it is handled as a board tap for
@@ -761,22 +772,58 @@ export function BoardView({
     })
     return [selected, ...mates]
   }, [board, movementFigure, movementOptionsFor, movementOverlay, movementPlayer, selected, selectedPlaying])
-  const groupSize = Math.min(groupCount ?? stackMates.length, stackMates.length)
+  /** The stack in a fixed order (the board's), whichever of its figures is selected, so the taps go round the same way. */
+  const stackOrder = useMemo(() => {
+    const index = (piece: BoardPiece): number => pieces.findIndex((candidate) => candidate.id === piece.id)
+    return [...stackMates].sort((a, b) => index(a) - index(b)).map((piece) => piece.id)
+  }, [pieces, stackMates])
+  const soloActive = solo !== null && solo.figureId === selectedId && stackMates.length >= 2
   const groupMembers = useMemo(
-    () => (groupSize >= 2 && !selectedPlaying ? stackMates.slice(0, groupSize) : []),
-    [groupSize, selectedPlaying, stackMates],
+    () => (stackMates.length >= 2 && !soloActive && !selectedPlaying ? stackMates : []),
+    [soloActive, selectedPlaying, stackMates],
   )
   const grouped = groupMembers.length >= 2
   const selectedCellKey = selected === null ? null : (() => { const cell = mapCellOf(board, selected); return cell === null ? null : `${cell.column},${cell.row}` })()
-  useEffect(() => setGroupCount(null), [selectedId, selectedCellKey])
-  /** One tap on the selected figure: one fewer goes along, down to one, then all of them again. */
-  const cycleGroup = (): void => {
-    if (stackMates.length < 2) return
-    // A preview planned for the old group (its walk-to square, its explore) is dropped with it
-    setRouteDraft(null)
-    setGroupCount(groupSize > 1 ? groupSize - 1 : stackMates.length)
+  useEffect(() => setSolo(null), [selectedCellKey])
+  // Another piece on the same square was selected meanwhile: coming back to the figure that was alone starts afresh
+  useEffect(() => {
+    if (solo !== null && solo.figureId !== selectedId) setSolo(null)
+  }, [selectedId, solo])
+  /** What a press needs to remember to move a stack on: the state when it began (the press itself selects the figure). */
+  const stackTapFor = (piece: BoardPiece): StackTap | undefined =>
+    stackMates.length >= 2 && !selectedPlaying && stackOrder.includes(piece.id)
+      ? { order: stackOrder, selectedId, solo: soloActive ? solo : null, tappedId: piece.id }
+      : undefined
+  /**
+   * One step round the stack: the whole group, then each figure alone (the tapped one first, then the others in
+   * the board's order), then the whole group again.
+   */
+  const stepStackFromButton = (): void => {
+    if (selectedId !== null) stepStack({ order: stackOrder, selectedId, solo: soloActive ? solo : null, tappedId: selectedId })
   }
-  // The range is drawn in the Movement phase only: before that players are just arranging
+  /** What the stack button says: the whole group, or the one figure that goes alone and its place in the round. */
+  const stackButtonLabel = soloActive
+    ? `Moving ${selected?.label ?? 'figure'} only (${stackOrder.indexOf(selectedId ?? '') + 1} of ${stackOrder.length})`
+    : `Moving all ${stackMates.length}`
+  const stepStack = (tap: StackTap): void => {
+    if (tap.order.length < 2) return
+    // A preview planned for the old mover (its walk-to square, its explore) is dropped with it
+    setRouteDraft(null)
+    if (tap.solo === null) {
+      setSelectedId(tap.tappedId)
+      setSolo({ anchorId: tap.tappedId, figureId: tap.tappedId })
+      return
+    }
+    const here = tap.order.indexOf(tap.solo.figureId)
+    const next = tap.order[(here + 1) % tap.order.length]
+    if (next === undefined || next === tap.solo.anchorId) {
+      setSelectedId(tap.solo.anchorId)
+      setSolo(null)
+      return
+    }
+    setSelectedId(next)
+    setSolo({ anchorId: tap.solo.anchorId, figureId: next })
+  }
   // A scout never enters a hut or village, so a group with one cannot end its move there. The armies can: they go on
   // alone and the scouts stay where they are, still free to move on their own. Only huts and villages count, so a
   // slower army never leaves a scout behind.
@@ -1265,11 +1312,13 @@ export function BoardView({
       return
     }
     if (event.button !== 0) return
+    // A figure of the selected stack: the press is a step round the stack, not a new selection
+    const stackTap = stackTapFor(piece)
     setSelectedId(piece.id)
     // A map figure (anyone's) moves to another square through Movement, never by hand (issue #302); a drag only
     // arranges it in its own square.
     const movementPiece = isMapFigure(piece)
-    if (event.pointerType !== 'mouse' && selectedId !== piece.id) {
+    if (event.pointerType !== 'mouse' && selectedId !== piece.id && stackTap === undefined) {
       // The first touch marks the piece and, for anything but a map tile, arms
       // destination mode in the same tap, so the next tap on the board moves it
       // there (the same flow as a palette asset). A map tile is never armed by
@@ -1302,7 +1351,7 @@ export function BoardView({
       startClientX: event.clientX,
       startClientY: event.clientY,
       moved: false,
-      wasSelected: selectedId === piece.id,
+      ...(stackTap !== undefined ? { stackTap } : {}),
       ...(previous !== undefined ? { previous } : {}),
     }
     setDragPosition({ x: piece.x, y: piece.y })
@@ -1356,8 +1405,8 @@ export function BoardView({
         }
         return
       }
-      // A tap on the figure that was already selected, standing with others that can go along: one fewer goes
-      if (drag.wasSelected && piece !== undefined && piece.id === selectedId && stackMates.length >= 2) cycleGroup()
+      // A tap on a figure of the selected stack: the group, then each figure alone, then the group again
+      if (drag.stackTap !== undefined && piece !== undefined) stepStack(drag.stackTap)
       setMoveModeId(piece !== undefined && (isMapTile(piece) || isMapFigure(piece)) ? null : drag.id)
       return
     }
@@ -1935,8 +1984,8 @@ export function BoardView({
                 Cancel
               </button>
               {stackMates.length >= 2 && (
-                <button type="button" disabled={busy || readOnly} onClick={cycleGroup}>
-                  Moving {groupSize} of {stackMates.length}
+                <button type="button" disabled={busy || readOnly} onClick={stepStackFromButton}>
+                  {stackButtonLabel}
                 </button>
               )}
               <button
@@ -2043,11 +2092,11 @@ export function BoardView({
                   )}
                   {stackMates.length >= 2 && (
                     <span>
-                      <button type="button" className="small" disabled={busy || readOnly} onClick={cycleGroup}>
-                        Moving {groupSize} of {stackMates.length}
+                      <button type="button" className="small" disabled={busy || readOnly} onClick={stepStackFromButton}>
+                        {stackButtonLabel}
                       </button>{' '}
                       {grouped ? `${groupMembers.map((member) => member.label).join(', ')} go together.` : `${selected.label} goes alone.`}{' '}
-                      Tap the selected figure again to change.
+                      Tap the stack again to change.
                     </span>
                   )}
                   <span className="muted">Drag it or use the arrow keys to shift it inside its square, at no movement cost. Another square always costs movement, one per square.</span>

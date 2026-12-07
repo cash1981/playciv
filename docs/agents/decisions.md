@@ -722,8 +722,10 @@ travelling use `moveByHand` (`engine/test/free-move.ts`).
     `/board/explore-group`): the viewer's figures on one square with movement left go along one route, each checked and
     charged by `travelFigureCollecting` as if alone (its own speed, so the slowest sets the range; a square one figure reaches only by a detour longer than the least movement
     any figure has left is not offered). All or nothing. The
-    web (Movement phase only) selects the whole stack; tapping the selected figure again, or the "Moving n of m" button,
-    takes one off (the tapped figure always stays).
+    web (Movement phase only) selects the whole stack; each further tap on any figure of it, or the stack button ("Moving
+    all n" / "Moving Red army only (k of n)"), steps on (human, 2026-12-07): the tapped figure alone, then the others
+    alone in the board's order, then the whole group again. Any spot of the stack can be tapped, so figures that lie
+    close together or under one another are reachable on a touch screen.
   - The group stops where any one figure would end its move; then everything works as for one figure: a hut or village is
     drawn once, a relic taken (only the army that takes it ends its move), the fight for a village started and a battle on
     another player's figures settled by hand, all by the group's army (its first figure when it has none; that figure

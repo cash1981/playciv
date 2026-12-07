@@ -1494,7 +1494,7 @@ describe('BoardView mobile placement', () => {
     const { group, travel, tap } = await openStackFixture({ hutAtC2: true })
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     tap('army-1')
-    expect(await screen.findAllByRole('button', { name: 'Moving 2 of 2' })).not.toHaveLength(0)
+    expect(await screen.findAllByRole('button', { name: 'Moving all 2' })).not.toHaveLength(0)
     fireEvent.click((await screen.findAllByRole('button', { name: /Route Red army to C2, 1 square/ }))[0] as HTMLElement)
     expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('the scouts stay'))).toBe(true)
     expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('1 movement, 2 left'))).toBe(true)
@@ -1509,7 +1509,7 @@ describe('BoardView mobile placement', () => {
     const { travel, tap } = await openStackFixture({ hutAtC2: true, scoutUsed: 1 })
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     tap('army-1')
-    expect(await screen.findAllByRole('button', { name: 'Moving 2 of 2' })).not.toHaveLength(0)
+    expect(await screen.findAllByRole('button', { name: 'Moving all 2' })).not.toHaveLength(0)
     fireEvent.click((await screen.findAllByRole('button', { name: /Route Red army to C2, 1 square/ }))[0] as HTMLElement)
     // The army has all 3 movement, the scout only 2: the group's 2 must not be what the bar shows
     expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('1 movement, 2 left'))).toBe(true)
@@ -1522,7 +1522,7 @@ describe('BoardView mobile placement', () => {
     const { group, travel, tap } = await openStackFixture({ hutAtC2: true, token: 'resources/village', extraArmy: true })
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     tap('army-1')
-    expect(await screen.findAllByRole('button', { name: 'Moving 3 of 3' })).not.toHaveLength(0)
+    expect(await screen.findAllByRole('button', { name: 'Moving all 3' })).not.toHaveLength(0)
     fireEvent.click((await screen.findAllByRole('button', { name: /Route 2 armies to C2, 1 square/ }))[0] as HTMLElement)
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
     await waitFor(() => expect(group).toHaveBeenCalledTimes(1))
@@ -1536,7 +1536,7 @@ describe('BoardView mobile placement', () => {
     const { group, tap } = await openStackFixture({ hutAtC2: true, pacifism: true })
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     tap('army-1')
-    expect(await screen.findAllByRole('button', { name: 'Moving 2 of 2' })).not.toHaveLength(0)
+    expect(await screen.findAllByRole('button', { name: 'Moving all 2' })).not.toHaveLength(0)
     fireEvent.click((await screen.findAllByRole('button', { name: /Route 2 figures to C2, 1 square/ }))[0] as HTMLElement)
     expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('the scouts stay'))).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
@@ -1544,11 +1544,11 @@ describe('BoardView mobile placement', () => {
     expect((group.mock.calls[0] as unknown as [string, string[]])[1]).toEqual(['army-1', 'scout-1'])
   })
 
-  it('moves a stack together by default and one fewer for each tap on the selected figure (issue #362)', async () => {
+  it('moves a stack together by default and one figure alone after a tap on it (issue #362)', async () => {
     const { group, travel, tap } = await openStackFixture()
     tap('army-1')
     // Everyone on the square goes along to begin with
-    expect(await screen.findAllByRole('button', { name: 'Moving 2 of 2' })).not.toHaveLength(0)
+    expect(await screen.findAllByRole('button', { name: 'Moving all 2' })).not.toHaveLength(0)
     const moves = await screen.findAllByRole('button', { name: /Route 2 figures to/ })
     fireEvent.click(moves[0] as HTMLElement)
     expect(await screen.findByText(/2 figures to/)).toBeTruthy()
@@ -1559,10 +1559,10 @@ describe('BoardView mobile placement', () => {
     expect(route.length).toBeGreaterThanOrEqual(1)
     expect(travel).not.toHaveBeenCalled()
 
-    // Tapping the selected figure again takes one off: it then travels alone
+    // Tapping the stack again picks the tapped figure alone: it then travels alone
     group.mockClear()
     tap('army-1')
-    expect(await screen.findAllByRole('button', { name: 'Moving 1 of 2' })).not.toHaveLength(0)
+    expect(await screen.findAllByRole('button', { name: 'Moving Red army only (1 of 2)' })).not.toHaveLength(0)
     const alone = await screen.findAllByRole('button', { name: /Route Red army to/ })
     fireEvent.click(alone[0] as HTMLElement)
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
@@ -1646,17 +1646,70 @@ describe('BoardView mobile placement', () => {
     cleanup()
   })
 
-  it('cycles the group size by touch and by the button, and wraps back to everyone (issue #362)', async () => {
+  it('goes from the group to each figure alone and back to the group, by touch on any figure of the stack and by the button (issue #362)', async () => {
     const { tap } = await openStackFixture()
-    // The first touch only selects the figure; the second is the tap that changes the group
+    const moving = async (name: string): Promise<void> => {
+      expect(await screen.findAllByRole('button', { name })).not.toHaveLength(0)
+    }
+    // The first touch only selects the stack, as a group
     tap('army-1', 'touch')
-    expect(await screen.findAllByRole('button', { name: 'Moving 2 of 2' })).not.toHaveLength(0)
+    await moving('Moving all 2')
+    // The second touch picks the tapped figure alone
     tap('army-1', 'touch')
-    expect(await screen.findAllByRole('button', { name: 'Moving 1 of 2' })).not.toHaveLength(0)
+    await moving('Moving Red army only (1 of 2)')
+    // Any figure of the stack moves it on, so the same spot can be tapped again and again: the other figure, then everyone
     tap('army-1', 'touch')
-    expect(await screen.findAllByRole('button', { name: 'Moving 2 of 2' })).not.toHaveLength(0)
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Moving 2 of 2' }))[0] as HTMLElement)
-    expect(await screen.findAllByRole('button', { name: 'Moving 1 of 2' })).not.toHaveLength(0)
+    await moving('Moving Red scout only (2 of 2)')
+    tap('army-1', 'touch')
+    await moving('Moving all 2')
+    // The tapped figure starts the round: the scout this time
+    tap('scout-1', 'touch')
+    await moving('Moving Red scout only (2 of 2)')
+    tap('scout-1', 'touch')
+    await moving('Moving Red army only (1 of 2)')
+    tap('scout-1', 'touch')
+    await moving('Moving all 2')
+    // The button takes the same steps from the selected figure
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Moving all 2' }))[0] as HTMLElement)
+    await moving('Moving Red scout only (2 of 2)')
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Moving Red scout only (2 of 2)' }))[0] as HTMLElement)
+    await moving('Moving Red army only (1 of 2)')
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Moving Red army only (1 of 2)' }))[0] as HTMLElement)
+    await moving('Moving all 2')
+    cleanup()
+  })
+
+  it('goes round a stack of three from the middle figure and ends on the group (issue #362)', async () => {
+    const { tap } = await openStackFixture({ extraArmy: true })
+    const moving = async (name: string): Promise<void> => {
+      expect(await screen.findAllByRole('button', { name })).not.toHaveLength(0)
+    }
+    tap('scout-1')
+    await moving('Moving all 3')
+    tap('scout-1')
+    await moving('Moving Red scout only (2 of 3)')
+    tap('scout-1')
+    await moving('Moving Red army only (3 of 3)')
+    tap('scout-1')
+    await moving('Moving Red army only (1 of 3)')
+    tap('scout-1')
+    await moving('Moving all 3')
+    cleanup()
+  })
+
+  it('sends the figure picked alone, whichever spot of the stack was tapped (issue #362)', async () => {
+    const { group, travel, tap } = await openStackFixture()
+    tap('army-1')
+    expect(await screen.findAllByRole('button', { name: 'Moving all 2' })).not.toHaveLength(0)
+    tap('army-1')
+    expect(await screen.findAllByRole('button', { name: 'Moving Red army only (1 of 2)' })).not.toHaveLength(0)
+    tap('army-1')
+    expect(await screen.findAllByRole('button', { name: 'Moving Red scout only (2 of 2)' })).not.toHaveLength(0)
+    fireEvent.click((await screen.findAllByRole('button', { name: /Route Red scout to/ }))[0] as HTMLElement)
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+    await waitFor(() => expect(travel).toHaveBeenCalledTimes(1))
+    expect(travel.mock.calls[0]?.[1]).toBe('scout-1')
+    expect(group).not.toHaveBeenCalled()
     cleanup()
   })
 
@@ -1664,13 +1717,13 @@ describe('BoardView mobile placement', () => {
     const outside = await openStackFixture({ overlay: false })
     outside.tap('army-1')
     await screen.findAllByText(/Drag it or use the arrow keys/)
-    expect(screen.queryByRole('button', { name: /Moving \d of \d/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Moving (all|.* only)/ })).toBeNull()
     cleanup()
 
     const spent = await openStackFixture({ scoutSpent: true })
     spent.tap('army-1')
     // The scout cannot go, so the army travels alone and is not offered a group
-    expect(screen.queryByRole('button', { name: /Moving \d of \d/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Moving (all|.* only)/ })).toBeNull()
     const moves = await screen.findAllByRole('button', { name: /Route Red army to/ })
     fireEvent.click(moves[0] as HTMLElement)
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
@@ -1681,7 +1734,7 @@ describe('BoardView mobile placement', () => {
     cleanup()
     const tapSpent = await openStackFixture({ scoutSpent: true })
     tapSpent.tap('scout-1')
-    expect(screen.queryByRole('button', { name: /Moving \d of \d/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Moving (all|.* only)/ })).toBeNull()
     cleanup()
   })
 
