@@ -189,6 +189,8 @@ export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNum
   const spain = typed.spain
   const typedBonus = typed.bonus
   let bonus = typedBonus
+  // A revealed Natural Religion under Anarchy: the typed bonus is that policy's (revealing writes it), so it is off with it
+  if (hasPolicy(player, 'Natural Religion') && inAnarchy(player)) bonus = 0
   if (naturalReligion) {
     if (typedBonus === 0) {
       if (isArmy(piece)) bonus = 1

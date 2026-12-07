@@ -681,6 +681,19 @@ ul.list > li:last-child {
   background: color-mix(in srgb, var(--bad) 14%, var(--panel));
 }
 
+/* "Ask for undo" in the log: bold dark teal with white text (6.8:1, 7.8:1 on hover) in both themes, so it stands out from the line's text. */
+button.undo-ask {
+  background: #0b6477;
+  border-color: #2f9bb3;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+button.undo-ask:hover:not(:disabled) {
+  background: #0a5a6b;
+  border-color: #43b3cf;
+}
+
 /* An undo that waits for this player's vote: green, so it reads as something to do. */
 ul.list.vote-needed {
   border: 1px solid var(--good);

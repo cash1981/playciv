@@ -682,11 +682,13 @@ restores both. The stored turn number refreshes the allowance next turn. Battle 
     hidden cards. The sidebar shows the tech's limit as the Stacking value when it exceeds what is typed.
 - **Speed:** total of the manual `mvmt` expression. Revealed Natural Religion gives an army +1 outside Anarchy unless the
   expression already has a `+` term; while it is active any `+` term is read as its bonus, so a scout with a typed `+1`
-  (older saves recorded `3+1`) loses a point. Henry Ford +1 while faceup; Captain James Cook doubles it for the turn
+  (older saves recorded `3+1`) loses a point. The first reveal of Natural Religion (not under Anarchy) writes the bonus
+  into Movement (`2` becomes `2+1`, a typed `+` is left alone). Henry Ford +1 while faceup; Captain James Cook doubles it for the turn
   (`card:Captain James Cook` marker, freed by undo).
 - **Pool** (human): each travel adds to `movement.used`; the figure may move again while speed is left. It locks when the
   pool is spent or the move ends on a hut, village or another player's figures (`MovementDestination.ends`). Board Undo
   takes moves back one at a time.
+- Undo of a laid tile should be possible. Regression test: `undo-tile-draw.test.ts`.
 - **Routes** (#362): the web preview sends the explicit squares to enter (tap a destination, optional waypoints; tapping
   another destination continues the route with the old one as a waypoint, and the square's label says "Continue the route";
   a square the route already passes, a walk-and-explore preview or an illegal continuation start over with the shortest way;

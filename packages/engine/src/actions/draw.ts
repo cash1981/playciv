@@ -305,7 +305,17 @@ function placeExploredTile(
   if (placed === undefined) return state
   // The tile goes under everything else, so it is the first piece; its hut and village icons become tokens (issue #364)
   const laid = placed.board.pieces[0]
-  return laid === undefined ? placed : seedTileTokens(placed, laid.id, playerId)
+  if (laid === undefined) return placed
+  const tagged: GameState = {
+    ...placed,
+    board: {
+      ...placed.board,
+      history: placed.board.history.map((entry) =>
+        entry.change.kind === 'place' && entry.change.piece.id === laid.id ? { ...entry, drawnCard: tile.id } : entry,
+      ),
+    },
+  }
+  return seedTileTokens(tagged, laid.id, playerId)
 }
 
 /**

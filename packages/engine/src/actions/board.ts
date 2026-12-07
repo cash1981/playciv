@@ -55,10 +55,12 @@ import type { DisbandOffer } from '../disband.js'
 import type { EngineError } from '../errors.js'
 import { MAX_PRODUCTION_OVERRIDE } from '../limits.js'
 import { appendLog } from '../log.js'
-import { nextId } from '../random.js'
+import { deckWith } from '../item-number.js'
+import { nextId, shuffle } from '../random.js'
 import { claimsRelic } from '../relic-claims.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
+import type { Item } from '../item.js'
 import type { GameState, Playerhand } from '../state.js'
 import { findPlayer, hasUserAccess } from '../state.js'
 import { communismLocksOf } from '../communism.js'
@@ -1378,7 +1380,10 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
   const grant = spanishGrantAt(state, last.id)
   if (grant !== undefined) {
     if (spanishCreditsOf(state, grant.playerId) <= 0) return err({ kind: 'BOARD_UNDO_SPANISH_BUILDING_USED' })
-    const taken = withBoard(withoutSpanishGrant(state, last.id), {
+    // The tile's card goes back into the tile deck too, as for any other drawn tile
+    const withoutCredit = withoutSpanishGrant(state, last.id)
+    const cardBack = last.change.kind === 'place' ? returnDrawnTile(withoutCredit, last) : undefined
+    const taken = withBoard(cardBack ?? withoutCredit, {
       ...state.board,
       pieces: revertChange(state.board.pieces, last.change),
       history: state.board.history.slice(0, -1),
@@ -1392,6 +1397,19 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
         username: holder.username,
         playerId: holder.playerId,
         privateLog: `${holder.username} loses 1 (${spanishCreditsOf(taken, holder.playerId)}) free building as the Spanish with the tile that was taken back`,
+      }),
+    )
+  }
+
+  // A drawn exploration tile: only its card goes back into the tile deck, which is shuffled; a Redo draws that card again
+  const returned = last.change.kind === 'place' ? returnDrawnTile(state, last) : undefined
+  if (returned !== undefined) {
+    return ok(
+      withBoard(returned, {
+        ...returned.board,
+        pieces: revertChange(returned.board.pieces, last.change),
+        history: returned.board.history.slice(0, -1),
+        redo: [...returned.board.redo, last],
       }),
     )
   }
@@ -1448,7 +1466,7 @@ function redoOneBoardChange(state: GameState, playerId: string): ActionResult {
   const last = state.board.redo.at(-1)
   if (last === undefined) return err({ kind: 'NOTHING_TO_REDO_ON_BOARD' })
 
-  const redone = withBoard(state, {
+  const redone = withBoard(takeTileCardAgain(state, last), {
     ...state.board,
     pieces: applyChange(state.board.pieces, last.change),
     // Re-appended at the tail of history, so its logLength is refreshed to
@@ -1465,6 +1483,74 @@ function redoOneBoardChange(state: GameState, playerId: string): ActionResult {
       ? redone
       : announceBoardChange(redone, last.playerId, `moved ${travel.piece.label} to ${travel.to} again, after the Undo`, undefined),
   )
+}
+
+/**
+ * A Redo that lays a drawn tile again takes the card an Undo returned out of the tile deck and onto the discard pile, as the
+ * draw did, and lets that draw's line be voted back again. Only an entry tagged with its card (`drawnCard`) does this, so a tile
+ * laid by hand is redone without touching the decks. Only the latest superseded line of the card comes back; earlier draws stay superseded.
+ */
+function takeTileCardAgain(state: GameState, entry: BoardHistoryEntry): GameState {
+  const card = state.items.find((item) => item.id === entry.drawnCard)
+  if (card === undefined) return state
+  const lineIndex = state.log.reduce((found, line, index) => (line.item?.id === card.id && line.logType === 'ITEM' && line.superseded === true ? index : found), -1)
+  if (lineIndex < 0) return state
+  const discarded: Item = { ...card, ownerId: entry.playerId, hidden: true }
+  return {
+    ...state,
+    items: state.items.filter((item) => item.id !== card.id),
+    discardedItems: [...state.discardedItems, discarded],
+    log: state.log.map((line, index) => {
+      if (index !== lineIndex) return line
+      const { superseded: _superseded, ...rest } = line
+      return rest
+    }),
+  }
+}
+
+/** Two shuffles of the tile cards only, among the places they hold in the deck, so every other card stays where it is. */
+function shuffleTileDeckTwice(state: GameState): GameState {
+  const slots: number[] = []
+  const cards: Item[] = []
+  state.items.forEach((item, index) => {
+    if (item.sheetName === 'TILES') {
+      slots.push(index)
+      cards.push(item)
+    }
+  })
+  const [once, afterFirst] = shuffle(cards, state.rng)
+  const [twice, rng] = shuffle(once, afterFirst)
+  const items = [...state.items]
+  slots.forEach((slot, position) => {
+    const card = twice[position]
+    if (card !== undefined) items[slot] = card
+  })
+  return { ...state, items, rng }
+}
+
+/**
+ * Taking back a map tile that a draw laid: its card leaves the discard pile and goes back into the tile deck,
+ * and only the tile deck is shuffled. The draw's own line can no longer be voted back, as the card is not in the pile.
+ * `undefined` for a tile that no draw laid (one laid by hand), which undoes as before.
+ */
+function returnDrawnTile(state: GameState, entry: BoardHistoryEntry): GameState | undefined {
+  const card = state.discardedItems.find((item) => item.id === entry.drawnCard)
+  if (card === undefined) return undefined
+  const owner = findPlayer(state, card.ownerId ?? '')
+  const returned: GameState = {
+    ...state,
+    discardedItems: state.discardedItems.filter((item) => item.id !== card.id),
+    ...deckWith(state, [card]),
+    log: state.log.map((entry) => (entry.item?.id === card.id && entry.logType === 'ITEM' ? { ...entry, undo: null, superseded: true } : entry)),
+  }
+  const shuffled = shuffleTileDeckTwice(returned)
+  return owner === undefined
+    ? shuffled
+    : appendLog(shuffled, {
+        username: owner.username,
+        playerId: owner.playerId,
+        publicLog: `${owner.username} took the map tile back; its card is in the tile deck again. The tile deck is reshuffled`,
+      })
 }
 
 /**

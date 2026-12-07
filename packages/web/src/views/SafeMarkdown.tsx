@@ -20,6 +20,27 @@ export function safeUrl(url: string): string {
   }
 }
 
+const BREAK = /<br\s*\/?>/gi
+const BREAK_LINE = /^\s*<br\s*\/?>\s*$/i
+
+/**
+ * The editor (Milkdown) stores an empty line as the text `<br />`, and react-markdown does not parse raw HTML,
+ * so it would show up literally. A line that holds only a break becomes an empty paragraph, and a break inside
+ * a line becomes a hard line break. Fenced code is left as written.
+ */
+export function withoutBreakTags(markdown: string): string {
+  let fenced = false
+  return markdown
+    .split('\n')
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced
+      if (fenced || !BREAK.test(line)) return line
+      BREAK.lastIndex = 0
+      return BREAK_LINE.test(line) ? '&nbsp;' : line.replace(BREAK, '  \n')
+    })
+    .join('\n')
+}
+
 interface Props {
   readonly markdown: string
 }
@@ -43,7 +64,7 @@ export function SafeMarkdown({ markdown }: Props): React.JSX.Element {
           img: ({ alt }) => <span>{alt ?? ''}</span>,
         }}
       >
-        {markdown}
+        {withoutBreakTags(markdown)}
       </ReactMarkdown>
     </div>
   )
