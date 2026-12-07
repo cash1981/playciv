@@ -123,6 +123,20 @@ describe('the credit for a tile', () => {
     expect(redoLastBoardChange(undone, CASH1981).ok).toBe(false)
   })
 
+  it('puts the explored tile\'s card back in the tile deck when the Undo takes the credit back', () => {
+    const state = explored()
+    const card = state.discardedItems.find((item) => item.kind === 'tile')
+    expect(card).toBeDefined()
+    // Hut and village tokens of the laid tile come off first, then the tile
+    let undone = state
+    for (let guard = 0; guard < 10 && undone.discardedItems.some((item) => item.id === card?.id); guard += 1) {
+      undone = unwrap(undoLastBoardChange(undone, CASH1981))
+    }
+    expect(undone.discardedItems.some((item) => item.id === card?.id)).toBe(false)
+    expect(undone.items.some((item) => item.id === card?.id)).toBe(true)
+    expect(undone.log.find((entry) => entry.item?.id === card?.id && entry.logType === 'ITEM')?.superseded).toBe(true)
+  })
+
   it('is one for a Spanish scout that explores', () => {
     expect(credits(unwrap(explore(scene(), 'figures/redscout')))).toBe(1)
   })

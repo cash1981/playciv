@@ -72,4 +72,43 @@ describe('board undo of a drawn exploration tile', () => {
     expect(current.items.filter((item) => item.kind === 'tile')).toHaveLength(state.items.filter((item) => item.kind === 'tile').length)
     expect(current.log.find((entry) => entry.item?.id === card?.id && entry.logType === 'ITEM')?.superseded).toBeUndefined()
   })
+
+  it('leaves the decks alone when a tile laid by hand is undone and redone', () => {
+    const base = firstCivGame()
+    const placed = unwrap(placePiece(base, { playerId: CASH1981, assetId: 'tiles/tile01', x: 0, y: mapTop(base.board) }))
+    const undone = unwrap(undoLastBoardChange(placed, CASH1981))
+    const redone = unwrap(redoLastBoardChange(undone, CASH1981))
+    expect(redone.items).toEqual(base.items)
+    expect(redone.discardedItems).toEqual(base.discardedItems)
+  })
+
+  it('brings back only the latest draw line of a card that was drawn, taken back, drawn again and taken back', () => {
+    const first = explored()
+    const card = first.discardedItems.find((item) => item.kind === 'tile')
+    const takeBack = (state: GameState): GameState => {
+      let current = state
+      for (let guard = 0; guard < 10 && current.discardedItems.some((item) => item.id === card?.id); guard += 1) {
+        current = unwrap(undoLastBoardChange(current, CASH1981))
+      }
+      return current
+    }
+    const lines = (state: GameState) => state.log.filter((entry) => entry.item?.id === card?.id && entry.logType === 'ITEM')
+    // Draw the same card a second time: put it on top of the deck and explore again
+    const undone = takeBack(first)
+    const top = undone.items.findIndex((item) => item.id === card?.id)
+    const reordered = { ...undone, items: [undone.items[top] as never, ...undone.items.filter((_, index) => index !== top)] }
+    const figure = reordered.board.pieces.find((piece) => piece.category === 'figure')
+    const second = unwrap(exploreSquare(reordered, { playerId: CASH1981, pieceId: figure?.id as string, column: 4, row: 1 }))
+    expect(lines(second)).toHaveLength(2)
+    const again = takeBack(second)
+    expect(lines(again).every((entry) => entry.superseded === true)).toBe(true)
+
+    let redone = again
+    for (let guard = 0; guard < 10 && !redone.discardedItems.some((item) => item.id === card?.id); guard += 1) {
+      redone = unwrap(redoLastBoardChange(redone, CASH1981))
+    }
+    const active = lines(redone).filter((entry) => entry.superseded !== true)
+    expect(active).toHaveLength(1)
+    expect(active[0]).toBe(lines(redone).at(-1))
+  })
 })
