@@ -5,8 +5,9 @@
  * records them by hand: the four resources (wheat, silk, incense, iron), the trade
  * icons and the culture icon of a natural wonder (base rules p. 7). Production is not
  * here: it comes from the terrain and the building table. Coin icons are read tile by
- * tile (the Japan tile so far); a tile without a `coin` entry may still
- * hold one, which the Terrain counter in the Coins panel takes by hand.
+ * tile: the sixteen civilization tiles have been read (Aztec, Germany, Japan and Spain
+ * hold one each) and the exploration tiles have not. A tile without a `coin` entry may
+ * still hold one, which the Terrain counter in the Coins panel takes by hand.
  *
  * The squares are in the printed orientation and the lookup undoes the rotation, the
  * same as `terrain.ts`. A tile with no entry has not been read, so its squares are

@@ -32,7 +32,7 @@
 import { blockadedGreatPersonTypes, greatPersonCoinsOf, isBlockaded, isOwnWonderBlockaded, pieceCityOwnerColor } from './blockade.js'
 import { isMapCell } from './board.js'
 import type { BoardPiece } from './board.js'
-import { cityFootprintsOf, mapCellOf } from './blockade.js'
+import { cityFootprintsOf, enemyFigureAtCheckFor, mapCellOf } from './blockade.js'
 import { figuresOnMap } from './sot.js'
 import { squareIconsOfCell } from './tile-icons.js'
 import type { GameState, Playerhand } from './state.js'
@@ -296,8 +296,8 @@ export function terrainCoinsOf(state: GameState, player: Playerhand): number {
   const colour = player.color?.toLowerCase()
   if (colour === undefined) return 0
   const footprints = cityFootprintsOf(state, colour)
-  const blockaded = (cell: { readonly column: number; readonly row: number }): boolean =>
-    footprints.some((footprint) => footprint.hasEnemyFigureAt(cell))
+  // A scout's square may lie outside every city, so the blockade is asked of the square, not of a footprint.
+  const blockaded = enemyFigureAtCheckFor(state, colour)
   const cells = [
     ...footprints.flatMap((footprint) => footprint.outskirts),
     ...figuresOnMap(state, player, 'scout').flatMap((scout) => {

@@ -81,6 +81,14 @@ describe('terrain coins', () => {
     expect(terrainCoinsOf(blockaded, cash(blockaded))).toBe(0)
   })
 
+  it('loses the coin of a scout square while an enemy figure shares it, with no city on the map', () => {
+    // No city, so there is no footprint to ask: the blockade has to be read off the square itself
+    const scouted = put(withTile('japan'), CASH1981, 'figures/redscout', 0, 2)
+    const blockaded = put(scouted, KARANDRAS1, 'figures/bluearmy', 0, 2)
+    expect(terrainCoinsOf(scouted, cash(scouted))).toBe(1)
+    expect(terrainCoinsOf(blockaded, cash(blockaded))).toBe(0)
+  })
+
   it('keeps a number set by hand as a floor', () => {
     const state = put(withTile('japan'), CASH1981, CITY, 3, 0)
     const player = cash(state)
