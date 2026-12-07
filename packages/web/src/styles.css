@@ -681,6 +681,14 @@ ul.list > li:last-child {
   background: color-mix(in srgb, var(--bad) 14%, var(--panel));
 }
 
+/* "Ask for undo" in the log: bold and filled so it stands out from the line's text in both themes. */
+button.undo-ask {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
 /* An undo that waits for this player's vote: green, so it reads as something to do. */
 ul.list.vote-needed {
   border: 1px solid var(--good);
