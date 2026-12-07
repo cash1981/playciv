@@ -566,7 +566,11 @@ export function PlayCardControl({
           title={ready ? undefined : card.reason}
           onClick={() => {
             if (open) closeForm()
-            else {
+            else if (defectionMoves !== null && defectionMoves.length > 0) {
+              // Defection goes straight to the log: the player picks the move there
+              startDefectionPick({ itemId: card.itemId, name: card.name })
+              revealPanel('log')
+            } else {
               setOpen(true)
               // A disaster card goes straight to the map: the legal squares are highlighted for the click
               if (disasterSquares !== null) void pickDisasterSquare()
@@ -575,19 +579,16 @@ export function PlayCardControl({
         >
           {card.kind === 'greatPerson' && !card.discards ? 'Use' : 'Play'}
         </button>
-        {ready && defectionMoves !== null && (
+        {ready && defectionMoves !== null && defectionMoves.length > 0 && !open && (
           <button
             type="button"
             className="small"
-            aria-label={`Choose a move in the log with ${card.name}`}
-            disabled={disabled || defectionMoves.length === 0}
-            title={defectionMoves.length === 0 ? 'No other player has moved a figure this turn.' : undefined}
-            onClick={() => {
-              startDefectionPick({ itemId: card.itemId, name: card.name })
-              revealPanel('log')
-            }}
+            aria-label={`Play ${card.name} by hand`}
+            disabled={disabled}
+            title="Log the card without choosing a move; remove the figure yourself."
+            onClick={() => setOpen(true)}
           >
-            Choose a move in the log
+            Play by hand
           </button>
         )}
         {!ready && <HelpHint label={card.name}>{card.reason}</HelpHint>}

@@ -1536,23 +1536,22 @@ describe('Defection, Mass Defection and Wholesale Defection', () => {
   const defection = (moves: readonly (typeof move)[]) =>
     card({ name: 'Defection', timings: ['MOVEMENT'], targets: { kind: 'players', min: 0, max: 1 }, prompt: 'Whose figure is killed?', defection: { range: 4, kills: 1, moves } })
 
-  it('offers a button that starts the pick in the log, next to the plain Play', () => {
+  it('sends Play straight to the log pick, with a way to play by hand', () => {
     const played = defection([move])
     render(<PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />)
-    expect(playButton('Defection')).toBeTruthy()
-    const button = screen.getByRole('button', { name: 'Choose a move in the log with Defection' }) as HTMLButtonElement
-    expect(button.disabled).toBe(false)
-    fireEvent.click(button)
+    expect(screen.getByRole('button', { name: 'Play Defection by hand' })).toBeTruthy()
+    fireEvent.click(playButton('Defection'))
     expect(getDefectionPick()).toEqual({ itemId: 'c1', name: 'Defection' })
     stopDefectionPick()
   })
 
-  it('disables it and says why when no other player has moved this turn', () => {
+  it('opens the plain form on Play when no other player has moved this turn', () => {
     const played = defection([])
     render(<PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />)
-    const button = screen.getByRole('button', { name: 'Choose a move in the log with Defection' }) as HTMLButtonElement
-    expect(button.disabled).toBe(true)
-    expect(button.title).toBe('No other player has moved a figure this turn.')
+    expect(screen.queryByRole('button', { name: 'Play Defection by hand' })).toBeNull()
+    fireEvent.click(playButton('Defection'))
+    expect(getDefectionPick()).toBeNull()
+    expect((playButton('Defection') as HTMLButtonElement).getAttribute('aria-expanded')).toBe('true')
   })
 
   it('has no such button on any other card', () => {
