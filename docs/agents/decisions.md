@@ -560,15 +560,22 @@ does figure removal.
 - **Stacks** (human): an arriving figure takes the first free spot on its square, so figures on one square can be tapped one
   by one; standing figures do not move.
   - **Group travel:** the viewer's figures on one square go along one route, each checked and charged as if alone (the
-    slowest sets the range), all or nothing; the web offers it only in the Movement phase. The group stops where any figure
+    slowest sets the range; a square one figure reaches only by a detour longer than the least movement any figure has left
+    is not offered), all or nothing; the web offers it only in the Movement phase. The group stops where any figure
     would end its move and then acts as one figure through its army: a token is drawn once, a relic taken, a battle settled
     by hand. It needs stacking room for all its figures.
+  - **Choosing who goes** (human, 2026-12-07): a stack is selected as a group; each further tap on any figure of it, or the
+    stack button ("Moving all n" / "Moving Red army only (k of n)"), steps on: the tapped figure alone, then the others
+    alone in the board's order, then the whole group again. Any spot of the stack can be tapped, so figures lying close
+    together or under one another are reachable on a touch screen.
   - On an own city centre the whole group may disband, army first, so a mixed group leaves a fortification (the
     orchestrator's tie-break, not yet confirmed by the human).
   - Exploring as a group draws one tile and every figure spends 1 movement (human). One public line names every figure; one
     Undo or Redo takes the whole group.
 - **Route playback** (#362): when a newer board arrives each recorded route is walked square by square before figures rest.
-  Display only; undo and jumps back never animate, and it is off for `prefers-reduced-motion`.
+  Display only; undo and jumps back never animate, and it is off for `prefers-reduced-motion`. It plays the newest 4 route
+  moves (a group the cutoff falls in plays whole); figures of a group keep their slot in every square they pass, so they stay
+  apart, and a walking figure cannot be moved, grabbed or nudged with the arrow keys until it arrives.
 - **Water:** Sailing, Steam Power and Flight allow crossing and ending in water; England crosses but cannot end there, and
   so does Navigation (human). Exception: a figure may stop in water that touches fog to explore, if it has movement left;
   its next move must take it to land, which is not enforced. An unknown square is not water.
@@ -585,9 +592,14 @@ does figure removal.
   locks the figure, and any lock forbids it. A drawn tile card never enters a hand: it goes to the discard pile and the
   Revealed history (human, #373; tiles are not reshuffled). Board Undo takes the tile back but not the card; explore, undo,
   explore to see more tiles is accepted for now.
-- **No gates:** travel and explore have no phase or turn check, matching the shared board. An own map figure can only be
-  dragged within its square to arrange a stack (human), spending nothing; plain piece moves remain the manual tool for
-  setups and off-map pieces. The movement overlay shows only in the viewer's Movement phase (human).
+- **No gates:** travel and explore have no phase or turn check, matching the shared board. The movement overlay shows only in
+  the viewer's Movement phase (human).
+- **No free moves of map figures** (human, 2026-11-30): a figure on the map, anyone's, never changes square by a free move in
+  any phase: `movePiece` refuses it with `FIGURE_MOVE_ILLEGAL`, so a drag, a tap, the arrow keys and the API all fail, and the
+  web shows no Move button for it. It moves through Movement (`travelFigure`, `travelGroup`, the route preview). Arranging it
+  inside its own square (`arrangeWithinSquare`) stays free and spends nothing; moving it to or from a player area is still
+  accepted (Build and disband need that). Tests that need a figure on another square use `moveByHand`
+  (`engine/test/free-move.ts`).
 - **Scout gathering** (rules 198, 257, 334, 341, 422–424) reads the scout's current square, so a scout moved in City
   Management gathers where it ended. The Trade phase is not re-run.
 - **Communism** (Spy, Movement): locks a chosen square for the turn, derived from the records and public; figures may enter

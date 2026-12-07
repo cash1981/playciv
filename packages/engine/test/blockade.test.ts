@@ -11,7 +11,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  movePiece,
   placePiece,
   redoLastBoardChange,
   removePiece,
@@ -42,6 +41,7 @@ import { findPlayer, toPlayerView } from '../src/state.js'
 import type { GameState } from '../src/state.js'
 
 import { CASH1981, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 /** Cash is Red, Karandras Blue, Itchi Green; Chul keeps the fixture's Red. */
 function game(): GameState {
@@ -283,7 +283,7 @@ describe('isBlockaded', () => {
       const white = state.board.pieces.find((p) => p.assetId === whiteId)
       if (white === undefined) throw new Error('no white figure')
       state = unwrap(
-        movePiece(state, {
+        moveByHand(state, {
           playerId: CASH1981,
           pieceId: white.id,
           x: 7 * SQUARE_SIZE + (SQUARE_SIZE - white.width) / 2,
@@ -882,7 +882,7 @@ describe('undo and redo of a figure move', () => {
     expect(readings(state)).toEqual(free)
 
     const onGeneral = unwrap(
-      movePiece(state, {
+      moveByHand(state, {
         playerId: KARANDRAS1,
         pieceId: army.id,
         x: 6 * SQUARE_SIZE + (SQUARE_SIZE - army.width) / 2,
@@ -892,7 +892,7 @@ describe('undo and redo of a figure move', () => {
     expect(readings(onGeneral)).toEqual({ combat: 0, coins: 1, types: ['General'], ids: 1 })
 
     const onMerchant = unwrap(
-      movePiece(onGeneral, {
+      moveByHand(onGeneral, {
         playerId: KARANDRAS1,
         pieceId: army.id,
         x: 4 * SQUARE_SIZE + (SQUARE_SIZE - army.width) / 2,

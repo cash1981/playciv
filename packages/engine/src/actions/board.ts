@@ -392,6 +392,19 @@ export function movePiece(state: GameState, input: MovePieceInput): ActionResult
   if (moved === undefined) {
     return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId })
   }
+  // A figure on the map never changes square by a free move, in any phase and for anyone: it travels by the Movement rules
+  // (`travelFigure`, `travelGroup`). Arranging inside its own square, and moving to or from a player area, stay free.
+  if (before?.category === 'figure') {
+    const fromCell = mapCellOf(state.board, before)
+    const after = moved.board.pieces.find((piece) => piece.id === input.pieceId)
+    const toCell = after === undefined ? null : mapCellOf(moved.board, after)
+    if (fromCell !== null && toCell !== null && (fromCell.column !== toCell.column || fromCell.row !== toCell.row)) {
+      return err({
+        kind: 'FIGURE_MOVE_ILLEGAL',
+        reason: 'A figure on the map moves with Movement (tap a destination, then Move). Dragging only arranges it inside its own square.',
+      })
+    }
+  }
   // Only a marker that arrives on a square replaces what is there: a nudge or a re-drop on its own square leaves it alone
   const from = before === undefined ? null : mapCellOf(state.board, before)
   const placed = replaceUnderGreatPerson(announceStartPlayer(state, moved, input.pieceId), input.pieceId, input, from)

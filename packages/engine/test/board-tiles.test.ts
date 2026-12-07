@@ -34,6 +34,7 @@ import type { GameState } from '../src/state.js'
 import { findPlayer } from '../src/state.js'
 
 import { CASH1981, firstCivGame, withSetupDone } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 /** A stand-in piece for the geometry helpers, which only read its rectangle. */
 const pieceAt = (x: number, y: number, category: BoardPiece['category'] = 'figure'): BoardPiece => ({
@@ -315,7 +316,7 @@ describe('snapping a moved tile to the grid', () => {
     if (piece === undefined) throw new Error('no piece')
 
     const target = { x: 376 + 40, y: mapTop(state.board) + 376 + 40 }
-    state = unwrap(movePiece(state, { playerId: CASH1981, pieceId: piece.id, x: target.x, y: target.y }))
+    state = unwrap(moveByHand(state, { playerId: CASH1981, pieceId: piece.id, x: target.x, y: target.y }))
 
     const moved = state.board.pieces[0]
     expect([moved?.x, moved?.y]).toEqual([target.x, target.y])

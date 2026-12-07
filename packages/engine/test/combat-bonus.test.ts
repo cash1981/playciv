@@ -24,6 +24,7 @@ import type { GameState } from '../src/state.js'
 import { findPlayer, toPlayerView } from '../src/state.js'
 
 import { CASH1981, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 function bonus(state: GameState, playerId = CASH1981): number {
   const player = findPlayer(state, playerId)
@@ -230,7 +231,7 @@ describe('city-state 4', () => {
   function moveTo(state: GameState, assetId: string, column: number, row: number): GameState {
     const piece = [...state.board.pieces].reverse().find((candidate) => candidate.assetId === assetId)
     if (piece === undefined) throw new Error(`no ${assetId}`)
-    return unwrap(movePiece(state, {
+    return unwrap(moveByHand(state, {
       playerId: CASH1981,
       pieceId: piece.id,
       x: column * SQUARE_SIZE + (SQUARE_SIZE - piece.width) / 2,

@@ -34,6 +34,7 @@ import { toPlayerView } from '../src/state.js'
 
 import { AT, me, put, sotTurn, withAmerica } from './sot-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1 } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
 
@@ -432,7 +433,7 @@ describe('founding a city', () => {
     expect(huts(undone.board)).toEqual(huts(state.board))
     // A later ordinary change is still the board Undo's, and only that one
     const scout = scoutOf(undone)
-    const moved = unwrap(movePiece(undone, { playerId: CASH1981, pieceId: scout.id, x: scout.x + SQUARE_SIZE, y: scout.y, snap: false }))
+    const moved = unwrap(moveByHand(undone, { playerId: CASH1981, pieceId: scout.id, x: scout.x + SQUARE_SIZE, y: scout.y, snap: false }))
     const back = unwrap(undoLastBoardChange(moved, CASH1981))
     expect(back.board.history).toHaveLength(undone.board.history.length)
     expect(unwrapErr(undoLastBoardChange(back, CASH1981)).kind).toBe('NOTHING_TO_UNDO_ON_BOARD')
@@ -774,9 +775,9 @@ describe('sending a scout’s square to a city', () => {
     it('gives the square to the latest send when a scout comes back to its square, and frees it while away', () => {
       const { state, first, second } = twoScouts()
       const sent = unwrap(assign(state, first.id, far(state)?.pieceId ?? '', 'req-1'))
-      const away = unwrap(movePiece(sent, { playerId: CASH1981, pieceId: first.id, x: first.x + SQUARE_SIZE, y: first.y, snap: false }))
+      const away = unwrap(moveByHand(sent, { playerId: CASH1981, pieceId: first.id, x: first.x + SQUARE_SIZE, y: first.y, snap: false }))
       const taken = unwrap(assign(away, second.id, near(away)?.pieceId ?? '', 'req-2'))
-      const back = unwrap(movePiece(taken, { playerId: CASH1981, pieceId: first.id, x: first.x, y: first.y, snap: false }))
+      const back = unwrap(moveByHand(taken, { playerId: CASH1981, pieceId: first.id, x: first.x, y: first.y, snap: false }))
       expect(scoutAssignmentsOf(back, me(back))).toMatchObject([{ scoutPieceId: second.id, cityPieceId: near(back)?.pieceId }])
       expect(scoutChoices(back, 'I9')).toEqual([])
     })
@@ -978,7 +979,7 @@ describe('sending a scout’s square to a city', () => {
     const sent = unwrap(assign(state, scout.id, far(state)?.pieceId ?? ''))
     expect(scoutAssignmentsOf(sent, me(sent))).toHaveLength(1)
     expect(far(sent)?.outskirts).toBe(2)
-    const moved = unwrap(movePiece(sent, { playerId: CASH1981, pieceId: scout.id, x: scout.x + SQUARE_SIZE, y: scout.y, snap: false }))
+    const moved = unwrap(moveByHand(sent, { playerId: CASH1981, pieceId: scout.id, x: scout.x + SQUARE_SIZE, y: scout.y, snap: false }))
     expect(scoutAssignmentsOf(moved, me(moved))).toEqual([])
     expect(far(moved)?.outskirts).toBe(0)
     // A record from an earlier turn does not count
