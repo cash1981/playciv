@@ -270,7 +270,7 @@ describe('LogPanel Defection mode', () => {
     name: 'Defection',
     status: 'ready',
     unitedNations: [],
-    defection: { range: 4, moves: [move] },
+    defection: { range: 4, kills: 1, moves: [move] },
     ...extra,
   })
   const viewWith = (playableCards: readonly unknown[]) =>
@@ -380,5 +380,57 @@ describe('LogPanel Defection mode', () => {
     strikeB6()
     await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
     expect(send.mock.calls[2]?.[2]).not.toBe(send.mock.calls[0]?.[2])
+  })
+  it('asks which figure of a group move is killed, and sends the ones chosen', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const group = { ...move, pieceIds: ['army-1', 'scout-1', 'army-2'], figures: ['Red army', 'Red scout', 'Red army'] }
+    renderMode(viewWith([card({ defection: { range: 4, kills: 1, moves: [group] } })]))
+    await screen.findByText(/Bob moved Red army/)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Strike:/ }))
+    expect(screen.getByText('Which figure is killed?')).toBeTruthy()
+    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
+    expect(boxes.map((box) => box.checked)).toEqual([true, false, false])
+    fireEvent.click(boxes[1] as HTMLElement)
+    expect((screen.getAllByRole('checkbox') as HTMLInputElement[]).map((box) => box.checked)).toEqual([false, true, false])
+    fireEvent.click(screen.getByRole('button', { name: 'Strike on B6' }))
+    expect(confirm.mock.calls[0]?.[0]).toContain("Bob's Red scout will be taken off the board")
+    await waitFor(() => expect(send).toHaveBeenCalledWith(
+      'game-1', 'playCard', expect.any(String), 7,
+      { itemId: 'defection-1', targets: ['bob'], defection: { logId: 'a', column: 1, row: 6, pieceIds: ['scout-1'] } },
+    ))
+  })
+
+  it('lets Mass Defection pick two of three, and never more', async () => {
+    const group = { ...move, pieceIds: ['a1', 'a2', 'a3'], figures: ['Red army', 'Red scout', 'Red army'] }
+    renderMode(viewWith([card({ name: 'Mass Defection', defection: { range: 6, kills: 2, moves: [group] } })]))
+    await screen.findByText(/Bob moved Red army/)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Mass Defection' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Strike:/ }))
+    expect(screen.getByText('Which figures are killed (up to 2)?')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('checkbox')[2] as HTMLElement)
+    expect((screen.getAllByRole('checkbox') as HTMLInputElement[]).map((box) => box.checked)).toEqual([false, true, true])
+  })
+
+  it('lets the player untick the last figure, and then offers no square until one is ticked', async () => {
+    const group = { ...move, pieceIds: ['army-1', 'scout-1'], figures: ['Red army', 'Red scout'] }
+    renderMode(viewWith([card({ defection: { range: 4, kills: 1, moves: [group] } })]))
+    await screen.findByText(/Bob moved Red army/)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Strike:/ }))
+    fireEvent.click(screen.getAllByRole('checkbox')[0] as HTMLElement)
+    expect((screen.getAllByRole('checkbox') as HTMLInputElement[]).map((box) => box.checked)).toEqual([false, false])
+    expect((screen.getByRole('button', { name: 'Strike on B6' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getAllByRole('checkbox')[1] as HTMLElement)
+    expect((screen.getByRole('button', { name: 'Strike on B6' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('asks nothing about figures when the move holds no more than the card kills', async () => {
+    renderMode(viewWith([card()]))
+    await screen.findByText(/Bob moved Red army/)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Strike:/ }))
+    expect(screen.queryByRole('checkbox')).toBeNull()
   })
 })

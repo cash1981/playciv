@@ -341,7 +341,7 @@ export interface PlayableCard {
   /** Drought, Deforestation and Flooding: the map squares the token may go on now, null for every other card. */
   readonly squares?: readonly { readonly column: number; readonly row: number; readonly label: string }[] | null
   /** Defection, Mass Defection and Wholesale Defection: the moves of other players this turn with the squares of each route, null for every other card. */
-  readonly defection?: { readonly range: number | null; readonly moves: readonly DefectionTarget[] } | null
+  readonly defection?: { readonly range: number | null; readonly kills: number; readonly moves: readonly DefectionTarget[] } | null
   /** Resources the card can substitute for Uranium (Marie Curie), empty for every other card. */
   readonly substituteResources: readonly string[]
   readonly status: PlayableCardStatus

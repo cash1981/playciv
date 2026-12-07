@@ -682,6 +682,19 @@ ul.list > li:last-child {
 }
 
 /* The squares of a move to strike with Defection: a row under the log line, one button per square of the route. */
+.defection-figures {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--border, #8884);
+  border-radius: var(--radius);
+}
+
+.defection-figures label {
+  display: inline-block;
+  margin-right: 0.75rem;
+}
+
 .defection-squares {
   display: flex;
   flex-wrap: wrap;

@@ -6,13 +6,17 @@
  * Range (the card texts): a Defection square lies within 4 squares and a Mass Defection square within 6 squares,
  * without diagonals, of one of the player's own figures or cities. Wholesale Defection has no range.
  *
- * The game records the choice (the card, the move, the square) and says it in the public line; the figures that
- * die there are still taken off the board by hand, as every kill is (decisions.md, "Defection").
+ * The card kills the figures of that move: Defection one, Mass Defection and Wholesale Defection up to two of the
+ * figures that moved (a Great Person, or another figure that stands on the square, is still taken off by hand). They
+ * leave the board at once, each a board entry of its own whose piece and place in the stack are kept on the record,
+ * so an undo vote, or a cancel card that rewinds the game, gives them back, and a counter of that cancel takes them off
+ * again with the rest of the rewound game.
  */
 
 import { mapCellOf, pieceColorOf } from './blockade.js'
 import type { Cell } from './blockade.js'
 import { findPiece } from './board.js'
+import { putPieceBackKeepingSheet, removePieceKeepingSheet } from './actions/board.js'
 import type { BoardHistoryEntry, BoardPiece } from './board.js'
 import { squareLabel } from './build-options.js'
 import { blockingCells } from './empty-square.js'
@@ -30,6 +34,13 @@ export const DEFECTION_RANGES: ReadonlyMap<string, number | null> = new Map([
 ])
 
 export const DEFECTION_CARDS: ReadonlySet<string> = new Set(DEFECTION_RANGES.keys())
+
+/** How many of the figures that moved a card kills. */
+export const DEFECTION_KILLS: ReadonlyMap<string, number> = new Map([
+  ['Defection', 1],
+  ['Mass Defection', 2],
+  ['Wholesale Defection', 2],
+])
 
 /** A square of a recorded route, with whether the card reaches it. */
 export interface DefectionSquare {
@@ -60,6 +71,8 @@ export interface DefectionChoice {
   readonly logId: string
   readonly column: number
   readonly row: number
+  /** The figures of the move to kill, when it has more than the card kills; otherwise all of them. */
+  readonly pieceIds?: readonly string[]
 }
 
 /** What is kept on the record of the card. */
@@ -68,6 +81,8 @@ export interface DefectionEffect {
   readonly ownerId: string
   readonly pieceIds: readonly string[]
   readonly square: { readonly column: number; readonly row: number; readonly label: string }
+  /** The figures taken off the board, with their place in the stack and the board entry that did it, for the undo. */
+  readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string }[]
 }
 
 const keyOf = (cell: Cell): string => `${cell.column},${cell.row}`
@@ -182,17 +197,19 @@ export function defectionTargetsOf(state: GameState, player: Playerhand, name: s
 }
 
 export interface AppliedDefection {
+  readonly state: GameState
   readonly effect: DefectionEffect
   readonly said: string
 }
 
-/** Checks the chosen move and square against the card's range and says what was chosen. `Err` is a sentence for the player. */
+/** Checks the chosen move, square and figures against the card and takes the figures off the board. `Err` is a sentence for the player. */
 export function applyDefection(
   state: GameState,
   player: Playerhand,
   name: string,
   choice: DefectionChoice | undefined,
   targets: readonly Playerhand[],
+  at: string | undefined,
 ): Result<AppliedDefection | null, string> {
   if (!DEFECTION_CARDS.has(name) || choice === undefined) return ok(null)
   const target = defectionTargetsOf(state, player, name).find((candidate) => candidate.logId === choice.logId)
@@ -209,15 +226,49 @@ export function applyDefection(
         `and ${name} reaches ${range ?? 0} squares (no diagonals).`,
     )
   }
+
+  // The figures that die: all of the move when the card kills as many, else the ones the player chose
+  const limit = DEFECTION_KILLS.get(name) ?? 1
+  const chosen = choice.pieceIds ?? (target.pieceIds.length <= limit ? target.pieceIds : undefined)
+  if (chosen === undefined) {
+    return err(`${target.ownerName} moved ${target.pieceIds.length} figures together: choose ${limit === 1 ? 'the one' : `up to ${limit}`} that ${name} kills.`)
+  }
+  if (chosen.length === 0 || chosen.length > limit || new Set(chosen).size !== chosen.length || chosen.some((id) => !target.pieceIds.includes(id))) {
+    return err(`${name} kills ${limit === 1 ? 'one figure' : `up to ${limit} figures`} of that move.`)
+  }
+  let working = state
+  const removed: DefectionEffect['removed'][number][] = []
+  for (const pieceId of chosen) {
+    const piece = findPiece(working.board, pieceId)
+    if (piece === undefined) return err('One of those figures is no longer on the board.')
+    const taken = removePieceKeepingSheet(working, { playerId: player.playerId, pieceId, ...(at === undefined ? {} : { at }) })
+    if (taken === undefined) return err('One of those figures could not be taken off the board.')
+    working = taken.state
+    removed.push({ piece, index: taken.index, historyId: taken.historyId })
+  }
   const route = target.squares.map((candidate) => candidate.label).join(' → ')
-  const figures = target.figures.join(', ')
+  const labels = removed.map((entry) => entry.piece.label).join(', ')
   return ok({
+    state: working,
     effect: {
       logId: target.logId,
       ownerId: target.ownerId,
-      pieceIds: target.pieceIds,
+      pieceIds: chosen,
       square: { column: square.column, row: square.row, label: square.label },
+      removed,
     },
-    said: `, striking ${target.ownerName}'s ${figures} on ${square.label} (its move ${route}): take the figures killed there off the board by hand`,
+    said: `, striking ${target.ownerName}'s ${labels} on ${square.label} (its move ${route}) and taking ${removed.length === 1 ? 'it' : 'them'} off the board`,
   })
+}
+
+/** Puts the figures a Defection killed back, each at its old place in the stack, newest first. */
+export function restoreDefection(
+  state: GameState,
+  effect: DefectionEffect,
+  by: { readonly playerId: string; readonly at?: string },
+): GameState {
+  return [...(effect.removed ?? [])].reverse().reduce(
+    (working, entry) => putPieceBackKeepingSheet(working, { playerId: by.playerId, piece: entry.piece, index: entry.index, ...(by.at === undefined ? {} : { at: by.at }) }),
+    state,
+  )
 }

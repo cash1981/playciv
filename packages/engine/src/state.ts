@@ -916,12 +916,14 @@ export type AssistedEffect =
         readonly historyId: string
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
       }
-      /** Defection, Mass Defection, Wholesale Defection: the move in the log and the square of its route that was chosen. Nothing on the board changes. */
+      /** Defection, Mass Defection, Wholesale Defection: the move in the log and the square of its route that was chosen. The figures it killed leave the board. */
       readonly defection?: {
         readonly logId: string
         readonly ownerId: string
         readonly pieceIds: readonly string[]
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
+        /** The figures taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
+        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string }[]
       }
       /** Galileo Galilei: the edge source and destination, and each figure's before/after position. */
       readonly galileo?: {

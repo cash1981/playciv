@@ -408,11 +408,15 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     stood, passed or ended. A move recorded without a route offers its two ends. Range, from the card texts: within 4 squares
     (Defection) or 6 (Mass Defection) of one of the player's own figures or cities, without diagonals; Wholesale Defection has
     none. A square out of reach is listed but disabled, and the engine checks it again on submit. The named player is the
-    owner of the moved figure, so the United Nations consent applies. The record keeps the move and the square
-    (`effect.defection`) and the public line says them; nothing on the board changes, the figures killed there are taken off by
-    hand, as kills are everywhere else. A move the board Undo took back is not listed. The plain Play with a named
-    player stays, for a figure that did not move. Whether the figure's later steps and what they caused (a token, a battle) are
-    rewound stays manual.
+    owner of the moved figure, so the United Nations consent applies.
+  - The card kills the figures of that move (human, 2026-12-07): Defection one, Mass and Wholesale Defection up to two. A
+    group of more figures than the card kills asks which (`pieceIds`). They leave the board at once, each a board entry of its
+    own (the figure wherever it stands now, not where it was struck); the pieces and their places in the stack are kept on the
+    record (`effect.defection.removed`). An undo vote puts them back; a cancel card rewinds the game, so they come back, and a
+    counter of that cancel brings the card back with them gone again. The board Undo cannot take them back alone. What the
+    figure did after the struck square (a token drawn, a battle) is not rewound, and a Great Person or another figure on the
+    square is taken off by hand.
+  - A move the board Undo took back is not listed. The plain Play with a named player stays, for a figure that did not move.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's

@@ -1534,7 +1534,7 @@ describe('Defection, Mass Defection and Wholesale Defection', () => {
     squares: [{ column: 1, row: 6, label: 'B7', inRange: true }],
   }
   const defection = (moves: readonly (typeof move)[]) =>
-    card({ name: 'Defection', timings: ['MOVEMENT'], targets: { kind: 'players', min: 0, max: 1 }, prompt: 'Whose figure is killed?', defection: { range: 4, moves } })
+    card({ name: 'Defection', timings: ['MOVEMENT'], targets: { kind: 'players', min: 0, max: 1 }, prompt: 'Whose figure is killed?', defection: { range: 4, kills: 1, moves } })
 
   it('offers a button that starts the pick in the log, next to the plain Play', () => {
     const played = defection([move])

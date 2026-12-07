@@ -135,10 +135,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   does not give again (as for one figure). The cost of a group exploration (1 movement for each figure) is the human's decision,
   not the rulebook's.
 - **Movement routes:**
-  - Defection, Mass Defection and Wholesale Defection record the struck move and square but do not kill: the figures are
-    taken off the board by hand, and what the figure did after that square (a token drawn, a battle) is not rewound. A Mass or
-    Wholesale Defection cannot name the other figures that stood on the struck square at that moment: the square is the
-    route's.
+  - Defection, Mass Defection and Wholesale Defection take off only figures of the struck move (one, or up to two): a Great
+    Person, or another figure that stood on the square at that moment, is taken off by hand, and what the figure did after
+    that square (a token drawn, a battle) is not rewound. A figure that is struck is removed from where it stands now.
   - A move without a recorded route (before routes existed, or via the API without `route`) cannot be reconstructed: Defection
     offers only its two ends.
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the

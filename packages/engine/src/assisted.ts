@@ -2315,7 +2315,7 @@ export function reverseAssistedAction(
     (effect.kind === 'foundCity' && effect.huts !== undefined && effect.huts.length > 0) ||
     effect.kind === 'steamPower' ||
     (effect.kind === 'playCard' &&
-      (effect.galileo !== undefined || effect.cardMove !== undefined || effect.harbors !== undefined || effect.disaster !== undefined ||
+      (effect.galileo !== undefined || effect.cardMove !== undefined || effect.harbors !== undefined || effect.disaster !== undefined || effect.defection !== undefined ||
         // A coin marker the card took off an area came back by the vote, and the Sheet with it: the board Undo must not take it off again
         effect.coinDiscard?.some((taken) => taken.piece !== undefined) === true)) ||
     effect.kind === 'gianniniBuild' ||

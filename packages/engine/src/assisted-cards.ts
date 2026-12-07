@@ -32,7 +32,7 @@ import {
 import { capitalOf, investableCoinsOf, isImmuneToAnarchy, statsAfterGovernmentChange } from './sot.js'
 import { coinSourcesOf, findCoinSource, socialPolicyCoinSource, totalCoins, withCoinSource } from './coins.js'
 import { COIN_DISCARD_CARDS, applyCoinDiscard, coinTargetsOf, restoreCoinDiscard } from './culture-coins.js'
-import { DEFECTION_CARDS, DEFECTION_RANGES, applyDefection, defectionTargetsOf } from './culture-defection.js'
+import { DEFECTION_CARDS, DEFECTION_KILLS, DEFECTION_RANGES, applyDefection, defectionTargetsOf, restoreDefection } from './culture-defection.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
 import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
@@ -237,7 +237,7 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
       squares: kind === 'culture' && DISASTER_CARDS.has(name) ? disasterSquaresOf(state, name) : null,
       defection:
         kind === 'culture' && DEFECTION_CARDS.has(name)
-          ? { range: DEFECTION_RANGES.get(name) ?? null, moves: defectionTargetsOf(state, player, name) }
+          ? { range: DEFECTION_RANGES.get(name) ?? null, kills: DEFECTION_KILLS.get(name) ?? 1, moves: defectionTargetsOf(state, player, name) }
           : null,
       substituteResources:
         name === 'Marie Curie'
@@ -1276,10 +1276,10 @@ function automate(
     case 'Defection':
     case 'Mass Defection':
     case 'Wholesale Defection': {
-      const struck = applyDefection(state, player, name, payload?.defection, targets)
+      const struck = applyDefection(state, player, name, payload?.defection, targets, at)
       if (!struck.ok) return err(struck.error)
       // Without a chosen move the card is only logged, as before
-      return struck.value === null ? ok(null) : ok({ state, extra: { defection: struck.value.effect }, said: struck.value.said })
+      return struck.value === null ? ok(null) : ok({ state: struck.value.state, extra: { defection: struck.value.effect }, said: struck.value.said })
     }
     case 'Marie Curie': {
       const substitute = payload?.substitute
@@ -1473,6 +1473,7 @@ export const playCard: AssistedActionDefinition = {
         ...(automated.value?.extra.harbors ?? []).map((harbor) => harbor.historyId),
         automated.value?.extra.disaster?.historyId,
         ...(automated.value?.extra.coinDiscard ?? []).map((taken) => taken.piece?.historyId),
+        ...(automated.value?.extra.defection?.removed ?? []).map((taken) => taken.historyId),
       ]),
       effect: {
         kind: 'playCard',
@@ -1720,6 +1721,9 @@ export const playCard: AssistedActionDefinition = {
       if (!removed.ok) return blockedBy(`The disaster token on ${effect.disaster.square.label} could not be taken off the board.`)
       current = removed.value
     }
+    if (effect.defection !== undefined) {
+      current = restoreDefection(current, effect.defection, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
+    }
     if (effect.coinDiscard !== undefined) {
       const given = restoreCoinDiscard(current, effect.coinDiscard, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
       if (!given.ok) return blockedBy(given.error)
@@ -1909,7 +1913,10 @@ export const playCard: AssistedActionDefinition = {
 
     const tableUndone =
       (effect.coinDiscard === undefined ? '' : `, and the discarded coin${effect.coinDiscard.length === 1 ? ' was' : 's were'} given back`) +
-      (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`)
+      (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`) +
+      (effect.defection?.removed === undefined || effect.defection.removed.length === 0
+        ? ''
+        : `, and ${effect.defection.removed.map((taken) => taken.piece.label).join(', ')} ${effect.defection.removed.length === 1 ? 'was' : 'were'} put back on the board`)
     const freeTurnUse = (state: GameState): GameState => {
       let freed = state
       if (effect.coin !== undefined) {
