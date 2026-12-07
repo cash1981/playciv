@@ -1382,7 +1382,7 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
     if (spanishCreditsOf(state, grant.playerId) <= 0) return err({ kind: 'BOARD_UNDO_SPANISH_BUILDING_USED' })
     // The tile's card goes back into the tile deck too, as for any other drawn tile
     const withoutCredit = withoutSpanishGrant(state, last.id)
-    const cardBack = last.change.kind === 'place' ? returnDrawnTile(withoutCredit, last.change.piece) : undefined
+    const cardBack = last.change.kind === 'place' ? returnDrawnTile(withoutCredit, last) : undefined
     const taken = withBoard(cardBack ?? withoutCredit, {
       ...state.board,
       pieces: revertChange(state.board.pieces, last.change),
@@ -1402,7 +1402,7 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
   }
 
   // A drawn exploration tile: only its card goes back into the tile deck, which is shuffled; a Redo draws that card again
-  const returned = last.change.kind === 'place' ? returnDrawnTile(state, last.change.piece) : undefined
+  const returned = last.change.kind === 'place' ? returnDrawnTile(state, last) : undefined
   if (returned !== undefined) {
     return ok(
       withBoard(returned, {
@@ -1466,7 +1466,7 @@ function redoOneBoardChange(state: GameState, playerId: string): ActionResult {
   const last = state.board.redo.at(-1)
   if (last === undefined) return err({ kind: 'NOTHING_TO_REDO_ON_BOARD' })
 
-  const redone = withBoard(takeTileCardAgain(state, last.change, playerId), {
+  const redone = withBoard(takeTileCardAgain(state, last), {
     ...state.board,
     pieces: applyChange(state.board.pieces, last.change),
     // Re-appended at the tail of history, so its logLength is refreshed to
@@ -1486,27 +1486,23 @@ function redoOneBoardChange(state: GameState, playerId: string): ActionResult {
 }
 
 /**
- * A Redo that lays a tile again takes the card an Undo returned out of the tile deck and onto the discard pile, as the
- * draw did, and lets that draw's line be voted back again. The returned card is recognised by its superseded draw
- * line, so a tile laid by hand (no draw, no card moved) is redone without touching the decks. Only the latest such
- * line comes back; the lines of earlier draws of the same card stay superseded.
+ * A Redo that lays a drawn tile again takes the card an Undo returned out of the tile deck and onto the discard pile, as the
+ * draw did, and lets that draw's line be voted back again. Only an entry tagged with its card (`drawnCard`) does this, so a tile
+ * laid by hand is redone without touching the decks. Only the latest superseded line of the card comes back; earlier draws stay superseded.
  */
-function takeTileCardAgain(state: GameState, change: BoardChange, playerId: string): GameState {
-  if (change.kind !== 'place' || change.piece.category !== 'tile') return state
-  const digits = /(\d+)/.exec(change.piece.assetId)
-  const number = digits === null ? undefined : Number(digits[1])
-  const card = state.items.find((item) => item.kind === 'tile' && Number(item.name) === number)
+function takeTileCardAgain(state: GameState, entry: BoardHistoryEntry): GameState {
+  const card = state.items.find((item) => item.id === entry.drawnCard)
   if (card === undefined) return state
-  const lineIndex = state.log.reduce((found, entry, index) => (entry.item?.id === card.id && entry.logType === 'ITEM' && entry.superseded === true ? index : found), -1)
+  const lineIndex = state.log.reduce((found, line, index) => (line.item?.id === card.id && line.logType === 'ITEM' && line.superseded === true ? index : found), -1)
   if (lineIndex < 0) return state
-  const discarded: Item = { ...card, ownerId: playerId, hidden: true }
+  const discarded: Item = { ...card, ownerId: entry.playerId, hidden: true }
   return {
     ...state,
     items: state.items.filter((item) => item.id !== card.id),
     discardedItems: [...state.discardedItems, discarded],
-    log: state.log.map((entry, index) => {
-      if (index !== lineIndex) return entry
-      const { superseded: _superseded, ...rest } = entry
+    log: state.log.map((line, index) => {
+      if (index !== lineIndex) return line
+      const { superseded: _superseded, ...rest } = line
       return rest
     }),
   }
@@ -1535,13 +1531,10 @@ function shuffleTileDeckTwice(state: GameState): GameState {
 /**
  * Taking back a map tile that a draw laid: its card leaves the discard pile and goes back into the tile deck,
  * and only the tile deck is shuffled. The draw's own line can no longer be voted back, as the card is not in the pile.
- * `undefined` for a tile whose card is not in the discard pile (one laid by hand), which undoes as before.
+ * `undefined` for a tile that no draw laid (one laid by hand), which undoes as before.
  */
-function returnDrawnTile(state: GameState, piece: BoardPiece): GameState | undefined {
-  if (piece.category !== 'tile') return undefined
-  const digits = /(\d+)/.exec(piece.assetId)
-  const number = digits === null ? undefined : Number(digits[1])
-  const card = state.discardedItems.find((item) => item.kind === 'tile' && Number(item.name) === number)
+function returnDrawnTile(state: GameState, entry: BoardHistoryEntry): GameState | undefined {
+  const card = state.discardedItems.find((item) => item.id === entry.drawnCard)
   if (card === undefined) return undefined
   const owner = findPlayer(state, card.ownerId ?? '')
   const returned: GameState = {

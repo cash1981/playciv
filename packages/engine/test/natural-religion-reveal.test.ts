@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { placePiece } from '../src/actions/board.js'
-import { chooseSocialPolicy, revealSocialPolicy } from '../src/actions/player.js'
+import { chooseSocialPolicy, removeSocialPolicy, revealSocialPolicy } from '../src/actions/player.js'
 import { SQUARE_SIZE, mapTop } from '../src/board.js'
 import { travelSpeedOf } from '../src/movement.js'
 import { unwrap } from '../src/result.js'
@@ -63,5 +63,22 @@ describe('revealing Natural Religion', () => {
     const once = reveal(chosen())
     const twice = reveal(once)
     expect(me(twice).stats.mvmt).toBe('2+1')
+  })
+
+  it('stops applying under Anarchy: army and scout both keep the plain speed', () => {
+    const revealed = reveal(chosen())
+    const anarchy = withPlayer(revealed, { ...me(revealed), government: 'Anarchy' })
+    expect(speeds(anarchy)).toEqual({ army: 2, scout: 2 })
+  })
+
+  it('takes the written bonus back when the policy is removed', () => {
+    const removed = unwrap(removeSocialPolicy(reveal(chosen()), { playerId: CASH1981, name: 'Natural Religion' }))
+    expect(me(removed).stats.mvmt).toBe('2')
+    expect(speeds(removed)).toEqual({ army: 2, scout: 2 })
+  })
+
+  it('leaves Movement alone when a hidden Natural Religion is removed', () => {
+    const removed = unwrap(removeSocialPolicy(chosen(), { playerId: CASH1981, name: 'Natural Religion' }))
+    expect(me(removed).stats.mvmt).toBe('2')
   })
 })

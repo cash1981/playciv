@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { placePiece, redoLastBoardChange, undoLastBoardChange } from '../src/actions/board.js'
 import { exploreSquare } from '../src/actions/explore.js'
+import { exploreGroup } from '../src/actions/travel-group.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
 import { unwrap } from '../src/result.js'
 import type { GameState } from '../src/state.js'
@@ -110,5 +111,48 @@ describe('board undo of a drawn exploration tile', () => {
     const active = lines(redone).filter((entry) => entry.superseded !== true)
     expect(active).toHaveLength(1)
     expect(active[0]).toBe(lines(redone).at(-1))
+  })
+
+  it('does not take a card back for a tile laid by hand, even when the same tile was explored before', () => {
+    const state = explored()
+    const card = state.discardedItems.find((item) => item.kind === 'tile')
+    const laid = state.board.pieces.find((piece) => piece.category === 'tile' && piece.id !== state.board.pieces.find((p) => p.category === 'tile')?.id)
+    expect(laid).toBeDefined()
+    // Remove the explored tile by hand and lay the same tile again by hand
+    const manual = unwrap(placePiece(state, { playerId: CASH1981, assetId: laid?.assetId as string, x: 8 * SQUARE_SIZE, y: mapTop(state.board) }))
+    const undone = unwrap(undoLastBoardChange(manual, CASH1981))
+    expect(undone.discardedItems.some((item) => item.id === card?.id)).toBe(true)
+    expect(undone.items.some((item) => item.id === card?.id)).toBe(false)
+  })
+
+  it('returns the card on one Undo of a group exploration, and draws it again on one Redo', () => {
+    const base = explored()
+    const start = unwrap(placePiece(firstCivGame(), { playerId: CASH1981, assetId: 'tiles/tile05', x: 0, y: mapTop(base.board) }))
+    const prepared = { ...start, players: start.players.map((p) => ({ ...p, color: 'Red', stats: { ...p.stats, mvmt: '3', stacking: 2 } })) }
+    const put = (state: GameState, assetId: string): GameState => {
+      const asset = findBoardAsset(assetId)
+      if (asset === undefined) throw new Error('asset')
+      return unwrap(
+        placePiece(state, {
+          playerId: CASH1981,
+          assetId,
+          x: Math.round(3 * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2),
+          y: Math.round(mapTop(state.board) + SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2),
+        }),
+      )
+    }
+    const state = put(put(prepared, 'figures/redarmy'), 'figures/redscout')
+    const ids = state.board.pieces.filter((piece) => piece.category === 'figure').map((piece) => piece.id)
+    const group = unwrap(exploreGroup(state, { playerId: CASH1981, pieceIds: ids, column: 4, row: 1 }))
+    const card = group.discardedItems.find((item) => item.kind === 'tile')
+    expect(card).toBeDefined()
+
+    const undone = unwrap(undoLastBoardChange(group, CASH1981))
+    expect(undone.items.some((item) => item.id === card?.id)).toBe(true)
+    expect(undone.discardedItems.some((item) => item.id === card?.id)).toBe(false)
+
+    const redone = unwrap(redoLastBoardChange(undone, CASH1981))
+    expect(redone.items.some((item) => item.id === card?.id)).toBe(false)
+    expect(redone.discardedItems.filter((item) => item.id === card?.id)).toHaveLength(1)
   })
 })

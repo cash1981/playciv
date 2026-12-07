@@ -1006,13 +1006,16 @@ export function removeSocialPolicy(
   // Issue #158: Organised Religion holds a coin, and a social policy can be
   // swapped away; the counter goes with it.
   const source = socialPolicyCoinSource(policy.name)
+  // A revealed Natural Religion wrote its army bonus into Movement (`2+1`): it goes with the policy
+  const writtenBonus = policy.name === 'Natural Religion' && !policy.hidden ? /^(\d+)\+1$/.exec(player.stats.mvmt) : null
+  const stats = writtenBonus === null ? player.stats : { ...player.stats, mvmt: writtenBonus[1] as string }
   const next = withPlayer(state, {
     ...player,
     socialPolicies: player.socialPolicies.filter((candidate) => candidate.name !== policy.name),
     stats:
       source === undefined
-        ? player.stats
-        : { ...player.stats, coinSources: withCoinSource(player.stats.coinSources, source, 0) },
+        ? stats
+        : { ...stats, coinSources: withCoinSource(player.stats.coinSources, source, 0) },
   })
 
   return ok(appendItemLog(next, 'REMOVED_SOCIAL_POLICY', player.username, player.playerId, policy))
