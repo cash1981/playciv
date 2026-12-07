@@ -28,7 +28,7 @@ import {
 import type { CoinSources, GameState } from '@civ/engine'
 import { createTestApp } from '../src/app.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
-import { inject } from './helpers.js'
+import { dropStartMarker, inject } from './helpers.js'
 
 let app: App
 let repo: JsonFileRepository
@@ -89,6 +89,8 @@ async function startedGame(
   })
   expect(join.status).toBe(200)
 
+  // The tests that use this start from an empty board; the marker has its own test in chat-orders-turns.test.ts
+  await dropStartMarker(repo, gameId)
   const state = await repo.findGame(gameId)
   const starterName = state?.players.find((player) => player.yourTurn)?.username
   const starter = starterName === `${name}-a` ? creator : other
@@ -2653,7 +2655,8 @@ describe('undo of a civilization reveal', () => {
     expect(hand?.techsChosen).toEqual([])
     expect(hand?.items.filter((item) => item.kind === 'infantry')).toEqual([])
     expect(hand?.items.some((item) => item.kind === 'civ' && item.hidden)).toBe(true)
-    expect(state?.board.pieces).toEqual([])
+    // The civilization tile is gone; the start marker placed when the game began stays
+    expect(state?.board.pieces.map((piece) => piece.assetId)).toEqual(['markers/startplayer'])
   })
 })
 
