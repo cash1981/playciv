@@ -681,6 +681,15 @@ ul.list > li:last-child {
   background: color-mix(in srgb, var(--bad) 14%, var(--panel));
 }
 
+/* The squares of a move to strike with Defection: a row under the log line, one button per square of the route. */
+.defection-squares {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0.2rem;
+}
+
 /* "Ask for undo" in the log: bold dark teal with white text (6.8:1, 7.8:1 on hover) in both themes, so it stands out from the line's text. */
 button.undo-ask {
   background: #0b6477;

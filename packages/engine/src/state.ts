@@ -916,6 +916,13 @@ export type AssistedEffect =
         readonly historyId: string
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
       }
+      /** Defection, Mass Defection, Wholesale Defection: the move in the log and the square of its route that was chosen. Nothing on the board changes. */
+      readonly defection?: {
+        readonly logId: string
+        readonly ownerId: string
+        readonly pieceIds: readonly string[]
+        readonly square: { readonly column: number; readonly row: number; readonly label: string }
+      }
       /** Galileo Galilei: the edge source and destination, and each figure's before/after position. */
       readonly galileo?: {
         readonly from: { readonly column: number; readonly row: number }

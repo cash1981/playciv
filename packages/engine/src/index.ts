@@ -79,6 +79,7 @@ export type { GovernmentOption, InvestmentCardInfo } from './sot.js'
 export { MAX_CITIES, MAX_CITIES_WITH_IRRIGATION, cityLimitOf, foundCityCheck } from './city-founding.js'
 export { livePendingRewards } from './assisted-culture.js'
 export * from './card-timing.js'
+export type { DefectionTarget, DefectionSquare, DefectionChoice } from './culture-defection.js'
 export { PHASE_REASON, openCityManagementTurn } from './assisted-core.js'
 export type {
   AssistedAvailability,

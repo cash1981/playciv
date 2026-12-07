@@ -34,6 +34,8 @@ import type { CardTiming, PlayableCard, TurnPhase } from '@civ/engine'
 
 import { api } from '../lib/api.js'
 import { isCancellationCard } from '@civ/engine'
+import { startDefectionPick } from '../lib/defectionPick.js'
+import { revealPanel } from '../lib/reveal.js'
 import { CancellationCardControl } from './CancellationCardControl.js'
 import type { PlayerView } from '../lib/api.js'
 import { pressOnce } from './AssistedActions.js'
@@ -185,6 +187,8 @@ export function PlayCardControl({
       ? null
       : (disasterSquares.find((square) => square.column === disasterCell.column && square.row === disasterCell.row) ?? null)
   const disasterValid = disasterSquares === null || chosenDisaster !== null
+  // Defection and its kin: the moves in the log that can be struck, chosen there rather than on this card
+  const defectionMoves = card.defection?.moves ?? null
   const viewerForbidden = brandenburgForbiddenCells(view.brandenburgZones, viewer.playerId)
   const isLockedSquare = (cell: { readonly column: number; readonly row: number }): boolean =>
     view.communismLocks.some((locked) => locked.column === cell.column && locked.row === cell.row)
@@ -571,6 +575,21 @@ export function PlayCardControl({
         >
           {card.kind === 'greatPerson' && !card.discards ? 'Use' : 'Play'}
         </button>
+        {ready && defectionMoves !== null && (
+          <button
+            type="button"
+            className="small"
+            aria-label={`Choose a move in the log with ${card.name}`}
+            disabled={disabled || defectionMoves.length === 0}
+            title={defectionMoves.length === 0 ? 'No other player has moved a figure this turn.' : undefined}
+            onClick={() => {
+              startDefectionPick({ itemId: card.itemId, name: card.name })
+              revealPanel('log')
+            }}
+          >
+            Choose a move in the log
+          </button>
+        )}
         {!ready && <HelpHint label={card.name}>{card.reason}</HelpHint>}
       </div>
 

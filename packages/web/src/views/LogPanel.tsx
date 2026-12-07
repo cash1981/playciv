@@ -12,9 +12,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../App.js'
 import { trackActivity } from '../lib/activity.js'
 import { KING_NAME } from '@civ/engine'
-import type { CancellationCommand } from '@civ/engine'
+import type { CancellationCommand, DefectionTarget } from '@civ/engine'
 
 import { stopCancelPick, useCancelPick } from '../lib/cancelPick.js'
+import { stopDefectionPick, useDefectionPick } from '../lib/defectionPick.js'
 import { api } from '../lib/api.js'
 import type { GameRevisionView, LogEntryDto, PendingUndoDto, PlayerView } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
@@ -84,6 +85,43 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
   }, [modeOver])
   // Leaving the game ends the mode too
   useEffect(() => stopCancelPick, [])
+
+  // Defection, Mass Defection, Wholesale Defection: the move to strike is a line of the log, and its square one of the route
+  const defectionPick = useDefectionPick()
+  const [openMove, setOpenMove] = useState<string | null>(null)
+  const defectionCard = defectionPick === null ? undefined : view?.you?.playableCards?.find((card) => card.itemId === defectionPick.itemId)
+  const defectionMoves = new Map((defectionCard?.defection?.moves ?? []).map((move) => [move.logId, move]))
+  const defectionOver = defectionPick !== null && (defectionCard === undefined || defectionCard.status !== 'ready' || defectionMoves.size === 0)
+  useEffect(() => {
+    if (defectionOver) stopDefectionPick()
+  }, [defectionOver])
+  useEffect(() => {
+    if (defectionPick === null) setOpenMove(null)
+    else setTab('public')
+  }, [defectionPick])
+  useEffect(() => stopDefectionPick, [])
+  const strike = (
+    move: DefectionTarget,
+    square: { readonly column: number; readonly row: number; readonly label: string },
+  ): void => {
+    if (defectionPick === null || defectionCard === undefined) return
+    const owns = defectionCard.unitedNations?.includes(move.ownerId) === true
+    const asked = owns
+      ? `\n\n${move.ownerName} owns the United Nations: culture events cannot target them against their will. Press OK only if they agreed.`
+      : ''
+    if (!window.confirm(`Play ${defectionPick.name} on ${square.label}, where ${move.ownerName}'s ${move.figures.join(', ')} is on that move (${move.squares.map((entry) => entry.label).join(' → ')})? The card is discarded.${asked}`)) return
+    stopDefectionPick()
+    // The revision is part of the key: after an undo vote the same strike is a new request, a retry of a lost one is not
+    const key = `defection/${view?.rev ?? 0}/${defectionPick.itemId}/${move.logId}/${square.column},${square.row}`
+    if (intent.current?.key !== key) intent.current = { key, id: crypto.randomUUID() }
+    const id = intent.current.id
+    void run(() => api.actionWithArgs(gameId, 'playCard', id, view?.rev ?? 0, {
+      itemId: defectionPick.itemId,
+      targets: [move.ownerId],
+      ...(owns ? { consents: [move.ownerId] } : {}),
+      defection: { logId: move.logId, column: square.column, row: square.row },
+    }))
+  }
 
   const load = useCallback(async () => {
     const epoch = ++requestEpoch.current
@@ -163,6 +201,18 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
         </div>
       )}
 
+      {defectionPick !== null && !defectionOver && (
+        <div className="cancel-mode" role="status">
+          <span>
+            {defectionPick.name}: choose a move of another player below, then the square it is struck on.
+            {defectionCard?.defection?.range != null && ` A square must be within ${defectionCard.defection.range} squares of one of your figures or cities (no diagonals).`}
+          </span>
+          <button className="small" onClick={() => stopDefectionPick()}>
+            Stop
+          </button>
+        </div>
+      )}
+
       <ul className="list log">
         {entries.map((entry) => (
           <li key={entry.id}>
@@ -187,6 +237,40 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
                 Cancel
               </button>
             )}
+            {tab === 'public' && defectionPick !== null && !defectionOver && defectionMoves.has(entry.id) && (
+              <button
+                className="small danger"
+                disabled={busy || readOnly}
+                aria-expanded={openMove === entry.id}
+                aria-label={`Strike: ${entry.message}`}
+                onClick={() => setOpenMove(openMove === entry.id ? null : entry.id)}
+              >
+                Strike
+              </button>
+            )}
+            {tab === 'public' && defectionPick !== null && !defectionOver && openMove === entry.id && (() => {
+              const move = defectionMoves.get(entry.id)
+              if (move === undefined) return null
+              return (
+                <div className="defection-squares" role="group" aria-label={`Squares of the move: ${entry.message}`}>
+                  <span className="muted">Where is the figure when {defectionPick.name} strikes?</span>
+                  {move.squares.map((square, index) => (
+                    <button
+                      key={`${square.column},${square.row}`}
+                      className="small"
+                      disabled={busy || readOnly || !square.inRange}
+                      aria-label={`Strike on ${square.label}${index === 0 ? ' (start)' : ''}`}
+                      title={square.inRange
+                        ? `${square.label}${square.distance === undefined ? '' : `, ${square.distance} squares from your nearest figure or city`}`
+                        : `${square.label} is ${square.distance === undefined ? 'out of reach: you have no figure or city on the map' : `${square.distance} squares from your nearest figure or city`}`}
+                      onClick={() => strike(move, square)}
+                    >
+                      {square.label}
+                    </button>
+                  ))}
+                </div>
+              )
+            })()}
             {tab === 'public' && kingFor(entry.id) !== undefined && (
               <button
                 className="small success"

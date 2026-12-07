@@ -32,6 +32,7 @@ import {
 import { capitalOf, investableCoinsOf, isImmuneToAnarchy, statsAfterGovernmentChange } from './sot.js'
 import { coinSourcesOf, findCoinSource, socialPolicyCoinSource, totalCoins, withCoinSource } from './coins.js'
 import { COIN_DISCARD_CARDS, applyCoinDiscard, coinTargetsOf, restoreCoinDiscard } from './culture-coins.js'
+import { DEFECTION_CARDS, DEFECTION_RANGES, applyDefection, defectionTargetsOf } from './culture-defection.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
 import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
@@ -234,6 +235,10 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
           ? coinTargetsOf(state, state.players.filter((candidate) => candidate.playerId !== player.playerId))
           : null,
       squares: kind === 'culture' && DISASTER_CARDS.has(name) ? disasterSquaresOf(state, name) : null,
+      defection:
+        kind === 'culture' && DEFECTION_CARDS.has(name)
+          ? { range: DEFECTION_RANGES.get(name) ?? null, moves: defectionTargetsOf(state, player, name) }
+          : null,
       substituteResources:
         name === 'Marie Curie'
           ? ['Iron', 'Wheat', 'Spy', 'Silk', 'Incense']
@@ -434,6 +439,7 @@ interface Automated {
     | 'tesla'
     | 'coinDiscard'
     | 'disaster'
+    | 'defection'
   >
   /** The end of the public line: what the game did for the card. */
   readonly said: string
@@ -1267,6 +1273,14 @@ function automate(
       if (!placed.ok) return err(placed.error)
       return ok({ state: placed.value.state, extra: { disaster: placed.value.effect }, said: placed.value.said })
     }
+    case 'Defection':
+    case 'Mass Defection':
+    case 'Wholesale Defection': {
+      const struck = applyDefection(state, player, name, payload?.defection, targets)
+      if (!struck.ok) return err(struck.error)
+      // Without a chosen move the card is only logged, as before
+      return struck.value === null ? ok(null) : ok({ state, extra: { defection: struck.value.effect }, said: struck.value.said })
+    }
     case 'Marie Curie': {
       const substitute = payload?.substitute
       if (substitute === undefined) return err('Choose the resource to spend instead of Uranium.')
@@ -1407,6 +1421,7 @@ export const playCard: AssistedActionDefinition = {
       WE_LOVE_HAMMERS.has(card.name) ||
       COIN_DISCARD_CARDS.has(card.name) ||
       DISASTER_CARDS.has(card.name) ||
+      (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
       /^The Citizens are Revolting/.test(card.name) ||
       (card.name === SUPPLY_DROP_NAME && now === 'SOT')
         ? automate(moved, playerOf(moved, player.playerId) ?? player, card.name, context.at, payload, targets, context.requestId)

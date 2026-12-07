@@ -15,6 +15,7 @@
 
 import type { TurnPhase } from './turn.js'
 import type { TeslaChoice } from './tesla.js'
+import type { DefectionTarget } from './culture-defection.js'
 
 /** `ANY` is "Any Time"; `BATTLE` is played during a battle, which is no phase of the turn. */
 export type CardTiming = TurnPhase | 'BATTLE' | 'ANY'
@@ -339,6 +340,8 @@ export interface PlayableCard {
   }[] | null
   /** Drought, Deforestation and Flooding: the map squares the token may go on now, null for every other card. */
   readonly squares?: readonly { readonly column: number; readonly row: number; readonly label: string }[] | null
+  /** Defection, Mass Defection and Wholesale Defection: the moves of other players this turn with the squares of each route, null for every other card. */
+  readonly defection?: { readonly range: number | null; readonly moves: readonly DefectionTarget[] } | null
   /** Resources the card can substitute for Uranium (Marie Curie), empty for every other card. */
   readonly substituteResources: readonly string[]
   readonly status: PlayableCardStatus

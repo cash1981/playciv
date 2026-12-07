@@ -402,7 +402,18 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     tokens never block. The token goes below the lowest piece on the square in `board.pieces` (the `place` change carries an
     `index`) so it survives that piece being killed (ruling 259), and above older disaster tokens. Undo removes exactly it.
     Ruling 240 (outskirts protection) is not checked.
-  Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`.
+  - **Defection, Mass Defection and Wholesale Defection** (#352, #362; `culture-defection.ts`): the card is played against a
+    move in the log. "Choose a move in the log" starts a mode in which each move of another player this turn (a group move is
+    one line) has a Strike button that opens the squares of its route, the start included: the figure may be struck where it
+    stood, passed or ended. A move recorded without a route offers its two ends. Range, from the card texts: within 4 squares
+    (Defection) or 6 (Mass Defection) of one of the player's own figures or cities, without diagonals; Wholesale Defection has
+    none. A square out of reach is listed but disabled, and the engine checks it again on submit. The named player is the
+    owner of the moved figure, so the United Nations consent applies. The record keeps the move and the square
+    (`effect.defection`) and the public line says them; nothing on the board changes, the figures killed there are taken off by
+    hand, as kills are everywhere else. A move the board Undo took back is not listed. The plain Play with a named
+    player stays, for a figure that did not move. Whether the figure's later steps and what they caused (a token, a battle) are
+    rewound stays manual.
+  Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's
   level and keeps one, and needs one advance first (human: the start space has no level); Rationalism spends 6 or 11 trade

@@ -135,11 +135,12 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   does not give again (as for one figure). The cost of a group exploration (1 movement for each figure) is the human's decision,
   not the rulebook's.
 - **Movement routes:**
-  - Defection, Mass Defection and Wholesale Defection are not automated against a route. Open questions for the human: where
-    an interruption cuts the move (before or on the square entered), what happens with several reactions or a cancelled one,
-    whether the route is revealed to reacting players, and how a hidden card in the reacting hand stays private.
-  - A route cannot be cut at a chosen square. A move without a recorded route (before routes existed, or via the API without
-    `route`) cannot be reconstructed.
+  - Defection, Mass Defection and Wholesale Defection record the struck move and square but do not kill: the figures are
+    taken off the board by hand, and what the figure did after that square (a token drawn, a battle) is not rewound. A Mass or
+    Wholesale Defection cannot name the other figures that stood on the struck square at that moment: the square is the
+    route's.
+  - A move without a recorded route (before routes existed, or via the API without `route`) cannot be reconstructed: Defection
+    offers only its two ends.
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.
   - The route bar sits at the end of the page for keyboard users (Escape cancels); a rejected Move clears the preview.

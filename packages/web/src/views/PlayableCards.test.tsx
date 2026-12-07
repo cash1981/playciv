@@ -14,6 +14,7 @@ import {
 import type { BoardPiece, PlayableCard } from '@civ/engine'
 
 import { api } from '../lib/api.js'
+import { getDefectionPick, stopDefectionPick } from '../lib/defectionPick.js'
 import type { PlayerView } from '../lib/api.js'
 import { resetPendingRequestIds } from './AssistedActions.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
@@ -1519,5 +1520,44 @@ describe('the disaster cards', () => {
     expect(screen.getByText('No square chosen')).toBeTruthy()
     expect(confirmButton().disabled).toBe(true)
     expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe('Defection, Mass Defection and Wholesale Defection', () => {
+  const move = {
+    logId: 'line-1',
+    text: 'Bob moved Red army B7 → B6 → B5 (2 squares)',
+    ownerId: 'bob',
+    ownerName: 'Bob',
+    pieceIds: ['army-1'],
+    figures: ['Red army'],
+    squares: [{ column: 1, row: 6, label: 'B7', inRange: true }],
+  }
+  const defection = (moves: readonly (typeof move)[]) =>
+    card({ name: 'Defection', timings: ['MOVEMENT'], targets: { kind: 'players', min: 0, max: 1 }, prompt: 'Whose figure is killed?', defection: { range: 4, moves } })
+
+  it('offers a button that starts the pick in the log, next to the plain Play', () => {
+    const played = defection([move])
+    render(<PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />)
+    expect(playButton('Defection')).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Choose a move in the log with Defection' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    expect(getDefectionPick()).toEqual({ itemId: 'c1', name: 'Defection' })
+    stopDefectionPick()
+  })
+
+  it('disables it and says why when no other player has moved this turn', () => {
+    const played = defection([])
+    render(<PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />)
+    const button = screen.getByRole('button', { name: 'Choose a move in the log with Defection' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.title).toBe('No other player has moved a figure this turn.')
+  })
+
+  it('has no such button on any other card', () => {
+    const other = card()
+    render(<PlayCardControl card={other} gameId="g1" view={viewWith([other])} busy={false} run={run} />)
+    expect(screen.queryByRole('button', { name: /^Strike a move/ })).toBeNull()
   })
 })

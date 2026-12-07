@@ -49,8 +49,8 @@ const extraKeys = (record: Record<string, unknown>, allowed: readonly string[]):
   Object.keys(record).filter((key) => !allowed.includes(key))
 
 function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string {
-  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'figureId', 'figureIds', 'tech', 'hammerCityId', 'coinPicks', 'disasterSquare'])
-  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, figureId, figureIds, tech, hammerCityId, coinPicks and disasterSquare, not ${extra.join(', ')}`
+  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'figureId', 'figureIds', 'tech', 'hammerCityId', 'coinPicks', 'disasterSquare', 'defection'])
+  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, figureId, figureIds, tech, hammerCityId, coinPicks, disasterSquare and defection, not ${extra.join(', ')}`
   if (!isId(args['itemId'])) return 'itemId is required: 1 to 64 characters, letters, digits and . _ : -'
   const targets = args['targets'] === undefined ? [] : args['targets']
   if (!Array.isArray(targets) || targets.length > MAX_TARGETS || !targets.every(isId)) {
@@ -175,6 +175,8 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
   if (typeof to === 'string') return to
   const disasterSquare = square(args['disasterSquare'], 'disasterSquare')
   if (typeof disasterSquare === 'string') return disasterSquare
+  const defection = parseDefection(args['defection'], square)
+  if (typeof defection === 'string') return defection
   return {
     itemId: args['itemId'],
     targets,
@@ -190,11 +192,28 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
     ...(to === undefined ? {} : { to }),
     ...(coinPicks === undefined ? {} : { coinPicks }),
     ...(disasterSquare === undefined ? {} : { disasterSquare }),
+    ...(defection === undefined ? {} : { defection }),
     ...(tech === undefined ? {} : { tech }),
     ...(hammerCityId === undefined ? {} : { hammerCityId }),
     ...(figureId === undefined ? {} : { figureId }),
     ...(figureIds === undefined ? {} : { figureIds: figureIds as readonly string[] }),
   }
+}
+
+/** Defection and its kin: a move's log line and the square of its route to strike. */
+function parseDefection(
+  value: unknown,
+  square: (value: unknown, name: string) => { readonly column: number; readonly row: number } | string | undefined,
+): { readonly logId: string; readonly column: number; readonly row: number } | string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'defection must be a move and a square'
+  const record = asRecord(value)
+  const extra = extraKeys(record, ['logId', 'column', 'row'])
+  if (extra.length > 0) return `defection takes only logId, column and row, not ${extra.join(', ')}`
+  if (!isId(record['logId'])) return 'defection needs the logId of the move'
+  const cell = square({ column: record['column'], row: record['row'] }, 'defection')
+  if (cell === undefined || typeof cell === 'string') return cell ?? 'defection needs a column and a row'
+  return { logId: record['logId'], ...cell }
 }
 
 function parseCommunism(args: Record<string, unknown>): CommunismPayload | string {

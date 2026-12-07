@@ -214,6 +214,9 @@ describe('playing a card through the actions route', () => {
     for (const disasterSquare of ['C1', { column: 0 }, { column: -1, row: 0 }, { column: 0, row: 0.5 }, { column: 0, row: 0, extra: 1 }]) {
       expect((await send({ itemId: t.itemId, targets: [], disasterSquare })).status).toBe(400)
     }
+    for (const defection of ['a', { logId: 'x' }, { logId: 'bad id!', column: 0, row: 0 }, { logId: 'x', column: -1, row: 0 }, { logId: 'x', column: 0, row: 0, extra: 1 }, [1]]) {
+      expect((await send({ itemId: t.itemId, targets: [], defection })).status).toBe(400)
+    }
     expect((await send({ itemId: t.itemId, targets: [], extra: 1 })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [] }, { family: 'x' })).status).toBe(400)
     // A field of the body that no action reads is refused too, not ignored

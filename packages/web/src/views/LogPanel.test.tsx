@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getCancelPick, startCancelPick, stopCancelPick } from '../lib/cancelPick.js'
+import { startDefectionPick, stopDefectionPick } from '../lib/defectionPick.js'
 import { api } from '../lib/api.js'
 import type { LogEntryDto, PlayerView } from '../lib/api.js'
 import { clearToasts } from '../lib/toasts.js'
@@ -249,5 +250,135 @@ describe('LogPanel undo vote', () => {
     const yes = await screen.findByRole('button', { name: 'Yes' })
     expect(yes.className).toContain('success')
     expect(yes.closest('ul')?.className).toContain('vote-needed')
+  })
+})
+
+describe('LogPanel Defection mode', () => {
+  const lines = [entry('a', 'Bob moved Red army B7 → B6 → B5 (2 squares)'), entry('b', 'Bob drew a card')]
+  const square = (label: string, column: number, inRange: boolean, distance: number) => ({ column, row: 6, label, inRange, distance })
+  const move = {
+    logId: 'a',
+    text: lines[0]?.message ?? '',
+    ownerId: 'bob',
+    ownerName: 'Bob',
+    pieceIds: ['army-1'],
+    figures: ['Red army'],
+    squares: [square('B7', 1, true, 2), square('B6', 1, true, 4), square('B5', 1, false, 5)],
+  }
+  const card = (extra: Record<string, unknown> = {}) => ({
+    itemId: 'defection-1',
+    name: 'Defection',
+    status: 'ready',
+    unitedNations: [],
+    defection: { range: 4, moves: [move] },
+    ...extra,
+  })
+  const viewWith = (playableCards: readonly unknown[]) =>
+    ({ rev: 7, you: { playableCards } }) as unknown as PlayerView
+
+  function renderMode(view: PlayerView) {
+    vi.spyOn(api, 'publicLog').mockResolvedValue([...lines])
+    vi.spyOn(api, 'privateLog').mockResolvedValue([])
+    vi.spyOn(api, 'pendingUndos').mockResolvedValue([])
+    return render(<LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} view={view} />)
+  }
+  afterEach(() => stopDefectionPick())
+
+  it('offers Strike only on the moves the card lists, once the mode has started', async () => {
+    renderMode(viewWith([card()]))
+    await screen.findByText(/Bob moved Red army/)
+    expect(screen.queryByRole('button', { name: /^Strike/ })).toBeNull()
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    expect(screen.getByText(/within 4 squares of one of your figures or cities/)).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^Strike:/ })).toHaveLength(1)
+  })
+
+  it('opens the squares of the route, start included, and disables the ones out of range', async () => {
+    renderMode(viewWith([card()]))
+    await screen.findByText(/Bob moved Red army/)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Strike:/ }))
+    expect((screen.getByRole('button', { name: 'Strike on B7 (start)' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'Strike on B6' }) as HTMLButtonElement).disabled).toBe(false)
+    const far = screen.getByRole('button', { name: 'Strike on B5' }) as HTMLButtonElement
+    expect(far.disabled).toBe(true)
+    expect(far.title).toContain('5 squares from your nearest figure or city')
+  })
+
+  it('plays the card on the chosen square, naming the owner of the figure, and ends the mode', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderMode(viewWith([card()]))
+    await screen.findByText(/Bob moved Red army/)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Strike:/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Strike on B6' }))
+    expect(confirm.mock.calls[0]?.[0]).toContain('Play Defection on B6')
+    await waitFor(() => expect(send).toHaveBeenCalledWith(
+      'game-1', 'playCard', expect.any(String), 7,
+      { itemId: 'defection-1', targets: ['bob'], defection: { logId: 'a', column: 1, row: 6 } },
+    ))
+    expect(screen.queryByText(/choose a move of another player below/)).toBeNull()
+  })
+
+  it('asks about the United Nations and sends the owner\'s consent', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderMode(viewWith([card({ unitedNations: ['bob'] })]))
+    await screen.findByText(/Bob moved Red army/)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Strike:/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Strike on B7 (start)' }))
+    expect(confirm.mock.calls[0]?.[0]).toContain('owns the United Nations')
+    await waitFor(() => expect(send).toHaveBeenCalledWith(
+      'game-1', 'playCard', expect.any(String), 7,
+      expect.objectContaining({ consents: ['bob'] }),
+    ))
+  })
+
+  it('sends nothing when the player declines, and keeps the mode', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderMode(viewWith([card()]))
+    await screen.findByText(/Bob moved Red army/)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Strike:/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Strike on B6' }))
+    expect(send).not.toHaveBeenCalled()
+    expect(screen.getByText(/choose a move of another player below/)).toBeTruthy()
+  })
+
+  it('ends the mode when the card is gone or no move is left, and with Stop', async () => {
+    const { rerender } = renderMode(viewWith([card()]))
+    await screen.findByText(/Bob moved Red army/)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    expect(screen.getByText(/choose a move of another player below/)).toBeTruthy()
+    rerender(<LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} view={viewWith([])} />)
+    await waitFor(() => expect(screen.queryByText(/choose a move of another player below/)).toBeNull())
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    rerender(<LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} view={viewWith([card()])} />)
+    act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(screen.queryByText(/choose a move of another player below/)).toBeNull()
+  })
+  it('sends a new request id for the same strike once the revision has moved on, but keeps it for a retry', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { rerender } = renderMode(viewWith([card()]))
+    await screen.findByText(/Bob moved Red army/)
+    const strikeB6 = (): void => {
+      act(() => startDefectionPick({ itemId: 'defection-1', name: 'Defection' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Strike:/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Strike on B6' }))
+    }
+    strikeB6()
+    strikeB6()
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect(send.mock.calls[1]?.[2]).toBe(send.mock.calls[0]?.[2])
+    // The card was undone: a later revision, the same strike
+    rerender(<LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} view={{ ...viewWith([card()]), rev: 9 } as PlayerView} />)
+    strikeB6()
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+    expect(send.mock.calls[2]?.[2]).not.toBe(send.mock.calls[0]?.[2])
   })
 })
