@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest'
+
+import { placePiece, redoLastBoardChange, undoLastBoardChange } from '../src/actions/board.js'
+import { exploreSquare } from '../src/actions/explore.js'
+import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
+import { unwrap } from '../src/result.js'
+import type { GameState } from '../src/state.js'
+
+import { CASH1981, firstCivGame } from './fixture.js'
+
+function explored(): GameState {
+  const base = firstCivGame()
+  const start = unwrap(placePiece(base, { playerId: CASH1981, assetId: 'tiles/tile05', x: 0, y: mapTop(base.board) }))
+  const asset = findBoardAsset('figures/redarmy')
+  if (asset === undefined) throw new Error('asset')
+  const state = unwrap(
+    placePiece(
+      { ...start, players: start.players.map((p) => ({ ...p, color: 'Red', stats: { ...p.stats, mvmt: '3', stacking: 2 } })) },
+      {
+        playerId: CASH1981,
+        assetId: 'figures/redarmy',
+        x: Math.round(3 * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2),
+        y: Math.round(mapTop(start.board) + 1 * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2),
+      },
+    ),
+  )
+  const figure = state.board.pieces.find((p) => p.category === 'figure')
+  if (figure === undefined) throw new Error('figure')
+  return unwrap(exploreSquare(state, { playerId: CASH1981, pieceId: figure.id, column: 4, row: 1 }))
+}
+
+describe('board undo of a drawn exploration tile', () => {
+  it('puts only that tile card back in the tile deck, reshuffled, and takes the tile off the map', () => {
+    const state = explored()
+    const card = state.discardedItems.find((item) => item.kind === 'tile')
+    expect(card).toBeDefined()
+    const tilesBefore = state.items.filter((item) => item.kind === 'tile').length
+    const discardBefore = state.discardedItems.length
+    const otherDeck = state.items.filter((item) => item.kind !== 'tile').map((item) => item.id)
+
+    let current = state
+    // Tokens on the laid tile come off first, then the tile itself
+    for (let guard = 0; guard < 10 && current.discardedItems.some((item) => item.id === card?.id); guard += 1) {
+      current = unwrap(undoLastBoardChange(current, CASH1981))
+    }
+
+    expect(current.discardedItems.some((item) => item.id === card?.id)).toBe(false)
+    expect(current.discardedItems).toHaveLength(discardBefore - 1)
+    expect(current.items.filter((item) => item.kind === 'tile')).toHaveLength(tilesBefore + 1)
+    expect(current.items.some((item) => item.id === card?.id)).toBe(true)
+    // Nothing but the tile cards moved
+    expect(current.items.filter((item) => item.kind !== 'tile').map((item) => item.id)).toEqual(otherDeck)
+    expect(current.board.pieces.filter((piece) => piece.category === 'tile')).toHaveLength(1)
+    // The draw's own line can no longer be voted back, so the card cannot be added twice
+    const line = current.log.find((entry) => entry.item?.id === card?.id && entry.logType === 'ITEM')
+    expect(line?.superseded).toBe(true)
+    expect(current.log.at(-1)?.publicLog).toContain('took the map tile back')
+  })
+
+  it('draws the same card again on Redo', () => {
+    const state = explored()
+    const card = state.discardedItems.find((item) => item.kind === 'tile')
+    let current = state
+    for (let guard = 0; guard < 10 && current.discardedItems.some((item) => item.id === card?.id); guard += 1) {
+      current = unwrap(undoLastBoardChange(current, CASH1981))
+    }
+    for (let guard = 0; guard < 10 && !current.discardedItems.some((item) => item.id === card?.id); guard += 1) {
+      current = unwrap(redoLastBoardChange(current, CASH1981))
+    }
+    expect(current.discardedItems.filter((item) => item.id === card?.id)).toHaveLength(1)
+    expect(current.items.some((item) => item.id === card?.id)).toBe(false)
+    expect(current.items.filter((item) => item.kind === 'tile')).toHaveLength(state.items.filter((item) => item.kind === 'tile').length)
+    expect(current.log.find((entry) => entry.item?.id === card?.id && entry.logType === 'ITEM')?.superseded).toBeUndefined()
+  })
+})
