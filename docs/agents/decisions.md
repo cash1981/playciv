@@ -80,6 +80,9 @@ Worker migrations.
 
 - The chat/orders timeline is the only mode, for running and finished games.
 - Turn state derives from phase completion and the start marker.
+- A game's start marker is placed in seat 1's area when the last player joins (`startIfAllPlayers`), and turn 1's starter
+  is recorded then, so turn 1 keeps naming them as its starter even after a reopened Research puts the game back in turn 1;
+  `startMissingTurns` only rotates it from turn 2. Games started before this have no marker until turn 2 or a manual placement.
 - Out-of-turn draws require explicit confirmation.
 - The order row that explains an action is posted after the game-state commit and can fail on its own; never roll back or
   blindly repeat the committed action.

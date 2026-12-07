@@ -128,16 +128,17 @@ const markerOwner = (view: PlayerView): string | undefined => {
 }
 
 describe('the start player marker', () => {
-  it('a new game has no marker, and seat 1 is named as the start player', async () => {
+  it('a new game has the marker in seat 1\'s area, and seat 1 is named as the start player', async () => {
     const table = await threePlayerGame('never-on')
     const seat1 = table.seats[0]
     if (seat1 === undefined) throw new Error('no seat 1')
     const view = await (await inject(app, { method: 'GET', url: `/api/games/${table.gameId}`, headers: bearer(seat1.token) })).json<PlayerView>()
-    expect(view.board.pieces.some((piece) => piece.assetId === 'markers/startplayer')).toBe(false)
+    expect(view.board.pieces.filter((piece) => piece.assetId === 'markers/startplayer')).toHaveLength(1)
+    expect(markerOwner(view)).toBe(seat1.username)
     expect(view.activeTurn?.startPlayer).toBe(seat1.username)
   })
 
-  it('the marker appears in the next seat when the first turn is finished', async () => {
+  it('the marker moves to the next seat when the first turn is finished', async () => {
     const table = await threePlayerGame('marker')
     const seat2 = table.seats[1]
     if (seat2 === undefined) throw new Error('no seat 2')

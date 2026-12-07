@@ -12,7 +12,7 @@ import { mapTop } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
-import { inject } from './helpers.js'
+import { dropStartMarker, inject } from './helpers.js'
 
 let app: App
 let repo: JsonFileRepository
@@ -61,6 +61,8 @@ async function startedGame(
     payload: {},
   })
 
+  // These tests start from an empty board; the marker has its own test in chat-orders-turns.test.ts
+  await dropStartMarker(repo, gameId)
   const state = await repo.findGame(gameId)
   const starterName = state?.players.find((player) => player.yourTurn)?.username
   const starter = starterName === `${name}-a` ? creator : other
