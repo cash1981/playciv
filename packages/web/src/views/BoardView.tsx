@@ -777,7 +777,8 @@ export function BoardView({
     const index = (piece: BoardPiece): number => pieces.findIndex((candidate) => candidate.id === piece.id)
     return [...stackMates].sort((a, b) => index(a) - index(b)).map((piece) => piece.id)
   }, [pieces, stackMates])
-  const soloActive = solo !== null && solo.figureId === selectedId && stackMates.length >= 2
+  // The round also ends when its anchor has left the stack (moved or undone from elsewhere): it could never come back to the group
+  const soloActive = solo !== null && solo.figureId === selectedId && stackOrder.includes(solo.anchorId) && stackMates.length >= 2
   const groupMembers = useMemo(
     () => (stackMates.length >= 2 && !soloActive && !selectedPlaying ? stackMates : []),
     [soloActive, selectedPlaying, stackMates],
@@ -787,8 +788,8 @@ export function BoardView({
   useEffect(() => setSolo(null), [selectedCellKey])
   // Another piece on the same square was selected meanwhile: coming back to the figure that was alone starts afresh
   useEffect(() => {
-    if (solo !== null && solo.figureId !== selectedId) setSolo(null)
-  }, [selectedId, solo])
+    if (solo !== null && (solo.figureId !== selectedId || (stackOrder.length >= 2 && !stackOrder.includes(solo.anchorId)))) setSolo(null)
+  }, [selectedId, solo, stackOrder])
   /** What a press needs to remember to move a stack on: the state when it began (the press itself selects the figure). */
   const stackTapFor = (piece: BoardPiece): StackTap | undefined =>
     stackMates.length >= 2 && !selectedPlaying && stackOrder.includes(piece.id)

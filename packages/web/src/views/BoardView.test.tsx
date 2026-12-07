@@ -1462,10 +1462,11 @@ describe('BoardView mobile placement', () => {
           width: hutAsset.width, height: hutAsset.height, rotation: 0, placedBy: 'player-one',
         }
       : null
-    const { container } = render(
+    const board = { ...createBoard(), pieces: [tileBack, at(army, 'army-1', -20), { ...at(scout, 'scout-1', 20, options.scoutSpent === true), ...(options.scoutUsed === undefined ? {} : { movement: { turn: 1, used: options.scoutUsed, locked: false, reason: 'travel' as const } }) }, ...(options.extraArmy === true ? [at(army, 'army-2', 0)] : []), ...(hutPiece === null ? [] : [hutPiece])] }
+    const { container, rerender } = render(
       <BoardView
         gameId="game"
-        board={{ ...createBoard(), pieces: [tileBack, at(army, 'army-1', -20), { ...at(scout, 'scout-1', 20, options.scoutSpent === true), ...(options.scoutUsed === undefined ? {} : { movement: { turn: 1, used: options.scoutUsed, locked: false, reason: 'travel' as const } }) }, ...(options.extraArmy === true ? [at(army, 'army-2', 0)] : []), ...(hutPiece === null ? [] : [hutPiece])] }}
+        board={board}
         numOfPlayers={2}
         areas={[]}
         busy={false}
@@ -1476,6 +1477,22 @@ describe('BoardView mobile placement', () => {
         run={async action => { await action() }}
       />,
     )
+    const without = (id: string): void => {
+      rerender(
+        <BoardView
+          gameId="game"
+          board={{ ...board, pieces: board.pieces.filter((piece) => piece.id !== id) }}
+          numOfPlayers={2}
+          areas={[]}
+          busy={false}
+          movementPlayer={movementPlayer}
+          movementTurn={1}
+          outOfTurnQuestion={null}
+          movementOverlay={options.overlay ?? true}
+          run={async action => { await action() }}
+        />,
+      )
+    }
     const tap = (id: string, pointerType = 'mouse') => {
       const piece = container.querySelector(`[data-piece-id="${id}"]`)
       if (!(piece instanceof HTMLElement)) throw new Error('piece missing')
@@ -1487,7 +1504,7 @@ describe('BoardView mobile placement', () => {
         piece.dispatchEvent(event)
       }
     }
-    return { group, exploreGroup, travel, tap }
+    return { group, exploreGroup, travel, tap, without }
   }
 
   it('lets a group with a scout take a hut: the army goes on alone and the scout stays free to move (issue #362)', async () => {
@@ -1694,6 +1711,24 @@ describe('BoardView mobile placement', () => {
     await moving('Moving Red army only (1 of 3)')
     tap('scout-1')
     await moving('Moving all 3')
+    cleanup()
+  })
+
+  it('ends the round when its anchor leaves the stack, so the group is offered again (issue #362)', async () => {
+    const { tap, without } = await openStackFixture({ extraArmy: true })
+    const moving = async (name: string): Promise<void> => {
+      expect(await screen.findAllByRole('button', { name })).not.toHaveLength(0)
+    }
+    // The round starts at the first army; the scout is alone now
+    tap('army-1')
+    await moving('Moving all 3')
+    tap('army-1')
+    await moving('Moving Red army only (1 of 3)')
+    tap('army-1')
+    await moving('Moving Red scout only (2 of 3)')
+    // The anchor travels away (another tab, an undo): the round cannot come back to it
+    without('army-1')
+    await moving('Moving all 2')
     cleanup()
   })
 
