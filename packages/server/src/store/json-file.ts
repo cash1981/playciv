@@ -31,7 +31,13 @@ import {
   summarizeCompaction,
   utf8Length,
 } from './revision-chain.js'
-import { normalizeChatMessage } from './types.js'
+import {
+  DEFAULT_MAIL_SETTINGS,
+  MAIL_PROVIDERS,
+  MAX_MAIL_DAILY_LIMIT,
+  MIN_MAIL_DAILY_LIMIT,
+  normalizeChatMessage,
+} from './types.js'
 import type {
   BroadcastCounts,
   BroadcastRecipientStatus,
@@ -41,6 +47,9 @@ import type {
   FinishedGameRevisionUsage,
   GameRevision,
   GameRevisionMetadata,
+  MailProvider,
+  MailSettings,
+  MailState,
   PlayerUpdate,
   Repository,
   RevisionCompaction,
@@ -78,7 +87,13 @@ interface Snapshot {
   /** The admin broadcast queue; recipients keep the order they were queued in. */
   readonly broadcasts?: readonly StoredBroadcast[]
   readonly broadcastRecipients?: readonly StoredBroadcastRecipient[]
+  /** Mail provider failover (issue #384): the admin's choice and the mails sent per UTC day. */
+  readonly mailSettings?: MailSettings
+  readonly mailUsage?: Readonly<Record<string, Partial<Record<MailProvider, number>>>>
 }
+
+/** Days of mail counts kept in the file; only today's matters, a few more help when debugging. */
+const MAIL_USAGE_DAYS_KEPT = 14
 
 /**
  * A revision row as it is kept: the metadata of a `GameRevision`, and a `state`
@@ -133,6 +148,9 @@ export class JsonFileRepository implements Repository {
   private readonly gameMail = new Map<string, GameMailStamps>()
   private readonly broadcasts = new Map<string, StoredBroadcast>()
   private readonly broadcastRecipients = new Map<string, StoredBroadcastRecipient>()
+  private mailSettings: MailSettings = DEFAULT_MAIL_SETTINGS
+  /** UTC day to the mails sent that day, per provider. */
+  private readonly mailUsage = new Map<string, Record<MailProvider, number>>()
   private chat: ChatMessage[] = []
   private highscoreCache: HighscoreResult | undefined
   private highscoreGeneration = 0
@@ -200,6 +218,19 @@ export class JsonFileRepository implements Repository {
     this.highscoreCache = snapshot.highscore
     for (const [key, stamps] of Object.entries(snapshot.gameMail ?? {})) {
       this.gameMail.set(key, stamps)
+    }
+    const savedMail = snapshot.mailSettings
+    if (
+      savedMail !== undefined &&
+      MAIL_PROVIDERS.includes(savedMail.defaultProvider) &&
+      Number.isInteger(savedMail.dailyLimit) &&
+      savedMail.dailyLimit >= MIN_MAIL_DAILY_LIMIT &&
+      savedMail.dailyLimit <= MAX_MAIL_DAILY_LIMIT
+    ) {
+      this.mailSettings = { defaultProvider: savedMail.defaultProvider, dailyLimit: savedMail.dailyLimit }
+    }
+    for (const [day, counts] of Object.entries(snapshot.mailUsage ?? {})) {
+      this.mailUsage.set(day, { resend: counts.resend ?? 0, mailjet: counts.mailjet ?? 0 })
     }
     for (const broadcast of snapshot.broadcasts ?? []) this.broadcasts.set(broadcast.id, broadcast)
     for (const recipient of snapshot.broadcastRecipients ?? []) {
@@ -718,6 +749,58 @@ export class JsonFileRepository implements Repository {
   }
 
   // ---------------------------------------------------------------------
+  // Mail provider failover (issue #384)
+  // ---------------------------------------------------------------------
+
+  async mailState(day: string): Promise<MailState> {
+    const counts = this.mailUsage.get(day)
+    return {
+      settings: this.mailSettings,
+      usage: { resend: counts?.resend ?? 0, mailjet: counts?.mailjet ?? 0 },
+    }
+  }
+
+  async saveMailSettings(settings: MailSettings): Promise<void> {
+    this.mailSettings = { defaultProvider: settings.defaultProvider, dailyLimit: settings.dailyLimit }
+    this.scheduleWrite()
+  }
+
+  /** Changes one provider's count for a day, then forgets the oldest days. No `await`, so it is atomic. */
+  private changeMailCount(day: string, provider: MailProvider, change: (count: number) => number): void {
+    const counts = this.mailUsage.get(day) ?? { resend: 0, mailjet: 0 }
+    this.mailUsage.set(day, { ...counts, [provider]: Math.max(0, change(counts[provider])) })
+    const days = [...this.mailUsage.keys()].sort()
+    for (const old of days.slice(0, Math.max(0, days.length - MAIL_USAGE_DAYS_KEPT))) {
+      this.mailUsage.delete(old)
+    }
+    this.scheduleWrite()
+  }
+
+  async reserveMailSlots(
+    day: string,
+    provider: MailProvider,
+    wanted: number,
+    limit: number,
+  ): Promise<number> {
+    const count = this.mailUsage.get(day)?.[provider] ?? 0
+    const granted = Math.max(0, Math.min(wanted, limit - count))
+    if (granted > 0) this.changeMailCount(day, provider, (current) => current + granted)
+    return granted
+  }
+
+  async releaseMailSlots(day: string, provider: MailProvider, count: number): Promise<void> {
+    if (count > 0) this.changeMailCount(day, provider, (current) => current - count)
+  }
+
+  async addMailUsage(day: string, provider: MailProvider, count: number): Promise<void> {
+    if (count > 0) this.changeMailCount(day, provider, (current) => current + count)
+  }
+
+  async exhaustMailProvider(day: string, provider: MailProvider, limit: number): Promise<void> {
+    this.changeMailCount(day, provider, (current) => Math.max(current, limit))
+  }
+
+  // ---------------------------------------------------------------------
   // Admin broadcast queue
   // ---------------------------------------------------------------------
 
@@ -903,6 +986,8 @@ export class JsonFileRepository implements Repository {
       gameMail: Object.fromEntries(this.gameMail),
       broadcasts: [...this.broadcasts.values()],
       broadcastRecipients: [...this.broadcastRecipients.values()],
+      mailSettings: this.mailSettings,
+      mailUsage: Object.fromEntries(this.mailUsage),
       ...(this.highscoreCache === undefined ? {} : { highscore: this.highscoreCache }),
     }
 

@@ -4,9 +4,11 @@
   // more — the Render proxy and MongoDB were removed in issue #72. See
   // docs/agents/decisions.md.
   //
-  // Runtime secrets (TOKEN_SECRET required; RESEND_API_KEY, MAIL_FROM,
-  // APP_ORIGIN optional) are set in the Cloudflare dashboard under the Worker's
-  // Settings > Variables, not here. This file is committed and holds no secrets.
+  // Runtime secrets (TOKEN_SECRET required; RESEND_API_KEY, MAILJET_API_KEY,
+  // MAILJET_SECRET_KEY, MAIL_FROM, APP_ORIGIN optional) are set in the Cloudflare
+  // dashboard under the Worker's Settings > Variables, not here. This file is
+  // committed and holds no secrets. With both mail providers configured, the
+  // admin panel's "Mail provider" card sets the default and the daily limit.
   "name": "playciv",
   "main": "packages/worker/src/index.ts",
   "compatibility_date": "2026-09-18",
@@ -24,8 +26,9 @@
     }
   ],
   // The daily admin broadcast queue: sends the next batch at 17:00 UTC. Resend's
-  // free plan allows 100 mails a day shared with the game mails, so a batch is
-  // 50. Changing a trigger needs a deploy.
+  // free plan allows 100 mails a day (Mailjet's 200) shared with the game mails,
+  // so a batch is 50; past the admin's daily limit the other provider sends.
+  // Changing a trigger needs a deploy.
   "triggers": {
     "crons": ["0 16 * * *", "0 17 * * *"]
   },

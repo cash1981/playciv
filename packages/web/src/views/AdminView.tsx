@@ -8,6 +8,8 @@ import type {
   BroadcastResultDto,
   CleanupCandidateDto,
   CleanupPreviewDto,
+  MailProviderName,
+  MailSettingsDto,
   PlayerDto,
 } from '../lib/api.js'
 import { MarkdownEditor } from './MarkdownEditor.js'
@@ -447,8 +449,191 @@ export function AdminView({
         onQueued={() => setEmailBody('')}
       />
 
+      <MailProviderPanel onUnauthorized={onUnauthorized} />
+
       <FinishedGameCleanupPanel onUnauthorized={onUnauthorized} />
     </>
+  )
+}
+
+/** The server accepts a daily limit of this range; the field is invalid outside it. */
+const MAIL_LIMIT_MIN = 1
+const MAIL_LIMIT_MAX = 10_000
+
+/** A whole number in the server's range, or `'invalid'`. */
+function parseMailLimit(text: string): number | 'invalid' {
+  const trimmed = text.trim()
+  return /^[0-9]+$/.test(trimmed) &&
+    Number(trimmed) >= MAIL_LIMIT_MIN &&
+    Number(trimmed) <= MAIL_LIMIT_MAX
+    ? Number(trimmed)
+    : 'invalid'
+}
+
+const PROVIDER_NAMES: Readonly<Record<MailProviderName, string>> = {
+  resend: 'Resend',
+  mailjet: 'Mailjet',
+}
+const PROVIDERS: readonly MailProviderName[] = ['resend', 'mailjet']
+
+/** Phone-sized targets for the card's controls, without touching the shared stylesheet. */
+const TOUCH_TARGET = { minHeight: '2.75rem' } as const
+
+/**
+ * "Mail provider" (issue #384): which provider sends mail first and how many a
+ * UTC day, after which the other one takes over until the next UTC day. It sits
+ * in a stack of full-width labels, so nothing needs sideways scrolling on a phone.
+ */
+function MailProviderPanel({
+  onUnauthorized,
+}: {
+  readonly onUnauthorized: () => void
+}): React.JSX.Element {
+  const [settings, setSettings] = useState<MailSettingsDto | null>(null)
+  const [provider, setProvider] = useState<MailProviderName>('resend')
+  const [limitText, setLimitText] = useState('')
+  const [working, setWorking] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  /** Shows what the server has, in the form fields as well. */
+  const show = useCallback((loaded: MailSettingsDto): void => {
+    setSettings(loaded)
+    setProvider(loaded.defaultProvider)
+    setLimitText(String(loaded.dailyLimit))
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const loaded = await api.mailSettings()
+        if (!cancelled) show(loaded)
+      } catch (caught) {
+        if (cancelled) return
+        if (isUnauthorized(caught)) return onUnauthorized()
+        setError(errorMessage(caught))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [onUnauthorized, show])
+
+  const limit = parseMailLimit(limitText)
+  const changed =
+    settings !== null && (provider !== settings.defaultProvider || limit !== settings.dailyLimit)
+
+  async function save(): Promise<void> {
+    if (working || settings === null || limit === 'invalid' || !changed) return
+    setWorking(true)
+    setError(null)
+    setNotice(null)
+    try {
+      show(await api.saveMailSettings({ defaultProvider: provider, dailyLimit: limit }))
+      setNotice('Saved. The next mail uses the new settings.')
+    } catch (caught) {
+      if (isUnauthorized(caught)) return onUnauthorized()
+      setError(errorMessage(caught))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  const other: MailProviderName = settings?.defaultProvider === 'resend' ? 'mailjet' : 'resend'
+  const missing = settings === null ? [] : PROVIDERS.filter((name) => !settings.configured[name])
+
+  return (
+    <section className="panel">
+      <h2>Mail provider</h2>
+      <p className="muted">
+        Mail goes to the default provider until it has sent the daily limit in a UTC day. The
+        other provider sends the rest of that day, and the count starts again at 00:00 UTC.
+      </p>
+      {error !== null && <div className="error">{error}</div>}
+      {notice !== null && <div className="notice">{notice}</div>}
+
+      <label>
+        Default provider
+        <select
+          value={provider}
+          disabled={working || settings === null}
+          style={TOUCH_TARGET}
+          onChange={(event) => setProvider(event.target.value as MailProviderName)}
+        >
+          {PROVIDERS.map((name) => (
+            <option key={name} value={name}>
+              {PROVIDER_NAMES[name]}
+              {settings !== null && !settings.configured[name] ? ' (not configured)' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label>
+        Daily limit for the default provider
+        <input
+          type="number"
+          inputMode="numeric"
+          min={MAIL_LIMIT_MIN}
+          max={MAIL_LIMIT_MAX}
+          step={1}
+          value={limitText}
+          disabled={working || settings === null}
+          style={TOUCH_TARGET}
+          onChange={(event) => setLimitText(event.target.value)}
+        />
+      </label>
+      {limit === 'invalid' && settings !== null && (
+        <div className="error">
+          The daily limit must be a whole number from {MAIL_LIMIT_MIN} to {MAIL_LIMIT_MAX}.
+        </div>
+      )}
+
+      <div className="row">
+        <button
+          className="primary"
+          style={{ ...TOUCH_TARGET, flex: '1 1 8rem' }}
+          disabled={working || !changed || limit === 'invalid'}
+          onClick={() => void save()}
+        >
+          {working ? 'Saving …' : 'Save'}
+        </button>
+      </div>
+
+      {settings !== null && (
+        <>
+          <h3 style={{ marginTop: '1rem' }}>Sent today (UTC {settings.day})</h3>
+          <ul className="list">
+            <li>
+              <span>
+                <strong>{PROVIDER_NAMES[settings.defaultProvider]}</strong> (default)
+              </span>
+              <span className="spacer" style={{ flex: 1 }} />
+              <span>
+                {settings.usage[settings.defaultProvider]} of {settings.dailyLimit}
+              </span>
+            </li>
+            <li>
+              <span>
+                <strong>{PROVIDER_NAMES[other]}</strong> (takes over after the limit)
+              </span>
+              <span className="spacer" style={{ flex: 1 }} />
+              <span>{settings.usage[other]}</span>
+            </li>
+          </ul>
+          {missing.length > 0 && (
+            <p className="muted">
+              {missing.map((name) => PROVIDER_NAMES[name]).join(' and ')}{' '}
+              {missing.length === 1 ? 'has' : 'have'} no keys on the server.{' '}
+              {missing.length === PROVIDERS.length
+                ? 'No mail is sent.'
+                : 'Mail then always goes through the other provider, and the daily limit is not applied.'}
+            </p>
+          )}
+        </>
+      )}
+    </section>
   )
 }
 

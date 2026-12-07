@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import { forwardRef, useImperativeHandle } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
   AdminUserDto,
   BroadcastQueueDto,
   CleanupPreviewDto,
+  MailSettingsDto,
   PlayerDto,
 } from '../lib/api.js'
 import { ApiError, api } from '../lib/api.js'
@@ -29,6 +30,8 @@ vi.mock('../lib/api.js', async (importOriginal) => ({
     releaseStuckBroadcastQueue: vi.fn(),
     cleanupPreview: vi.fn(),
     cleanFinishedGames: vi.fn(),
+    mailSettings: vi.fn(),
+    saveMailSettings: vi.fn(),
   },
 }))
 
@@ -55,6 +58,15 @@ const admin: PlayerDto = {
   disabled: false,
 }
 
+const mailSettings = (overrides: Partial<MailSettingsDto> = {}): MailSettingsDto => ({
+  defaultProvider: 'resend',
+  dailyLimit: 100,
+  day: '2026-11-02',
+  usage: { resend: 42, mailjet: 3 },
+  configured: { resend: true, mailjet: true },
+  ...overrides,
+})
+
 function renderView(): void {
   render(
     <AdminView
@@ -76,6 +88,7 @@ const sendButton = (): HTMLButtonElement =>
 beforeEach(() => {
   vi.mocked(api.adminUsers).mockResolvedValue([])
   vi.mocked(api.broadcastQueue).mockResolvedValue({ queue: null })
+  vi.mocked(api.mailSettings).mockResolvedValue(mailSettings())
   vi.mocked(api.broadcastEmail).mockResolvedValue({
     sent: 2,
     sentTo: ['a@example.com', 'b@example.com'],
@@ -725,5 +738,101 @@ describe('clean up finished games panel', () => {
 
     expect(await screen.findByText('No finished game has anything to clean up.', undefined, { timeout: 5_000 })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Clean up all' })).toBeNull()
+  })
+})
+
+describe('mail provider card (issue #384)', () => {
+  const providerSelect = async (): Promise<HTMLSelectElement> =>
+    (await screen.findByLabelText('Default provider', undefined, { timeout: 5_000 })) as HTMLSelectElement
+  const limitInput = (): HTMLInputElement =>
+    screen.getByLabelText('Daily limit for the default provider') as HTMLInputElement
+  const saveButton = (): HTMLButtonElement => {
+    const card = screen.getByRole('heading', { name: 'Mail provider' }).closest('section') as HTMLElement
+    return within(card).getByRole('button', { name: 'Save' }) as HTMLButtonElement
+  }
+
+  it('shows the default provider, the limit and today\'s counts', async () => {
+    renderView()
+
+    expect((await providerSelect()).value).toBe('resend')
+    expect(limitInput().value).toBe('100')
+    const card = screen.getByRole('heading', { name: 'Mail provider' }).closest('section') as HTMLElement
+    expect(card.textContent).toContain('Sent today (UTC 2026-11-02)')
+    expect(card.textContent).toContain('42 of 100')
+    expect(card.textContent).toContain('Mailjet')
+  })
+
+  it('saves a new provider and limit, then shows what the server answered', async () => {
+    vi.mocked(api.saveMailSettings).mockResolvedValue(
+      mailSettings({ defaultProvider: 'mailjet', dailyLimit: 200, usage: { resend: 42, mailjet: 3 } }),
+    )
+    renderView()
+    const select = await providerSelect()
+
+    fireEvent.change(select, { target: { value: 'mailjet' } })
+    fireEvent.change(limitInput(), { target: { value: '200' } })
+    fireEvent.click(saveButton())
+
+    await waitFor(() =>
+      expect(vi.mocked(api.saveMailSettings)).toHaveBeenCalledWith({
+        defaultProvider: 'mailjet',
+        dailyLimit: 200,
+      }),
+    )
+    expect(await screen.findByText('Saved. The next mail uses the new settings.')).toBeTruthy()
+    expect(screen.getByText('3 of 200')).toBeTruthy()
+  })
+
+  it('keeps Save off until something changed, and when the limit is not a whole number from 1 to 10000', async () => {
+    renderView()
+    await providerSelect()
+    expect(saveButton().disabled).toBe(true)
+
+    fireEvent.change(limitInput(), { target: { value: '150' } })
+    expect(saveButton().disabled).toBe(false)
+
+    for (const bad of ['0', '10001', '12.5', '', '-3']) {
+      fireEvent.change(limitInput(), { target: { value: bad } })
+      expect(saveButton().disabled).toBe(true)
+    }
+    expect(screen.getByText('The daily limit must be a whole number from 1 to 10000.')).toBeTruthy()
+    expect(vi.mocked(api.saveMailSettings)).not.toHaveBeenCalled()
+  })
+
+  it('shows the server\'s refusal and keeps what was typed', async () => {
+    vi.mocked(api.saveMailSettings).mockRejectedValue(
+      new ApiError(400, 'BAD_REQUEST', 'dailyLimit must be an integer from 1 to 10000'),
+    )
+    renderView()
+    await providerSelect()
+
+    fireEvent.change(limitInput(), { target: { value: '150' } })
+    fireEvent.click(saveButton())
+
+    expect(await screen.findByText('dailyLimit must be an integer from 1 to 10000')).toBeTruthy()
+    expect(limitInput().value).toBe('150')
+  })
+
+  it('says when a provider has no keys on the server', async () => {
+    vi.mocked(api.mailSettings).mockResolvedValue(
+      mailSettings({ configured: { resend: true, mailjet: false } }),
+    )
+    renderView()
+    await providerSelect()
+
+    const card = screen.getByRole('heading', { name: 'Mail provider' }).closest('section') as HTMLElement
+    expect(card.textContent).toContain('Mailjet has no keys on the server')
+    expect(within(card).getByRole('option', { name: 'Mailjet (not configured)' })).toBeTruthy()
+  })
+
+  it('uses full-width stacked fields with touch-sized controls, so a phone needs no sideways scrolling', async () => {
+    renderView()
+    const select = await providerSelect()
+
+    // Stacked labels (not `inline-label`, which is a no-wrap row) and a 44px-or-more target.
+    expect(select.closest('label')?.className).not.toContain('inline-label')
+    expect(select.style.minHeight).toBe('2.75rem')
+    expect(limitInput().style.minHeight).toBe('2.75rem')
+    expect(saveButton().style.minHeight).toBe('2.75rem')
   })
 })

@@ -204,7 +204,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
             {/* The server sets canUndo on the public log only for a line an assisted action wrote. */}
             {entry.canUndo === true && (
               <button
-                className="small"
+                className="small undo-ask"
                 disabled={busy || readOnly}
                 onClick={() => void run(() => api.initiateUndo(gameId, entry.id))}
               >

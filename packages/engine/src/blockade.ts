@@ -319,6 +319,18 @@ export function blockadeCheckFor(
 }
 
 /**
+ * Whether a figure that is no friend of `colour` stands in a map square, for squares that need not belong to any
+ * city (a scout's square, say). The board is indexed once, not per call.
+ */
+export function enemyFigureAtCheckFor(
+  state: Pick<GameState, 'board' | 'players'>,
+  colour: string,
+): (cell: Cell) => boolean {
+  const index = new BlockadeIndex(state)
+  return (cell) => index.hasEnemyFigureAt(cell, colour)
+}
+
+/**
  * One of a player's city pieces with the squares it covers: the centre square
  * (two for a metropolis, whichever way it lies) and the outskirts, which never
  * include a centre. Production reads it; the footprint arithmetic is the same

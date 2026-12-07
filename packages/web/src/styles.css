@@ -631,7 +631,13 @@ label > textarea {
   flex-wrap: wrap;
   gap: 0.3rem;
   align-items: center;
-  margin-top: 0.2rem;
+  /* Pinned to the bottom of its card, so the "by …" rows line up across a grid row of unequal cards. */
+  margin-top: auto;
+  padding-top: 0.2rem;
+}
+
+.card-caption:has(> .revealed-meta) {
+  flex: 1 1 auto;
 }
 
 ul.list {
@@ -673,6 +679,19 @@ ul.list > li:last-child {
   border: 1px solid var(--bad);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--bad) 14%, var(--panel));
+}
+
+/* "Ask for undo" in the log: bold dark teal with white text (6.8:1, 7.8:1 on hover) in both themes, so it stands out from the line's text. */
+button.undo-ask {
+  background: #0b6477;
+  border-color: #2f9bb3;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+button.undo-ask:hover:not(:disabled) {
+  background: #0a5a6b;
+  border-color: #43b3cf;
 }
 
 /* An undo that waits for this player's vote: green, so it reads as something to do. */
@@ -991,6 +1010,16 @@ ul.list.vote-needed {
   touch-action: manipulation;
 }
 
+.board-piece.board-piece-stepping {
+  transition: left 0.3s linear, top 0.3s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-piece.board-piece-stepping {
+    transition: none;
+  }
+}
+
 .board-piece:active {
   cursor: grabbing;
 }
@@ -1061,6 +1090,82 @@ ul.list.vote-needed {
   background: rgba(235, 70, 60, 0.5);
 }
 
+/* The route preview (issue #362): numbered squares that ignore taps, and the chosen destination ringed twice so
+   neither depends on colour alone. */
+.board-route-step {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--text);
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+  text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel);
+}
+
+.board-route-step.via {
+  border-style: dashed;
+}
+
+.board-route-step.end {
+  outline: 3px solid var(--text);
+  outline-offset: -6px;
+}
+
+.board-move-cell.chosen {
+  outline: 3px solid var(--text);
+  outline-offset: -5px;
+  font-weight: 700;
+}
+
+.board-waypoint-cell {
+  border: 2px dashed var(--text);
+  background: rgba(70, 200, 150, 0.3);
+}
+
+/* Cancel, Move and the waypoint buttons stay at the bottom of the window, clear of the notch, while the map scrolls. */
+.route-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  box-sizing: border-box;
+  padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
+  padding-right: calc(0.75rem + env(safe-area-inset-right));
+  padding-left: calc(0.75rem + env(safe-area-inset-left));
+  background: var(--panel);
+  border-top: 2px solid var(--accent);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.route-bar p {
+  margin: 0 0 0.3rem;
+  font-size: 0.9rem;
+}
+
+.route-bar-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.route-bar-buttons button,
+.route-bar-hint button {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+
+/* Room under the board for the bar, so the squares can be scrolled clear of it */
+.board-panel.route-previewing {
+  padding-bottom: 10rem;
+}
+
 .board-explore-cell {
   align-items: center;
   border: 1px dashed rgba(70, 150, 255, 0.95);
@@ -1119,6 +1224,11 @@ ul.list.vote-needed {
 .board-pick-cell:disabled {
   cursor: default;
   opacity: 0.6;
+}
+
+.board-piece.board-piece-grouped {
+  outline: 2px dashed var(--accent);
+  outline-offset: 1px;
 }
 
 .board-piece.selected {
@@ -1764,6 +1874,29 @@ ul.history > li {
   color: var(--muted);
   font-size: 0.78rem;
   line-height: 1.35;
+}
+
+/* A civ card's starting tech: a footer set apart from the printed description above it. Same font as the description;
+   only the label is highlighted. In a hand it sits a fixed 23px above the buttons, and in the revealed panel about 22px
+   above the "by …" row. A card stretched to a taller neighbour puts the extra space above the line, not below it. */
+.card-caption:has(.card-starting-tech) {
+  flex: 1 1 auto;
+}
+
+.card-text:has(+ .card-starting-tech) {
+  margin-bottom: 0.5rem;
+}
+
+.card-starting-tech {
+  margin-top: auto;
+  margin-bottom: 1.05rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+
+.card-starting-tech strong {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .card-actions {

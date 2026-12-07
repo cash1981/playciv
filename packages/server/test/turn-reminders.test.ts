@@ -129,6 +129,13 @@ describe.each(['json', 'd1'] as const)('daily turn reminders: %s', (kind) => {
     expect(mails[0]?.to).toBe('new-address@example.com')
   })
 
+  it('scans at most 5 games a run, so the failover\'s extra subrequests stay under the free plan\'s 50', async () => {
+    const scan = vi.spyOn(repo, 'idleTurnCandidates')
+    await run()
+    // 2 scan queries + 5 games * 9 (the worst case, a 429 fallback) = 47, under the 50 of the free plan.
+    expect(scan).toHaveBeenCalledWith(expect.any(Date), WAIT, 5)
+  })
+
   it('does not consume attempts when email configuration is missing', async () => {
     const scan = vi.spyOn(repo, 'idleTurnCandidates')
     expect((await run(due, false)).claimed).toBe(0)

@@ -160,6 +160,26 @@ export interface AdminUserUpdate {
   readonly disabled?: boolean
 }
 
+export type MailProviderName = 'resend' | 'mailjet'
+
+/**
+ * The mail provider failover settings (issue #384). `usage` is today's UTC `day`.
+ * `configured` only says whether the server has that provider's keys; no key is
+ * ever sent.
+ */
+export interface MailSettingsDto {
+  readonly defaultProvider: MailProviderName
+  readonly dailyLimit: number
+  readonly day: string
+  readonly usage: Readonly<Record<MailProviderName, number>>
+  readonly configured: Readonly<Record<MailProviderName, boolean>>
+}
+
+export interface MailSettingsUpdate {
+  readonly defaultProvider?: MailProviderName
+  readonly dailyLimit?: number
+}
+
 /** What one admin email broadcast did (issue #92). */
 export interface BroadcastResultDto {
   readonly sent: number
@@ -539,6 +559,9 @@ export const api = {
   updateAdminUser: (userId: string, changes: AdminUserUpdate) =>
     patch<AdminUserDto>(`/api/admin/users/${userId}`, changes),
   deleteAdminUser: (userId: string) => del<void>(`/api/admin/users/${userId}`),
+  mailSettings: () => get<MailSettingsDto>('/api/admin/mail-settings'),
+  saveMailSettings: (changes: MailSettingsUpdate) =>
+    put<MailSettingsDto>('/api/admin/mail-settings', changes),
   /**
    * Issue #92. Sends one personalised mail per eligible account. `exclude`
    * skips addresses already mailed; `limit` caps how many are attempted.
@@ -985,15 +1008,52 @@ export const api = {
       y,
       ...(snap === undefined ? {} : { snap }),
     }),
-  /** Moves a figure by the Movement rules (issue #302) to a map square. */
-  travelFigure: (gameId: string, pieceId: string, column: number, row: number, disband = false, collectToken = false, fightVillage = false) =>
+  /**
+   * Moves a figure by the Movement rules (issue #302) to a map square. `route` is the squares entered, in order, which
+   * the server validates and charges at its own length (issue #362).
+   */
+  travelFigure: (
+    gameId: string,
+    pieceId: string,
+    column: number,
+    row: number,
+    disband = false,
+    collectToken = false,
+    fightVillage = false,
+    route?: readonly { readonly column: number; readonly row: number }[],
+  ) =>
     post<PlayerView>(`/api/games/${gameId}/board/pieces/${pieceId}/travel`, {
       column,
       row,
       ...(disband ? { disband } : {}),
       ...(collectToken ? { collectToken } : {}),
       ...(fightVillage ? { fightVillage } : {}),
+      ...(route === undefined ? {} : { route }),
     }),
+  /**
+   * Figures standing on one square travel together along one route, all or nothing (the slowest sets the pace). The
+   * flags are those of a single travel: the group disbands, draws the hut or village it ends on, or fights for the village.
+   */
+  travelGroup: (
+    gameId: string,
+    pieceIds: readonly string[],
+    column: number,
+    row: number,
+    route: readonly { readonly column: number; readonly row: number }[],
+    options: { readonly disband?: boolean; readonly collectToken?: boolean; readonly fightVillage?: boolean } = {},
+  ) =>
+    post<PlayerView>(`/api/games/${gameId}/board/travel-group`, {
+      pieceIds,
+      column,
+      row,
+      route,
+      ...(options.disband ? { disband: true } : {}),
+      ...(options.collectToken ? { collectToken: true } : {}),
+      ...(options.fightVillage ? { fightVillage: true } : {}),
+    }),
+  /** The same figures explore the fog next to their square together: one tile, 1 movement each. */
+  exploreGroup: (gameId: string, pieceIds: readonly string[], column: number, row: number) =>
+    post<PlayerView>(`/api/games/${gameId}/board/explore-group`, { pieceIds, column, row }),
   /** A figure the viewer's Build placed this City Management goes on another legal square of the city: no Undo, no payment, no movement. */
   repositionBuiltFigure: (gameId: string, pieceId: string, column: number, row: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/pieces/${pieceId}/reposition`, { column, row }),
