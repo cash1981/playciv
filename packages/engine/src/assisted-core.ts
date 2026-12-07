@@ -500,8 +500,8 @@ export function techBlock(player: Playerhand, techName: string): BlockedAvailabi
 /**
  * Mass Media: "Your culture events cannot be canceled, regardless of other game effects." A sentence for the player when `target`
  * has the tech revealed, so a cancel aimed at one of their culture events is refused; `undefined` otherwise. A hidden tech is
- * private and does not count. Only what always cancels a culture event is checked (Civil Service's Spy, Jousting Tourney,
- * Bread and Circuses); the cards that may cancel something else as well (Primetime TV, Mark Twain) do not say which they cancel.
+ * private and does not count. A cancellation made from the log is refused for every canceller (`cancellationRefusal` in
+ * `twain.ts`); the log-only card plays that always cancel a culture event (`CULTURE_EVENT_CANCELS`) refuse a named owner too.
  */
 export function massMediaShield(target: Playerhand): string | undefined {
   return target.techsChosen.some((tech) => tech.name === 'Mass Media' && !tech.hidden)

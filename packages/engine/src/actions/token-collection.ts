@@ -5,7 +5,8 @@
  * The player confirms first (the web asks), and the move is the ordinary `travelFigure`. The board then
  * holds two entries, in this order: the figure's move and the token's. The first board Undo puts the token
  * back and returns the card (`tokenCollections`), the second takes the move back, as the exploration does.
- * Flight cannot end on a hut or village, so it never collects one.
+ * With Flight an army may fly over a hut or village, or land on it and collect it as usual (scouts never enter one,
+ * except a hut under Pacifism: `scoutForbiddenSquares`).
  *
  * An army that ends on a relic and is confirmed takes the marker off the board instead (`takeRelic`).
  */

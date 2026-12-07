@@ -76,7 +76,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - Reaction choices show the current hand; the server also checks historical availability on submission. King is tested only
   against the saved state just before the cancellation he undoes.
 - Only recorded abilities that spent a resource can be selected (a note-only or free ability cannot). A Spy that is only a
-  piece on the board (no item) cannot pay a cancel. Mass Media's immunity of its holder's culture events is not enforced.
+  piece on the board (no item) cannot pay a cancel.
 - The United Nations is the player's own confirmation that its owner agreed, not an in-game approval request, and it is asked
   only for a named player or the figures a group move takes; a culture event aimed at an unstructured building or square
   stays manual.
