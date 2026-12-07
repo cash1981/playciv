@@ -17,12 +17,14 @@ import {
   withdrawFromGame,
 } from '../src/actions/game.js'
 import { discardItem, revealItem } from '../src/actions/player.js'
-import { mapTop, squareOf } from '../src/board.js'
+import { markPhasesDone, unmarkPhaseDone } from '../src/actions/turn.js'
+import { START_PLAYER_ID, areaAt, mapTop, playerAreas, squareOf } from '../src/board.js'
 import { createGame } from '../src/create-game.js'
 import { itemName } from '../src/item.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
 import { findPlayer, findPlayerByUsername } from '../src/state.js'
+import { startPlayerName, startPlayerOf, turnStatus } from '../src/turn.js'
 
 import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
 
@@ -208,6 +210,76 @@ describe('startIfAllPlayers', () => {
   it('does nothing while players are still missing', () => {
     const before = newGameWithCreator()
     expect(startIfAllPlayers(before)).toBe(before)
+  })
+
+  describe('the start player marker in turn 1', () => {
+    const fullGame = (): GameState => {
+      let state = createGame({
+        name: 'Two player game',
+        numOfPlayers: 2,
+        seed: 'start-marker',
+        players: [{ playerId: CASH1981, username: 'cash1981', color: 'Green', gameCreator: true }],
+      })
+      expect(state.board.pieces.some((piece) => piece.assetId === START_PLAYER_ID)).toBe(false)
+      state = unwrap(joinGame(state, { playerId: KARANDRAS1, username: 'Karandras1' }))
+      return state
+    }
+
+    it('puts it in the first player\'s area when the last seat is filled', () => {
+      const state = fullGame()
+      const first = state.players.find((player) => player.playernumber === 1)
+      const markers = state.board.pieces.filter((piece) => piece.assetId === START_PLAYER_ID)
+
+      expect(markers).toHaveLength(1)
+      const [piece] = markers
+      if (piece === undefined || first === undefined) throw new Error('no marker or first player')
+      const area = areaAt(
+        playerAreas(state.board, state.players),
+        piece.x + piece.width / 2,
+        piece.y + piece.height / 2,
+      )
+      expect(area?.playerId).toBe(first.playerId)
+      expect(startPlayerOf(state)?.playerId).toBe(first.playerId)
+      expect(state.startPlayerId).toBe(first.playerId)
+      expect(state.turnStarters).toEqual({ 1: first.username })
+      // A board history entry in the System's name, like the civilization tile seating at start
+      const entry = state.board.history.at(-1)
+      expect(entry?.change.kind).toBe('place')
+      expect(entry?.playerId).toBe('System')
+    })
+
+    it('places nothing while a seat is still open', () => {
+      const state = newGameWithCreator()
+      expect(state.board.pieces.some((piece) => piece.assetId === START_PLAYER_ID)).toBe(false)
+      expect(state.startPlayerId).toBeNull()
+    })
+
+    it('leaves turn 2 to rotate it to the second seat, as before', () => {
+      const state = fullGame()
+      const second = state.players.find((player) => player.playernumber === 2)
+      const turn2 = unwrap(
+        markPhasesDone(
+          unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'RESEARCH', at: 't' })),
+          { playerId: KARANDRAS1, turnNumber: 1, upToPhase: 'RESEARCH', at: 't' },
+        ),
+      )
+      expect(startPlayerOf(turn2)?.playerId).toBe(second?.playerId)
+      expect(turn2.board.pieces.filter((piece) => piece.assetId === START_PLAYER_ID)).toHaveLength(1)
+    })
+
+    it('keeps naming the first player as the starter of turn 1 after turn 2 has started and Research is reopened', () => {
+      const state = fullGame()
+      const first = state.players.find((player) => player.playernumber === 1)
+      let next = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'RESEARCH', at: 't' }))
+      next = unwrap(markPhasesDone(next, { playerId: KARANDRAS1, turnNumber: 1, upToPhase: 'RESEARCH', at: 't' }))
+      expect(turnStatus(next).currentTurn).toBe(2)
+
+      next = unwrap(unmarkPhaseDone(next, { playerId: KARANDRAS1, turnNumber: 1, phase: 'RESEARCH' }))
+
+      expect(turnStatus(next).currentTurn).toBe(1)
+      expect(startPlayerName(next, 1)).toBe(first?.username)
+      expect(startPlayerName(next, 1)).not.toBe(startPlayerOf(next)?.username)
+    })
   })
 })
 

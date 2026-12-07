@@ -24,7 +24,7 @@ import { err, ok } from '../result.js'
 import type { GameState, Playerhand } from '../state.js'
 import { DEFAULT_PLAYER_STATS } from '../state.js'
 import { startMissingTurns } from './new-turn.js'
-import { BOARD_SYSTEM_ACTOR, movePieceUnchecked, rotatePieceUnchecked } from './board.js'
+import { BOARD_SYSTEM_ACTOR, movePieceUnchecked, placeStartMarker, rotatePieceUnchecked } from './board.js'
 import { civTileAssetId, startingCorner } from '../board.js'
 import {
   PLAYER_COLORS,
@@ -171,11 +171,27 @@ export function startIfAllPlayers(state: GameState): GameState {
 
   let next: GameState = seatCivilizationTiles({ ...state, players, rng })
   next = appendInfoLog(next, 'Game has now started. Good luck, and have fun!')
+  next = giveFirstPlayerTheStartMarker(next, players[0])
 
   const order = players
     .map((player, index) => `${ORDINAL_NAMES[index] ?? ''} player is ${player.username}. `)
     .join('')
   return appendInfoLog(next, order)
+}
+
+/**
+ * Turn 1 is never started by `startMissingTurns` (it begins after the baseline), so nothing
+ * else puts the start player marker on the board: the first player gets it here, in their
+ * area, and is recorded as the turn 1 starter. Later turns rotate it from there.
+ */
+function giveFirstPlayerTheStartMarker(state: GameState, first: Playerhand | undefined): GameState {
+  if (first === undefined) return state
+  const placed = placeStartMarker(state, first, BOARD_SYSTEM_ACTOR, undefined)
+  return {
+    ...placed,
+    startPlayerId: first.playerId,
+    turnStarters: { ...placed.turnStarters, 1: first.username },
+  }
 }
 
 /**
