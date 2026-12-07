@@ -631,7 +631,13 @@ label > textarea {
   flex-wrap: wrap;
   gap: 0.3rem;
   align-items: center;
-  margin-top: 0.2rem;
+  /* Pinned to the bottom of its card, so the "by …" rows line up across a grid row of unequal cards. */
+  margin-top: auto;
+  padding-top: 0.2rem;
+}
+
+.card-caption:has(> .revealed-meta) {
+  flex: 1 1 auto;
 }
 
 ul.list {
@@ -673,6 +679,19 @@ ul.list > li:last-child {
   border: 1px solid var(--bad);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--bad) 14%, var(--panel));
+}
+
+/* "Ask for undo" in the log: bold dark teal with white text (6.8:1, 7.8:1 on hover) in both themes, so it stands out from the line's text. */
+button.undo-ask {
+  background: #0b6477;
+  border-color: #2f9bb3;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+button.undo-ask:hover:not(:disabled) {
+  background: #0a5a6b;
+  border-color: #43b3cf;
 }
 
 /* An undo that waits for this player's vote: green, so it reads as something to do. */
@@ -1855,6 +1874,29 @@ ul.history > li {
   color: var(--muted);
   font-size: 0.78rem;
   line-height: 1.35;
+}
+
+/* A civ card's starting tech: a footer set apart from the printed description above it. Same font as the description;
+   only the label is highlighted. In a hand it sits a fixed 23px above the buttons, and in the revealed panel about 22px
+   above the "by …" row. A card stretched to a taller neighbour puts the extra space above the line, not below it. */
+.card-caption:has(.card-starting-tech) {
+  flex: 1 1 auto;
+}
+
+.card-text:has(+ .card-starting-tech) {
+  margin-bottom: 0.5rem;
+}
+
+.card-starting-tech {
+  margin-top: auto;
+  margin-bottom: 1.05rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+
+.card-starting-tech strong {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .card-actions {

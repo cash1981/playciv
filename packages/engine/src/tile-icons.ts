@@ -3,9 +3,11 @@
  *
  * Like the terrain, they live only in the tile images, so `data/tile-icons.json`
  * records them by hand: the four resources (wheat, silk, incense, iron), the trade
- * icons and the culture icon of a natural wonder (base rules p. 7). Production and
- * coin icons are not here: production comes from the terrain and the building table,
- * and the coin icons are not read by anything yet.
+ * icons and the culture icon of a natural wonder (base rules p. 7). Production is not
+ * here: it comes from the terrain and the building table. Coin icons are read tile by
+ * tile: the sixteen civilization tiles have been read (Aztec, Germany, Japan and Spain
+ * hold one each) and the exploration tiles have not. A tile without a `coin` entry may
+ * still hold one, which the Terrain counter in the Coins panel takes by hand.
  *
  * The squares are in the printed orientation and the lookup undoes the rotation, the
  * same as `terrain.ts`. A tile with no entry has not been read, so its squares are
@@ -28,6 +30,8 @@ interface IconEntry {
   readonly resource?: ResourceKind
   readonly culture?: number
   readonly trade?: number
+  /** A printed coin icon (1 coin). */
+  readonly coin?: number
   /** A hut or village icon (issue #364). */
   readonly token?: 'hut' | 'village'
 }
@@ -55,6 +59,8 @@ export interface SquareIcons {
   readonly culture: number
   /** Trade icons printed on the square: 1 or 0 in the data read so far. */
   readonly trade: number
+  /** Printed coin icons: 1 or 0. Only the tiles whose coins have been read are in the data. */
+  readonly coin: number
 }
 
 /** The title-case name of a resource: "Wheat", as the log and the buttons say it. */
@@ -74,6 +80,7 @@ export function squareIconsAt(board: Board, x: number, y: number): SquareIcons |
     resource: here.find((entry) => entry.resource !== undefined)?.resource,
     culture: here.reduce((total, entry) => total + (entry.culture ?? 0), 0),
     trade: here.reduce((total, entry) => total + (entry.trade ?? 0), 0),
+    coin: here.reduce((total, entry) => total + (entry.coin ?? 0), 0),
   }
 }
 

@@ -169,6 +169,12 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`,
 - Panama's coins belong to the physical wonder and count for its active, unblockaded owner.
 - Bank, Great Person and Adam Smith effects derive from board ownership and revealed cards; `placedBy` is never city
   ownership. The Coins panel lists Adam Smith only while his card is revealed and usable.
+- **Terrain coins** (human, 2026-12-04; `terrainCoinsOf`): the Terrain counter is the larger of its stored value and the
+  printed coin icons the player controls (base rules p. 26, "Coins on the Map"): squares in the outskirts of their cities and
+  squares their scouts stand in, each once, none under an enemy figure. Read from the civilization tiles (`coin` in
+  `tile-icons.json`: Aztec, Germany, Japan, Spain; the other civilization tiles have none). The exploration tiles are not
+  read yet; the stored number stays the way to enter what is not. The setup step that sets the economy dial from a starting
+  map coin is not wired to it. Test: `terrain-coins.test.ts`.
 - Metropolis outskirts are the ten squares around two centres, excluding both.
 - A Great Person with no tracked matching token is not assumed blockaded (compatibility with existing games).
 - Frank Lloyd Wright counts building pieces on map squares in the outskirts of the player's own cities (none without a city);
@@ -683,11 +689,13 @@ travelling use `moveByHand` (`engine/test/free-move.ts`).
     hidden cards. The sidebar shows the tech's limit as the Stacking value when it exceeds what is typed.
 - **Speed:** total of the manual `mvmt` expression. Revealed Natural Religion gives an army +1 outside Anarchy unless the
   expression already has a `+` term; while it is active any `+` term is read as its bonus, so a scout with a typed `+1`
-  (older saves recorded `3+1`) loses a point. Henry Ford +1 while faceup; Captain James Cook doubles it for the turn
+  (older saves recorded `3+1`) loses a point. The first reveal of Natural Religion (not under Anarchy) writes the bonus
+  into Movement (`2` becomes `2+1`, a typed `+` is left alone). Henry Ford +1 while faceup; Captain James Cook doubles it for the turn
   (`card:Captain James Cook` marker, freed by undo).
 - **Pool** (human): each travel adds to `movement.used`; the figure may move again while speed is left. It locks when the
   pool is spent or the move ends on a hut, village or another player's figures (`MovementDestination.ends`). Board Undo
   takes moves back one at a time.
+- Undo of a laid tile should be possible. Regression test: `undo-tile-draw.test.ts`.
 - **Routes** (#362): the web preview sends the explicit squares to enter (tap a destination, optional waypoints; tapping
   another destination continues the route with the old one as a waypoint, and the square's label says "Continue the route";
   a square the route already passes, a walk-and-explore preview or an illegal continuation start over with the shortest way;
@@ -1105,6 +1113,11 @@ Bureaucracy and Agriculture follow. Democracy and Printing Press were already au
     becomes the walled metropolis (`redcapitalwalled2` to `redmetropoliswalled2`). The marker lies on the capital's
     square and the neighbouring one, one pixel towards the capital so the capital's square stays the anchor centre and
     the city keeps its name ("Metropolis D4"); north and south turn it 90 degrees.
+  - Revealing Agriculture opens the side pick at once (human, 2026-11-30): the page presses the Agriculture button as the
+    player would (`useAgricultureAutoOpen`), and the board scrolls to the map. Only a reveal seen in this session counts: a
+    reload, the first view of a game and a replayed revision open nothing. It waits for the reveal request to finish (the
+    buttons are disabled meanwhile) and is dropped when a map pick is already open. The button and its box stay, so a player
+    who closes the browser before choosing still sees what is left to do.
   - "Once per game" is derived: the capital marker is gone afterwards (`capitalOf` falls back to the metropolis), so the
     button reads "Your capital is already a metropolis."
   - Legality (`metropolis.ts`, `metropolisGrowthsOf`; rulings 116-128 and the founding rules): the new square may be

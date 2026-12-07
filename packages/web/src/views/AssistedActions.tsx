@@ -44,6 +44,7 @@ import { startCancelPick } from '../lib/cancelPick.js'
 import { revealPanel } from '../lib/reveal.js'
 import type { PlayerView } from '../lib/api.js'
 import type { BuildFlow } from './buildFlow.js'
+import { AUTO_OPEN_ATTRIBUTE } from './useAgricultureAutoOpen.js'
 import { ChoiceDialog } from './ChoiceDialog.js'
 import { endTurnState } from './EndTurn.js'
 import { HelpHint } from './HelpHint.js'
@@ -1118,6 +1119,7 @@ export function AssistedActionButton({
         disabled={busy || readOnly || !pressable || ((action === 'communism' || action === 'steamPower' || action === 'agriculture') && mapPicker === null)}
         title={shownReason}
         onClick={press}
+        {...(action === 'agriculture' ? { [AUTO_OPEN_ATTRIBUTE]: action } : {})}
       >
         {children ?? state.buttonText ?? BUTTON_TEXT[action] ?? `Use ${state.label}`}
       </button>
