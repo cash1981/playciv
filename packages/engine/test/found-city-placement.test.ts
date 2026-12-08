@@ -111,12 +111,28 @@ describe('a figure on the square of a new city', () => {
     expect(unwrapErr(undone).kind).toBe('BOARD_UNDO_ASSISTED')
   })
 
-  it('is no longer offered once Start of Turn is over', () => {
+  it('is still offered after Start of Turn is passed, until the figure has moved, and costs no movement', () => {
     const founded = foundWithScout(scene())
-    const target = toPlayerView(founded, CASH1981).you?.repositionableFigures[0]?.squares[0]
+    // Start of Turn is marked done by a player who only has the army to place left: the gate refuses, so place it later
+    const gated = unwrapErr(markSot(founded))
+    expect(gated.kind).toBe('FIGURES_NOT_PLACED')
+    // A state where Start of Turn is already over (it was marked done before the city was founded, as a reopened phase can be)
+    const passed: GameState = {
+      ...founded,
+      players: founded.players.map((candidate) =>
+        candidate.playerId === CASH1981
+          ? { ...candidate, playerTurns: candidate.playerTurns.map((turn) => ({ ...turn, done: { ...turn.done, SOT: true } })) }
+          : candidate,
+      ),
+    }
+    const offered = toPlayerView(passed, CASH1981).you?.repositionableFigures ?? []
+    expect(offered).toHaveLength(1)
+    const target = offered[0]?.squares[0]
     if (target === undefined) throw new Error('no square')
-    const done = unwrap(markSot(unwrap(place(founded, target))))
-    expect(toPlayerView(done, CASH1981).you?.repositionableFigures).toEqual([])
+    const placed = unwrap(place(passed, target))
+    const army = pieceOf(placed, 'figures/redarmy')
+    expect(mapCellOf(placed.board, army)).toEqual({ column: target.column, row: target.row })
+    expect(army.movement).toBeUndefined()
   })
 })
 

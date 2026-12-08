@@ -10,7 +10,7 @@
  *
  * The same placement serves a figure of the player's that stood on the square of a city founded this turn (human, 2026-12-08):
  * the new city's centre is not a square to stand on, so such a figure is put on a legal square of the city's outskirts, under
- * the same rules, while Start of Turn is open. It is required (Start of Turn cannot be marked done before it) and logged. The
+ * the same rules, for the rest of the turn while the figure has not moved. It is required (Start of Turn cannot be marked done before it) and logged. The
  * city's record follows the figure, so the board Undo cannot take it back to the centre while the city stays.
  *
  * Buildings, wonders, units and City Walls are not figures and are not moved here.
@@ -23,7 +23,6 @@ import { figureSquaresFor, squareLabel } from './build-options.js'
 import type { BuildSquare } from './build-options.js'
 import { openCityManagementTurn } from './assisted-core.js'
 import { isOwnFigure } from './city-founding.js'
-import { openStartOfTurn } from './sot.js'
 import { countLinesIn } from './assisted-culture.js'
 import { appendLog } from './log.js'
 import type { EngineError } from './errors.js'
@@ -107,10 +106,10 @@ type Inspected =
 
 /**
  * The city founded this turn whose centre the figure stands on, or that the figure was already put in the outskirts of from there.
- * Only while the player's Start of Turn is open, and only for a figure of theirs other than the one the city was founded with.
+ * For the rest of the turn, not only while Start of Turn is open (a player who has passed it still has the figure on the centre),
+ * and only for a figure of theirs other than the one the city was founded with.
  */
 function foundingOf(state: GameState, player: Playerhand, piece: BoardPiece): FoundRecord | undefined {
-  if (openStartOfTurn(state, player) === undefined) return undefined
   if (!isOwnFigure(state, player, piece) || (!piece.assetId.endsWith('army') && !piece.assetId.endsWith('scout'))) return undefined
   const currentTurn = turnStatus(state).currentTurn
   const cell = mapCellOf(state.board, piece)
@@ -180,7 +179,6 @@ function inspect(state: GameState, player: Playerhand, pieceId: string): Inspect
 
 /** Own figures on the centre of a city founded this turn, and the ones already put in its outskirts, as piece ids. */
 function foundingFigureIds(state: GameState, player: Playerhand): readonly string[] {
-  if (openStartOfTurn(state, player) === undefined) return []
   const currentTurn = turnStatus(state).currentTurn
   const ids = new Set<string>()
   for (const record of state.assistedActions) {

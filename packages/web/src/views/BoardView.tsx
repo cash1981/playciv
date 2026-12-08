@@ -757,9 +757,14 @@ export function BoardView({
   // The figure is drawn on an earlier route square while a recorded move plays back: its targets would cover it
   // and a drag would start from the real square, so both wait until playback ends.
   const selectedPlaying = selected !== null && replaySteps.has(selected.id)
+  // A figure still to be put next to a new city: the free placement is offered, not the movement range (both would draw on the
+  // same squares). Once it is on an outskirts square it moves by Movement as any other figure.
+  const placingNewCity =
+    selected !== null && !readOnly && repositionFigures.some((entry) => entry.pieceId === selected.id && entry.required === true && entry.squares.length > 0)
   // The viewer's figures that stand with the selected one and still have movement: they can go together, the
   // selected one first. Everything is shown in the Movement phase only.
   const stackMates = useMemo((): readonly BoardPiece[] => {
+    if (placingNewCity) return []
     if (!movementOverlay || selectedPlaying || selected === null || movementFigure === null || movementPlayer === null) return []
     // A selected figure that cannot move (spent, locked) goes with nobody: tap one that can
     if (movementFigure.locked || movementFigure.squareLocked === true || movementFigure.remaining <= 0) return []
@@ -771,7 +776,7 @@ export function BoardView({
       return options !== null && !options.locked && options.squareLocked !== true && options.remaining > 0
     })
     return [selected, ...mates]
-  }, [board, movementFigure, movementOptionsFor, movementOverlay, movementPlayer, selected, selectedPlaying])
+  }, [board, movementFigure, movementOptionsFor, movementOverlay, movementPlayer, placingNewCity, selected, selectedPlaying])
   /** The stack in a fixed order (the board's), whichever of its figures is selected, so the taps go round the same way. */
   const stackOrder = useMemo(() => {
     const index = (piece: BoardPiece): number => pieces.findIndex((candidate) => candidate.id === piece.id)
@@ -866,12 +871,12 @@ export function BoardView({
     [armiesOnlyDestinations],
   )
   const selectedMovement = useMemo(() => {
-    if (!movementOverlay) return null
+    if (!movementOverlay || placingNewCity) return null
     const base = groupOptions ?? movementFigure
     return base === null || armiesOnlyDestinations.length === 0
       ? base
       : { ...base, destinations: [...base.destinations, ...armiesOnlyDestinations] }
-  }, [armiesOnlyDestinations, groupOptions, movementFigure, movementOverlay])
+  }, [armiesOnlyDestinations, groupOptions, movementFigure, movementOverlay, placingNewCity])
   /** What the board's labels call the figure(s) that would move. */
   const moverName = grouped ? `${groupMembers.length} figures` : (selected?.label ?? 'figure')
   const moveSquares = selectedPlaying ? [] : (selectedMovement?.destinations ?? [])

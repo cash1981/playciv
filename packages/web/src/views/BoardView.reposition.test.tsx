@@ -114,6 +114,13 @@ describe('a figure on the square of a new city', () => {
     await waitFor(() => expect(reposition).toHaveBeenCalledWith('game', 'army-1', 2, 1))
   })
 
+  it('has no movement range while it waits, even in the Movement phase, so the free squares are the only ones', async () => {
+    const { container } = renderBoard({ repositionFigures: [{ ...SQUARES, required: true }] })
+    await screen.findByText(/A city was founded on this square/)
+    expect(screen.queryAllByRole('button', { name: /Route Red army to/ })).toEqual([])
+    expect(container.querySelector('.board-reposition-cell')).not.toBeNull()
+  })
+
   it('is not selected for a figure that is not required', async () => {
     renderBoard({ movementOverlay: false, repositionFigures: [SQUARES] })
     await new Promise((resolve) => setTimeout(resolve, 20))

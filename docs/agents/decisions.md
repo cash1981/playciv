@@ -607,8 +607,10 @@ does figure removal.
   turn (the founding scout, or Republic army, is spent) must be put on a legal square of the new city's outskirts, under the
   Build placement rules (`figureSquaresFor`). It reuses `repositionBuiltFigure`: free of movement, one board history entry, a
   public log line, and the city's record keeps the entry (`effect.placed`) so the board Undo cannot take it back to the centre.
-  It stays open to re-placing while Start of Turn is open, but only for a figure that has not moved this turn and still stands on
-  the square it was put on (Start of Turn can be reopened after Movement). Undoing the city by vote puts such a figure back on
+  It stays open for the rest of the turn (a player who has already passed Start of Turn still has it on the centre, and the
+  Movement range is hidden for it meanwhile), and for re-placing, but only for a figure that has not moved this turn and still
+  stands on the square it was put on (Start of Turn can be reopened after Movement). Not after the turn: a figure on the centre
+  of a city from an earlier turn may stand there legitimately. Undoing the city by vote puts such a figure back on
   the city's square with the scout; one that has since left its square stays where it is. `markPhasesDone` refuses Start of Turn with `FIGURES_NOT_PLACED`
   while one still waits and a square can take it. The Start of Turn tab lists it, and the free social policy the city allows,
   under "Still to do" with buttons to the board and the Social policy panel. Moving figures by hand in Start of Turn
