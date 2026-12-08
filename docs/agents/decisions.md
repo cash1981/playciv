@@ -611,7 +611,8 @@ does figure removal.
   Movement range is hidden for it meanwhile), and for re-placing, but only for a figure that has not moved this turn and still
   stands on the square it was put on (Start of Turn can be reopened after Movement). Not after the turn: a figure on the centre
   of a city from an earlier turn may stand there legitimately. Undoing the city by vote puts such a figure back on
-  the city's square with the scout; one that has since left its square stays where it is. `markPhasesDone` refuses Start of Turn with `FIGURES_NOT_PLACED`
+  the city's square with the scout; one that has since left its square stays where it is. The city counts as still on its square
+  while its piece lies anywhere inside that square (a piece nudged by hand), not only on the exact founding spot. `markPhasesDone` refuses Start of Turn with `FIGURES_NOT_PLACED`
   while one still waits and a square can take it. The Start of Turn tab lists it, and the free social policy the city allows,
   under "Still to do" with buttons to the board and the Social policy panel. Moving figures by hand in Start of Turn
   stays refused (the entry above); this placement is the only exception. Test: `engine/test/found-city-placement.test.ts`.

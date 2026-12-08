@@ -124,7 +124,9 @@ function foundingOf(state: GameState, player: Playerhand, piece: BoardPiece): Fo
     }
     if (effect.figure.id === piece.id) return false
     const city = state.board.pieces.find((candidate) => candidate.id === effect.cityPieceId)
-    if (city === undefined || city.x !== effect.position.x || city.y !== effect.position.y) return false
+    // The city still on the square it was founded on. Not on the exact spot: a piece nudged within its square by hand is still there
+    const cityCell = city === undefined ? null : mapCellOf(state.board, city)
+    if (cityCell === null || cityCell.column !== effect.square.column || cityCell.row !== effect.square.row) return false
     // On the centre, or still on the square it was last put on: a figure that has left it travelled by Movement and is not ours to move
     return (
       (cell.column === effect.square.column && cell.row === effect.square.row) ||

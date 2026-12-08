@@ -136,6 +136,33 @@ describe('a figure on the square of a new city', () => {
     expect(mapCellOf(placed.board, army)).toEqual({ column: target.column, row: target.row })
     expect(army.movement).toBeUndefined()
   })
+
+  it('is still offered when the city piece was nudged within its square by hand', () => {
+    const founded = foundWithScout(scene())
+    const city = founded.board.pieces.find((piece) => piece.category === 'city')
+    if (city === undefined) throw new Error('no city')
+    const nudged: GameState = {
+      ...founded,
+      board: { ...founded.board, pieces: founded.board.pieces.map((piece) => (piece.id === city.id ? { ...piece, x: piece.x + 7, y: piece.y - 5 } : piece)) },
+    }
+    const offered = toPlayerView(nudged, CASH1981).you?.repositionableFigures ?? []
+    expect(offered).toHaveLength(1)
+    expect(offered[0]?.required).toBe(true)
+    const target = offered[0]?.squares[0]
+    if (target === undefined) throw new Error('no square')
+    expect(unwrap(place(nudged, target))).toBeDefined()
+  })
+
+  it('is not offered when the city piece was dragged to another square', () => {
+    const founded = foundWithScout(scene())
+    const city = founded.board.pieces.find((piece) => piece.category === 'city')
+    if (city === undefined) throw new Error('no city')
+    const dragged: GameState = {
+      ...founded,
+      board: { ...founded.board, pieces: founded.board.pieces.map((piece) => (piece.id === city.id ? { ...piece, x: piece.x + 188 } : piece)) },
+    }
+    expect(toPlayerView(dragged, CASH1981).you?.repositionableFigures).toEqual([])
+  })
 })
 
 describe('a placed figure after the turn moves on (review round 1)', () => {
