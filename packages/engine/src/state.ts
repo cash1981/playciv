@@ -720,6 +720,11 @@ export type AssistedEffect =
       }[]
       /** The free advance the Romans get for a new city, or `null`. */
       readonly advance: CultureAdvanceEffect | null
+      /**
+       * Own figures that stood on the square and were put in the outskirts of the new city (`repositionBuiltFigure`): the figure and
+       * the board history entries of its moves and the square it stands on after the last one. They belong to the city like `historyId`, so the board Undo leaves them alone.
+       */
+      readonly placed?: readonly { readonly pieceId: string; readonly historyIds: readonly string[]; readonly column: number; readonly row: number }[]
     }
   | {
       /** The answer to a conquest offer. The offer is kept as it stood, so an undo opens it again. */

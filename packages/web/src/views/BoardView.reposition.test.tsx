@@ -103,6 +103,48 @@ describe('the movement range', () => {
   })
 })
 
+describe('a figure on the square of a new city', () => {
+  it('is selected for the player, with the blue squares and the reason, and a tap sends the pick', async () => {
+    const reposition = vi.spyOn(api, 'repositionBuiltFigure').mockResolvedValue({} as PlayerView)
+    const { container } = renderBoard({ movementOverlay: false, repositionFigures: [{ ...SQUARES, required: true }] })
+    await screen.findByText(/A city was founded on this square: click a blue square to put Red army next to it/)
+    const cell = container.querySelector('[data-reposition-column="2"][data-reposition-row="1"]')
+    if (!(cell instanceof HTMLElement)) throw new Error('blue square missing')
+    fireEvent.click(cell)
+    await waitFor(() => expect(reposition).toHaveBeenCalledWith('game', 'army-1', 2, 1))
+  })
+
+  it('is selected again by the Start of Turn card, after the player clicked it away', async () => {
+    renderBoard({ movementOverlay: false, repositionFigures: [{ ...SQUARES, required: true }] })
+    await screen.findByText(/A city was founded on this square/)
+    // Clicking empty board deselects
+    fireEvent.pointerDown(document.body)
+    window.dispatchEvent(new CustomEvent('playciv:select-piece', { detail: 'army-1' }))
+    await screen.findByText(/A city was founded on this square/)
+  })
+
+  it('has no movement range while it waits, even in the Movement phase, so the free squares are the only ones', async () => {
+    const { container } = renderBoard({ repositionFigures: [{ ...SQUARES, required: true }] })
+    await screen.findByText(/A city was founded on this square/)
+    expect(screen.queryAllByRole('button', { name: /Route Red army to/ })).toEqual([])
+    expect(container.querySelector('.board-reposition-cell')).not.toBeNull()
+  })
+
+  it('words the note for a figure already put next to the new city, not as a build', async () => {
+    renderBoard({ movementOverlay: false, repositionFigures: [{ ...SQUARES, afterFounding: true }] })
+    // Not required, so it is not selected for the player: the Start of Turn card or a tap selects it
+    window.dispatchEvent(new CustomEvent('playciv:select-piece', { detail: 'army-1' }))
+    await screen.findByText(/Next to the new city: click a blue square to put Red army somewhere else around it/)
+    expect(screen.queryByText(/Built this turn/)).toBeNull()
+  })
+
+  it('is not selected for a figure that is not required', async () => {
+    renderBoard({ movementOverlay: false, repositionFigures: [SQUARES] })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByText(/A city was founded on this square/)).toBeNull()
+  })
+})
+
 describe('repositioning a built figure', () => {
   it('offers the squares of the selected figure and sends the pick, with no travel', async () => {
     const reposition = vi.spyOn(api, 'repositionBuiltFigure').mockResolvedValue({} as PlayerView)

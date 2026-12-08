@@ -12,6 +12,7 @@ import { movePieceUnchecked, placeUnchecked, removePiece } from './actions/board
 import { joinList } from './assisted-resources.js'
 import { collectMapToken } from './actions/collect-token.js'
 import { returnCollectedCard } from './actions/tile-tokens.js'
+import { figureSpotIn } from './movement.js'
 import { mapTokensOf } from './zheng-he.js'
 import {
   blocked,
@@ -270,6 +271,28 @@ export const foundCity: AssistedActionDefinition = {
 
     let working = state
     let current = player
+    // A figure that was put next to the city goes back onto its square, as it stood when the city was founded; one that has left
+    // the square it was put on travelled by Movement and stays where it is
+    const returned: string[] = []
+    for (const move of [...(effect.placed ?? [])].reverse()) {
+      const piece = working.board.pieces.find((candidate) => candidate.id === move.pieceId)
+      const stands = piece === undefined ? null : mapCellOf(working.board, piece)
+      if (piece === undefined || stands === null || stands.column !== move.column || stands.row !== move.row) continue
+      // It travelled since (and came back), this turn or in an earlier one: the placement cleared its movement, so any is later
+      if (piece.movement !== undefined) continue
+      const [x, y] = figureSpotIn(working.board, effect.square, piece)
+      const moved = movePieceUnchecked(working, {
+        playerId: player.playerId,
+        pieceId: piece.id,
+        x,
+        y,
+        snap: false,
+        ...(at === null ? {} : { at }),
+      })
+      if (moved === undefined) return blockedBy(`${piece.label} could not be put back on ${effect.square.label}.`)
+      working = moved
+      returned.push(piece.label)
+    }
     // The huts the Zulu explored go back first: the token to its square, the card out of the hand
     for (const hut of [...(effect.huts ?? [])].reverse()) {
       const collection = working.tokenCollections?.find((candidate) => candidate.historyId === hut.historyId)
@@ -311,6 +334,7 @@ export const foundCity: AssistedActionDefinition = {
       text:
         `${player.username}'s city on ${effect.square.label} was undone: the scout is back` +
         (effect.cityState === null ? '' : ' and the city-state stands again') +
+        (returned.length === 0 ? '' : `, and ${returned.join(' and ')} went back to ${effect.square.label}`) +
         (effect.advance === null ? '' : ', and the free advance was taken back') +
         (effect.culture > 0 ? `, ${effect.culture} (${playerOf(working, player.playerId)?.stats.culture ?? 0}) culture removed` : ''),
     })

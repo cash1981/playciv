@@ -258,6 +258,11 @@ describe('tile-terrain.json', () => {
     }
   })
 
+  it('reads the snowy square in Spain\'s home tile as mountain, not grassland', () => {
+    // Printed top-right mountain range continues one row down, in the third column.
+    expect((tiles['tiles/spain'] as string[][])[1]).toEqual(['water', 'forest', 'mountain', 'water'])
+  })
+
   it('has no entry for the tile back, and none for an id that is not a tile asset', () => {
     expect(tiles['tiles/tileback']).toBeUndefined()
     const ids = new Set(tileAssets.map((asset) => asset.id))

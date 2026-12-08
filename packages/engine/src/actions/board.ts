@@ -1382,6 +1382,8 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     // A city took the scout off the map, put the city (and the destroyed city-state) on it: all one action
     if (effect.kind === 'foundCity') {
       if ([effect.figureHistoryId, effect.historyId, effect.cityState?.historyId, ...(effect.huts ?? []).map((hut) => hut.historyId)].includes(entry.id)) return true
+      // A figure that stood on the square was put in the new city's outskirts: that belongs to the city too
+      if (effect.placed?.some((move) => move.historyIds.includes(entry.id)) === true) return true
     }
     // The token a Feudalism harvest put in the player's area, and the coin a wonder was given
     if (effect.kind === 'feudalismHarvest' || effect.kind === 'sotCoin') {
