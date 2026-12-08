@@ -1,17 +1,15 @@
 /**
- * Defection, Mass Defection and Wholesale Defection played against a move in the log (issue #362): the player picks the
- * move of another player this turn and the square of its route the figure is on when the card strikes. A Defection
- * square lies within 4 squares of the player's own figures or cities, a Mass Defection square within 6, a Wholesale
- * Defection square anywhere; no diagonals.
+ * Defection, Mass Defection and Wholesale Defection (issue #362): the player picks a square on the map that holds
+ * figures of another player. A Defection figure stands within 4 squares of the player's own figures or cities, a Mass
+ * Defection square within 6, a Wholesale Defection square anywhere; no diagonals, and nothing on the way matters.
+ * Defection kills one figure; Mass and Wholesale Defection a Great Person or up to two figures in the square.
  */
 
 import { describe, expect, it } from 'vitest'
 
 import { markPhasesDone } from '../src/actions/turn.js'
 import { applyCancellation } from '../src/cancellation.js'
-import { exploreSquare } from '../src/actions/explore.js'
-import { placePiece, removePiece, setWonderOwner, redoLastBoardChange, travelFigure, undoLastBoardChange } from '../src/actions/board.js'
-import { travelGroup } from '../src/actions/travel-group.js'
+import { placePiece, removePiece, setWonderOwner, undoLastBoardChange } from '../src/actions/board.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
@@ -24,8 +22,6 @@ import { withCardInHand } from './assisted-fixture.js'
 import { coverMap } from './cover-map.js'
 import { CASH1981 as RED, ITCHI, KARANDRAS1 as BLUE, firstCivGame } from './fixture.js'
 
-const cell = (column: number, row: number) => ({ column, row })
-
 function game(): GameState {
   const base = firstCivGame()
   const colours = ['Red', 'Blue', 'Green', 'Purple']
@@ -34,7 +30,7 @@ function game(): GameState {
     players: base.players.map((candidate, index) => ({
       ...candidate,
       color: colours[index] ?? 'Yellow',
-      stats: { ...candidate.stats, mvmt: '8' },
+      stats: { ...candidate.stats, mvmt: '8', stacking: 4 },
     })),
   }
 }
@@ -52,20 +48,12 @@ function place(state: GameState, assetId: string, column: number, row: number, p
   )
 }
 
-const lastPiece = (state: GameState) => {
-  const piece = state.board.pieces.at(-1)
-  if (piece === undefined) throw new Error('nothing on the board')
-  return piece
-}
+/** Blue is in Movement, where the cards are played. */
+const inMovement = (state: GameState): GameState => unwrap(markPhasesDone(state, { playerId: BLUE, turnNumber: 1, upToPhase: 'CM' }))
 
-/** Red's army walks B2 → C2 → D2 → E2 → F2 (columns 1 to 5, row 1); Blue's army stands on A2, a square west of the start. */
-function scene(): { readonly state: GameState; readonly armyId: string } {
-  let state = place(game(), 'figures/redarmy', 1, 1)
-  const armyId = lastPiece(state).id
-  state = place(state, 'figures/bluearmy', 0, 1, BLUE)
-  state = unwrap(travelFigure(state, { playerId: RED, pieceId: armyId, column: 5, row: 1, route: [cell(2, 1), cell(3, 1), cell(4, 1), cell(5, 1)] }))
-  // Blue is in Movement: the cards are played there
-  return { state: unwrap(markPhasesDone(state, { playerId: BLUE, turnNumber: 1, upToPhase: 'CM' })), armyId }
+/** Red's army stands on D2 (column 3, row 1) and Blue's army on A2: three squares apart. */
+function scene(): GameState {
+  return inMovement(place(place(game(), 'figures/redarmy', 3, 1), 'figures/bluearmy', 0, 1, BLUE))
 }
 
 const blue = (state: GameState): Playerhand => {
@@ -74,19 +62,21 @@ const blue = (state: GameState): Playerhand => {
   return found
 }
 
-const armyIdOf = (state: GameState): string => {
-  const army = state.board.pieces.find((piece) => piece.assetId === 'figures/redarmy')
-  if (army === undefined) throw new Error('no Red army')
-  return army.id
-}
+const idsOf = (state: GameState, assetPrefix: string): readonly string[] =>
+  state.board.pieces.filter((piece) => piece.assetId.startsWith(assetPrefix)).map((piece) => piece.id)
 
 const choicesOf = (state: GameState, itemId: string) =>
   playableCardsOf(state, blue(state)).find((card) => card.itemId === itemId)?.defection ?? null
 
+const squaresOf = (state: GameState, name: string) => {
+  const held = withCardInHand(state, name, BLUE)
+  return choicesOf(held.state, held.itemId)?.squares ?? []
+}
+
 const play = (
   state: GameState,
   itemId: string,
-  defection?: { logId: string; column: number; row: number; pieceIds?: readonly string[] | undefined },
+  defection?: { column: number; row: number; pieceIds: readonly string[] },
   targets: readonly string[] = [RED],
 ) =>
   performAssistedAction(state, {
@@ -94,13 +84,7 @@ const play = (
     action: 'playCard',
     requestId: 'req-1',
     at: '2026-12-07T10:00:00.000Z',
-    payload: {
-      itemId,
-      targets,
-      ...(defection === undefined
-        ? {}
-        : { defection: { logId: defection.logId, column: defection.column, row: defection.row, ...(defection.pieceIds === undefined ? {} : { pieceIds: defection.pieceIds }) } }),
-    },
+    payload: { itemId, targets, ...(defection === undefined ? {} : { defection }) },
   })
 
 const reason = (result: ReturnType<typeof play>): string => {
@@ -108,153 +92,93 @@ const reason = (result: ReturnType<typeof play>): string => {
   return 'reason' in error ? String(error.reason) : JSON.stringify(error)
 }
 
-describe('the moves Defection lists', () => {
-  it('lists the move of another player with every square of the route, the start included', () => {
-    const { state } = scene()
-    const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
-    const choice = choicesOf(held, itemId)
-    expect(choice?.range).toBe(4)
-    expect(choice?.moves).toHaveLength(1)
-    const move = choice?.moves[0]
-    expect(move?.squares.map((square) => square.label)).toEqual(['B2', 'C2', 'D2', 'E2', 'F2'])
-    expect(move?.ownerId).toBe(RED)
-    expect(move?.figures).toEqual(['Red army'])
-    // The id is that of the public line the move wrote
-    expect(held.log.find((entry) => entry.id === move?.logId)?.publicLog).toBe('cash1981 moved Red army B2 → C2 → D2 → E2 → F2 (4 squares)')
+describe('the squares Defection lists', () => {
+  it('lists the squares with figures of other players, with the figures, their owner and the distance', () => {
+    const held = withCardInHand(scene(), 'Defection', BLUE)
+    const choice = choicesOf(held.state, held.itemId)
+    expect(choice).toMatchObject({ range: 4, kills: 1, greatPerson: false })
+    expect(choice?.squares).toHaveLength(1)
+    expect(choice?.squares[0]).toMatchObject({ column: 3, row: 1, label: 'D2', distance: 3 })
+    expect(choice?.squares[0]?.figures).toEqual([
+      expect.objectContaining({ label: 'Red army', kind: 'figure', ownerId: RED, ownerName: 'cash1981' }),
+    ])
+  })
+
+  it('does not need a move: a figure that stands still is listed, and the own figures and cities never are', () => {
+    let state = place(scene(), 'figures/bluescout', 1, 3, BLUE)
+    state = place(state, 'cities/bluecapital2', 6, 6, BLUE)
+    expect(squaresOf(state, 'Defection').map((square) => square.label)).toEqual(['D2'])
   })
 
   it('reaches four squares from the nearest own figure for Defection, six for Mass Defection and all for Wholesale', () => {
-    const { state } = scene()
-    for (const [name, reached] of [
-      // Blue stands on A2: B2 is 1 away, F2 is 5
-      ['Defection', [true, true, true, true, false]],
-      ['Mass Defection', [true, true, true, true, true]],
-      ['Wholesale Defection', [true, true, true, true, true]],
+    // Blue stands on A2: a Red army on G2 is 6 away, on F2 5, on E2 4
+    for (const [column, expected] of [
+      [4, { Defection: true, 'Mass Defection': true, 'Wholesale Defection': true }],
+      [5, { Defection: false, 'Mass Defection': true, 'Wholesale Defection': true }],
+      [6, { Defection: false, 'Mass Defection': true, 'Wholesale Defection': true }],
+      [7, { Defection: false, 'Mass Defection': false, 'Wholesale Defection': true }],
     ] as const) {
-      const { itemId, state: held } = withCardInHand(state, name, BLUE)
-      const squares = choicesOf(held, itemId)?.moves[0]?.squares ?? []
-      expect(squares.map((square) => square.inRange)).toEqual(reached)
+      const state = inMovement(place(place(game(), 'figures/redarmy', column, 1), 'figures/bluearmy', 0, 1, BLUE))
+      for (const [name, listed] of Object.entries(expected)) {
+        expect([name, squaresOf(state, name).length === 1]).toEqual([name, listed])
+      }
     }
-    const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
-    expect(choicesOf(held, itemId)?.moves[0]?.squares.map((square) => square.distance)).toEqual([1, 2, 3, 4, 5])
   })
 
   it('counts squares without diagonals', () => {
-    let { state } = scene()
-    // A second Blue army on E5 is 1 column and 3 rows from F2: 4 squares, not 3 as the crow flies
-    state = place(state, 'figures/bluearmy', 4, 4, BLUE)
-    const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
-    const squares = choicesOf(held, itemId)?.moves[0]?.squares ?? []
-    expect(squares.find((square) => square.label === 'F2')?.distance).toBe(4)
-    expect(squares.find((square) => square.label === 'F2')?.inRange).toBe(true)
-  })
-
-  it('lists no square in range when the player has no figure or city on the map, except for Wholesale Defection', () => {
-    let state = place(game(), 'figures/redarmy', 1, 1)
-    const armyId = lastPiece(state).id
-    state = unwrap(travelFigure(state, { playerId: RED, pieceId: armyId, column: 2, row: 1, route: [cell(2, 1)] }))
-    const near = withCardInHand(state, 'Defection', BLUE)
-    expect(choicesOf(near.state, near.itemId)?.moves[0]?.squares.map((square) => square.inRange)).toEqual([false, false])
-    const wholesale = withCardInHand(state, 'Wholesale Defection', BLUE)
-    expect(choicesOf(wholesale.state, wholesale.itemId)?.moves[0]?.squares.map((square) => square.inRange)).toEqual([true, true])
-  })
-
-  it("does not list the player's own moves, a move taken back, or a move from an earlier turn", () => {
-    const { state } = scene()
-    const own = place(state, 'figures/bluearmy', 0, 3, BLUE)
-    const ownMoved = unwrap(travelFigure(own, { playerId: BLUE, pieceId: lastPiece(own).id, column: 1, row: 3, route: [cell(1, 3)] }))
-    const held = withCardInHand(ownMoved, 'Defection', BLUE)
-    expect(choicesOf(held.state, held.itemId)?.moves).toHaveLength(1)
-
-    const undone = unwrap(undoLastBoardChange(state, RED))
-    const gone = withCardInHand(undone, 'Defection', BLUE)
-    expect(choicesOf(gone.state, gone.itemId)?.moves).toHaveLength(0)
-
-    const redone = unwrap(redoLastBoardChange(undone, RED))
-    const back = withCardInHand(redone, 'Defection', BLUE)
-    expect(choicesOf(back.state, back.itemId)?.moves).toHaveLength(1)
-    // After the Redo the move is the line that says so
-    const logId = choicesOf(back.state, back.itemId)?.moves[0]?.logId
-    expect(back.state.log.find((entry) => entry.id === logId)?.publicLog).toBe('cash1981 moved Red army to F2 again, after the Undo')
-
-    // A later turn does not list the move
-    const later = { ...state, chatOrdersStartTurn: 2 }
-    const next = withCardInHand(later, 'Defection', BLUE)
-    expect(choicesOf(next.state, next.itemId)?.moves ?? []).toHaveLength(0)
-  })
-
-  it('lists a group move as one line and every figure of it', () => {
-    let state = place(game(), 'figures/redarmy', 1, 1)
-    state = place(state, 'figures/redscout', 1, 1)
-    state = place(state, 'figures/bluearmy', 0, 1, BLUE)
-    const ids = state.board.pieces.filter((piece) => piece.category === 'figure' && piece.assetId.startsWith('figures/red')).map((piece) => piece.id)
-    state = unwrap(travelGroup(state, { playerId: RED, pieceIds: ids, column: 3, row: 1, route: [cell(2, 1), cell(3, 1)] }))
-    const held = withCardInHand(state, 'Defection', BLUE)
-    const moves = choicesOf(held.state, held.itemId)?.moves ?? []
-    expect(moves).toHaveLength(1)
-    expect(moves[0]?.figures).toHaveLength(2)
-    expect(moves[0]?.squares.map((square) => square.label)).toEqual(['B2', 'C2', 'D2'])
-  })
-
-  it('lists nothing for a card that is not a Defection', () => {
-    const { state } = scene()
-    const held = withCardInHand(state, 'Disoriented', BLUE)
-    expect(choicesOf(held.state, held.itemId)).toBeNull()
-  })
-})
-
-describe('which moves are listed', () => {
-  it('does not give the line of a move the board Undo took back to a later exploration of the same figure', () => {
-    // One explored tile (A1 to D4) and fog beyond it: the army walks to D2, steps to D3, takes that back and explores E2
-    const bare = (assetId: string, column: number, row: number, playerId: string, from: GameState): GameState => {
-      const asset = findBoardAsset(assetId)
-      if (asset === undefined) throw new Error(`missing asset ${assetId}`)
-      return unwrap(placePiece(from, {
-        playerId, assetId,
-        x: Math.round(column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2),
-        y: Math.round(mapTop(from.board) + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2),
-      }))
-    }
-    let state = unwrap(placePiece(game(), { playerId: RED, assetId: 'tiles/tile05', x: 0, y: mapTop(game().board) }))
-    state = bare('figures/redarmy', 1, 1, RED, state)
-    const armyId = lastPiece(state).id
-    state = bare('figures/bluearmy', 0, 1, BLUE, state)
-    state = unwrap(travelFigure(state, { playerId: RED, pieceId: armyId, column: 3, row: 1, route: [cell(2, 1), cell(3, 1)] }))
-    state = unwrap(travelFigure(state, { playerId: RED, pieceId: armyId, column: 3, row: 2, route: [cell(3, 2)] }))
-    state = unwrap(undoLastBoardChange(state, RED))
-    state = unwrap(exploreSquare(state, { playerId: RED, pieceId: armyId, column: 4, row: 1 }))
-    const held = withCardInHand(state, 'Wholesale Defection', BLUE)
-    const moves = choicesOf(held.state, held.itemId)?.moves ?? []
-    // Only the first move is a move; the undone one and the exploration are not
-    expect(moves).toHaveLength(1)
-    expect(moves[0]?.squares.map((square) => square.label)).toEqual(['B2', 'C2', 'D2'])
-  })
-
-  it('maps two moves of one figure in a turn to a line each', () => {
-    let state = place(game(), 'figures/redarmy', 1, 1)
-    const armyId = lastPiece(state).id
-    state = unwrap(travelFigure(state, { playerId: RED, pieceId: armyId, column: 2, row: 1, route: [cell(2, 1)] }))
-    state = unwrap(travelFigure(state, { playerId: RED, pieceId: armyId, column: 3, row: 1, route: [cell(3, 1)] }))
-    const held = withCardInHand(state, 'Wholesale Defection', BLUE)
-    const moves = choicesOf(held.state, held.itemId)?.moves ?? []
-    expect(moves.map((move) => move.squares.map((square) => square.label))).toEqual([['B2', 'C2'], ['C2', 'D2']])
-    expect(new Set(moves.map((move) => move.logId)).size).toBe(2)
-  })
-
-  it('offers only the two ends of a move recorded without a route', () => {
-    let state = place(game(), 'figures/redarmy', 1, 1)
-    state = unwrap(travelFigure(state, { playerId: RED, pieceId: lastPiece(state).id, column: 3, row: 1 }))
-    const held = withCardInHand(state, 'Wholesale Defection', BLUE)
-    expect(choicesOf(held.state, held.itemId)?.moves[0]?.squares.map((square) => square.label)).toEqual(['B2', 'D2'])
+    // Blue on E5 is 1 column and 3 rows from Red on F2: 4 squares, not 3 as the crow flies; one more row is out
+    const near = inMovement(place(place(game(), 'figures/redarmy', 5, 1), 'figures/bluearmy', 4, 4, BLUE))
+    expect(squaresOf(near, 'Defection')[0]?.distance).toBe(4)
+    const far = inMovement(place(place(game(), 'figures/redarmy', 5, 1), 'figures/bluearmy', 4, 5, BLUE))
+    expect(squaresOf(far, 'Defection')).toEqual([])
   })
 
   it('measures the range from an own city too', () => {
-    let state = place(game(), 'figures/redarmy', 1, 1)
-    state = unwrap(travelFigure(state, { playerId: RED, pieceId: lastPiece(state).id, column: 5, row: 1, route: [cell(2, 1), cell(3, 1), cell(4, 1), cell(5, 1)] }))
-    state = place(state, 'cities/bluecapital2', 9, 1, BLUE)
-    const held = withCardInHand(state, 'Defection', BLUE)
-    // The city is on J2 (column 9): F2 is 4 squares away, E2 is 5
-    expect(choicesOf(held.state, held.itemId)?.moves[0]?.squares.map((square) => square.inRange)).toEqual([false, false, false, false, true])
+    const state = inMovement(place(place(game(), 'figures/redarmy', 5, 1), 'cities/bluecapital2', 9, 1, BLUE))
+    // The city is on J2: F2 is 4 squares away
+    expect(squaresOf(state, 'Defection')[0]?.distance).toBe(4)
+  })
+
+  it('lists nothing when the player has no figure or city on the map, except for Wholesale Defection', () => {
+    const state = inMovement(place(game(), 'figures/redarmy', 1, 1))
+    expect(squaresOf(state, 'Defection')).toEqual([])
+    expect(squaresOf(state, 'Mass Defection')).toEqual([])
+    expect(squaresOf(state, 'Wholesale Defection')).toHaveLength(1)
+  })
+
+  it('lists a stack as one square with every figure of it', () => {
+    let state = place(game(), 'figures/redarmy', 2, 1)
+    state = place(state, 'figures/redscout', 2, 1)
+    state = place(state, 'figures/redarmy', 2, 1)
+    state = inMovement(place(state, 'figures/bluearmy', 0, 1, BLUE))
+    const squares = squaresOf(state, 'Defection')
+    expect(squares).toHaveLength(1)
+    expect(squares[0]?.figures.map((figure) => figure.label)).toEqual(['Red army', 'Red scout', 'Red army'])
+  })
+
+  it('lists a Great Person for Mass Defection and Wholesale Defection, not for Defection', () => {
+    const state = inMovement(place(place(game(), 'great people/builder', 3, 1), 'figures/bluearmy', 0, 1, BLUE))
+    expect(squaresOf(state, 'Defection')).toEqual([])
+    for (const name of ['Mass Defection', 'Wholesale Defection']) {
+      const squares = squaresOf(state, name)
+      expect(squares[0]?.figures).toEqual([expect.objectContaining({ kind: 'greatperson', ownerId: RED })])
+    }
+    // Mixed with a figure, Defection lists only the figure
+    const mixed = place(state, 'figures/redscout', 3, 1)
+    expect(squaresOf(mixed, 'Defection')[0]?.figures.map((figure) => figure.kind)).toEqual(['figure'])
+    expect(squaresOf(mixed, 'Mass Defection')[0]?.figures.map((figure) => figure.kind)).toEqual(['greatperson', 'figure'])
+  })
+
+  it('never lists the own Great Person', () => {
+    const state = inMovement(place(place(place(game(), 'great people/builder', 1, 1, BLUE), 'figures/redarmy', 3, 1), 'figures/bluearmy', 0, 1, BLUE))
+    for (const name of ['Mass Defection', 'Wholesale Defection']) {
+      expect(squaresOf(state, name).map((square) => square.label)).toEqual(['D2'])
+    }
+  })
+
+  it('lists nothing for a card that is not a Defection', () => {
+    const held = withCardInHand(scene(), 'Disoriented', BLUE)
+    expect(choicesOf(held.state, held.itemId)).toBeNull()
   })
 })
 
@@ -266,12 +190,10 @@ describe('the United Nations', () => {
     return unwrap(setWonderOwner(placed, { playerId: ownerId, pieceId: piece.id, ownerId }))
   }
 
-  it('needs the consent of the owner of the figure that moved, and says so in the line', () => {
-    const { state } = scene()
-    const { itemId, state: held } = withCardInHand(withUnitedNations(state, RED), 'Defection', BLUE)
+  it('needs the consent of the owner of the figure, and says so in the line', () => {
+    const { itemId, state: held } = withCardInHand(withUnitedNations(scene(), RED), 'Defection', BLUE)
     expect(playableCardsOf(held, blue(held)).find((card) => card.itemId === itemId)?.unitedNations).toEqual([RED])
-    const logId = choicesOf(held, itemId)?.moves[0]?.logId ?? ''
-    const choice = { logId, column: 2, row: 1 }
+    const choice = { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }
     expect(JSON.stringify(unwrapErr(play(held, itemId, choice)))).toContain('United Nations')
     const agreed = unwrap(
       performAssistedAction(held, {
@@ -283,92 +205,72 @@ describe('the United Nations', () => {
   })
 })
 
-describe('playing a Defection against a move', () => {
-  it('records the move and the square, names the owner and says it in the public line', () => {
-    const { state } = scene()
-    const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
-    const logId = choicesOf(held, itemId)?.moves[0]?.logId ?? ''
-    const played = unwrap(play(held, itemId, { logId, column: 3, row: 1 }))
-    const record = played.assistedActions.at(-1)
-    expect(record?.effect).toMatchObject({
+describe('playing a Defection on a square', () => {
+  it('kills the figure, records the square, names the owner and says it in the public line', () => {
+    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
+    const played = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
+    expect(played.assistedActions.at(-1)?.effect).toMatchObject({
       kind: 'playCard',
       name: 'Defection',
       targets: [RED],
-      defection: { logId, ownerId: RED, square: { column: 3, row: 1, label: 'D2' } },
+      defection: { ownerId: RED, square: { column: 3, row: 1, label: 'D2' }, pieceIds: idsOf(held, 'figures/redarmy') },
     })
     const line = played.log.at(-1)?.publicLog ?? ''
-    expect(line).toContain("striking cash1981's Red army on D2 (its move B2 → C2 → D2 → E2 → F2)")
+    expect(line).toContain("striking cash1981's Red army on D2 and taking it off the board")
     expect(line).toContain('targeting cash1981')
-    // The figure is off the board; nothing else on it changed
-    expect(played.board.pieces.map((piece) => piece.id)).toEqual(held.board.pieces.filter((piece) => piece.id !== armyIdOf(held)).map((piece) => piece.id))
-    expect(line).toContain('taking it off the board')
+    // Only the figure left the board
+    expect(played.board.pieces.map((piece) => piece.id)).toEqual(held.board.pieces.filter((piece) => !idsOf(held, 'figures/redarmy').includes(piece.id)).map((piece) => piece.id))
   })
 
-  it('refuses a square out of the card\'s range and says how far it is', () => {
-    const { state } = scene()
+  it('refuses a figure out of the card\'s range and says how far it is', () => {
+    const state = inMovement(place(place(game(), 'figures/redarmy', 5, 1), 'figures/bluearmy', 0, 1, BLUE))
     const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
-    const logId = choicesOf(held, itemId)?.moves[0]?.logId ?? ''
-    expect(reason(play(held, itemId, { logId, column: 5, row: 1 }))).toContain('F2 is 5 squares from your nearest figure or city, and Defection reaches 4 squares')
+    expect(reason(play(held, itemId, { column: 5, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))).toContain(
+      'F2 is 5 squares from your nearest figure or city, and Defection reaches 4 squares',
+    )
+    const wholesale = withCardInHand(state, 'Wholesale Defection', BLUE)
+    expect(play(wholesale.state, wholesale.itemId, { column: 5, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }).ok).toBe(true)
   })
 
-  it('accepts the same square for Mass Defection and Wholesale Defection', () => {
-    const { state } = scene()
-    for (const name of ['Mass Defection', 'Wholesale Defection']) {
-      const { itemId, state: held } = withCardInHand(state, name, BLUE)
-      const logId = choicesOf(held, itemId)?.moves[0]?.logId ?? ''
-      expect(play(held, itemId, { logId, column: 5, row: 1 }).ok).toBe(true)
-    }
+  it('refuses an empty square, a figure that is not on it, the wrong or no target, and the own figures', () => {
+    const { itemId, state: held } = withCardInHand(scene(), 'Wholesale Defection', BLUE)
+    const red = idsOf(held, 'figures/redarmy')
+    expect(reason(play(held, itemId, { column: 7, row: 7, pieceIds: red }))).toContain('holds no figure')
+    expect(reason(play(held, itemId, { column: 3, row: 1, pieceIds: ['not-there'] }))).toContain('Choose the figures on D2')
+    expect(reason(play(held, itemId, { column: 3, row: 1, pieceIds: [] }))).toContain('Choose the figures on D2')
+    expect(reason(play(held, itemId, { column: 3, row: 1, pieceIds: red }, []))).toContain('Name cash1981')
+    expect(reason(play(held, itemId, { column: 3, row: 1, pieceIds: red }, [ITCHI]))).toContain('Name cash1981')
+    // Blue's own army is on A2: nothing of another player stands there
+    expect(reason(play(held, itemId, { column: 0, row: 1, pieceIds: idsOf(held, 'figures/bluearmy') }))).toContain('holds no figure')
   })
 
-  it('refuses a square that is not on the route, an unknown line and a wrong or missing target', () => {
-    const { state } = scene()
-    const { itemId, state: held } = withCardInHand(state, 'Wholesale Defection', BLUE)
-    const logId = choicesOf(held, itemId)?.moves[0]?.logId ?? ''
-    expect(reason(play(held, itemId, { logId, column: 7, row: 7 }))).toContain('not on the route')
-    expect(reason(play(held, itemId, { logId: 'nope', column: 2, row: 1 }))).toContain('not in the log any more')
-    expect(reason(play(held, itemId, { logId, column: 2, row: 1 }, []))).toContain('Name cash1981')
-    expect(reason(play(held, itemId, { logId, column: 2, row: 1 }, [ITCHI]))).toContain('Name cash1981')
-  })
-
-  it('refuses a move of the player\'s own', () => {
-    const { state } = scene()
-    const { itemId, state: held } = withCardInHand(state, 'Wholesale Defection', BLUE)
-    const own = place(held, 'figures/bluearmy', 0, 3, BLUE)
-    const moved = unwrap(travelFigure(own, { playerId: BLUE, pieceId: lastPiece(own).id, column: 1, row: 3, route: [cell(1, 3)] }))
-    const ownLine = moved.log.at(-1)?.id ?? ''
-    expect(reason(play(moved, itemId, { logId: ownLine, column: 1, row: 3 }))).toContain('not a move of another player')
-  })
-
-  it('still logs the card without a chosen move, as before', () => {
-    const { state } = scene()
-    const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
+  it('still logs the card without a chosen square, as before', () => {
+    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
     const played = unwrap(play(held, itemId, undefined, [RED]))
     expect(played.assistedActions.at(-1)?.effect).not.toHaveProperty('defection')
     expect(played.log.at(-1)?.publicLog).not.toContain('striking')
+    expect(idsOf(played, 'figures/redarmy')).toHaveLength(1)
   })
 
-  it('is taken back by an undo vote, which returns the card', () => {
-    const { state } = scene()
-    const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
-    const logId = choicesOf(held, itemId)?.moves[0]?.logId ?? ''
-    const played = unwrap(play(held, itemId, { logId, column: 2, row: 1 }))
+  it('is taken back by an undo vote, which returns the card and the figure', () => {
+    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
+    const played = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
     expect(blue(played).items.some((item) => item.id === itemId)).toBe(false)
-    const asked = unwrap(initiateUndo(played, { logId: played.assistedActions.at(-1)?.logId ?? '', playerId: BLUE }))
-    let reversed = asked
+    const logId = played.assistedActions.at(-1)?.logId ?? ''
+    let reversed = unwrap(initiateUndo(played, { logId, playerId: BLUE }))
     for (const voter of played.players.filter((candidate) => candidate.playerId !== BLUE)) {
-      reversed = unwrap(vote(reversed, { logId: played.assistedActions.at(-1)?.logId ?? '', playerId: voter.playerId, vote: true }))
+      reversed = unwrap(vote(reversed, { logId, playerId: voter.playerId, vote: true }))
     }
     expect(blue(reversed).items.some((item) => item.id === itemId)).toBe(true)
+    expect(reversed.board.pieces.map((piece) => piece.id)).toEqual(held.board.pieces.map((piece) => piece.id))
   })
 })
 
 describe('what the others see', () => {
-  it('shows the list in the own view of the player holding the card only', () => {
-    const { state } = scene()
-    const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
-    const own = toPlayerView(held, BLUE)
-    const card = own.you?.playableCards?.find((entry) => entry.itemId === itemId)
-    expect(card?.defection?.moves).toHaveLength(1)
+  it('shows the squares in the own view of the player holding the card only', () => {
+    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
+    const card = toPlayerView(held, BLUE).you?.playableCards?.find((entry) => entry.itemId === itemId)
+    expect(card?.defection?.squares).toHaveLength(1)
     const other = JSON.stringify(toPlayerView(held, RED))
     expect(other).not.toContain(itemId)
     expect(other).not.toContain('"defection"')
@@ -376,66 +278,75 @@ describe('what the others see', () => {
 })
 
 describe('the figures it kills', () => {
-  const twoRedFigures = (): GameState => {
-    const roomy = game()
-    let state = place({ ...roomy, players: roomy.players.map((candidate) => ({ ...candidate, stats: { ...candidate.stats, stacking: 4 } })) }, 'figures/redarmy', 1, 1)
-    state = place(state, 'figures/redscout', 1, 1)
-    state = place(state, 'figures/redarmy', 1, 1)
-    state = place(state, 'figures/bluearmy', 0, 1, BLUE)
-    const ids = state.board.pieces.filter((piece) => piece.category === 'figure' && piece.assetId.startsWith('figures/red')).map((piece) => piece.id)
-    state = unwrap(travelGroup(state, { playerId: RED, pieceIds: ids, column: 3, row: 1, route: [cell(2, 1), cell(3, 1)] }))
-    return unwrap(markPhasesDone(state, { playerId: BLUE, turnNumber: 1, upToPhase: 'CM' }))
+  const stack = (): GameState => {
+    let state = place(game(), 'figures/redarmy', 2, 1)
+    state = place(state, 'figures/redscout', 2, 1)
+    state = place(state, 'figures/redarmy', 2, 1)
+    return inMovement(place(state, 'figures/bluearmy', 0, 1, BLUE))
   }
-  const reds = (state: GameState): readonly string[] => state.board.pieces.filter((piece) => piece.category === 'figure' && piece.assetId.startsWith('figures/red')).map((piece) => piece.id)
+  const reds = (state: GameState): readonly string[] => idsOf(state, 'figures/red')
 
-  it('asks which figure of a group Defection kills, and kills exactly that one', () => {
-    const { itemId, state: held } = withCardInHand(twoRedFigures(), 'Defection', BLUE)
-    const move = choicesOf(held, itemId)?.moves[0]
-    expect(move?.pieceIds).toHaveLength(3)
-    expect(choicesOf(held, itemId)?.kills).toBe(1)
-    const where = { logId: move?.logId ?? '', column: 2, row: 1 }
-    expect(reason(play(held, itemId, where))).toContain('choose the one')
-    expect(reason(play(held, itemId, { ...where, pieceIds: move?.pieceIds.slice(0, 2) }))).toContain('kills one figure')
-    expect(reason(play(held, itemId, { ...where, pieceIds: ['not-there'] }))).toContain('kills one figure')
-    expect(reason(play(held, itemId, { ...where, pieceIds: [] }))).toContain('kills one figure')
-    const played = unwrap(play(held, itemId, { ...where, pieceIds: [move?.pieceIds[1] ?? ''] }))
-    expect(reds(played)).toEqual(reds(held).filter((id) => id !== move?.pieceIds[1]))
-    expect(played.assistedActions.at(-1)?.effect).toMatchObject({ defection: { pieceIds: [move?.pieceIds[1]] } })
+  it('lets Defection kill exactly one figure of a stack, the one the player chose', () => {
+    const { itemId, state: held } = withCardInHand(stack(), 'Defection', BLUE)
+    const ids = reds(held)
+    const at = { column: 2, row: 1 }
+    expect(reason(play(held, itemId, { ...at, pieceIds: ids.slice(0, 2) }))).toContain('kills one figure')
+    expect(reason(play(held, itemId, { ...at, pieceIds: ids }))).toContain('kills one figure')
+    expect(reason(play(held, itemId, { ...at, pieceIds: [ids[0] ?? '', ids[0] ?? ''] }))).toContain('Choose the figures')
+    const played = unwrap(play(held, itemId, { ...at, pieceIds: [ids[1] ?? ''] }))
+    expect(reds(played)).toEqual(ids.filter((id) => id !== ids[1]))
+    expect(played.assistedActions.at(-1)?.effect).toMatchObject({ defection: { pieceIds: [ids[1]] } })
   })
 
-  it('lets Mass Defection and Wholesale Defection kill up to two of three', () => {
+  it('lets Mass Defection and Wholesale Defection kill up to two of three figures', () => {
     for (const name of ['Mass Defection', 'Wholesale Defection']) {
-      const { itemId, state: held } = withCardInHand(twoRedFigures(), name, BLUE)
-      const move = choicesOf(held, itemId)?.moves[0]
+      const { itemId, state: held } = withCardInHand(stack(), name, BLUE)
+      const ids = reds(held)
+      const at = { column: 2, row: 1 }
       expect(choicesOf(held, itemId)?.kills).toBe(2)
-      const where = { logId: move?.logId ?? '', column: 2, row: 1 }
-      expect(reason(play(held, itemId, where))).toContain('up to 2')
-      expect(reason(play(held, itemId, { ...where, pieceIds: move?.pieceIds }))).toContain('up to 2 figures')
-      expect(reason(play(held, itemId, { ...where, pieceIds: [move?.pieceIds[0] ?? '', move?.pieceIds[0] ?? ''] }))).toContain('up to 2 figures')
-      const played = unwrap(play(held, itemId, { ...where, pieceIds: move?.pieceIds.slice(0, 2) }))
-      expect(reds(played)).toHaveLength(1)
-      expect(played.log.at(-1)?.publicLog).toContain('taking them off the board')
+      expect(reason(play(held, itemId, { ...at, pieceIds: ids }))).toContain('up to 2 figures')
+      const two = unwrap(play(held, itemId, { ...at, pieceIds: ids.slice(0, 2) }))
+      expect(reds(two)).toHaveLength(1)
+      expect(two.log.at(-1)?.publicLog).toContain('taking them off the board')
+      const one = unwrap(play(held, itemId, { ...at, pieceIds: ids.slice(2) }))
+      expect(reds(one)).toHaveLength(2)
     }
   })
 
-  it('kills a lone army without a choice', () => {
-    const lone = withCardInHand(scene().state, 'Defection', BLUE)
-    const logId = choicesOf(lone.state, lone.itemId)?.moves[0]?.logId ?? ''
-    expect(reds(unwrap(play(lone.state, lone.itemId, { logId, column: 2, row: 1 })))).toHaveLength(0)
+  it('kills a Great Person alone, never together with a figure, and never with Defection', () => {
+    const state = inMovement(place(place(place(game(), 'great people/builder', 3, 1), 'figures/redscout', 3, 1), 'figures/bluearmy', 0, 1, BLUE))
+    const person = idsOf(state, 'great people/')
+    const scout = idsOf(state, 'figures/redscout')
+    const at = { column: 3, row: 1 }
+    const mass = withCardInHand(state, 'Mass Defection', BLUE)
+    expect(reason(play(mass.state, mass.itemId, { ...at, pieceIds: [...person, ...scout] }))).toContain('a Great Person or up to 2 figures')
+    const killed = unwrap(play(mass.state, mass.itemId, { ...at, pieceIds: person }))
+    expect(idsOf(killed, 'great people/')).toHaveLength(0)
+    expect(reds(killed)).toEqual(scout)
+    expect(killed.log.at(-1)?.publicLog).toContain("striking cash1981's")
+    const plain = withCardInHand(state, 'Defection', BLUE)
+    expect(reason(play(plain.state, plain.itemId, { ...at, pieceIds: person }))).toContain('Choose the figures on D2')
   })
 
-  it('lists no move whose figure has left the board', () => {
-    const { itemId, state: held } = withCardInHand(scene().state, 'Defection', BLUE)
-    const logId = choicesOf(held, itemId)?.moves[0]?.logId ?? ''
-    const gone = unwrap(removePiece(held, { playerId: RED, pieceId: armyIdOf(held) }))
-    // Its move is not listed any more, so there is nothing to strike
-    expect(reason(play(gone, itemId, { logId, column: 2, row: 1 }))).toContain('not in the log any more')
+  it('refuses figures of two players in one card, which names one', () => {
+    let state = place(game(), 'figures/redarmy', 2, 1)
+    state = place(state, 'figures/greenarmy', 2, 1, ITCHI)
+    state = inMovement(place(state, 'figures/bluearmy', 0, 1, BLUE))
+    const { itemId, state: held } = withCardInHand(state, 'Mass Defection', BLUE)
+    const both = [...idsOf(held, 'figures/redarmy'), ...idsOf(held, 'figures/greenarmy')]
+    expect(reason(play(held, itemId, { column: 2, row: 1, pieceIds: both }))).toContain('one player')
+  })
+
+  it('lists no square whose figure has left the board', () => {
+    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
+    const army = idsOf(held, 'figures/redarmy')
+    const gone = unwrap(removePiece(held, { playerId: RED, pieceId: army[0] ?? '' }))
+    expect(reason(play(gone, itemId, { column: 3, row: 1, pieceIds: army }))).toContain('holds no figure')
   })
 
   it('puts the figures back, in the same place in the stack, when an undo vote takes the card back', () => {
-    const { itemId, state: held } = withCardInHand(twoRedFigures(), 'Mass Defection', BLUE)
-    const move = choicesOf(held, itemId)?.moves[0]
-    const played = unwrap(play(held, itemId, { logId: move?.logId ?? '', column: 2, row: 1, pieceIds: move?.pieceIds.slice(0, 2) }))
+    const { itemId, state: held } = withCardInHand(stack(), 'Mass Defection', BLUE)
+    const played = unwrap(play(held, itemId, { column: 2, row: 1, pieceIds: reds(held).slice(0, 2) }))
     const logId = played.assistedActions.at(-1)?.logId ?? ''
     let current = unwrap(initiateUndo(played, { logId, playerId: BLUE }))
     for (const voter of played.players.filter((candidate) => candidate.playerId !== BLUE)) {
@@ -446,19 +357,17 @@ describe('the figures it kills', () => {
   })
 
   it('cannot be taken back by the board Undo alone, which would bring the figures back without the card', () => {
-    const { itemId, state: held } = withCardInHand(scene().state, 'Defection', BLUE)
-    const logId = choicesOf(held, itemId)?.moves[0]?.logId ?? ''
-    const played = unwrap(play(held, itemId, { logId, column: 2, row: 1 }))
+    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
+    const played = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
     expect(unwrapErr(undoLastBoardChange(played, BLUE)).kind).toBe('BOARD_UNDO_ASSISTED')
   })
 
   it('is rewound by a cancel card, which brings the figures back, and again taken off by a counter of that cancel', () => {
-    const { itemId, state: base } = withCardInHand(scene().state, 'Defection', BLUE)
+    const { itemId, state: base } = withCardInHand(scene(), 'Defection', BLUE)
     const joust = withCardInHand(base, 'Jousting Tourney', ITCHI)
     const tv = withCardInHand(joust.state, 'Primetime TV', RED)
     const baseline = tv.state
-    const logId = choicesOf(baseline, itemId)?.moves[0]?.logId ?? ''
-    const played = unwrap(play(baseline, itemId, { logId, column: 2, row: 1 }))
+    const played = unwrap(play(baseline, itemId, { column: 3, row: 1, pieceIds: idsOf(baseline, 'figures/redarmy') }))
     expect(reds(played)).toHaveLength(0)
     const strikeLog = played.assistedActions.find((record) => record.id === 'req-1')?.logId ?? ''
 

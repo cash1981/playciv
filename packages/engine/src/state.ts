@@ -921,9 +921,8 @@ export type AssistedEffect =
         readonly historyId: string
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
       }
-      /** Defection, Mass Defection, Wholesale Defection: the move in the log and the square of its route that was chosen. The figures it killed leave the board. */
+      /** Defection, Mass Defection, Wholesale Defection: the square that was struck and the figures killed there; they leave the board. */
       readonly defection?: {
-        readonly logId: string
         readonly ownerId: string
         readonly pieceIds: readonly string[]
         readonly square: { readonly column: number; readonly row: number; readonly label: string }

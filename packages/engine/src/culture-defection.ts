@@ -1,83 +1,75 @@
 /**
- * Defection, Mass Defection and Wholesale Defection played against a move in the log. The cards are played in
- * Movement and "may interrupt a figure's movement", so the player picks the move of another player this turn and
- * the square of its route the figure is on when the card strikes: any square it left, passed or reached.
+ * Defection, Mass Defection and Wholesale Defection. The cards are played in Movement and "may interrupt a figure's
+ * movement", so they strike the board as it stands: the player picks a square on the map that holds figures of
+ * another player, and which of them die.
  *
- * Range (the card texts): a Defection square lies within 4 squares and a Mass Defection square within 6 squares,
- * without diagonals, of one of the player's own figures or cities. Wholesale Defection has no range.
+ * Reach (the card texts, see `card-reach.ts`): a Defection figure stands within 4 squares and a Mass Defection square
+ * within 6 squares, without diagonals, of one of the player's own figures or cities, as if the figure could walk there
+ * (water, huts, buildings and other figures do not matter). Wholesale Defection has no limit.
  *
- * The card kills the figures of that move: Defection one, Mass Defection and Wholesale Defection up to two of the
- * figures that moved (a Great Person, or another figure that stands on the square, is still taken off by hand). They
- * leave the board at once, each a board entry of its own whose piece and place in the stack are kept on the record,
- * so an undo vote, or a cancel card that rewinds the game, gives them back, and a counter of that cancel takes them off
- * again with the rest of the rewound game.
+ * Defection kills one figure (an army or a scout, never a Great Person). Mass Defection and Wholesale Defection kill a
+ * Great Person or up to two figures in the chosen square. The figures leave the board at once, each a board entry of
+ * its own whose piece and place in the stack are kept on the record, so an undo vote, or a cancel card that rewinds the
+ * game, gives them back, and a counter of that cancel takes them off again with the rest of the rewound game.
  */
 
-import { mapCellOf, pieceColorOf } from './blockade.js'
+import { mapCellOf, pieceOwnerColor } from './blockade.js'
 import type { Cell } from './blockade.js'
 import { findPiece } from './board.js'
 import { putPieceBackKeepingSheet, removePieceKeepingSheet } from './actions/board.js'
-import type { BoardHistoryEntry, BoardPiece } from './board.js'
+import type { BoardPiece } from './board.js'
 import { squareLabel } from './build-options.js'
-import { blockingCells } from './empty-square.js'
+import { distanceFromOrigins, inReach, reachOrigins } from './card-reach.js'
 import { figureBelongsTo } from './movement.js'
 import { err, ok } from './result.js'
 import type { Result } from './result.js'
 import type { GameState, Playerhand } from './state.js'
-import { turnStatus } from './turn.js'
 
-/** The cards and how far from the player's own figures and cities a square may be, `null` for no limit. */
-export const DEFECTION_RANGES: ReadonlyMap<string, number | null> = new Map([
-  ['Defection', 4],
-  ['Mass Defection', 6],
-  ['Wholesale Defection', null],
+/** What a Defection card reaches: how far from the player's figures and cities (`null`: anywhere), and what it kills. */
+export interface DefectionRule {
+  readonly range: number | null
+  /** The most figures it kills in the chosen square. */
+  readonly kills: number
+  /** Whether it may kill a Great Person instead of figures. */
+  readonly greatPerson: boolean
+}
+
+export const DEFECTION_RULES: ReadonlyMap<string, DefectionRule> = new Map([
+  ['Defection', { range: 4, kills: 1, greatPerson: false }],
+  ['Mass Defection', { range: 6, kills: 2, greatPerson: true }],
+  ['Wholesale Defection', { range: null, kills: 2, greatPerson: true }],
 ])
 
-export const DEFECTION_CARDS: ReadonlySet<string> = new Set(DEFECTION_RANGES.keys())
+export const DEFECTION_CARDS: ReadonlySet<string> = new Set(DEFECTION_RULES.keys())
 
-/** How many of the figures that moved a card kills. */
-export const DEFECTION_KILLS: ReadonlyMap<string, number> = new Map([
-  ['Defection', 1],
-  ['Mass Defection', 2],
-  ['Wholesale Defection', 2],
-])
+/** A figure or Great Person of another player that a card can strike. */
+export interface DefectionFigure {
+  readonly id: string
+  readonly label: string
+  readonly kind: 'figure' | 'greatperson'
+  readonly ownerId: string
+  readonly ownerName: string
+}
 
-/** A square of a recorded route, with whether the card reaches it. */
+/** A map square that holds something the card can strike. */
 export interface DefectionSquare {
   readonly column: number
   readonly row: number
   readonly label: string
-  readonly inRange: boolean
   /** Squares from the nearest own figure or city, without diagonals; absent when the player has neither on the map. */
   readonly distance?: number
+  readonly figures: readonly DefectionFigure[]
 }
 
-/** A move of another player this turn, as the player sees it in the log. */
-export interface DefectionTarget {
-  /** The public log line of the move. */
-  readonly logId: string
-  readonly text: string
-  readonly ownerId: string
-  readonly ownerName: string
-  /** The figures that moved, in the order of the board history. */
-  readonly pieceIds: readonly string[]
-  readonly figures: readonly string[]
-  /** Where they stood at the start of the move and on each square entered. A move with no recorded route lists its two ends only. */
-  readonly squares: readonly DefectionSquare[]
-}
-
-/** What the player chose: a move's log line and one square of it. */
+/** What the player chose: a square and the figures in it to kill. */
 export interface DefectionChoice {
-  readonly logId: string
   readonly column: number
   readonly row: number
-  /** The figures of the move to kill, when it has more than the card kills; otherwise all of them. */
-  readonly pieceIds?: readonly string[]
+  readonly pieceIds: readonly string[]
 }
 
 /** What is kept on the record of the card. */
 export interface DefectionEffect {
-  readonly logId: string
   readonly ownerId: string
   readonly pieceIds: readonly string[]
   readonly square: { readonly column: number; readonly row: number; readonly label: string }
@@ -86,114 +78,42 @@ export interface DefectionEffect {
 }
 
 const keyOf = (cell: Cell): string => `${cell.column},${cell.row}`
-const distanceBetween = (a: Cell, b: Cell): number => Math.abs(a.column - b.column) + Math.abs(a.row - b.row)
 
-/** The squares of the player's own figures and cities on the map. */
-function ownCells(state: GameState, player: Playerhand): readonly Cell[] {
-  const colour = player.color?.toLowerCase()
-  return state.board.pieces.flatMap((piece): readonly Cell[] => {
-    if (piece.category === 'figure') {
-      if (!figureBelongsTo(player, piece)) return []
-      const at = mapCellOf(state.board, piece)
-      return at === null ? [] : [at]
-    }
-    if (piece.category === 'city' && colour !== undefined && pieceColorOf(piece) === colour) return blockingCells(state.board, piece)
-    return []
-  })
-}
-
-const cellAt = (state: GameState, piece: BoardPiece, point: { readonly x: number; readonly y: number }): Cell | null =>
-  mapCellOf(state.board, { ...piece, x: point.x, y: point.y })
-
-interface TravelMove {
-  readonly entry: BoardHistoryEntry
-  readonly piece: BoardPiece
-  readonly cells: readonly Cell[]
-  /** Where the line of this move stands in the log. */
-  readonly lineIndex: number
-}
-
-/**
- * The index of the public line a move wrote. It is counted into the entry's `logLength`, and lies between the end of
- * the entry before and its own end; a group move writes its line before its first entry, which the others share.
- */
-function lineOf(state: GameState, first: number): number | undefined {
-  const history = state.board.history
-  const entry = history[first]
-  if (entry === undefined) return undefined
-  const from = history[first - 1]?.logLength ?? 0
-  const prefix = `${entry.username} moved `
-  for (let at = Math.min(entry.logLength, state.log.length) - 1; at >= from; at -= 1) {
-    if (state.log[at]?.publicLog.startsWith(prefix)) return at
+/** The owner of a piece of another player: a figure's by its colour, a Great Person's by the city it stands at. */
+function strikableOwner(state: GameState, player: Playerhand, piece: BoardPiece, rule: DefectionRule): Playerhand | undefined {
+  if (piece.category === 'figure') return state.players.find((candidate) => candidate.playerId !== player.playerId && figureBelongsTo(candidate, piece))
+  if (piece.category === 'greatperson' && rule.greatPerson) {
+    const colour = pieceOwnerColor(state, piece)
+    return colour === undefined ? undefined : state.players.find((candidate) => candidate.playerId !== player.playerId && candidate.color?.toLowerCase() === colour)
   }
   return undefined
 }
 
-/** The moves of figures this turn, each with the squares of its route, in the order they were made. */
-function travelMoves(state: GameState): readonly TravelMove[] {
-  const turn = turnStatus(state).currentTurn
-  const history = state.board.history
-  const moves: TravelMove[] = []
-  history.forEach((entry, index) => {
-    const change = entry.change
-    if (change.kind !== 'move' || change.movement?.to?.reason !== 'travel' || change.movement.to.turn !== turn) return
-    const piece = findPiece(state.board, change.pieceId)
-    if (piece === undefined || piece.category !== 'figure') return
-    const first = entry.group === undefined ? index : history.findIndex((candidate) => candidate.id === entry.group)
-    const lineIndex = lineOf(state, first < 0 ? index : first)
-    const start = cellAt(state, piece, change.from)
-    const end = cellAt(state, piece, change.to)
-    if (lineIndex === undefined || start === null || end === null) return
-    // An exploration (same square) or a card move (movement untouched) keeps the reason 'travel' but writes no line of a move
-    if (keyOf(start) === keyOf(end) || JSON.stringify(change.movement.from) === JSON.stringify(change.movement.to)) return
-    // Without a recorded route only the ends are known: several routes were possible
-    const entered = change.route === undefined || change.route.length === 0 ? [end] : change.route
-    const cells = [start, ...entered].filter((cell, at, all) => at === 0 || keyOf(cell) !== keyOf(all[at - 1] as Cell))
-    moves.push({ entry, piece, cells, lineIndex })
+/** Every square holding a figure (or, when the card may, a Great Person) of another player, with its distance from the player's reach. */
+function candidateSquares(state: GameState, player: Playerhand, rule: DefectionRule): readonly DefectionSquare[] {
+  const origins = reachOrigins(state, player)
+  const bySquare = new Map<string, { cell: Cell; figures: DefectionFigure[] }>()
+  for (const piece of state.board.pieces) {
+    const owner = strikableOwner(state, player, piece, rule)
+    const cell = owner === undefined ? null : mapCellOf(state.board, piece)
+    if (owner === undefined || cell === null) continue
+    const found = bySquare.get(keyOf(cell)) ?? { cell, figures: [] }
+    found.figures.push({ id: piece.id, label: piece.label, kind: piece.category === 'figure' ? 'figure' : 'greatperson', ownerId: owner.playerId, ownerName: owner.username })
+    bySquare.set(keyOf(cell), found)
+  }
+  return [...bySquare.values()].map(({ cell, figures }): DefectionSquare => {
+    const distance = distanceFromOrigins(origins, cell)
+    return { column: cell.column, row: cell.row, label: squareLabel(cell), ...(distance === undefined ? {} : { distance }), figures }
   })
-  return moves
 }
 
-/**
- * The moves of other players this turn the card can be played against, one per log line (a group move is one line),
- * each with its squares and whether the card's range reaches them. A move the board Undo took back is not listed.
- */
-export function defectionTargetsOf(state: GameState, player: Playerhand, name: string): readonly DefectionTarget[] {
-  const range = DEFECTION_RANGES.get(name)
-  if (range === undefined) return []
-  const own = ownCells(state, player)
-  const byLine = new Map<number, TravelMove[]>()
-  for (const move of travelMoves(state)) {
-    if (figureBelongsTo(player, move.piece)) continue
-    byLine.set(move.lineIndex, [...(byLine.get(move.lineIndex) ?? []), move])
-  }
-  return [...byLine.entries()].flatMap(([lineIndex, moves]): readonly DefectionTarget[] => {
-    const line = state.log[lineIndex]
-    const lead = moves[0]
-    const owner = lead === undefined ? undefined : state.players.find((candidate) => figureBelongsTo(candidate, lead.piece))
-    if (line === undefined || lead === undefined || owner === undefined) return []
-    // A group travels along one route; the figure that went farthest sets it
-    const longest = moves.reduce((best, move) => (move.cells.length > best.cells.length ? move : best), lead)
-    const squares = longest.cells.map((cell): DefectionSquare => {
-      const nearest = own.length === 0 ? undefined : Math.min(...own.map((mine) => distanceBetween(mine, cell)))
-      return {
-        column: cell.column,
-        row: cell.row,
-        label: squareLabel(cell),
-        inRange: range === null || (nearest !== undefined && nearest <= range),
-        ...(nearest === undefined ? {} : { distance: nearest }),
-      }
-    })
-    return [{
-      logId: line.id,
-      text: line.publicLog,
-      ownerId: owner.playerId,
-      ownerName: owner.username,
-      pieceIds: moves.map((move) => move.piece.id),
-      figures: moves.map((move) => move.piece.label),
-      squares,
-    }]
-  })
+/** The squares the card reaches that hold a figure (or Great Person) of another player, in map order. */
+export function defectionSquaresOf(state: GameState, player: Playerhand, name: string): readonly DefectionSquare[] {
+  const rule = DEFECTION_RULES.get(name)
+  if (rule === undefined) return []
+  return candidateSquares(state, player, rule)
+    .filter((square) => inReach(square.distance, rule.range))
+    .sort((a, b) => a.row - b.row || a.column - b.column)
 }
 
 export interface AppliedDefection {
@@ -202,7 +122,7 @@ export interface AppliedDefection {
   readonly said: string
 }
 
-/** Checks the chosen move, square and figures against the card and takes the figures off the board. `Err` is a sentence for the player. */
+/** Checks the chosen square and figures against the card and takes the figures off the board. `Err` is a sentence for the player. */
 export function applyDefection(
   state: GameState,
   player: Playerhand,
@@ -211,53 +131,50 @@ export function applyDefection(
   targets: readonly Playerhand[],
   at: string | undefined,
 ): Result<AppliedDefection | null, string> {
-  if (!DEFECTION_CARDS.has(name) || choice === undefined) return ok(null)
-  const target = defectionTargetsOf(state, player, name).find((candidate) => candidate.logId === choice.logId)
-  if (target === undefined) return err('That move is not in the log any more, or it is not a move of another player this turn.')
-  if (targets.length !== 1 || targets[0]?.playerId !== target.ownerId) {
-    return err(`Name ${target.ownerName}, whose figure moved, and nobody else.`)
+  const rule = DEFECTION_RULES.get(name)
+  if (rule === undefined || choice === undefined) return ok(null)
+  const label = squareLabel(choice)
+  const square = candidateSquares(state, player, rule).find((candidate) => candidate.column === choice.column && candidate.row === choice.row)
+  if (square === undefined) {
+    return err(`${label} holds no ${rule.greatPerson ? 'figure or Great Person' : 'figure'} of another player.`)
   }
-  const square = target.squares.find((candidate) => candidate.column === choice.column && candidate.row === choice.row)
-  if (square === undefined) return err(`${squareLabel(choice)} is not on the route of that move.`)
-  if (!square.inRange) {
-    const range = DEFECTION_RANGES.get(name)
+  if (!inReach(square.distance, rule.range)) {
     return err(
-      `${square.label} is ${square.distance === undefined ? 'out of reach: you have no figure or city on the map' : `${square.distance} squares from your nearest figure or city`}, ` +
-        `and ${name} reaches ${range ?? 0} squares (no diagonals).`,
+      `${label} is ${square.distance === undefined ? 'out of reach: you have no figure or city on the map' : `${square.distance} squares from your nearest figure or city`}, ` +
+        `and ${name} reaches ${rule.range ?? 0} squares (no diagonals).`,
     )
   }
+  const chosen = choice.pieceIds.map((id) => square.figures.find((figure) => figure.id === id))
+  if (choice.pieceIds.length === 0 || new Set(choice.pieceIds).size !== choice.pieceIds.length || chosen.some((figure) => figure === undefined)) {
+    return err(`Choose the figures on ${label} that ${name} kills.`)
+  }
+  const struck = chosen as readonly DefectionFigure[]
+  const greatPeople = struck.filter((figure) => figure.kind === 'greatperson')
+  const limit = rule.greatPerson ? `a Great Person or up to ${rule.kills} figures` : 'one figure'
+  if (struck.length > rule.kills || (greatPeople.length > 0 && struck.length > 1)) {
+    return err(`${name} kills ${limit} in the chosen square.`)
+  }
+  const owner = struck[0]?.ownerId
+  if (struck.some((figure) => figure.ownerId !== owner)) return err('Choose figures of one player: the card names whose figures are killed.')
+  if (targets.length !== 1 || targets[0]?.playerId !== owner) {
+    return err(`Name ${struck[0]?.ownerName ?? 'the owner'}, whose ${struck[0]?.kind === 'greatperson' ? 'Great Person' : 'figure'} is struck, and nobody else.`)
+  }
 
-  // The figures that die: all of the move when the card kills as many, else the ones the player chose
-  const limit = DEFECTION_KILLS.get(name) ?? 1
-  const chosen = choice.pieceIds ?? (target.pieceIds.length <= limit ? target.pieceIds : undefined)
-  if (chosen === undefined) {
-    return err(`${target.ownerName} moved ${target.pieceIds.length} figures together: choose ${limit === 1 ? 'the one' : `up to ${limit}`} that ${name} kills.`)
-  }
-  if (chosen.length === 0 || chosen.length > limit || new Set(chosen).size !== chosen.length || chosen.some((id) => !target.pieceIds.includes(id))) {
-    return err(`${name} kills ${limit === 1 ? 'one figure' : `up to ${limit} figures`} of that move.`)
-  }
   let working = state
   const removed: DefectionEffect['removed'][number][] = []
-  for (const pieceId of chosen) {
-    const piece = findPiece(working.board, pieceId)
+  for (const figure of struck) {
+    const piece = findPiece(working.board, figure.id)
     if (piece === undefined) return err('One of those figures is no longer on the board.')
-    const taken = removePieceKeepingSheet(working, { playerId: player.playerId, pieceId, ...(at === undefined ? {} : { at }) })
+    const taken = removePieceKeepingSheet(working, { playerId: player.playerId, pieceId: figure.id, ...(at === undefined ? {} : { at }) })
     if (taken === undefined) return err('One of those figures could not be taken off the board.')
     working = taken.state
     removed.push({ piece, index: taken.index, historyId: taken.historyId })
   }
-  const route = target.squares.map((candidate) => candidate.label).join(' → ')
   const labels = removed.map((entry) => entry.piece.label).join(', ')
   return ok({
     state: working,
-    effect: {
-      logId: target.logId,
-      ownerId: target.ownerId,
-      pieceIds: chosen,
-      square: { column: square.column, row: square.row, label: square.label },
-      removed,
-    },
-    said: `, striking ${target.ownerName}'s ${labels} on ${square.label} (its move ${route}) and taking ${removed.length === 1 ? 'it' : 'them'} off the board`,
+    effect: { ownerId: owner ?? '', pieceIds: struck.map((figure) => figure.id), square: { column: square.column, row: square.row, label }, removed },
+    said: `, striking ${struck[0]?.ownerName ?? 'the owner'}'s ${labels} on ${label} and taking ${removed.length === 1 ? 'it' : 'them'} off the board`,
   })
 }
 

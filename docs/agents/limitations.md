@@ -134,12 +134,12 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   another figure to start from it. A group's Undo also takes back a token or relic collected in the same move, which a Redo
   does not give again (as for one figure). The cost of a group exploration (1 movement for each figure) is the human's decision,
   not the rulebook's.
+- **Defection cards:**
+  - Defection, Mass Defection and Wholesale Defection take a Great Person's token off the board but leave the owner's Great
+    Person card to be handled by hand. A Great Person's owner is the one whose city has it in its outskirts (else who placed
+    it); one without an owner cannot be struck from the map (use "Play by hand"). What a figure did before it was struck (a
+    token drawn, a battle) is not rewound.
 - **Movement routes:**
-  - Defection, Mass Defection and Wholesale Defection take off only figures of the struck move (one, or up to two): a Great
-    Person, or another figure that stood on the square at that moment, is taken off by hand, and what the figure did after
-    that square (a token drawn, a battle) is not rewound. A figure that is struck is removed from where it stands now.
-  - A move without a recorded route (before routes existed, or via the API without `route`) cannot be reconstructed: Defection
-    offers only its two ends.
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.
   - The route bar sits at the end of the page for keyboard users (Escape cancels); a rejected Move clears the preview.

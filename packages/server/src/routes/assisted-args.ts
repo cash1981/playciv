@@ -200,20 +200,23 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
   }
 }
 
-/** Defection and its kin: a move's log line and the square of its route to strike. */
+/** Defection and its kin: the map square to strike and the figures in it to kill. */
 function parseDefection(
   value: unknown,
   square: (value: unknown, name: string) => { readonly column: number; readonly row: number } | string | undefined,
-): { readonly logId: string; readonly column: number; readonly row: number } | string | undefined {
+): { readonly column: number; readonly row: number; readonly pieceIds: readonly string[] } | string | undefined {
   if (value === undefined) return undefined
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'defection must be a move and a square'
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'defection must be a square and the figures in it'
   const record = asRecord(value)
-  const extra = extraKeys(record, ['logId', 'column', 'row'])
-  if (extra.length > 0) return `defection takes only logId, column and row, not ${extra.join(', ')}`
-  if (!isId(record['logId'])) return 'defection needs the logId of the move'
+  const extra = extraKeys(record, ['column', 'row', 'pieceIds'])
+  if (extra.length > 0) return `defection takes only column, row and pieceIds, not ${extra.join(', ')}`
   const cell = square({ column: record['column'], row: record['row'] }, 'defection')
   if (cell === undefined || typeof cell === 'string') return cell ?? 'defection needs a column and a row'
-  return { logId: record['logId'], ...cell }
+  const pieceIds = record['pieceIds']
+  if (!Array.isArray(pieceIds) || pieceIds.length === 0 || pieceIds.length > 2 || !pieceIds.every(isId)) {
+    return 'defection needs pieceIds: one or two piece ids'
+  }
+  return { ...cell, pieceIds: pieceIds as readonly string[] }
 }
 
 function parseCommunism(args: Record<string, unknown>): CommunismPayload | string {

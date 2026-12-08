@@ -30,12 +30,10 @@ import {
   galileoSources,
   squareLabel,
 } from '@civ/engine'
-import type { CardTiming, PlayableCard, TurnPhase } from '@civ/engine'
+import type { CardTiming, DefectionSquare, PlayableCard, TurnPhase } from '@civ/engine'
 
 import { api } from '../lib/api.js'
 import { isCancellationCard } from '@civ/engine'
-import { startDefectionPick } from '../lib/defectionPick.js'
-import { revealPanel } from '../lib/reveal.js'
 import { CancellationCardControl } from './CancellationCardControl.js'
 import type { PlayerView } from '../lib/api.js'
 import { pressOnce } from './AssistedActions.js'
@@ -46,6 +44,27 @@ import { HelpHint } from './HelpHint.js'
 import { useMapPicker } from './mapPick.js'
 import { goToHandItem } from './PhaseSummary.js'
 import './PlayableCards.css'
+
+/** What a Defection card kills when the player has not chosen: the first figures of the first owner, else the Great Person. */
+const defaultStrike = (square: DefectionSquare, kills: number): readonly string[] => {
+  const figures = square.figures.filter((figure) => figure.kind === 'figure')
+  const first = figures[0]
+  if (first === undefined) return square.figures.slice(0, 1).map((figure) => figure.id)
+  return figures.filter((figure) => figure.ownerId === first.ownerId).slice(0, kills).map((figure) => figure.id)
+}
+
+/** Ticks or unticks one figure: a Great Person stands alone, figures are of one player, and no more than the card kills. */
+const toggleStrike = (square: DefectionSquare, picked: readonly string[], id: string, kills: number): readonly string[] => {
+  if (picked.includes(id)) return picked.filter((other) => other !== id)
+  const figure = square.figures.find((candidate) => candidate.id === id)
+  if (figure === undefined) return picked
+  if (figure.kind === 'greatperson') return [id]
+  const kept = picked.filter((other) => {
+    const held = square.figures.find((candidate) => candidate.id === other)
+    return held?.kind === 'figure' && held.ownerId === figure.ownerId
+  })
+  return [...kept, id].slice(-kills)
+}
 
 const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
@@ -110,6 +129,8 @@ export function PlayCardControl({
   const [disasterHint, setDisasterHint] = useState<string | null>(null)
   // The square just clicked on the map, waiting for the player to confirm it in a popup
   const [disasterAsk, setDisasterAsk] = useState<{ readonly column: number; readonly row: number; readonly label: string } | null>(null)
+  // Defection, Mass Defection, Wholesale Defection: the square just clicked on the map and the figures ticked to die, in a popup
+  const [defectionAsk, setDefectionAsk] = useState<{ readonly square: DefectionSquare; readonly picked: readonly string[] } | null>(null)
   const mapPicker = useMapPicker()
   const formId = useId()
   if (view.you === null) return null
@@ -187,8 +208,9 @@ export function PlayCardControl({
       ? null
       : (disasterSquares.find((square) => square.column === disasterCell.column && square.row === disasterCell.row) ?? null)
   const disasterValid = disasterSquares === null || chosenDisaster !== null
-  // Defection and its kin: the moves in the log that can be struck, chosen there rather than on this card
-  const defectionMoves = card.defection?.moves ?? null
+  // Defection and its kin: the engine lists the squares in reach that hold figures of other players, shown on the map
+  const defection = card.defection ?? null
+  const defectionSquares = defection?.squares ?? null
   const viewerForbidden = brandenburgForbiddenCells(view.brandenburgZones, viewer.playerId)
   const isLockedSquare = (cell: { readonly column: number; readonly row: number }): boolean =>
     view.communismLocks.some((locked) => locked.column === cell.column && locked.row === cell.row)
@@ -302,11 +324,55 @@ export function PlayCardControl({
     }
   }
 
+  const pickDefectionSquare = async (): Promise<void> => {
+    if (mapPicker === null || defection === null || defection.squares.length === 0) return
+    const squares = defection.squares
+    const picked = await mapPicker.begin({
+      title: `the ${card.name} square`,
+      cells: squares.map(({ column, row, label }) => ({ column, row, label })),
+      describeCell: (cell) => {
+        const found = squares.find((square) => square.column === cell.column && square.row === cell.row)
+        return `${card.name} on ${cell.label}: ${found?.figures.map((figure) => `${figure.ownerName}'s ${figure.label}`).join(', ') ?? 'figures'}`
+      },
+    })
+    const square = picked === null ? undefined : squares.find((candidate) => candidate.column === picked.column && candidate.row === picked.row)
+    if (square === undefined) return
+    setDefectionAsk({ square, picked: defaultStrike(square, defection.kills) })
+  }
+
+  const sendDefection = (square: DefectionSquare, pieceIds: readonly string[]): void => {
+    const owner = square.figures.find((figure) => figure.id === pieceIds[0])?.ownerId
+    if (owner === undefined || pieceIds.length === 0) return
+    // The owner of the United Nations must have agreed to be named
+    const needsConsent = (card.unitedNations ?? []).includes(owner)
+    if (needsConsent && !agreed.includes(owner)) return
+    const key = `${gameId}:${viewer.playerId}:playCard:${card.itemId}:defection:${square.column},${square.row}:${[...pieceIds].sort().join(',')}:${needsConsent}`
+    void pressOnce(
+      key,
+      run,
+      (requestId) =>
+        api.actionWithArgs(gameId, 'playCard', requestId, view.rev, {
+          itemId: card.itemId,
+          targets: [owner],
+          ...(needsConsent ? { consents: [owner] } : {}),
+          defection: { column: square.column, row: square.row, pieceIds },
+        }),
+      view,
+    ).then((succeeded) => {
+      if (succeeded) {
+        resetMove()
+        setAgreed([])
+        setOpen(false)
+      }
+    })
+  }
+
   const resetMove = (): void => {
     setCoinPickBy({})
     setDisasterCell(null)
     setDisasterAsk(null)
     setDisasterHint(null)
+    setDefectionAsk(null)
     setMoveFrom(null)
     setMoveTo(null)
     setMoveFigureId(null)
@@ -566,10 +632,9 @@ export function PlayCardControl({
           title={ready ? undefined : card.reason}
           onClick={() => {
             if (open) closeForm()
-            else if (defectionMoves !== null && defectionMoves.length > 0) {
-              // Defection goes straight to the log: the player picks the move there
-              startDefectionPick({ itemId: card.itemId, name: card.name })
-              revealPanel('log')
+            else if (defectionSquares !== null && defectionSquares.length > 0 && mapPicker !== null) {
+              // Defection goes straight to the map: the squares in reach are highlighted for the click
+              void pickDefectionSquare()
             } else {
               setOpen(true)
               // A disaster card goes straight to the map: the legal squares are highlighted for the click
@@ -579,13 +644,13 @@ export function PlayCardControl({
         >
           {card.kind === 'greatPerson' && !card.discards ? 'Use' : 'Play'}
         </button>
-        {ready && defectionMoves !== null && defectionMoves.length > 0 && !open && (
+        {ready && defectionSquares !== null && defectionSquares.length > 0 && !open && (
           <button
             type="button"
             className="small"
             aria-label={`Play ${card.name} by hand`}
             disabled={disabled}
-            title="Log the card without choosing a move; remove the figure yourself."
+            title="Log the card without choosing a figure; remove it from the board yourself."
             onClick={() => setOpen(true)}
           >
             Play by hand
@@ -593,6 +658,63 @@ export function PlayCardControl({
         )}
         {!ready && <HelpHint label={card.name}>{card.reason}</HelpHint>}
       </div>
+
+      {defectionAsk !== null && defection !== null && (() => {
+        const { square, picked } = defectionAsk
+        const chosenFigures = picked.flatMap((id) => square.figures.filter((figure) => figure.id === id))
+        const owner = chosenFigures[0]
+        const needsConsent = owner !== undefined && (card.unitedNations ?? []).includes(owner.ownerId)
+        const names = chosenFigures.map((figure) => `${figure.ownerName}'s ${figure.label}`).join(' and ')
+        const choosing = square.figures.length > 1
+        return (
+          <ChoiceDialog
+            title={`Play ${card.name} on ${square.label}?`}
+            okLabel="Confirm"
+            okDisabled={disabled || !ready || chosenFigures.length === 0 || (needsConsent && owner !== undefined && !agreed.includes(owner.ownerId))}
+            onOk={() => {
+              setDefectionAsk(null)
+              sendDefection(square, picked)
+            }}
+            onCancel={() => setDefectionAsk(null)}
+          >
+            {choosing ? (
+              <fieldset className="defection-figures">
+                <legend>
+                  {defection.kills === 1
+                    ? 'Which figure is killed?'
+                    : `Which are killed? A Great Person, or up to ${defection.kills} figures of one player.`}
+                </legend>
+                {square.figures.map((figure) => (
+                  <label key={figure.id}>
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(figure.id)}
+                      disabled={disabled}
+                      onChange={() => setDefectionAsk({ square, picked: toggleStrike(square, picked, figure.id, defection.kills) })}
+                    />{' '}
+                    {figure.ownerName}'s {figure.label}
+                  </label>
+                ))}
+              </fieldset>
+            ) : null}
+            <p>
+              {chosenFigures.length === 0 ? 'Choose what to kill.' : `${names} will be taken off the board.`} The card is played and
+              discarded.
+            </p>
+            {needsConsent && owner !== undefined && (
+              <label className="play-card-target">
+                <input
+                  type="checkbox"
+                  checked={agreed.includes(owner.ownerId)}
+                  disabled={disabled}
+                  onChange={() => setAgreed(agreed.includes(owner.ownerId) ? agreed.filter((other) => other !== owner.ownerId) : [...agreed, owner.ownerId])}
+                />{' '}
+                {owner.ownerName} owns the United Nations and has agreed
+              </label>
+            )}
+          </ChoiceDialog>
+        )
+      })()}
 
       {disasterAsk !== null && (
         <ChoiceDialog

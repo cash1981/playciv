@@ -12,6 +12,7 @@ import { SQUARE_SIZE, cultureCellCenter, findBoardAsset, leaderAssetId, mapCellO
 import type { CivItem } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
+import { parseActionArgs } from '../src/routes/assisted-args.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
 import { inject } from './helpers.js'
 
@@ -214,9 +215,13 @@ describe('playing a card through the actions route', () => {
     for (const disasterSquare of ['C1', { column: 0 }, { column: -1, row: 0 }, { column: 0, row: 0.5 }, { column: 0, row: 0, extra: 1 }]) {
       expect((await send({ itemId: t.itemId, targets: [], disasterSquare })).status).toBe(400)
     }
-    for (const defection of ['a', { logId: 'x' }, { logId: 'bad id!', column: 0, row: 0 }, { logId: 'x', column: -1, row: 0 }, { logId: 'x', column: 0, row: 0, extra: 1 }, [1]]) {
+    for (const defection of ['a', { column: 0, row: 0 }, { column: 0, row: 0, pieceIds: [] }, { column: 0, row: 0, pieceIds: ['bad id!'] }, { column: 0, row: 0, pieceIds: ['a', 'b', 'c'] }, { column: -1, row: 0, pieceIds: ['a'] }, { column: 0, row: 0, pieceIds: ['a'], extra: 1 }, { logId: 'x', column: 0, row: 0 }, [1]]) {
       expect((await send({ itemId: t.itemId, targets: [], defection })).status).toBe(400)
     }
+    // A square with one or two figures is passed on to the engine as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: ['bob'], defection: { column: 3, row: 2, pieceIds: ['a', 'b'] } })).toMatchObject({
+      defection: { column: 3, row: 2, pieceIds: ['a', 'b'] },
+    })
     expect((await send({ itemId: t.itemId, targets: [], extra: 1 })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [] }, { family: 'x' })).status).toBe(400)
     // A field of the body that no action reads is refused too, not ignored

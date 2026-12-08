@@ -405,21 +405,20 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     tokens never block. The token goes below the lowest piece on the square in `board.pieces` (the `place` change carries an
     `index`) so it survives that piece being killed (ruling 259), and above older disaster tokens. Undo removes exactly it.
     Ruling 240 (outskirts protection) is not checked.
-  - **Defection, Mass Defection and Wholesale Defection** (#352, #362; `culture-defection.ts`): the card is played against a
-    move in the log. "Choose a move in the log" starts a mode in which each move of another player this turn (a group move is
-    one line) has a Strike button that opens the squares of its route, the start included: the figure may be struck where it
-    stood, passed or ended. A move recorded without a route offers its two ends. Range, from the card texts: within 4 squares
-    (Defection) or 6 (Mass Defection) of one of the player's own figures or cities, without diagonals; Wholesale Defection has
-    none. A square out of reach is listed but disabled, and the engine checks it again on submit. The named player is the
-    owner of the moved figure, so the United Nations consent applies.
-  - The card kills the figures of that move (human, 2026-12-07): Defection one, Mass and Wholesale Defection up to two. A
-    group of more figures than the card kills asks which (`pieceIds`). They leave the board at once, each a board entry of its
-    own (the figure wherever it stands now, not where it was struck); the pieces and their places in the stack are kept on the
-    record (`effect.defection.removed`). An undo vote puts them back; a cancel card rewinds the game, so they come back, and a
-    counter of that cancel brings the card back with them gone again. The board Undo cannot take them back alone. What the
-    figure did after the struck square (a token drawn, a battle) is not rewound, and a Great Person or another figure on the
-    square is taken off by hand.
-  - A move the board Undo took back is not listed. The plain Play with a named player stays, for a figure that did not move.
+  - **Defection, Mass Defection and Wholesale Defection** (#352, #362; `culture-defection.ts`, human 2026-12-08, replacing the
+    log-line picker): Play highlights on the map every square that holds a figure of another player in reach, the player clicks
+    one, and a popup says what dies and asks to confirm (a stack lists its figures to tick). The board is read as it stands, so
+    a figure that stood still counts, and a move is not needed. Reach follows the card texts: within 4 (Defection) or 6 (Mass
+    Defection) squares of one of the player's own figures or cities, counted along rows and columns as if the figure could walk
+    there: water, huts, buildings and other figures do not matter (`card-reach.ts`, shared with the cards that need "within N
+    squares", Sabotage and Catastrophe). Wholesale Defection has no limit. Own figures never count.
+  - Defection kills one figure (an army or a scout, chosen by the player when a stack is struck). Mass and Wholesale Defection
+    kill a Great Person or up to two figures in the square, as the card text says (Wholesale Defection does not take a whole
+    group). They must be of one player, because the card names one target; that player's United Nations consent applies. The figures
+    leave the board at once, each a board entry of its own; the pieces and their places in the stack are kept on the record
+    (`effect.defection.removed`). An undo vote puts them back; a cancel card rewinds the game, so they come back, and a
+    counter of that cancel brings the card back with them gone again. The board Undo cannot take them back alone. What a
+    figure did before it was struck (a token drawn, a battle) is not rewound. "Play by hand" logs the card without a figure.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's

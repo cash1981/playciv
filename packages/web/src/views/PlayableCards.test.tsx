@@ -14,7 +14,6 @@ import {
 import type { BoardPiece, PlayableCard } from '@civ/engine'
 
 import { api } from '../lib/api.js'
-import { getDefectionPick, stopDefectionPick } from '../lib/defectionPick.js'
 import type { PlayerView } from '../lib/api.js'
 import { resetPendingRequestIds } from './AssistedActions.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
@@ -1524,39 +1523,160 @@ describe('the disaster cards', () => {
 })
 
 describe('Defection, Mass Defection and Wholesale Defection', () => {
-  const move = {
-    logId: 'line-1',
-    text: 'Bob moved Red army B7 → B6 → B5 (2 squares)',
-    ownerId: 'bob',
-    ownerName: 'Bob',
-    pieceIds: ['army-1'],
-    figures: ['Red army'],
-    squares: [{ column: 1, row: 6, label: 'B7', inRange: true }],
+  const figure = (id: string, label: string, ownerId = 'bob', kind: 'figure' | 'greatperson' = 'figure') => ({ id, label, kind, ownerId, ownerName: ownerId === 'bob' ? 'Bob' : 'Carol' })
+  const lone = { column: 1, row: 6, label: 'B7', distance: 2, figures: [figure('army-1', 'Red army')] }
+  const stack = { column: 3, row: 2, label: 'D3', distance: 3, figures: [figure('army-2', 'Red army'), figure('scout-2', 'Red scout'), figure('army-3', 'Red army')] }
+  const defectionCard = (squares: readonly (typeof lone)[], extra: Partial<PlayableCard> = {}, name = 'Defection', kills = 1, greatPerson = false) =>
+    card({ name, timings: ['MOVEMENT'], targets: { kind: 'players', min: 0, max: 1 }, prompt: 'Whose figure is killed?', defection: { range: 4, kills, greatPerson, squares }, ...extra })
+  const mapWith = (picked: { column: number; row: number; label: string } | null) => {
+    const begin = vi.fn().mockResolvedValue(picked)
+    return { begin, picker: { begin, cancel: vi.fn() } as MapPicker }
   }
-  const defection = (moves: readonly (typeof move)[]) =>
-    card({ name: 'Defection', timings: ['MOVEMENT'], targets: { kind: 'players', min: 0, max: 1 }, prompt: 'Whose figure is killed?', defection: { range: 4, kills: 1, moves } })
+  const renderCard = (played: PlayableCard, picker: MapPicker) =>
+    render(
+      <MapPickerContext.Provider value={picker}>
+        <PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
 
-  it('sends Play straight to the log pick, with a way to play by hand', () => {
-    const played = defection([move])
-    render(<PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />)
+  it('sends Play to the map, highlighting the squares with figures in reach, and asks in a popup', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { begin, picker } = mapWith({ column: 1, row: 6, label: 'B7' })
+    renderCard(defectionCard([lone, stack]), picker)
     expect(screen.getByRole('button', { name: 'Play Defection by hand' })).toBeTruthy()
     fireEvent.click(playButton('Defection'))
-    expect(getDefectionPick()).toEqual({ itemId: 'c1', name: 'Defection' })
-    stopDefectionPick()
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
+    expect(begin.mock.calls[0]?.[0].cells).toEqual([
+      { column: 1, row: 6, label: 'B7' },
+      { column: 3, row: 2, label: 'D3' },
+    ])
+    const dialog = await screen.findByRole('dialog', { name: 'Play Defection on B7?' })
+    expect(within(dialog).getByText(/Bob's Red army will be taken off the board/)).toBeTruthy()
+    // A lone figure needs no choice
+    expect(within(dialog).queryByRole('checkbox')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: ['bob'], defection: { column: 1, row: 6, pieceIds: ['army-1'] } })
   })
 
-  it('opens the plain form on Play when no other player has moved this turn', () => {
-    const played = defection([])
-    render(<PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />)
+  it('sends nothing when the popup is cancelled, or the map pick is', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 1, row: 6, label: 'B7' })
+    renderCard(defectionCard([lone]), picker)
+    fireEvent.click(playButton('Defection'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Defection on B7?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    cleanup()
+    const none = mapWith(null)
+    renderCard(defectionCard([lone]), none.picker)
+    fireEvent.click(playButton('Defection'))
+    await waitFor(() => expect(none.begin).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('lets the player choose one figure of a stack for Defection', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 3, row: 2, label: 'D3' })
+    renderCard(defectionCard([stack]), picker)
+    fireEvent.click(playButton('Defection'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Defection on D3?' })
+    const boxes = within(dialog).getAllByRole('checkbox') as HTMLInputElement[]
+    expect(boxes).toHaveLength(3)
+    // The first is ticked to begin with; ticking another moves the tick, as one figure dies
+    expect(boxes.map((box) => box.checked)).toEqual([true, false, false])
+    fireEvent.click(boxes[1] as HTMLInputElement)
+    expect((within(dialog).getAllByRole('checkbox') as HTMLInputElement[]).map((box) => box.checked)).toEqual([false, true, false])
+    expect(within(dialog).getByText(/Bob's Red scout will be taken off the board/)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toMatchObject({ defection: { column: 3, row: 2, pieceIds: ['scout-2'] } })
+  })
+
+  it('cannot confirm with nothing ticked', async () => {
+    const { picker } = mapWith({ column: 3, row: 2, label: 'D3' })
+    renderCard(defectionCard([stack]), picker)
+    fireEvent.click(playButton('Defection'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Defection on D3?' })
+    fireEvent.click(within(dialog).getAllByRole('checkbox')[0] as HTMLInputElement)
+    expect((within(dialog).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('lets Mass Defection tick two figures, and never more', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 3, row: 2, label: 'D3' })
+    renderCard(defectionCard([stack], {}, 'Mass Defection', 2, true), picker)
+    fireEvent.click(playButton('Mass Defection'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Mass Defection on D3?' })
+    const ticked = () => (within(dialog).getAllByRole('checkbox') as HTMLInputElement[]).map((box) => box.checked)
+    expect(ticked()).toEqual([true, true, false])
+    fireEvent.click(within(dialog).getAllByRole('checkbox')[2] as HTMLInputElement)
+    expect(ticked()).toEqual([false, true, true])
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toMatchObject({ defection: { pieceIds: ['scout-2', 'army-3'] } })
+  })
+
+  it('keeps a Great Person alone, and figures of one player together', async () => {
+    const mixed = {
+      column: 4, row: 4, label: 'E5', distance: 5,
+      figures: [figure('army-b', 'Red army'), figure('army-c', 'Blue army', 'carol'), figure('gp-1', 'Builder', 'bob', 'greatperson')],
+    }
+    const { picker } = mapWith({ column: 4, row: 4, label: 'E5' })
+    renderCard(defectionCard([mixed], {}, 'Wholesale Defection', 2, true), picker)
+    fireEvent.click(playButton('Wholesale Defection'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Wholesale Defection on E5?' })
+    const ticked = () => (within(dialog).getAllByRole('checkbox') as HTMLInputElement[]).map((box) => box.checked)
+    const box = (index: number) => within(dialog).getAllByRole('checkbox')[index] as HTMLInputElement
+    expect(ticked()).toEqual([true, false, false])
+    // Carol's figure replaces Bob's: one card names one player
+    fireEvent.click(box(1))
+    expect(ticked()).toEqual([false, true, false])
+    // The Great Person stands alone
+    fireEvent.click(box(2))
+    expect(ticked()).toEqual([false, false, true])
+    fireEvent.click(box(0))
+    expect(ticked()).toEqual([true, false, false])
+  })
+
+  it('names the owner of the United Nations only once the player says they agreed', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 1, row: 6, label: 'B7' })
+    renderCard(defectionCard([lone], { unitedNations: ['bob'] }), picker)
+    fireEvent.click(playButton('Defection'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Defection on B7?' })
+    const confirm = within(dialog).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Bob owns the United Nations/ }))
+    expect(confirm.disabled).toBe(false)
+    fireEvent.click(confirm)
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toMatchObject({ targets: ['bob'], consents: ['bob'] })
+  })
+
+  it('opens the plain form on Play when no figure is in reach, and plays by hand on request', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { begin, picker } = mapWith(null)
+    renderCard(defectionCard([]), picker)
     expect(screen.queryByRole('button', { name: 'Play Defection by hand' })).toBeNull()
     fireEvent.click(playButton('Defection'))
-    expect(getDefectionPick()).toBeNull()
-    expect((playButton('Defection') as HTMLButtonElement).getAttribute('aria-expanded')).toBe('true')
+    expect(begin).not.toHaveBeenCalled()
+    expect(playButton('Defection').getAttribute('aria-expanded')).toBe('true')
+    cleanup()
+    renderCard(defectionCard([lone]), picker)
+    fireEvent.click(screen.getByRole('button', { name: 'Play Defection by hand' }))
+    expect(begin).not.toHaveBeenCalled()
+    expect(playButton('Defection').getAttribute('aria-expanded')).toBe('true')
+    expect(send).not.toHaveBeenCalled()
   })
 
-  it('has no such button on any other card', () => {
+  it('has no map pick on any other card', () => {
     const other = card()
-    render(<PlayCardControl card={other} gameId="g1" view={viewWith([other])} busy={false} run={run} />)
-    expect(screen.queryByRole('button', { name: /^Strike a move/ })).toBeNull()
+    const { begin, picker } = mapWith(null)
+    renderCard(other, picker)
+    expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
+    expect(begin).not.toHaveBeenCalled()
   })
 })

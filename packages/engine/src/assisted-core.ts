@@ -253,8 +253,8 @@ export interface PlayCardPayload {
   readonly coinPicks?: readonly { readonly targetId: string; readonly source: string }[]
   /** Drought, Deforestation and Flooding: the map square for the disaster token. */
   readonly disasterSquare?: CardSquare
-  /** Defection, Mass Defection and Wholesale Defection: a move of another player in the log (its line) and the square of its route to strike. */
-  readonly defection?: { readonly logId: string; readonly column: number; readonly row: number; readonly pieceIds?: readonly string[] }
+  /** Defection, Mass Defection and Wholesale Defection: the map square to strike and the figures in it to kill. */
+  readonly defection?: { readonly column: number; readonly row: number; readonly pieceIds: readonly string[] }
   /** The map square whose figures move (Galileo and the movement culture cards). */
   readonly from?: CardSquare
   /** The empty square they move to. */

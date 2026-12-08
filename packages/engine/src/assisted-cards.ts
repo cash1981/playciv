@@ -32,7 +32,7 @@ import {
 import { capitalOf, investableCoinsOf, isImmuneToAnarchy, statsAfterGovernmentChange } from './sot.js'
 import { coinSourcesOf, findCoinSource, socialPolicyCoinSource, totalCoins, withCoinSource } from './coins.js'
 import { COIN_DISCARD_CARDS, applyCoinDiscard, coinTargetsOf, restoreCoinDiscard } from './culture-coins.js'
-import { DEFECTION_CARDS, DEFECTION_KILLS, DEFECTION_RANGES, applyDefection, defectionTargetsOf, restoreDefection } from './culture-defection.js'
+import { DEFECTION_CARDS, DEFECTION_RULES, applyDefection, defectionSquaresOf, restoreDefection } from './culture-defection.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
 import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
@@ -237,7 +237,7 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
       squares: kind === 'culture' && DISASTER_CARDS.has(name) ? disasterSquaresOf(state, name) : null,
       defection:
         kind === 'culture' && DEFECTION_CARDS.has(name)
-          ? { range: DEFECTION_RANGES.get(name) ?? null, kills: DEFECTION_KILLS.get(name) ?? 1, moves: defectionTargetsOf(state, player, name) }
+          ? { range: DEFECTION_RULES.get(name)?.range ?? null, kills: DEFECTION_RULES.get(name)?.kills ?? 1, greatPerson: DEFECTION_RULES.get(name)?.greatPerson ?? false, squares: defectionSquaresOf(state, player, name) }
           : null,
       substituteResources:
         name === 'Marie Curie'
