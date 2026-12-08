@@ -75,7 +75,7 @@ import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
 import { DisplaySettings, formatZoom, useDisplaySettings } from './DisplaySettings.js'
 import { revealPanel } from '../lib/reveal.js'
-import { BOARD_PANEL_ID } from './PhaseSummary.js'
+import { BOARD_PANEL_ID, SELECT_PIECE_EVENT } from './PhaseSummary.js'
 
 /** A map square the player may pick, as the engine lists it for a Build. */
 export interface PickableSquare {
@@ -1136,6 +1136,15 @@ export function BoardView({
   const reposition =
     selected !== null && !readOnly && !picking ? repositionFigures.find((entry) => entry.pieceId === selected.id) : undefined
   const repositionSquares = reposition?.squares ?? []
+  // The Start of Turn card's "Show on the board" selects the figure it names
+  useEffect(() => {
+    const select = (event: Event): void => {
+      if (readOnly || !(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+      setSelectedId(event.detail)
+    }
+    window.addEventListener(SELECT_PIECE_EVENT, select)
+    return () => window.removeEventListener(SELECT_PIECE_EVENT, select)
+  }, [readOnly])
   // A figure that has to be put next to a new city is selected for the viewer, once, so the blue squares are already there
   const autoSelected = useRef('')
   useEffect(() => {
@@ -2130,8 +2139,9 @@ export function BoardView({
                   )}
                   {reposition !== undefined && reposition.required !== true && (
                     <span>
-                      Built this turn: click a blue square to put {selected.label} somewhere else around its city. No Undo, no
-                      trade and no movement is spent, until you end City Management.
+                      {reposition.afterFounding === true
+                        ? `Next to the new city: click a blue square to put ${selected.label} somewhere else around it. No Undo and no movement is spent, as long as it has not moved.`
+                        : `Built this turn: click a blue square to put ${selected.label} somewhere else around its city. No Undo, no trade and no movement is spent, until you end City Management.`}
                     </span>
                   )}
                   <span className="muted">

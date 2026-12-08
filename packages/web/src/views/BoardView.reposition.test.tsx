@@ -114,11 +114,28 @@ describe('a figure on the square of a new city', () => {
     await waitFor(() => expect(reposition).toHaveBeenCalledWith('game', 'army-1', 2, 1))
   })
 
+  it('is selected again by the Start of Turn card, after the player clicked it away', async () => {
+    renderBoard({ movementOverlay: false, repositionFigures: [{ ...SQUARES, required: true }] })
+    await screen.findByText(/A city was founded on this square/)
+    // Clicking empty board deselects
+    fireEvent.pointerDown(document.body)
+    window.dispatchEvent(new CustomEvent('playciv:select-piece', { detail: 'army-1' }))
+    await screen.findByText(/A city was founded on this square/)
+  })
+
   it('has no movement range while it waits, even in the Movement phase, so the free squares are the only ones', async () => {
     const { container } = renderBoard({ repositionFigures: [{ ...SQUARES, required: true }] })
     await screen.findByText(/A city was founded on this square/)
     expect(screen.queryAllByRole('button', { name: /Route Red army to/ })).toEqual([])
     expect(container.querySelector('.board-reposition-cell')).not.toBeNull()
+  })
+
+  it('words the note for a figure already put next to the new city, not as a build', async () => {
+    renderBoard({ movementOverlay: false, repositionFigures: [{ ...SQUARES, afterFounding: true }] })
+    // Not required, so it is not selected for the player: the Start of Turn card or a tap selects it
+    window.dispatchEvent(new CustomEvent('playciv:select-piece', { detail: 'army-1' }))
+    await screen.findByText(/Next to the new city: click a blue square to put Red army somewhere else around it/)
+    expect(screen.queryByText(/Built this turn/)).toBeNull()
   })
 
   it('is not selected for a figure that is not required', async () => {

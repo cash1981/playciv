@@ -17,7 +17,7 @@ import { AssistedActionButton, pressOnce } from './AssistedActions.js'
 import type { Run } from './GameView.js'
 import { HelpHint } from './HelpHint.js'
 import { useMapPicker } from './mapPick.js'
-import { goToPanel } from './PhaseSummary.js'
+import { SELECT_PIECE_EVENT, goToPanel } from './PhaseSummary.js'
 import { openGovernmentReference } from './GovernmentReferenceDialog.js'
 import './SotPanel.css'
 
@@ -709,7 +709,15 @@ function NewCityTodo({ view }: { readonly view: PlayerView }): React.JSX.Element
               <>
                 <strong>Put {labelOf(entry.pieceId)} next to the new city.</strong>{' '}
                 <span className="muted">It stands on the city&apos;s square. Select it on the board and tap a blue square.</span>{' '}
-                <button type="button" className="small" onClick={() => goToPanel('board')}>
+                <button
+                  type="button"
+                  className="small"
+                  onClick={() => {
+                    // The board selects it, so its blue squares are there when the page arrives
+                    window.dispatchEvent(new CustomEvent(SELECT_PIECE_EVENT, { detail: entry.pieceId }))
+                    goToPanel('board')
+                  }}
+                >
                   Show on the board
                 </button>
               </>

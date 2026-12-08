@@ -42,6 +42,8 @@ export interface RepositionableFigure {
    * Turn is marked done. Absent for a figure a Build placed, which the player may leave where it is.
    */
   readonly required?: boolean
+  /** `true` for a figure on or beside a city founded this turn, `false`/absent for one a Build placed: only the wording differs. */
+  readonly afterFounding?: boolean
 }
 
 export interface RepositionBuiltFigureInput {
@@ -101,6 +103,7 @@ type Inspected =
       readonly from: { readonly column: number; readonly row: number; readonly label: string }
       readonly figure: 'army' | 'scout'
       readonly required: boolean
+      readonly afterFounding: boolean
     }
   | { readonly ok: false; readonly reason: string }
 
@@ -155,7 +158,7 @@ function inspect(state: GameState, player: Playerhand, pieceId: string): Inspect
         outskirts.some((candidate) => candidate.column === square.column && candidate.row === square.row),
     )
     const onCentre = cell.column === effect.square.column && cell.row === effect.square.row
-    return { ok: true, record: founding, squares, from: { column: cell.column, row: cell.row, label: squareLabel(cell) }, figure, required: onCentre }
+    return { ok: true, record: founding, squares, from: { column: cell.column, row: cell.row, label: squareLabel(cell) }, figure, required: onCentre, afterFounding: true }
   }
 
   const record = figureBuildOf(state, player.playerId, pieceId)
@@ -179,7 +182,7 @@ function inspect(state: GameState, player: Playerhand, pieceId: string): Inspect
   const squares = figureSquaresFor(without, player, effect.cityPieceId, kind).filter(
     (square) => square.column !== effect.square.column || square.row !== effect.square.row,
   )
-  return { ok: true, record, squares, from: effect.square, figure: kind, required: false }
+  return { ok: true, record, squares, from: effect.square, figure: kind, required: false, afterFounding: false }
 }
 
 /** Own figures on the centre of a city founded this turn, and the ones already put in its outskirts, as piece ids. */
@@ -222,7 +225,9 @@ export function repositionableFiguresOf(state: GameState, player: Playerhand): r
   }
   return [...ids].flatMap((pieceId) => {
     const found = inspect(state, player, pieceId)
-    return found.ok ? [{ pieceId, squares: found.squares, ...(found.required ? { required: true } : {}) }] : []
+    return found.ok
+      ? [{ pieceId, squares: found.squares, ...(found.required ? { required: true } : {}), ...(found.afterFounding ? { afterFounding: true } : {}) }]
+      : []
   })
 }
 
