@@ -65,6 +65,7 @@ export function StartOfTurnChoices({ gameId, view, busy, readOnly, run }: Props)
         showUnavailable={false}
       />
       <ScoutsAndCities {...common} />
+      <NewCityTodo view={view} />
       <MetropolisGrowth gameId={gameId} view={view} busy={common.busy} run={run} />
     </>
   )
@@ -602,9 +603,8 @@ function ScoutsAndCities({ gameId, view, busy, run, sot }: ChoiceProps): React.J
       run,
       (requestId) => api.actionWithArgs(gameId, 'foundCity', requestId, view.rev, { figurePieceId: pieceId }),
       view,
-    ).then((done) => {
-      if (done) goToPanel('board')
-    })
+    )
+    // No jump to the board here: the new-city card below leads to the army to place and to the social policy, in that order
   }
   const send = (pieceId: string, cityPieceId: string | null): void => {
     const key = `${gameId}:${playerId}:assignScout:${pieceId}:${cityPieceId ?? 'none'}`
@@ -632,7 +632,10 @@ function ScoutsAndCities({ gameId, view, busy, run, sot }: ChoiceProps): React.J
             resource icons are offered to that city&apos;s Devote to the Arts and Harvest. The trade and coin icons are
             still counted by hand.
           </p>
-          <p>Move any other figures of yours on the square of a new city to a square next to it.</p>
+          <p>
+            Any other figure of yours on the square of a new city must be put on a square next to it: select it on the board and tap
+            a blue square. Start of Turn cannot be marked done before that. A new city also lets you adopt another social policy.
+          </p>
           {scouts.map((scout) => (
             <p key={scout.pieceId}>
               <strong>{scout.square}:</strong>{' '}
@@ -675,6 +678,62 @@ function ScoutsAndCities({ gameId, view, busy, run, sot }: ChoiceProps): React.J
   )
 }
 
+/**
+ * What a city founded this turn leaves to do, in order: put each of your figures that stood on its square on a square next to the
+ * city (the board shows the squares), and adopt the social policy the city allows. Nothing is a rule here: the squares and the
+ * number of free policies come from the engine's view.
+ */
+function NewCityTodo({ view }: { readonly view: PlayerView }): React.JSX.Element | null {
+  const you = view.you
+  const waiting = (you?.repositionableFigures ?? []).filter((entry) => entry.required === true)
+  const slots = you?.socialPolicySlots ?? null
+  // A player still in setup chooses the starting policy there
+  const policyFree = you?.setup === null && slots !== null ? slots.free : 0
+  const pendingIds = waiting.map((entry) => entry.pieceId).join('|')
+  const seen = useRef<string | null>(null)
+  // The board is where a figure is placed: it comes into view when one starts to wait while this tab is open, not on every refresh
+  // and not when the tab is opened again (which would pull the player off the card)
+  useEffect(() => {
+    if (seen.current !== null && pendingIds !== '' && seen.current !== pendingIds) goToPanel('board')
+    seen.current = pendingIds
+  }, [pendingIds])
+  if (you === null || (waiting.length === 0 && policyFree === 0)) return null
+  const labelOf = (pieceId: string): string => view.board.pieces.find((piece) => piece.id === pieceId)?.label ?? 'A figure'
+  return (
+    <section className="phase-group sot-new-city" aria-label="Still to do">
+      <h3 className="phase-group-title">Still to do</h3>
+      <ul className="sot-scout-list">
+        {waiting.map((entry) => (
+          <li key={entry.pieceId} className="sot-scout">
+            {entry.squares.length > 0 ? (
+              <>
+                <strong>Put {labelOf(entry.pieceId)} next to the new city.</strong>{' '}
+                <span className="muted">It stands on the city&apos;s square. Select it on the board and tap a blue square.</span>{' '}
+                <button type="button" className="small" onClick={() => goToPanel('board')}>
+                  Show on the board
+                </button>
+              </>
+            ) : (
+              <span className="muted">No square next to the new city can take {labelOf(entry.pieceId)} now.</span>
+            )}
+          </li>
+        ))}
+        {policyFree > 0 && (
+          <li className="sot-scout">
+            <strong>
+              Adopt {policyFree === 1 ? 'a social policy' : `${policyFree} social policies`}.
+            </strong>{' '}
+            <span className="muted">Your cities allow {policyFree === 1 ? 'one more' : `${policyFree} more`}.</span>{' '}
+            <button type="button" className="small" onClick={() => goToPanel('social-policy', true)}>
+              Choose a social policy
+            </button>
+          </li>
+        )}
+      </ul>
+    </section>
+  )
+}
+
 function SendSquare({
   scoutId,
   square,
@@ -696,13 +755,15 @@ function SendSquare({
   const [chosen, setChosen] = useState<{ readonly for: string | null; readonly city: string } | null>(null)
   const selectId = useId()
   const value = chosen !== null && chosen.for === assignedTo ? chosen.city : (assignedTo ?? '')
-  const changed = value !== (assignedTo ?? '')
+  // Sending is allowed even when the city is the one already in effect (the capital by default): the player may want the choice
+  // logged. Only "no city" with nothing sent has nothing to send.
+  const nothingToSend = value === '' && assignedTo === null
   return (
     <form
       className="sot-form sot-send"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!changed) return
+        if (nothingToSend) return
         send(scoutId, value === '' ? null : value)
         // The answer that comes back shows the city; a choice kept here would come back after an undo
         setChosen(null)
@@ -724,7 +785,7 @@ function SendSquare({
               </option>
             ))}
           </select>
-          <button type="submit" className="small" disabled={busy || !changed}>
+          <button type="submit" className="small" disabled={busy || nothingToSend}>
             Send
           </button>
           {byDefault && <span className="muted">Capital</span>}

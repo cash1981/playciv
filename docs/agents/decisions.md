@@ -603,6 +603,16 @@ does figure removal.
   inside its own square (`arrangeWithinSquare`) stays free and spends nothing; moving it to or from a player area is still
   accepted (Build and disband need that). Tests that need a figure on another square use `moveByHand`
   (`engine/test/free-move.ts`).
+- **Figures on a new city** (human, 2026-12-08): a figure of the founder's that stands on the square of a city founded this
+  turn (the founding scout, or Republic army, is spent) must be put on a legal square of the new city's outskirts, under the
+  Build placement rules (`figureSquaresFor`). It reuses `repositionBuiltFigure`: free of movement, one board history entry, a
+  public log line, and the city's record keeps the entry (`effect.placed`) so the board Undo cannot take it back to the centre.
+  It stays open to re-placing while Start of Turn is open, but only for a figure that has not moved this turn and still stands on
+  the square it was put on (Start of Turn can be reopened after Movement). Undoing the city by vote puts such a figure back on
+  the city's square with the scout; one that has since left its square stays where it is. `markPhasesDone` refuses Start of Turn with `FIGURES_NOT_PLACED`
+  while one still waits and a square can take it. The Start of Turn tab lists it, and the free social policy the city allows,
+  under "Still to do" with buttons to the board and the Social policy panel. Moving figures by hand in Start of Turn
+  stays refused (the entry above); this placement is the only exception. Test: `engine/test/found-city-placement.test.ts`.
 - **Scout gathering** (rules 198, 257, 334, 341, 422–424) reads the scout's current square, so a scout moved in City
   Management gathers where it ended. The Trade phase is not re-run.
 - **Communism** (Spy, Movement): locks a chosen square for the turn, derived from the records and public; figures may enter

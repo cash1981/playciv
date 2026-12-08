@@ -1131,6 +1131,18 @@ export function BoardView({
   const reposition =
     selected !== null && !readOnly && !picking ? repositionFigures.find((entry) => entry.pieceId === selected.id) : undefined
   const repositionSquares = reposition?.squares ?? []
+  // A figure that has to be put next to a new city is selected for the viewer, once, so the blue squares are already there
+  const autoSelected = useRef('')
+  useEffect(() => {
+    const waiting = repositionFigures.find((entry) => entry.required === true && entry.squares.length > 0)
+    if (waiting === undefined) {
+      autoSelected.current = ''
+      return
+    }
+    if (autoSelected.current === waiting.pieceId || readOnly) return
+    autoSelected.current = waiting.pieceId
+    setSelectedId(waiting.pieceId)
+  }, [repositionFigures, readOnly])
 
   /**
    * Empty map slots are unknown territory until a tile is placed there. Only
@@ -2105,7 +2117,13 @@ export function BoardView({
               )}
               {movementFigure !== null && selectedMovement === null && (
                 <div className="board-placement-status" role="status" aria-live="polite">
-                  {reposition !== undefined && (
+                  {reposition !== undefined && reposition.required === true && (
+                    <span>
+                      A city was founded on this square: click a blue square to put {selected.label} next to it. No movement is spent,
+                      and Start of Turn cannot be marked done before it is placed.
+                    </span>
+                  )}
+                  {reposition !== undefined && reposition.required !== true && (
                     <span>
                       Built this turn: click a blue square to put {selected.label} somewhere else around its city. No Undo, no
                       trade and no movement is spent, until you end City Management.
