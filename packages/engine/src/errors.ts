@@ -67,6 +67,8 @@ export type EngineError =
   | { readonly kind: 'SETUP_REFUSED'; readonly step: string; readonly reason: string }
   /** Start of Turn cannot be marked done until the player has finished setup; `reason` names what is missing (issue #374) */
   | { readonly kind: 'SETUP_INCOMPLETE'; readonly reason: string }
+  /** Start of Turn cannot be marked done while a figure stands on the centre of a city founded this turn; `reason` names it. */
+  | { readonly kind: 'FIGURES_NOT_PLACED'; readonly reason: string }
   /** Java: 400 "Cannot join the game. Its full!" */
   | { readonly kind: 'GAME_IS_FULL'; readonly numOfPlayers: number }
   /** A private game (issue #348): only the invited players may join */
@@ -254,6 +256,8 @@ export function describeError(error: EngineError): string {
     case 'SETUP_REFUSED':
       return error.reason
     case 'SETUP_INCOMPLETE':
+      return error.reason
+    case 'FIGURES_NOT_PLACED':
       return error.reason
     case 'GAME_IS_FULL':
       return 'Cannot join the game. Its full!'

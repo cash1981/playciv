@@ -75,7 +75,7 @@ import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
 import { DisplaySettings, formatZoom, useDisplaySettings } from './DisplaySettings.js'
 import { revealPanel } from '../lib/reveal.js'
-import { BOARD_PANEL_ID } from './PhaseSummary.js'
+import { BOARD_PANEL_ID, SELECT_PIECE_EVENT } from './PhaseSummary.js'
 
 /** A map square the player may pick, as the engine lists it for a Build. */
 export interface PickableSquare {
@@ -757,9 +757,14 @@ export function BoardView({
   // The figure is drawn on an earlier route square while a recorded move plays back: its targets would cover it
   // and a drag would start from the real square, so both wait until playback ends.
   const selectedPlaying = selected !== null && replaySteps.has(selected.id)
+  // A figure still to be put next to a new city: the free placement is offered, not the movement range (both would draw on the
+  // same squares). Once it is on an outskirts square it moves by Movement as any other figure.
+  const placingNewCity =
+    selected !== null && !readOnly && repositionFigures.some((entry) => entry.pieceId === selected.id && entry.required === true && entry.squares.length > 0)
   // The viewer's figures that stand with the selected one and still have movement: they can go together, the
   // selected one first. Everything is shown in the Movement phase only.
   const stackMates = useMemo((): readonly BoardPiece[] => {
+    if (placingNewCity) return []
     if (!movementOverlay || selectedPlaying || selected === null || movementFigure === null || movementPlayer === null) return []
     // A selected figure that cannot move (spent, locked) goes with nobody: tap one that can
     if (movementFigure.locked || movementFigure.squareLocked === true || movementFigure.remaining <= 0) return []
@@ -771,7 +776,7 @@ export function BoardView({
       return options !== null && !options.locked && options.squareLocked !== true && options.remaining > 0
     })
     return [selected, ...mates]
-  }, [board, movementFigure, movementOptionsFor, movementOverlay, movementPlayer, selected, selectedPlaying])
+  }, [board, movementFigure, movementOptionsFor, movementOverlay, movementPlayer, placingNewCity, selected, selectedPlaying])
   /** The stack in a fixed order (the board's), whichever of its figures is selected, so the taps go round the same way. */
   const stackOrder = useMemo(() => {
     const index = (piece: BoardPiece): number => pieces.findIndex((candidate) => candidate.id === piece.id)
@@ -866,12 +871,12 @@ export function BoardView({
     [armiesOnlyDestinations],
   )
   const selectedMovement = useMemo(() => {
-    if (!movementOverlay) return null
+    if (!movementOverlay || placingNewCity) return null
     const base = groupOptions ?? movementFigure
     return base === null || armiesOnlyDestinations.length === 0
       ? base
       : { ...base, destinations: [...base.destinations, ...armiesOnlyDestinations] }
-  }, [armiesOnlyDestinations, groupOptions, movementFigure, movementOverlay])
+  }, [armiesOnlyDestinations, groupOptions, movementFigure, movementOverlay, placingNewCity])
   /** What the board's labels call the figure(s) that would move. */
   const moverName = grouped ? `${groupMembers.length} figures` : (selected?.label ?? 'figure')
   const moveSquares = selectedPlaying ? [] : (selectedMovement?.destinations ?? [])
@@ -1131,6 +1136,27 @@ export function BoardView({
   const reposition =
     selected !== null && !readOnly && !picking ? repositionFigures.find((entry) => entry.pieceId === selected.id) : undefined
   const repositionSquares = reposition?.squares ?? []
+  // The Start of Turn card's "Show on the board" selects the figure it names
+  useEffect(() => {
+    const select = (event: Event): void => {
+      if (readOnly || !(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+      setSelectedId(event.detail)
+    }
+    window.addEventListener(SELECT_PIECE_EVENT, select)
+    return () => window.removeEventListener(SELECT_PIECE_EVENT, select)
+  }, [readOnly])
+  // A figure that has to be put next to a new city is selected for the viewer, once, so the blue squares are already there
+  const autoSelected = useRef('')
+  useEffect(() => {
+    const waiting = repositionFigures.find((entry) => entry.required === true && entry.squares.length > 0)
+    if (waiting === undefined) {
+      autoSelected.current = ''
+      return
+    }
+    if (autoSelected.current === waiting.pieceId || readOnly) return
+    autoSelected.current = waiting.pieceId
+    setSelectedId(waiting.pieceId)
+  }, [repositionFigures, readOnly])
 
   /**
    * Empty map slots are unknown territory until a tile is placed there. Only
@@ -2105,10 +2131,17 @@ export function BoardView({
               )}
               {movementFigure !== null && selectedMovement === null && (
                 <div className="board-placement-status" role="status" aria-live="polite">
-                  {reposition !== undefined && (
+                  {reposition !== undefined && reposition.required === true && (
                     <span>
-                      Built this turn: click a blue square to put {selected.label} somewhere else around its city. No Undo, no
-                      trade and no movement is spent, until you end City Management.
+                      A city was founded on this square: click a blue square to put {selected.label} next to it. No movement is spent,
+                      and Start of Turn cannot be marked done before it is placed.
+                    </span>
+                  )}
+                  {reposition !== undefined && reposition.required !== true && (
+                    <span>
+                      {reposition.afterFounding === true
+                        ? `Next to the new city: click a blue square to put ${selected.label} somewhere else around it. No Undo and no movement is spent, as long as it has not moved.`
+                        : `Built this turn: click a blue square to put ${selected.label} somewhere else around its city. No Undo, no trade and no movement is spent, until you end City Management.`}
                     </span>
                   )}
                   <span className="muted">

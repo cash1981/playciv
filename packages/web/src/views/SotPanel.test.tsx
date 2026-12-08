@@ -500,7 +500,7 @@ describe('scouts and cities', () => {
     expect(dialog.getByText(/You have 1 of the 2 cities you may have/)).toBeTruthy()
     expect(dialog.getByText(/A scout gathers for its city alone/)).toBeTruthy()
     expect(dialog.getByText(/A scout you do not send goes to your capital/)).toBeTruthy()
-    expect(dialog.getByText(/Move any other figures of yours/)).toBeTruthy()
+    expect(dialog.getByText(/Any other figure of yours on the square of a new city must be put on a square next to it/)).toBeTruthy()
   })
 
   it('lists each scout with its square and terrain', () => {
@@ -528,11 +528,20 @@ describe('scouts and cities', () => {
     expect(select.value).toBe('c1')
     expect(screen.getByText('Capital')).toBeTruthy()
     expect(within(select).queryByRole('option', { name: 'No city' })).toBeNull()
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
+    // Sending is allowed even for the city already in effect, so the choice can be logged
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false)
     fireEvent.change(select, { target: { value: 'c2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toEqual({ scoutPieceId: 's1', cityPieceId: 'c2' })
+  })
+
+  it('lets the player send the square to the capital it already goes to by default, to have it logged', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    renderChoices(viewOf(sotWith({ scouts: [scout({ assignedTo: 'c1', assignedByDefault: true })] as never })))
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ scoutPieceId: 's1', cityPieceId: 'c1' })
   })
 
   it('offers No city for a scout that sends nothing', () => {
@@ -573,7 +582,7 @@ describe('scouts and cities', () => {
     expect(screen.queryByRole('combobox', { name: /Send the square/ })).toBeNull()
   })
 
-  it('founds a city where the scout stands, once, then goes to the map', async () => {
+  it('founds a city where the scout stands, once', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
     const scrolled: Element[] = []
     const original = Element.prototype.scrollIntoView
@@ -599,7 +608,8 @@ describe('scouts and cities', () => {
       fireEvent.click(button)
       await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
       expect(send).toHaveBeenCalledWith('g1', 'foundCity', expect.any(String), 6, { figurePieceId: 's1' })
-      await waitFor(() => expect(scrolled.map((element) => element.id)).toContain('game-board'))
+      // The new-city card, not a jump to the board, leads on from here (a jump would hide the social policy panel)
+      expect(scrolled).toEqual([])
     } finally {
       Element.prototype.scrollIntoView = original
     }
@@ -632,6 +642,97 @@ describe('scouts and cities', () => {
     cleanup()
     renderChoices(viewOf(sot), { readOnly: true })
     expect((screen.getByRole('button', { name: 'Found a city here on E5' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('what a new city leaves to do', () => {
+  const withYou = (extra: Record<string, unknown>): PlayerView =>
+    ({
+      rev: 6,
+      you: { playerId: 'me', username: 'Alice', startOfTurn: sotWith(), setup: null, ...extra },
+      board: { pieces: [{ id: 'army1', label: 'Red army' }] },
+      opponents: [],
+    }) as unknown as PlayerView
+
+  const scrollSpy = () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    return { scrolled, restore: () => void (Element.prototype.scrollIntoView = original) }
+  }
+
+  it('says nothing when no figure waits and no policy is free', () => {
+    renderChoices(withYou({ repositionableFigures: [], socialPolicySlots: { maximum: 1, held: 1, free: 0 } }))
+    expect(screen.queryByRole('region', { name: 'Still to do' })).toBeNull()
+  })
+
+  it('asks for the figure on the new city, and takes the player to the board when it starts to wait, not on every mount', () => {
+    const spy = scrollSpy()
+    const waiting = withYou({ repositionableFigures: [{ pieceId: 'army1', required: true, squares: [{ column: 0, row: 0, label: 'A1' }] }] })
+    const choices = (view: PlayerView) => (
+      <>
+        <StartOfTurnChoices gameId="g1" view={view} busy={false} readOnly={false} run={run} />
+        <section id="game-board">the map</section>
+      </>
+    )
+    try {
+      // Opened with a figure already waiting (the tab was reopened, the page reloaded): the player stays on the card
+      const first = render(choices(waiting))
+      const section = screen.getByRole('region', { name: 'Still to do' })
+      expect(within(section).getByText(/Put Red army next to the new city/)).toBeTruthy()
+      expect(spy.scrolled).toEqual([])
+      first.unmount()
+      // The city is founded while the tab is open: the board comes into view
+      const second = render(choices(withYou({ repositionableFigures: [] })))
+      expect(spy.scrolled).toEqual([])
+      second.rerender(choices(waiting))
+      expect(spy.scrolled.map((element) => element.id)).toContain('game-board')
+      fireEvent.click(within(screen.getByRole('region', { name: 'Still to do' })).getByRole('button', { name: 'Show on the board' }))
+    } finally {
+      spy.restore()
+    }
+  })
+
+  it('does not ask for a figure that is not required, and says when no square can take it', () => {
+    renderChoices(withYou({ repositionableFigures: [{ pieceId: 'army1', squares: [{ column: 0, row: 0, label: 'A1' }] }] }))
+    expect(screen.queryByRole('region', { name: 'Still to do' })).toBeNull()
+    cleanup()
+    renderChoices(withYou({ repositionableFigures: [{ pieceId: 'army1', required: true, squares: [] }] }))
+    expect(screen.getByText(/No square next to the new city can take Red army now/)).toBeTruthy()
+  })
+
+  it('offers a button to the social policy panel when a policy is free, and not during setup', () => {
+    const spy = scrollSpy()
+    try {
+      render(
+        <>
+          <StartOfTurnChoices
+            gameId="g1"
+            view={withYou({ repositionableFigures: [], socialPolicySlots: { maximum: 2, held: 1, free: 1 } })}
+            busy={false}
+            readOnly={false}
+            run={run}
+          />
+          <section id="social-policy">
+            <button type="button" aria-controls="social-policy-content" aria-expanded="true">
+              Social policy
+            </button>
+            <div id="social-policy-content">panel</div>
+          </section>
+        </>,
+      )
+      const section = screen.getByRole('region', { name: 'Still to do' })
+      expect(within(section).getByText('Adopt a social policy.')).toBeTruthy()
+      fireEvent.click(within(section).getByRole('button', { name: 'Choose a social policy' }))
+      expect(spy.scrolled.length).toBeGreaterThan(0)
+    } finally {
+      spy.restore()
+    }
+    cleanup()
+    renderChoices(withYou({ setup: { steps: [] }, repositionableFigures: [], socialPolicySlots: { maximum: 1, held: 0, free: 1 } }))
+    expect(screen.queryByRole('region', { name: 'Still to do' })).toBeNull()
   })
 })
 
