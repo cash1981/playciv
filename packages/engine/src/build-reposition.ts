@@ -16,7 +16,7 @@
  * Buildings, wonders, units and City Walls are not figures and are not moved here.
  */
 
-import { mapCellOf } from './blockade.js'
+import { cityFootprintsOf, mapCellOf } from './blockade.js'
 import type { BoardPiece } from './board.js'
 import { moveFigureWithMovementUnchecked } from './actions/board.js'
 import { figureSquaresFor, squareLabel } from './build-options.js'
@@ -146,8 +146,13 @@ function inspect(state: GameState, player: Playerhand, pieceId: string): Inspect
       return fail(`${piece.label} has moved this turn, so it cannot be put on another square this way.`)
     }
     const figure = piece.assetId.endsWith('scout') ? 'scout' : 'army'
+    // Only the new city's own outskirts: with Navy `figureSquaresFor` also offers the outskirts of other cities with a Shipyard, which
+    // is for an army built by a city action, not for an army already on the map
+    const outskirts = cityFootprintsOf(state, player.color?.toLowerCase() ?? '').find((footprint) => footprint.piece.id === effect.cityPieceId)?.outskirts ?? []
     const squares = figureSquaresFor(without, player, effect.cityPieceId, figure).filter(
-      (square) => square.column !== cell.column || square.row !== cell.row,
+      (square) =>
+        (square.column !== cell.column || square.row !== cell.row) &&
+        outskirts.some((candidate) => candidate.column === square.column && candidate.row === square.row),
     )
     const onCentre = cell.column === effect.square.column && cell.row === effect.square.row
     return { ok: true, record: founding, squares, from: { column: cell.column, row: cell.row, label: squareLabel(cell) }, figure, required: onCentre }

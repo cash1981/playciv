@@ -12,7 +12,7 @@ import { movePieceUnchecked, placeUnchecked, removePiece } from './actions/board
 import { joinList } from './assisted-resources.js'
 import { collectMapToken } from './actions/collect-token.js'
 import { returnCollectedCard } from './actions/tile-tokens.js'
-import { figureSpotIn, movementOf } from './movement.js'
+import { figureSpotIn } from './movement.js'
 import { mapTokensOf } from './zheng-he.js'
 import {
   blocked,
@@ -41,7 +41,6 @@ import { appendLog } from './log.js'
 import { SOT_PHASE_REASON, capitalOf, gathersForCity, openStartOfTurn, ownCityCentreKeys, scoutAssignmentsOf, scoutDestinationsOf } from './sot.js'
 import type { GameState, Playerhand, ScoutView } from './state.js'
 import { terrainAt } from './terrain.js'
-import { turnStatus } from './turn.js'
 
 const foundPayloadOf = (payload: AssistedPayload | undefined): FoundCityPayload | undefined =>
   payload !== undefined && 'figurePieceId' in payload && typeof payload.figurePieceId === 'string'
@@ -279,8 +278,8 @@ export const foundCity: AssistedActionDefinition = {
       const piece = working.board.pieces.find((candidate) => candidate.id === move.pieceId)
       const stands = piece === undefined ? null : mapCellOf(working.board, piece)
       if (piece === undefined || stands === null || stands.column !== move.column || stands.row !== move.row) continue
-      // It travelled since (and came back): that is not a placement to undo
-      if (movementOf(piece, turnStatus(working).currentTurn) !== null) continue
+      // It travelled since (and came back), this turn or in an earlier one: the placement cleared its movement, so any is later
+      if (piece.movement !== undefined) continue
       const [x, y] = figureSpotIn(working.board, effect.square, piece)
       const moved = movePieceUnchecked(working, {
         playerId: player.playerId,

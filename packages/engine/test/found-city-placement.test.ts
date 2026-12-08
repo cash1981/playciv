@@ -6,14 +6,16 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { undoLastBoardChange } from '../src/actions/board.js'
+import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { mapCellOf } from '../src/blockade.js'
+import { figureSquaresFor } from '../src/build-options.js'
 import { repositionBuiltFigure, repositionableFiguresOf } from '../src/build-reposition.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import { toPlayerView } from '../src/state.js'
+import { slotOrigin } from '../src/board.js'
 import type { BoardPiece } from '../src/board.js'
 import type { GameState } from '../src/state.js'
 
@@ -254,5 +256,54 @@ describe('several figures on the square of a new city', () => {
     if (offered.some((square) => square.label === a.label)) {
       expect(unwrap(repositionBuiltFigure(state, { playerId: CASH1981, pieceId: second.id, column: a.column, row: a.row, at: AT }))).toBeDefined()
     }
+  })
+})
+
+describe('review comments on the pull request', () => {
+  it('with Navy, offers only the new city\'s own outskirts, not those of another city with a Shipyard', () => {
+    let state = put(put(withAmerica(sotTurn({ techs: ['Navy'] })), CASH1981, 'figures/redscout', B2.column, B2.row), CASH1981, 'figures/redarmy', B2.column, B2.row)
+    // A second tile beside the first, with a red city of its own on its second column and a Shipyard next to it
+    const slot = state.board.slots[1]
+    if (slot === undefined) throw new Error('no second slot')
+    const [tileX, tileY] = slotOrigin(state.board, slot)
+    state = unwrap(placePiece(state, { playerId: CASH1981, assetId: 'tiles/america', x: tileX, y: tileY }))
+    state = put(state, CASH1981, 'cities/redcity2', 5, 1)
+    state = put(state, CASH1981, 'buildings/shipyard', 5, 2)
+    // Precondition: the shared Build rules do offer the far city's outskirts to an army
+    const founded = foundWithScout(state)
+    const army = pieceOf(founded, 'figures/redarmy')
+    const near = (square: { readonly column: number; readonly row: number }) => square.column <= 3
+    const city = founded.board.pieces.find((piece) => piece.category === 'city' && mapCellOf(founded.board, piece)?.column === B2.column)
+    if (city === undefined) throw new Error('no new city')
+    const all = figureSquaresFor(founded, me(founded), city.id, 'army')
+    expect(all.some((square) => !near(square))).toBe(true)
+    // The placement offers none of them
+    const offered = toPlayerView(founded, CASH1981).you?.repositionableFigures.find((entry) => entry.pieceId === army.id)?.squares ?? []
+    expect(offered.length).toBeGreaterThan(0)
+    expect(offered.every(near)).toBe(true)
+    expect(unwrapErr(place(founded, { column: 5, row: 2 })).kind).toBe('FIGURE_MOVE_ILLEGAL')
+  })
+
+  it('undoing the city leaves a figure that moved in an earlier turn where it is', () => {
+    const founded = foundWithScout(scene())
+    const target = toPlayerView(founded, CASH1981).you?.repositionableFigures[0]?.squares[0]
+    if (target === undefined) throw new Error('no square')
+    const placed = unwrap(place(founded, target))
+    const army = pieceOf(placed, 'figures/redarmy')
+    // The army travelled away and back to its square in turn 1; the city is undone in turn 2, before it moves again
+    const later: GameState = {
+      ...placed,
+      board: {
+        ...placed.board,
+        pieces: placed.board.pieces.map((piece) =>
+          piece.id === army.id ? { ...piece, movement: { turn: 0, used: 2, locked: true, reason: 'travel' as const } } : piece,
+        ),
+      },
+    }
+    const entry = later.log.find((candidate) => candidate.assistedActionId === 'found-1')
+    if (entry === undefined) throw new Error('no log line')
+    let next = unwrap(initiateUndo(later, { logId: entry.id, playerId: CASH1981 }))
+    for (const playerId of [KARANDRAS1, ITCHI, CHUL]) next = unwrap(vote(next, { logId: entry.id, playerId, vote: true, at: AT }))
+    expect(mapCellOf(next.board, pieceOf(next, 'figures/redarmy'))).toEqual({ column: target.column, row: target.row })
   })
 })
