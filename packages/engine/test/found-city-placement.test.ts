@@ -189,3 +189,54 @@ describe('a placed figure after the turn moves on (review round 1)', () => {
     expect(mapCellOf(next.board, pieceOf(next, 'figures/redarmy'))).not.toEqual(B2)
   })
 })
+
+describe('several figures on the square of a new city', () => {
+  /** A scout and two red armies on B2. */
+  const crowded = (): GameState => put(scene(), CASH1981, 'figures/redarmy', B2.column, B2.row)
+
+  const armiesOf = (state: GameState): readonly BoardPiece[] => state.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy')
+
+  it('offers every one of them, each with its own squares, and every one is required', () => {
+    const founded = foundWithScout(crowded())
+    const own = toPlayerView(founded, CASH1981).you?.repositionableFigures ?? []
+    expect(armiesOf(founded)).toHaveLength(2)
+    expect(own.map((entry) => entry.pieceId).sort()).toEqual(armiesOf(founded).map((army) => army.id).sort())
+    expect(own.every((entry) => entry.required === true && entry.squares.length > 0)).toBe(true)
+  })
+
+  it('lets each be put on a different square, one at a time, and holds Start of Turn until the last is placed', () => {
+    let state = foundWithScout(crowded())
+    const [first, second] = armiesOf(state)
+    if (first === undefined || second === undefined) throw new Error('need two armies')
+    const squaresOf = (pieceId: string) => toPlayerView(state, CASH1981).you?.repositionableFigures.find((entry) => entry.pieceId === pieceId)?.squares ?? []
+
+    const a = squaresOf(first.id)[0]
+    const b = squaresOf(first.id).find((square) => square.label !== a?.label)
+    if (a === undefined || b === undefined) throw new Error('need two squares')
+    state = unwrap(repositionBuiltFigure(state, { playerId: CASH1981, pieceId: first.id, column: a.column, row: a.row, at: AT }))
+    // One is placed, the other still waits: Start of Turn stays closed
+    expect(unwrapErr(markSot(state)).kind).toBe('FIGURES_NOT_PLACED')
+    const waiting = (toPlayerView(state, CASH1981).you?.repositionableFigures ?? []).filter((entry) => entry.required === true)
+    expect(waiting.map((entry) => entry.pieceId)).toEqual([second.id])
+
+    state = unwrap(repositionBuiltFigure(state, { playerId: CASH1981, pieceId: second.id, column: b.column, row: b.row, at: AT }))
+    const cells = armiesOf(state).map((army) => mapCellOf(state.board, army))
+    expect(cells).toContainEqual({ column: a.column, row: a.row })
+    expect(cells).toContainEqual({ column: b.column, row: b.row })
+    expect(unwrap(markSot(state))).toBeDefined()
+  })
+
+  it('lets both go to the same square when the stacking limit allows it', () => {
+    let state = foundWithScout(crowded())
+    const [first, second] = armiesOf(state)
+    if (first === undefined || second === undefined) throw new Error('need two armies')
+    const a = toPlayerView(state, CASH1981).you?.repositionableFigures.find((entry) => entry.pieceId === first.id)?.squares[0]
+    if (a === undefined) throw new Error('no square')
+    state = unwrap(repositionBuiltFigure(state, { playerId: CASH1981, pieceId: first.id, column: a.column, row: a.row, at: AT }))
+    const offered = toPlayerView(state, CASH1981).you?.repositionableFigures.find((entry) => entry.pieceId === second.id)?.squares ?? []
+    // Whether the square is still offered is the stacking limit's call (the same rule as Build); the engine accepts what it offers
+    if (offered.some((square) => square.label === a.label)) {
+      expect(unwrap(repositionBuiltFigure(state, { playerId: CASH1981, pieceId: second.id, column: a.column, row: a.row, at: AT }))).toBeDefined()
+    }
+  })
+})
