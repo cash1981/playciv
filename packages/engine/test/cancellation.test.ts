@@ -13,7 +13,7 @@ import { unwrap } from '../src/result.js'
 import { toPlayerView } from '../src/state.js'
 import type { GameState } from '../src/state.js'
 import { publicTurn, publicTurnKey, turnStatus } from '../src/turn.js'
-import { player, withCardInHand } from './assisted-fixture.js'
+import { player, withCardInHand, withSheetCoins } from './assisted-fixture.js'
 import { CASH1981 as A, KARANDRAS1 as B, ITCHI as C, CHUL as D, firstCivGame } from './fixture.js'
 
 const command = (state: GameState, baseline: GameState | undefined, playerId: string, requestId: string, cmd: CancellationCommand) =>
@@ -49,7 +49,8 @@ const devote = (state: GameState, cityId: string, id = 'target', repeat = false)
   unwrap(performAssistedAction(state, { playerId: A, action: 'devoteToTheArts', requestId: id, confirmedRepeat: repeat, payload: { cityPieceId: cityId } }))
 
 function cultureScene(targets: readonly string[] = [], twainOwner = B) {
-  let state = firstCivGame()
+  // Counterfeiters needs a coin token to take from its target
+  let state = withSheetCoins(firstCivGame())
   const ids: Record<string, string> = {}
   for (const [key, name, owner] of [
     ['event', targets.length ? 'Counterfeiters' : 'Supply Drop', A],
@@ -66,6 +67,16 @@ function cultureScene(targets: readonly string[] = [], twainOwner = B) {
 
 
 describe('cancellation', () => {
+  it('needs the baseline to start exactly at an ordinary record: one with fewer actions before it is refused', () => {
+    const { baseline, current, ids } = cultureScene()
+    const target = current.assistedActions[0]
+    if (target === undefined) throw new Error('missing action')
+    // An action before the target that the baseline does not have: the saved game is not the one just before the target
+    const crowded = { ...current, assistedActions: [{ ...target, id: 'earlier', logId: 'earlier-log' }, ...current.assistedActions] }
+    expect(cancel(crowded, baseline, ids['joust'] ?? '')).toMatchObject({ ok: false, error: { reason: expect.stringContaining('The exact game before that action is unavailable') } })
+    expect(cancel(current, baseline, ids['joust'] ?? '').ok).toBe(true)
+  })
+
   it.each(['twain', 'joust'])('rejects a new %s cancellation in an inactive game but replays a committed request unchanged', (card) => {
     const { baseline, current, ids } = cultureScene()
     const inactive = { ...current, active: false }

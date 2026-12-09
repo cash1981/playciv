@@ -681,6 +681,20 @@ ul.list > li:last-child {
   background: color-mix(in srgb, var(--bad) 14%, var(--panel));
 }
 
+/* Defection: the figures of the chosen square, one box each. */
+.defection-figures {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--border, #8884);
+  border-radius: var(--radius);
+}
+
+.defection-figures label {
+  display: inline-block;
+  margin-right: 0.75rem;
+}
+
 /* "Ask for undo" in the log: bold dark teal with white text (6.8:1, 7.8:1 on hover) in both themes, so it stands out from the line's text. */
 button.undo-ask {
   background: #0b6477;

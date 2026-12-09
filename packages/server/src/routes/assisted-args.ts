@@ -49,8 +49,8 @@ const extraKeys = (record: Record<string, unknown>, allowed: readonly string[]):
   Object.keys(record).filter((key) => !allowed.includes(key))
 
 function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string {
-  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'figureId', 'figureIds', 'tech'])
-  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, figureId, figureIds and tech, not ${extra.join(', ')}`
+  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'figureId', 'figureIds', 'tech', 'hammerCityId', 'coinPicks', 'disasterSquare', 'defection'])
+  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, figureId, figureIds, tech, hammerCityId, coinPicks, disasterSquare and defection, not ${extra.join(', ')}`
   if (!isId(args['itemId'])) return 'itemId is required: 1 to 64 characters, letters, digits and . _ : -'
   const targets = args['targets'] === undefined ? [] : args['targets']
   if (!Array.isArray(targets) || targets.length > MAX_TARGETS || !targets.every(isId)) {
@@ -110,6 +110,26 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
     }
     harbors = parsed
   }
+  const picksValue = args['coinPicks']
+  let coinPicks: readonly { readonly targetId: string; readonly source: string }[] | undefined
+  if (picksValue !== undefined) {
+    const bad = `coinPicks must be a list of at most ${MAX_TARGETS} entries, each with targetId and source`
+    if (!Array.isArray(picksValue) || picksValue.length > MAX_TARGETS) return bad
+    const parsed: { targetId: string; source: string }[] = []
+    for (const entry of picksValue) {
+      const record = typeof entry === 'object' && entry !== null && !Array.isArray(entry) ? asRecord(entry) : undefined
+      if (
+        record === undefined ||
+        extraKeys(record, ['targetId', 'source']).length > 0 ||
+        !isId(record['targetId']) ||
+        typeof record['source'] !== 'string' || record['source'].length === 0 || record['source'].length > 30
+      ) {
+        return bad
+      }
+      parsed.push({ targetId: record['targetId'], source: record['source'] })
+    }
+    coinPicks = parsed
+  }
   const discard = args['discard']
   if (discard !== undefined && (!Array.isArray(discard) || discard.length > 20 || !discard.every(isId))) {
     return 'discard must be a list of at most 20 card ids'
@@ -125,6 +145,8 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
   if (tech !== undefined && (typeof tech !== 'string' || tech.length === 0 || tech.length > 60)) {
     return 'tech must be a short text'
   }
+  const hammerCityId = args['hammerCityId']
+  if (hammerCityId !== undefined && !isId(hammerCityId)) return 'hammerCityId must be a piece id'
   const figureId = args['figureId']
   if (figureId !== undefined && !isId(figureId)) return 'figureId must be a piece id'
   const figureIds = args['figureIds']
@@ -151,6 +173,10 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
   if (typeof from === 'string') return from
   const to = square(args['to'], 'to')
   if (typeof to === 'string') return to
+  const disasterSquare = square(args['disasterSquare'], 'disasterSquare')
+  if (typeof disasterSquare === 'string') return disasterSquare
+  const defection = parseDefection(args['defection'], square)
+  if (typeof defection === 'string') return defection
   return {
     itemId: args['itemId'],
     targets,
@@ -164,10 +190,33 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
     ...(units === undefined ? {} : { units: units as readonly string[] }),
     ...(from === undefined ? {} : { from }),
     ...(to === undefined ? {} : { to }),
+    ...(coinPicks === undefined ? {} : { coinPicks }),
+    ...(disasterSquare === undefined ? {} : { disasterSquare }),
+    ...(defection === undefined ? {} : { defection }),
     ...(tech === undefined ? {} : { tech }),
+    ...(hammerCityId === undefined ? {} : { hammerCityId }),
     ...(figureId === undefined ? {} : { figureId }),
     ...(figureIds === undefined ? {} : { figureIds: figureIds as readonly string[] }),
   }
+}
+
+/** Defection and its kin: the map square to strike and the figures in it to kill. */
+function parseDefection(
+  value: unknown,
+  square: (value: unknown, name: string) => { readonly column: number; readonly row: number } | string | undefined,
+): { readonly column: number; readonly row: number; readonly pieceIds: readonly string[] } | string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'defection must be a square and the figures in it'
+  const record = asRecord(value)
+  const extra = extraKeys(record, ['column', 'row', 'pieceIds'])
+  if (extra.length > 0) return `defection takes only column, row and pieceIds, not ${extra.join(', ')}`
+  const cell = square({ column: record['column'], row: record['row'] }, 'defection')
+  if (cell === undefined || typeof cell === 'string') return cell ?? 'defection needs a column and a row'
+  const pieceIds = record['pieceIds']
+  if (!Array.isArray(pieceIds) || pieceIds.length === 0 || pieceIds.length > 2 || !pieceIds.every(isId)) {
+    return 'defection needs pieceIds: one or two piece ids'
+  }
+  return { ...cell, pieceIds: pieceIds as readonly string[] }
 }
 
 function parseCommunism(args: Record<string, unknown>): CommunismPayload | string {

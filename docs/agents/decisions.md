@@ -376,6 +376,50 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
   al-Walid (takes the start player marker), Marco Polo (trade up to the ceiling), St. Francis (3 culture per unbuilt army),
   Orville Wright (an aircraft card) and those under Great Person automation. A Great Person whose figures are all blockaded
   cannot be played.
+- **Culture events that are applied** (#352; a cancel rewinds the card like any culture event):
+  - We Love the Despot, Queen and President Day give a chosen own city 4, 6 or 8 extra hammers this turn (`hammerCityId`,
+    derived from the card record into the city's boost like the tech boosts, so an undo removes them). Supply Drop in Start of
+    Turn gains 7 trade up to the ceiling; in City Management it stays the extra city action.
+  - The Citizens are Revolting! and II! (human, 2026-11-25) replace the named player's government with Anarchy at once: the old
+    card's abilities and the social policies stop, what the player already did this turn stands, and the capital takes no city
+    action (`earlierCityActions`; Engineering's second build skips the check). It lasts the turn: the target cannot change
+    government in that Start of Turn (`anarchyFromCardThisTurn`), and in their next one any known government is direct. Undo
+    restores the government and the coin counters (the Organized Religion coin only when that policy is unchanged).
+  - **Coin discards** (`culture-coins.ts`): Counterfeiters (one player), Depression (1 to 2) and Bank Scandal (every other
+    player) take one coin from each target holding a coin token, from the counter the card's player picks (`coinPicks`;
+    automatic when one counter holds tokens), as Mysticism does. Only `INVESTABLE_COIN_SOURCES` count: printed coins, Great
+    People, Panama Canal and investment markers are never touched. A target with no coin token is skipped; a card with no such
+    target is not offered. The coins are stored on the record (`coinDiscard`), so undo and cancel give each back. The United
+    Nations consent is asked of all named players, also one that holds no token.
+  - **Coin marker and Sheet** (`coin-marker.ts`): a `coin1` marker put in a player's area adds 1 to that Sheet counter, taking
+    it out or moving it away takes 1 off (never below 0), moving it to another player's area moves the coin, and moving it
+    inside an area changes nothing. The change is stored on the history entry (`BoardHistoryEntry.sheet`), so board Undo and
+    Redo give back or retake exactly that. A coin card that removes a coin from the Sheet also removes the topmost marker in the
+    target's area (a board entry the board Undo cannot take alone); undo puts the same piece back at its old place. Markers
+    already in an area in saved games are not migrated.
+  - **Disasters** (`culture-disasters.ts`): Drought (desert token), Deforestation (grassland, forest squares only) and Flooding
+    (water) put one token on a non-mountain map square the player picks and confirms in a popup (`disasterSquare`; legal squares
+    are `PlayableCard.squares`, rechecked on submit; unofficial rulings 258-271). Drought and Deforestation are refused only by
+    a building, wonder or relic token still on the map. Flooding is refused by a figure, hut, village, relic token, Great Person
+    marker or any disaster token (ruling 271*, not 271**); buildings, wonders, cities and City-states do not block it. Resource
+    tokens never block. The token goes below the lowest piece on the square in `board.pieces` (the `place` change carries an
+    `index`) so it survives that piece being killed (ruling 259), and above older disaster tokens. Undo removes exactly it.
+    Ruling 240 (outskirts protection) is not checked.
+  - **Defection, Mass Defection and Wholesale Defection** (#352, #362; `culture-defection.ts`, human 2026-12-08, replacing the
+    log-line picker): Play highlights on the map every square that holds a figure of another player in reach, the player clicks
+    one, and a popup says what dies and asks to confirm (a stack lists its figures to tick). The board is read as it stands, so
+    a figure that stood still counts, and a move is not needed. Reach follows the card texts: within 4 (Defection) or 6 (Mass
+    Defection) squares of one of the player's own figures or cities, counted along rows and columns as if the figure could walk
+    there: water, huts, buildings and other figures do not matter (`card-reach.ts`, shared with the cards that need "within N
+    squares", Sabotage and Catastrophe). Wholesale Defection has no limit. Own figures never count.
+  - Defection kills one figure (an army or a scout, chosen by the player when a stack is struck). Mass and Wholesale Defection
+    kill a Great Person or up to two figures in the square, as the card text says (Wholesale Defection does not take a whole
+    group). They must be of one player, because the card names one target; that player's United Nations consent applies. The figures
+    leave the board at once, each a board entry of its own; the pieces and their places in the stack are kept on the record
+    (`effect.defection.removed`). An undo vote puts them back; a cancel card rewinds the game, so they come back, and a
+    counter of that cancel brings the card back with them gone again. The board Undo cannot take them back alone. What a
+    figure did before it was struck (a token drawn, a battle) is not rewound. "Play by hand" logs the card without a figure.
+  Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's
   level and keeps one, and needs one advance first (human: the start space has no level); Rationalism spends 6 or 11 trade
@@ -918,6 +962,27 @@ the vote undo reverses it. It covers buildings, wonders, figures and unit cards.
 - Production used: hand-set, then doubled, then the estimate. A Building Program marker is used up by any build and restored
   by undo. A caravan (F&F p. 7, human) adds 2, never doubled, and every Build in the city uses it up, needed or not (except
   the Egyptians' free build); Devote and Harvest keep it.
+- **Ways to pay: We Love cards and tech boosts** (#352, human, 2026-11-27; `build-sources.ts`): a build offers how to make up
+  the production: the city alone (rush with trade as before), We Love the Despot, Queen and President Day cards of the player's
+  own hand (4, 6, 8 hammers) and the tech boosts (Animal Husbandry 3, Construction 5, Banking 7, Plastics 10, each for a Wheat,
+  once a turn). Each choice has `payOptions`: the plain way first when the trade covers it, then the sets of cards and boosts
+  that each lower the trade (every member needed, cheapest in cards first; two cards of one name are one option);
+  `tradeToPay` is the first option's. An item only a card or boost makes affordable is a choice, not "unavailable".
+  - The payload carries `playCards` (item ids) and `boosts` (tech names). The build plays each as the same action as its
+    own button before the build, in one reducer call, as a record of its own (`<request id>:c1`, `<request id>:b1`) with its
+    own public line, so an opponent can still cancel it. All records share the revision before the step: a cancel of any of
+    them rewinds the build too, the cancelled card is spent and the others return to the hand.
+  - `effect.embedded` lists them. The vote undo of the build takes them back newest first (refused as a whole if one cannot
+    come back); an undo of a card or boost alone is refused ("undo the build instead"). The hammers stay the city's for the
+    turn through `productionBoostsOf`, like cards played by hand, which keep working.
+  - Which Wheat pays an embedded boost is the player's choice: each `boosts` entry may carry `payments` (the boost button's
+    shape, exactly one Wheat); the picker lists the same options as the button when more than one can pay, else the automatic
+    Wheat is spent. The boost's record keeps what was spent, so undo returns that one.
+  - Not with a free (Egyptian) build and not for Engineering's second build (its production is the first's leftover): the
+    picker says so for a city with Engineering unused (`engineeringAvailable`); the cards and boosts are played first with
+    their own buttons, then the build (see limitations).
+  - The cards and boosts listed are the viewer's own; spectators and opponents see nothing, and a card is public only once
+    played. A culture card played as Wheat is a payment of the boost, not a hammer card.
 - Placement is a tap on the square without Confirm (human), except a square with a note (enemy figure, replacement); units
   keep Confirm.
 - **Take-back** (human): while City Management is not marked done, the owner removing a piece a build or Start Building

@@ -13,6 +13,13 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   trade counts printed trade icons only (no techs, policies or governments). The American great person needs a revealed
   policy before the draw. Setup checks a capital square with the founding rules, which cannot refuse on a fresh start tile. A player passes the turn only with End turn on the Setup tab (the Order tab's End turn is held back
   while a step is missing); before any pass the holder is the start player.
+- **Build with cards and boosts (#352):** Engineering's second build cannot be funded through the picker: it offers no cards
+  or boosts, and a card sent with the first build is accepted only when that build needs it. The plain Play button on a We Love
+  card, or a boost button, still adds hammers for the second build. The ways to pay offer up to 12 options per item, so a rarely
+  useful set can be cut off. Cancelling one embedded card rewinds the other cards of the same build too. A Great Person's
+  hammers and Leonardo's Workshop are counted only through a hand-set production.
+- **Disaster cards (#352):** Drought, Deforestation and Flooding do not check ruling 240 (protection of a square in a city's
+  outskirts from disasters).
 - **Social policy cap:** a lost city does not force a policy back: the panel prompts and blocks choosing until the player
   removes one. The cap counts city pieces on the map, so a city placed by hand counts.
 - **Japanese research discount:** research spends no trade in the engine, so the discount of 3 is shown (tech tree, Tesla's
@@ -127,12 +134,12 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   another figure to start from it. A group's Undo also takes back a token or relic collected in the same move, which a Redo
   does not give again (as for one figure). The cost of a group exploration (1 movement for each figure) is the human's decision,
   not the rulebook's.
+- **Defection cards:**
+  - Defection, Mass Defection and Wholesale Defection take a Great Person's token off the board but leave the owner's Great
+    Person card to be handled by hand. A Great Person's owner is the one whose city has it in its outskirts (else who placed
+    it); one without an owner cannot be struck from the map (use "Play by hand"). What a figure did before it was struck (a
+    token drawn, a battle) is not rewound.
 - **Movement routes:**
-  - Defection, Mass Defection and Wholesale Defection are not automated against a route. Open questions for the human: where
-    an interruption cuts the move (before or on the square entered), what happens with several reactions or a cancelled one,
-    whether the route is revealed to reacting players, and how a hidden card in the reacting hand stays private.
-  - A route cannot be cut at a chosen square. A move without a recorded route (before routes existed, or via the API without
-    `route`) cannot be reconstructed.
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.
   - The route bar sits at the end of the page for keyboard users (Escape cancels); a rejected Move clears the preview.
