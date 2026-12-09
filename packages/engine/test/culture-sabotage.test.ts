@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { markPhasesDone } from '../src/actions/turn.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { applyCancellation } from '../src/cancellation.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
@@ -203,6 +204,19 @@ describe('Disaster', () => {
     const { itemId, state: held } = withCardInHand(twoCities(), 'Disaster', BLUE)
     const pieceIds = ['buildings/library', 'buildings/market', 'buildings/granary'].map((asset) => idsOf(held, asset)[0] ?? '')
     expect(reason(play(held, itemId, pieceIds, [RED, ITCHI]))).toContain('Disaster destroys up to 2 buildings')
+  })
+})
+
+describe('when the cards can be played', () => {
+  it('is Start of Turn only: ready there, and not ready once the player has moved on to Trade', () => {
+    for (const name of ['Sabotage', 'Catastrophe', 'Disaster']) {
+      const held = withCardInHand(scene(), name, BLUE)
+      const listed = (state: GameState) => playableCardsOf(state, blue(state)).find((candidate) => candidate.itemId === held.itemId)
+      expect(listed(held.state)).toMatchObject({ timings: ['SOT'], status: 'ready' })
+      const inTrade = unwrap(markPhasesDone(held.state, { playerId: BLUE, turnNumber: 1, upToPhase: 'SOT' }))
+      expect(listed(inTrade)).toMatchObject({ status: 'wrong-phase' })
+      expect(unwrapErr(play(inTrade, held.itemId, idsOf(inTrade, 'buildings/library'))).kind).toBe('ASSISTED_ACTION_REJECTED')
+    }
   })
 })
 
