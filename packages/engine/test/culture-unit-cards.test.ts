@@ -52,6 +52,11 @@ const statusOf = (state: GameState, name: string, playerId = CASH1981) => {
 }
 
 const unitCardsOf = (state: GameState, playerId = CASH1981) => findPlayer(state, playerId)!.items.filter(isUnit)
+/** The unit cards the player holds in `after` that were not in the hand in `before`: what the card built. */
+const builtSince = (before: GameState, after: GameState, playerId = CASH1981) => {
+  const had = new Set(findPlayer(before, playerId)!.items.map((item) => item.id))
+  return unitCardsOf(after, playerId).filter((unit) => !had.has(unit.id))
+}
 const deckCount = (state: GameState, sheetName: string): number => state.items.filter((item) => item.sheetName === sheetName).length
 
 function undoByVote(state: GameState, requestId = 'u1', playerId = CASH1981) {
@@ -65,12 +70,18 @@ function undoByVote(state: GameState, requestId = 'u1', playerId = CASH1981) {
 }
 
 describe('when the free-unit cards can be played', () => {
-  it('lists each card with how many units it builds and the decks, ready for a combatant and before a battle', () => {
+  it('lists each card with how many units it builds and the decks, ready for a combatant of a battle', () => {
     for (const [name, max] of [['Duty and Honor', 1], ['Nationalism', 2], ['Patriotism', 3]] as const) {
-      const before = holding(firstCivGame(), name).state
-      expect(statusOf(before, name)).toMatchObject({ status: 'ready', freeUnits: { max, sheets: ['INFANTRY', 'MOUNTED', 'ARTILLERY'] } })
       const fighting = holding(fight(), name).state
-      expect(statusOf(fighting, name).status).toBe('ready')
+      expect(statusOf(fighting, name)).toMatchObject({ status: 'ready', freeUnits: { max, sheets: ['INFANTRY', 'MOUNTED', 'ARTILLERY'] } })
+    }
+  })
+
+  it('waits for a battle to start: with none on it is not ready and cannot be played', () => {
+    for (const name of ['Duty and Honor', 'Nationalism', 'Patriotism']) {
+      const idle = holding(firstCivGame(), name)
+      expect(statusOf(idle.state, name)).toMatchObject({ status: 'wrong-phase', reason: 'Played in a battle, once it has started.' })
+      expect(unwrapErr(play(idle.state, idle.cardId, ['INFANTRY'])).kind).toBe('ASSISTED_ACTION_REJECTED')
     }
   })
 
@@ -80,7 +91,7 @@ describe('when the free-unit cards can be played', () => {
   })
 
   it('is unavailable when no unlocked unit deck has a card left', () => {
-    const { state } = holding(firstCivGame(), 'Nationalism')
+    const { state } = holding(fight(), 'Nationalism')
     const empty = {
       ...state,
       items: state.items.filter((item) => !['INFANTRY', 'MOUNTED', 'ARTILLERY'].includes(item.sheetName)),
@@ -95,9 +106,9 @@ describe('when the free-unit cards can be played', () => {
     expect(unwrapErr(play(state, cardId, ['INFANTRY'], ITCHI)).kind).toBe('ASSISTED_ACTION_REJECTED')
   })
 
-  it('is ready again after the battle has ended', () => {
+  it('is not ready once the battle has ended', () => {
     const ended = unwrap(endBattleAction(fight(), { playerId: CASH1981 }))
-    expect(statusOf(holding(ended, 'Patriotism').state, 'Patriotism').status).toBe('ready')
+    expect(statusOf(holding(ended, 'Patriotism').state, 'Patriotism').status).toBe('wrong-phase')
   })
 })
 
@@ -116,17 +127,17 @@ describe('building the units', () => {
   })
 
   it('builds fewer than the card allows', () => {
-    const { state, cardId } = holding(firstCivGame(), 'Patriotism')
+    const { state, cardId } = holding(fight(), 'Patriotism')
     const after = unwrap(play(state, cardId, ['MOUNTED']))
-    expect(unitCardsOf(after).map((unit) => unit.kind)).toEqual(['mounted'])
+    expect(builtSince(state, after).map((unit) => unit.kind)).toEqual(['mounted'])
     const three = unwrap(play(state, cardId, ['MOUNTED', 'MOUNTED', 'INFANTRY']))
-    expect(unitCardsOf(three)).toHaveLength(3)
+    expect(builtSince(state, three)).toHaveLength(3)
   })
 
   it('says the type and item number in the public line and the card in the own log only', () => {
-    const { state, cardId } = holding(firstCivGame(), 'Nationalism')
+    const { state, cardId } = holding(fight(), 'Nationalism')
     const after = unwrap(play(state, cardId, ['INFANTRY', 'ARTILLERY']))
-    const units = unitCardsOf(after)
+    const units = builtSince(state, after)
     const said = after.log.find((entry) => entry.assistedActionId === 'u1')?.publicLog ?? ''
     const made = units
       .map((unit) => `${unit.kind.charAt(0).toUpperCase()}${unit.kind.slice(1)} item number #${unit.itemNumber}`)
@@ -138,19 +149,19 @@ describe('building the units', () => {
   })
 
   it('refuses too many units, none, an unknown or locked deck, and plays by hand without units', () => {
-    const duty = holding(firstCivGame(), 'Duty and Honor')
+    const duty = holding(fight(), 'Duty and Honor')
     expect(unwrapErr(play(duty.state, duty.cardId, ['INFANTRY', 'INFANTRY'])).kind).toBe('ASSISTED_ACTION_REJECTED')
     expect(unwrapErr(play(duty.state, duty.cardId, [])).kind).toBe('ASSISTED_ACTION_REJECTED')
     expect(unwrapErr(play(duty.state, duty.cardId, ['AIRCRAFT'])).kind).toBe('ASSISTED_ACTION_REJECTED')
     expect(unwrapErr(play(duty.state, duty.cardId, ['CULTURE'])).kind).toBe('ASSISTED_ACTION_REJECTED')
     // Nothing changed after a refusal, and a play without a choice only logs the card
     const byHand = unwrap(play(duty.state, duty.cardId))
-    expect(unitCardsOf(byHand)).toHaveLength(0)
+    expect(builtSince(duty.state, byHand)).toHaveLength(0)
     expect(byHand.discardedItems.some((item) => item.id === duty.cardId)).toBe(true)
   })
 
   it('offers aircraft once Flight is known', () => {
-    const { state } = holding(firstCivGame(), 'Nationalism')
+    const { state } = holding(fight(), 'Nationalism')
     const flown = {
       ...state,
       players: state.players.map((candidate) =>
@@ -175,23 +186,22 @@ describe('taking the units back', () => {
   })
 
   it('puts the unit cards back with new item numbers, so the number in the public line is not their number in the deck', () => {
-    const { state, cardId } = holding(firstCivGame(), 'Nationalism')
+    const { state, cardId } = holding(fight(), 'Nationalism')
     const after = unwrap(play(state, cardId, ['INFANTRY', 'ARTILLERY']))
-    const numbers = unitCardsOf(after).map((unit) => unit.itemNumber)
+    const numbers = builtSince(state, after).map((unit) => unit.itemNumber)
     const undone = undoByVote(after)
-    const back = undone.items.filter((item) => unitCardsOf(after).some((unit) => unit.id === item.id))
+    const back = undone.items.filter((item) => builtSince(state, after).some((unit) => unit.id === item.id))
     expect(back).toHaveLength(2)
     for (const item of back) expect(numbers).not.toContain(item.itemNumber)
     expect(undone.itemCounter).toBeGreaterThan(after.itemCounter)
   })
 
   it('is refused once a built unit is in the arena', () => {
-    const { state, cardId } = holding(firstCivGame(), 'Duty and Honor')
+    const { state, cardId } = holding(fight(), 'Duty and Honor')
     const after = unwrap(play(state, cardId, ['INFANTRY']))
-    const built = unitCardsOf(after)[0]!
+    const built = builtSince(state, after)[0]!
     const drawn = unwrap(drawUnitsForBattle(after, { playerId: CASH1981, numberOfDraws: 10 }))
-    const fighting = unwrap(initiateBattle(drawn, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
-    const inArena = unwrap(placeUnitInArena(fighting, { playerId: CASH1981, unitId: built.id, side: 'attacker', position: 0, attack: 1, health: 1 }))
+    const inArena = unwrap(placeUnitInArena(drawn, { playerId: CASH1981, unitId: built.id, side: 'attacker', position: 0, attack: 1, health: 1 }))
     // Only the arena says the unit fought: the battlehand no longer lists it
     const placed = {
       ...inArena,
@@ -215,9 +225,9 @@ describe('taking the units back', () => {
   })
 
   it('is refused once a built unit has been drawn into the battle force', () => {
-    const { state, cardId } = holding(firstCivGame(), 'Nationalism')
+    const { state, cardId } = holding(fight(), 'Nationalism')
     const after = unwrap(play(state, cardId, ['INFANTRY', 'INFANTRY']))
-    const built = unitCardsOf(after).map((unit) => unit.id)
+    const built = builtSince(state, after).map((unit) => unit.id)
     const drawn = unwrap(drawUnitsForBattle(after, { playerId: CASH1981, numberOfDraws: 10 }))
     expect(findPlayer(drawn, CASH1981)!.battlehand.some((unit) => built.includes(unit.id))).toBe(true)
     const entry = drawn.log.find((candidate) => candidate.assistedActionId === 'u1')!
@@ -232,7 +242,7 @@ describe('taking the units back', () => {
   })
 
   it('is refused when a built unit has left the hand', () => {
-    const { state, cardId } = holding(firstCivGame(), 'Duty and Honor')
+    const { state, cardId } = holding(fight(), 'Duty and Honor')
     const after = unwrap(play(state, cardId, ['INFANTRY']))
     const gone = {
       ...after,
@@ -252,18 +262,18 @@ describe('taking the units back', () => {
   })
 
   it('is rewound by a cancel card, and built again by a counter of that cancel', () => {
-    const duty = holding(firstCivGame(), 'Duty and Honor')
+    const duty = holding(fight(), 'Duty and Honor')
     const joust = withCardInHand(duty.state, 'Jousting Tourney', ITCHI)
     const tv = withCardInHand(joust.state, 'Primetime TV', CASH1981)
     const baseline = tv.state
     const played = unwrap(play(baseline, duty.cardId, ['INFANTRY']))
-    expect(unitCardsOf(played)).toHaveLength(1)
+    expect(builtSince(baseline, played)).toHaveLength(1)
     const log = played.assistedActions.find((record) => record.id === 'u1')?.logId ?? ''
     const cancelled = unwrap(applyCancellation(played, { playerId: ITCHI, requestId: 'cancel', command: { logId: log, itemId: joust.itemId } }, baseline))
-    expect(unitCardsOf(cancelled)).toHaveLength(0)
+    expect(builtSince(baseline, cancelled)).toHaveLength(0)
     // The cancelled card itself stays on the discard pile
     expect(cancelled.discardedItems.some((item) => item.id === duty.cardId)).toBe(true)
     const countered = unwrap(applyCancellation(cancelled, { playerId: CASH1981, requestId: 'counter', command: { logId: 'cancellation:cancel', itemId: tv.itemId } }, played))
-    expect(unitCardsOf(countered)).toHaveLength(1)
+    expect(builtSince(baseline, countered)).toHaveLength(1)
   })
 })

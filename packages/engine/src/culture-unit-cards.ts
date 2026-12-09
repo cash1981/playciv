@@ -4,7 +4,7 @@
  * give one. The units are built before the battle force is drawn, so they wait in the hand (not the battlehand) and
  * the draw may pick them.
  *
- * The card is ready for a combatant of a battle and before a battle, as Gustavus Adolphus is. "Before drawing" is not
+ * The card is played in a battle that has started (human, 2026-12-09), by a player who fights in it. "Before drawing" is not
  * enforced: the battlehand stays after a battle, so it cannot tell a stale hand from one drawn for this battle.
  */
 
@@ -45,9 +45,10 @@ export function freeUnitsChoiceOf(player: Playerhand, name: string): { readonly 
   return { max: FREE_UNIT_CARDS.get(name) ?? 0, sheets: gustavusSheetsOf(player) }
 }
 
-/** Why the player cannot play the card now, or `undefined`: while a battle is on it must be one the player fights. */
+/** Why the player cannot play the card now, or `undefined`: a battle must have started and the player must fight in it. */
 export function freeUnitsBlock(state: GameState, player: Playerhand): string | undefined {
-  if (state.battle !== null && playerSideOf(state.battle, player.playerId) === null) return 'You are not fighting in this battle.'
+  if (state.battle === null) return 'Played in a battle, once it has started.'
+  if (playerSideOf(state.battle, player.playerId) === null) return 'You are not fighting in this battle.'
   return undefined
 }
 

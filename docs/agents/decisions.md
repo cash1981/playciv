@@ -438,9 +438,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     unit cards"): "Battle: Before drawing your battle force, build 1 / up to 2 / up to 3 unlocked units for free." The popup has
     a count (not for Duty and Honor) and a unit deck for each unit, as Gustavus Adolphus has (the same `units` payload; aircraft
     only with Flight). Each unit is a unit card drawn into the hand, like Orville Wright's. The battlehand is not touched, since
-    the units are built before the battle force is drawn; the draw may pick them. Ready for a combatant of a battle and before a
-    battle, like Gustavus; "before drawing" is not enforced, as the battlehand stays after a battle and cannot tell a stale hand
-    from a drawn one. The public line names type and item number only, the player's own log the card. An undo vote and a cancel
+    the units are built before the battle force is drawn; the draw may pick them (if the force was drawn already, they wait in the hand for the next draw). Played only in a battle that has started, by a player
+    who fights in it (human 2026-12-09; not before a battle, unlike Gustavus); "before drawing" is not enforced, as the battlehand
+    stays after a battle and cannot tell a stale hand from a drawn one. The public line names type and item number only, the player's own log the card. An undo vote and a cancel
     card put the cards back in their decks (renumbered and shuffled twice); the vote is refused once a built unit has been drawn for a battle,
     put in an arena or left the hand. The web always sends units; a play without them (API only) just logs the card.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,

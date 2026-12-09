@@ -1324,7 +1324,7 @@ export function PlayCardControl({
                 </label>
               ))}
               <p className="muted">
-                A unit card of each type is drawn into your hand. Do it before you draw your battle force.
+                A unit card of each type is drawn into your hand. Play it before you draw your battle force.
               </p>
             </fieldset>
           )}
@@ -1380,7 +1380,7 @@ export function PlayableCardList({
       card.status === 'ready' &&
       (card.timings.includes(phase) ||
         card.timings.includes('ANY') ||
-        // A battle card is ready while a battle is on (or, for Gustavus and the free-unit cards, before one), in every phase tab
+        // A battle card is ready while a battle is on (or, for Gustavus, before one), in every phase tab
         card.timings.includes('BATTLE')),
   )
   if (cards.length === 0) return null

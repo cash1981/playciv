@@ -1622,14 +1622,14 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
 
   // Battle Great Persons I can play now, and Sun Tzu's pass once per battle (a barbarian controller is no combatant)
   const myCombatant = battle !== null && mySideInBattle !== null && battle[mySideInBattle].kind === 'player'
-  // Gustavus Adolphus is played before the battle, on the units drawn for it, and the free-unit culture cards (Duty and Honor,
-  // Nationalism, Patriotism) before the battle force is drawn. Florence Nightingale also right after a battle (the ended battle's
-  // final arena). All of them are listed with no battle on too
+  // Gustavus Adolphus is played before the battle, on the units drawn for it, and Florence Nightingale also right after one (the
+  // ended battle's final arena), so both are listed with no battle on too. The free-unit culture cards (Duty and Honor, Nationalism,
+  // Patriotism) are ready only in a battle the player fights, so they come with the others
   const battleCards = (view.you?.playableCards ?? []).filter(
     (card) =>
       card.timings.includes('BATTLE') &&
       card.status === 'ready' &&
-      (myCombatant || (battle === null && (card.gustavus != null || card.freeUnits != null || card.name === NIGHTINGALE))),
+      (myCombatant || (battle === null && (card.gustavus != null || card.name === NIGHTINGALE))),
   )
   const zhukovOwedNow = battle !== null && myCombatant ? zhukovOwed(battle, myId) : 0
   const generalsBlockaded = (view.you?.blockadedGreatPersonTypes ?? []).includes('General')

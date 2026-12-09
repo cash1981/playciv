@@ -335,8 +335,8 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
       const block = teslaBlock(state, player)
       if (block !== undefined) return [{ ...base, status: 'unavailable', reason: block }]
     }
-    // Duty and Honor, Nationalism and Patriotism build units before the battle force is drawn: ready for a combatant of a
-    // battle and before a battle, in any phase of the turn
+    // Duty and Honor, Nationalism and Patriotism build units in a battle that has started: ready for a combatant of it, in any
+    // phase of the turn
     if (FREE_UNIT_CARDS.has(name) && kind === 'culture') {
       const block = freeUnitsBlock(state, player)
       const empty = freeUnitsDecksBlock(state, player)
@@ -345,7 +345,7 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
           ? { ...base, status: 'wrong-phase' as const, reason: block }
           : empty !== undefined
             ? { ...base, status: 'unavailable' as const, reason: empty }
-            : { ...base, status: 'ready' as const, reason: 'Can be played before you draw your battle force.' },
+            : { ...base, status: 'ready' as const, reason: 'Can be played in the battle you are fighting.' },
       ]
     }
     // A card played in a battle is ready for a combatant while one is on, in any phase of the turn
@@ -1442,7 +1442,7 @@ export const playCard: AssistedActionDefinition = {
     const now = currentPhaseOf(state, player.playerId)
     const when = card.timings.includes('ANY')
       ? CARD_TIMING_TEXT.ANY
-      : (card.name === 'Gustavus Adolphus' || FREE_UNIT_CARDS.has(card.name)) && state.battle === null
+      : card.name === 'Gustavus Adolphus' && state.battle === null
         ? 'before a battle'
       : BATTLE_CARDS.has(card.name) || FREE_UNIT_CARDS.has(card.name)
         ? CARD_TIMING_TEXT.BATTLE

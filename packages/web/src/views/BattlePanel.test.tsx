@@ -451,14 +451,12 @@ describe('BattlePanel battle cards', () => {
     expect(list?.textContent).not.toContain('Leonidas')
   })
 
-  it('lists the free-unit culture cards before any battle, as they are played before the battle force is drawn', () => {
+  it('does not list the free-unit culture cards before any battle: they are played in a battle that has started', () => {
     const nationalism = { ...leonidas, itemId: 'cu-1', name: 'Nationalism', kind: 'culture', discards: true, freeUnits: { max: 2, sheets: ['INFANTRY'] } }
-    const idle = { ...view, battle: null, you: { ...view.you, stats: { trade: 5 }, playableCards: [nationalism, leonidas] } } as unknown as PlayerView
+    const idle = { ...view, battle: null, you: { ...view.you, stats: { trade: 5 }, playableCards: [nationalism] } } as unknown as PlayerView
     const { getByText, container } = render(<BattlePanel gameId="game" busy={false} run={run} view={idle} />)
     fireEvent.click(getByText('Battle'))
-    const list = container.querySelector('[aria-label="Battle cards"]')
-    expect(list?.textContent).toContain('Nationalism')
-    expect(list?.textContent).not.toContain('Leonidas')
+    expect(container.querySelector('[aria-label="Battle cards"]')).toBeNull()
   })
 
   it('lists the battle cards once, not again in the arena', () => {
