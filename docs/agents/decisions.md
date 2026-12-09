@@ -601,8 +601,12 @@ Source: `packages/engine/src/great-person-effects.ts`, `actions/player.ts`, `ass
 ### Figure movement (#302)
 
 Own map figures move by `travelFigure`, a walk up to the travel speed that checks path, water and ownership and writes
-position and spent movement in one board entry, so board Undo restores both. Battle and loot stay manual (human), and so
-does figure removal.
+position and spent movement in one board entry, so board Undo restores both. Loot stays manual (human), and so does figure
+removal. The battle is started by the move (human 2026-12-09, `travelFigureCollecting`): an army that ends on another player's
+figures is in a battle with them, attacker the mover, defender the owner, as the fight for a village starts one at once; the web
+opens the Battle panel. No battle starts for a disbanding move, while a battle is on, or when figures of two other players
+share the square (then the players start it by hand). A scout cannot enter such a square. A group move starts one battle, when
+its lead army is on the square. Undoing the move (board Undo) does not end the battle, as for a village fight.
 
 - **Speed** (human): the base is the larger of the typed Movement base and the best revealed tech speed (Horseback Riding 3,
   Sailing 4, Steam Power 5, Flight 6; they do not add up), so a higher typed base wins; typed `+` terms are bonuses on top.

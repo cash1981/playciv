@@ -1048,7 +1048,7 @@ export function BoardView({
     if (
       cell.contact === true &&
       !window.confirm(
-        `Another player's figures stand on ${cell.label}. Moving there ends the move and starts a battle; settle the battle and any loot by hand. Continue?`,
+        `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against them if none is on' : ''}; settle any loot by hand. Continue?`,
       )
     ) {
       return
@@ -1123,7 +1123,12 @@ export function BoardView({
       })
       return
     }
-    void run(() => travel(false, collectToken))
+    // An army that meets another player's figures is in a battle at once: bring the Battle panel (the arena) into view
+    void run(async () => {
+      const result = await travel(false, collectToken)
+      if (cell.contact === true && result.battle != null) revealPanel('battle')
+      return result
+    })
   }
   // Squares smaller than a comfortable touch target make taps ambiguous: offer to zoom in rather than overlap targets.
   const cellPixels = board.squareSize * zoom

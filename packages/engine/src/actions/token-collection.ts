@@ -20,7 +20,7 @@ import { ok } from '../result.js'
 import type { GameState } from '../state.js'
 import { findPlayer } from '../state.js'
 import { appendPublicLog } from '../log.js'
-import { occupancyOf } from '../movement.js'
+import { figureBelongsTo, occupancyOf } from '../movement.js'
 import { mapTokensOf } from '../zheng-he.js'
 import { removePiece, travelFigure } from './board.js'
 import { collectMapToken } from './collect-token.js'
@@ -38,6 +38,11 @@ export interface TravelCollectingInput extends TravelFigureInput {
    * a disbanding move, a square with another player's figures, a square without a village and while a battle is active.
    */
   readonly fightVillage?: boolean
+  /**
+   * Do not start the battle an army's move onto another player's figures starts (`contactBattleOpponent`). A group move sets it
+   * for every figure but the lead, so the one battle starts once, when the army that leads the group is on the square.
+   */
+  readonly noContactBattle?: boolean
 }
 
 /** What the owner gains by removing a relic marker (Fame and Fortune p. 9, Wisdom and Warfare). */
@@ -82,7 +87,14 @@ export function travelFigureCollecting(state: GameState, input: TravelCollecting
     conquest === undefined || (drawn && conquestCivOf(findPlayer(state, input.playerId)) === undefined)
       ? moved.value
       : withPendingConquest(moved.value, conquest)
-  if (!fights) return ok(recorded)
+  if (!fights) {
+    // An army that has ended its move on another player's figures is in a battle with them, started at once
+    const opponentId = input.noContactBattle === true ? undefined : contactBattleOpponent(state, recorded, input)
+    if (opponentId === undefined) return ok(recorded)
+    const started = initiateBattle(recorded, { initiatorId: input.playerId, opponentId })
+    // A battle that cannot start (a player who has left) leaves the move as it was: the players settle it by hand
+    return started.ok ? started : ok(recorded)
+  }
   // The army stands on the village: the fight for it starts at once, against the barbarians
   return initiateBattle(recorded, { initiatorId: input.playerId, opponentId: 'barbarians' })
 }
@@ -91,6 +103,26 @@ const villageTokenAt = (state: GameState, input: TravelCollectingInput): boolean
   mapTokensOf(state.board).some(
     (token) => token.sheet === 'VILLAGES' && token.cell.column === input.column && token.cell.row === input.row,
   )
+
+/**
+ * The player an army has met by ending its move on their figures, or `undefined` when no battle starts: a scout and a disbanding
+ * move never fight, a battle may already be on, and a square with figures of more than one other player is left to the players.
+ */
+function contactBattleOpponent(before: GameState, moved: GameState, input: TravelCollectingInput): string | undefined {
+  if (input.disband === true || before.battle !== null) return undefined
+  const mover = before.board.pieces.find((piece) => piece.id === input.pieceId)
+  if (mover === undefined || figureKindOf(mover) !== 'army') return undefined
+  const owners = new Set<string>()
+  for (const piece of moved.board.pieces) {
+    if (piece.category !== 'figure' || piece.id === mover.id) continue
+    const cell = mapCellOf(moved.board, piece)
+    if (cell === null || cell.column !== input.column || cell.row !== input.row) continue
+    const owner = moved.players.find((candidate) => figureBelongsTo(candidate, piece))
+    // Figures that are nobody's (or the mover's own) are no opponent
+    if (owner !== undefined && owner.playerId !== input.playerId) owners.add(owner.playerId)
+  }
+  return owners.size === 1 ? [...owners][0] : undefined
+}
 
 /** Whether this move is an army's fight for the village it ends on (`fightVillage`). */
 function fightsForVillage(state: GameState, input: TravelCollectingInput): boolean {

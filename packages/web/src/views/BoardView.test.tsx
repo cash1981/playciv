@@ -1853,7 +1853,14 @@ describe('BoardView mobile placement', () => {
 
   it('offers an enemy square as a red destination and asks before the battle starts (issue #302)', async () => {
     vi.spyOn(api, 'boardAssets').mockResolvedValue([])
-    const travel = vi.spyOn(api, 'travelFigure').mockResolvedValue({} as PlayerView)
+    // The move starts the battle against the owner of the figures: the collapsed Battle panel is opened (as `revealPanel` finds it)
+    const travel = vi.spyOn(api, 'travelFigure').mockResolvedValue({ battle: { id: 'battle-1' } } as unknown as PlayerView)
+    const toggle = document.createElement('button')
+    toggle.setAttribute('aria-controls', 'battle-content')
+    toggle.setAttribute('aria-expanded', 'false')
+    const toggled = vi.fn()
+    toggle.addEventListener('click', toggled)
+    document.body.append(toggle)
     const army = findBoardAsset('figures/redarmy')
     if (army === undefined) throw new Error('missing army asset')
     const top = mapTop(createBoard())
@@ -1941,8 +1948,10 @@ describe('BoardView mobile placement', () => {
     fireEvent.click(target)
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('starts a battle'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('starts a battle against them if none is on'))
     await waitFor(() => expect(travel).toHaveBeenCalledWith('game', 'army-1', 2, 1, false, false, false, [{ column: 2, row: 1 }]))
+    await waitFor(() => expect(toggled).toHaveBeenCalledTimes(1))
+    toggle.remove()
     travel.mockRestore()
     confirm.mockRestore()
     cleanup()

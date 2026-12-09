@@ -179,7 +179,7 @@ export function travelSentence(
       : [from, ...route.map(squareName)].join(' → ')
   return (
     `moved ${label} ${path} (${squares})` +
-    (destination.contact === true ? ', onto another player\'s figures: settle the battle and loot by hand' : '')
+    (destination.contact === true ? ', onto another player\'s figures: settle any loot by hand' : '')
   )
 }
 
