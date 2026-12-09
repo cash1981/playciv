@@ -49,8 +49,8 @@ const extraKeys = (record: Record<string, unknown>, allowed: readonly string[]):
   Object.keys(record).filter((key) => !allowed.includes(key))
 
 function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string {
-  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'figureId', 'figureIds', 'tech', 'hammerCityId', 'coinPicks', 'disasterSquare', 'defection'])
-  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, figureId, figureIds, tech, hammerCityId, coinPicks, disasterSquare and defection, not ${extra.join(', ')}`
+  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'figureId', 'figureIds', 'tech', 'hammerCityId', 'coinPicks', 'disasterSquare', 'defection', 'sabotage'])
+  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, figureId, figureIds, tech, hammerCityId, coinPicks, disasterSquare, defection and sabotage, not ${extra.join(', ')}`
   if (!isId(args['itemId'])) return 'itemId is required: 1 to 64 characters, letters, digits and . _ : -'
   const targets = args['targets'] === undefined ? [] : args['targets']
   if (!Array.isArray(targets) || targets.length > MAX_TARGETS || !targets.every(isId)) {
@@ -177,6 +177,8 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
   if (typeof disasterSquare === 'string') return disasterSquare
   const defection = parseDefection(args['defection'], square)
   if (typeof defection === 'string') return defection
+  const sabotage = parseSabotage(args['sabotage'])
+  if (typeof sabotage === 'string') return sabotage
   return {
     itemId: args['itemId'],
     targets,
@@ -193,6 +195,7 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
     ...(coinPicks === undefined ? {} : { coinPicks }),
     ...(disasterSquare === undefined ? {} : { disasterSquare }),
     ...(defection === undefined ? {} : { defection }),
+    ...(sabotage === undefined ? {} : { sabotage }),
     ...(tech === undefined ? {} : { tech }),
     ...(hammerCityId === undefined ? {} : { hammerCityId }),
     ...(figureId === undefined ? {} : { figureId }),
@@ -217,6 +220,20 @@ function parseDefection(
     return 'defection needs pieceIds: one or two piece ids'
   }
   return { ...cell, pieceIds: pieceIds as readonly string[] }
+}
+
+/** Sabotage, Catastrophe and Disaster: the buildings of other players to destroy. */
+function parseSabotage(value: unknown): { readonly pieceIds: readonly string[] } | string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'sabotage must hold the piece ids of the buildings'
+  const record = asRecord(value)
+  const extra = extraKeys(record, ['pieceIds'])
+  if (extra.length > 0) return `sabotage takes only pieceIds, not ${extra.join(', ')}`
+  const pieceIds = record['pieceIds']
+  if (!Array.isArray(pieceIds) || pieceIds.length === 0 || pieceIds.length > 2 || !pieceIds.every(isId)) {
+    return 'sabotage needs pieceIds: one or two piece ids'
+  }
+  return { pieceIds: pieceIds as readonly string[] }
 }
 
 function parseCommunism(args: Record<string, unknown>): CommunismPayload | string {

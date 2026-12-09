@@ -12,7 +12,7 @@ import { applyCancellation } from '../src/cancellation.js'
 import { placePiece, removePiece, setWonderOwner, undoLastBoardChange } from '../src/actions/board.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
-import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
+import { SQUARE_SIZE, findBoardAsset, mapTop, remainingBoardAssetCount } from '../src/board.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, Playerhand } from '../src/state.js'
@@ -388,6 +388,25 @@ describe('the figures it kills', () => {
       current = unwrap(vote(current, { logId, playerId: voter.playerId, vote: true }))
     }
     expect(current.board.pieces.map((piece) => piece.id)).toContain(army)
+  })
+
+  it('is not taken back when the place the army freed in the supply has been used', () => {
+    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
+    const army = findBoardAsset('figures/redarmy')
+    if (army === undefined) throw new Error('no army')
+    let state = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
+    const logId = state.assistedActions.at(-1)?.logId ?? ''
+    for (let column = 0; (remainingBoardAssetCount(army, state.board.pieces, state.players.length) ?? 0) > 0; column += 1) {
+      state = place(state, 'figures/redarmy', column, 9)
+    }
+    let current = unwrap(initiateUndo(state, { logId, playerId: BLUE }))
+    let refused: unknown = null
+    for (const voter of state.players.filter((candidate) => candidate.playerId !== BLUE)) {
+      const next = vote(current, { logId, playerId: voter.playerId, vote: true })
+      if (!next.ok) refused = next.error
+      else current = next.value
+    }
+    expect(JSON.stringify(refused)).toContain('would use more of the supply than is left')
   })
 
   it('cannot be taken back by the board Undo alone, which would bring the figures back without the card', () => {

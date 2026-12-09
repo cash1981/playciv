@@ -80,6 +80,7 @@ export { MAX_CITIES, MAX_CITIES_WITH_IRRIGATION, cityLimitOf, foundCityCheck } f
 export { livePendingRewards } from './assisted-culture.js'
 export * from './card-timing.js'
 export type { DefectionChoice, DefectionFigure, DefectionSquare } from './culture-defection.js'
+export type { SabotageBuilding, SabotageChoice, SabotageSquare } from './culture-sabotage.js'
 export { PHASE_REASON, openCityManagementTurn } from './assisted-core.js'
 export type {
   AssistedAvailability,

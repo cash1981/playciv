@@ -419,7 +419,22 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     (`effect.defection.removed`). An undo vote puts them back; a cancel card rewinds the game, so they come back, and a
     counter of that cancel brings the card back with them gone again. The board Undo cannot take them back alone. What a
     figure did before it was struck (a token drawn, a battle) is not rewound. "Play by hand" logs the card without a figure.
-  Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`.
+  - **Sabotage, Catastrophe and Disaster** (#352; `culture-sabotage.ts`, human 2026-12-09, the same reach as Defection): Play
+    highlights on the map every square that holds a building of another player in reach, the player clicks one, and a popup
+    confirms (a square with several buildings lists them to tick). Sabotage reaches 4 and Catastrophe 6 squares from the
+    player's own figures or cities (`card-reach.ts`) and destroys one building. Disaster has no limit and destroys up to two
+    buildings, in different squares and of different players if the player likes (the popup adds a second pick). Only buildings
+    count, not wonders, and never one of the player's own (Disaster's text says "belonging to any other player"; Sabotage and
+    Catastrophe do not say, so this follows Defection, where own figures never count; "Play by hand" covers the rest). A building's owner is the owner of the city whose outskirts it stands in, else who placed it; a building with
+    no owner cannot be picked from the map (use "Play by hand"). The owners are the card's targets, and their United Nations
+    consent applies. The building leaves the board at once, a board entry of its own, so it is back in the market (the supply is
+    counted from the board); the pieces and their places in the stack are kept on the record (`effect.sabotage.removed`,
+    shared with Defection in `card-removal.ts`). An undo vote, a cancel card and a counter of that cancel work as for Defection,
+    and the board Undo cannot take the destruction back alone. An undo vote of Sabotage or Defection is refused when another
+    building now stands on the square or another build or placement has used the freed place in the supply (`putBackBlock`). What the building did before it was destroyed (a build, a
+    production) is not rewound.
+  Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
+  `culture-sabotage`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's
   level and keeps one, and needs one advance first (human: the start space has no level); Rationalism spends 6 or 11 trade

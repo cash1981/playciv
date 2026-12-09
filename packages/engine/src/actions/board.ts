@@ -1343,6 +1343,8 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if (effect.kind === 'playCard' && effect.disaster?.historyId === entry.id) return true
     // The figures a Defection killed leave the board with the card: only its vote undo, or a cancel, brings them back
     if (effect.kind === 'playCard' && effect.defection?.removed?.some((taken) => taken.historyId === entry.id) === true) return true
+    // The buildings Sabotage, Catastrophe or Disaster destroyed leave the same way
+    if (effect.kind === 'playCard' && effect.sabotage?.removed?.some((taken) => taken.historyId === entry.id) === true) return true
     // Cousteau's Harbors were built as part of playing the card: the board Undo must not take one alone
     if (effect.kind === 'playCard' && effect.harbors?.some((harbor) => harbor.historyId === entry.id) === true) {
       return true

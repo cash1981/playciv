@@ -32,7 +32,10 @@ import {
 import { capitalOf, investableCoinsOf, isImmuneToAnarchy, statsAfterGovernmentChange } from './sot.js'
 import { coinSourcesOf, findCoinSource, socialPolicyCoinSource, totalCoins, withCoinSource } from './coins.js'
 import { COIN_DISCARD_CARDS, applyCoinDiscard, coinTargetsOf, restoreCoinDiscard } from './culture-coins.js'
+import { buildingNameOf } from './building-data.js'
+import { putBackBlock } from './card-removal.js'
 import { DEFECTION_CARDS, DEFECTION_RULES, applyDefection, defectionSquaresOf, restoreDefection } from './culture-defection.js'
+import { SABOTAGE_CARDS, SABOTAGE_RULES, applySabotage, restoreSabotage, sabotageSquaresOf } from './culture-sabotage.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
 import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
@@ -239,6 +242,10 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         kind === 'culture' && DEFECTION_CARDS.has(name)
           ? { range: DEFECTION_RULES.get(name)?.range ?? null, kills: DEFECTION_RULES.get(name)?.kills ?? 1, greatPerson: DEFECTION_RULES.get(name)?.greatPerson ?? false, squares: defectionSquaresOf(state, player, name) }
           : null,
+      sabotage:
+        kind === 'culture' && SABOTAGE_CARDS.has(name)
+          ? { range: SABOTAGE_RULES.get(name)?.range ?? null, destroys: SABOTAGE_RULES.get(name)?.destroys ?? 1, squares: sabotageSquaresOf(state, player, name) }
+          : null,
       substituteResources:
         name === 'Marie Curie'
           ? ['Iron', 'Wheat', 'Spy', 'Silk', 'Incense']
@@ -440,6 +447,7 @@ interface Automated {
     | 'coinDiscard'
     | 'disaster'
     | 'defection'
+    | 'sabotage'
   >
   /** The end of the public line: what the game did for the card. */
   readonly said: string
@@ -1281,6 +1289,14 @@ function automate(
       // Without a chosen move the card is only logged, as before
       return struck.value === null ? ok(null) : ok({ state: struck.value.state, extra: { defection: struck.value.effect }, said: struck.value.said })
     }
+    case 'Sabotage':
+    case 'Catastrophe':
+    case 'Disaster': {
+      const destroyed = applySabotage(state, player, name, payload?.sabotage, targets, at)
+      if (!destroyed.ok) return err(destroyed.error)
+      // Without a chosen building the card is only logged, as before
+      return destroyed.value === null ? ok(null) : ok({ state: destroyed.value.state, extra: { sabotage: destroyed.value.effect }, said: destroyed.value.said })
+    }
     case 'Marie Curie': {
       const substitute = payload?.substitute
       if (substitute === undefined) return err('Choose the resource to spend instead of Uranium.')
@@ -1422,6 +1438,7 @@ export const playCard: AssistedActionDefinition = {
       COIN_DISCARD_CARDS.has(card.name) ||
       DISASTER_CARDS.has(card.name) ||
       (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
+      (SABOTAGE_CARDS.has(card.name) && payload.sabotage !== undefined) ||
       /^The Citizens are Revolting/.test(card.name) ||
       (card.name === SUPPLY_DROP_NAME && now === 'SOT')
         ? automate(moved, playerOf(moved, player.playerId) ?? player, card.name, context.at, payload, targets, context.requestId)
@@ -1474,6 +1491,7 @@ export const playCard: AssistedActionDefinition = {
         automated.value?.extra.disaster?.historyId,
         ...(automated.value?.extra.coinDiscard ?? []).map((taken) => taken.piece?.historyId),
         ...(automated.value?.extra.defection?.removed ?? []).map((taken) => taken.historyId),
+        ...(automated.value?.extra.sabotage?.removed ?? []).map((taken) => taken.historyId),
       ]),
       effect: {
         kind: 'playCard',
@@ -1626,6 +1644,9 @@ export const playCard: AssistedActionDefinition = {
         return blockedBy(`The disaster token has left ${effect.disaster.square.label}. Move it back first.`)
       }
     }
+    // Figures or buildings a card took off the board: another build or placement may have taken their place since
+    const crowded = putBackBlock(state, [...(effect.defection?.removed ?? []), ...(effect.sabotage?.removed ?? [])])
+    if (crowded !== undefined) return blockedBy(crowded)
     if (effect.coinDiscard?.some((entry) => playerOf(state, entry.targetId) === undefined) === true) {
       return blockedBy('A player who discarded a coin is no longer in the game, so the coin cannot be given back.')
     }
@@ -1723,6 +1744,9 @@ export const playCard: AssistedActionDefinition = {
     }
     if (effect.defection !== undefined) {
       current = restoreDefection(current, effect.defection, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
+    }
+    if (effect.sabotage !== undefined) {
+      current = restoreSabotage(current, effect.sabotage, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
     }
     if (effect.coinDiscard !== undefined) {
       const given = restoreCoinDiscard(current, effect.coinDiscard, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
@@ -1916,7 +1940,10 @@ export const playCard: AssistedActionDefinition = {
       (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`) +
       (effect.defection?.removed === undefined || effect.defection.removed.length === 0
         ? ''
-        : `, and ${effect.defection.removed.map((taken) => taken.piece.label).join(', ')} ${effect.defection.removed.length === 1 ? 'was' : 'were'} put back on the board`)
+        : `, and ${effect.defection.removed.map((taken) => taken.piece.label).join(', ')} ${effect.defection.removed.length === 1 ? 'was' : 'were'} put back on the board`) +
+      (effect.sabotage?.removed === undefined || effect.sabotage.removed.length === 0
+        ? ''
+        : `, and ${effect.sabotage.removed.map((taken) => buildingNameOf(taken.piece.assetId) ?? taken.piece.label).join(', ')} ${effect.sabotage.removed.length === 1 ? 'was' : 'were'} built again`)
     const freeTurnUse = (state: GameState): GameState => {
       let freed = state
       if (effect.coin !== undefined) {

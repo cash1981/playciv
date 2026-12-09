@@ -1702,3 +1702,133 @@ describe('Defection, Mass Defection and Wholesale Defection', () => {
     expect(begin).not.toHaveBeenCalled()
   })
 })
+
+describe('Sabotage, Catastrophe and Disaster', () => {
+  const building = (id: string, label: string, ownerId = 'bob') => ({ id, label, ownerId, ownerName: ownerId === 'bob' ? 'Bob' : 'Carol' })
+  const library = { column: 3, row: 1, label: 'D2', distance: 3, buildings: [building('lib-1', 'Library')] }
+  const pair = { column: 3, row: 2, label: 'D3', distance: 4, buildings: [building('mkt-1', 'Market'), building('gra-1', 'Granary')] }
+  const carols = { column: 8, row: 6, label: 'I7', distance: 9, buildings: [building('tmp-1', 'Temple', 'carol')] }
+  const sabotageCard = (squares: readonly (typeof library)[], extra: Partial<PlayableCard> = {}, name = 'Sabotage', destroys = 1) =>
+    card({ name, timings: ['SOT'], targets: { kind: 'players', min: 0, max: destroys }, prompt: 'Whose building is destroyed? (optional)', sabotage: { range: 4, destroys, squares }, ...extra })
+  const mapWith = (...picks: ({ column: number; row: number; label: string } | null)[]) => {
+    const begin = vi.fn()
+    for (const picked of picks) begin.mockResolvedValueOnce(picked)
+    return { begin, picker: { begin, cancel: vi.fn() } as MapPicker }
+  }
+  const renderCard = (played: PlayableCard, picker: MapPicker) =>
+    render(
+      <MapPickerContext.Provider value={picker}>
+        <PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+
+  it('sends Play to the map, highlighting the squares with buildings in reach, and asks in a popup', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { begin, picker } = mapWith({ column: 3, row: 1, label: 'D2' })
+    renderCard(sabotageCard([library, pair]), picker)
+    expect(screen.getByRole('button', { name: 'Play Sabotage by hand' })).toBeTruthy()
+    fireEvent.click(playButton('Sabotage'))
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
+    expect(begin.mock.calls[0]?.[0].cells).toEqual([
+      { column: 3, row: 1, label: 'D2' },
+      { column: 3, row: 2, label: 'D3' },
+    ])
+    const dialog = await screen.findByRole('dialog', { name: 'Play Sabotage on D2?' })
+    expect(within(dialog).getByText(/Bob's Library on D2 will be destroyed and returned to the market/)).toBeTruthy()
+    expect(within(dialog).queryByRole('checkbox')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: ['bob'], sabotage: { pieceIds: ['lib-1'] } })
+  })
+
+  it('lets the player choose one of the buildings of a square, and no more than the card destroys', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 3, row: 2, label: 'D3' })
+    renderCard(sabotageCard([pair]), picker)
+    fireEvent.click(playButton('Sabotage'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Sabotage on D3?' })
+    const boxes = within(dialog).getAllByRole('checkbox') as HTMLInputElement[]
+    expect(boxes.map((box) => box.checked)).toEqual([true, false])
+    fireEvent.click(boxes[1] as HTMLInputElement)
+    expect((within(dialog).getAllByRole('checkbox') as HTMLInputElement[]).map((box) => box.checked)).toEqual([false, true])
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: ['bob'], sabotage: { pieceIds: ['gra-1'] } })
+  })
+
+  it('lets Disaster add a second building on another square and names both owners', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { begin, picker } = mapWith({ column: 3, row: 1, label: 'D2' }, { column: 8, row: 6, label: 'I7' })
+    renderCard(sabotageCard([library, carols], {}, 'Disaster', 2), picker)
+    fireEvent.click(playButton('Disaster'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Disaster on D2?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add a second building' }))
+    const both = await screen.findByRole('dialog', { name: 'Play Disaster on D2 and I7?' })
+    // The second pick leaves only the squares not chosen yet
+    expect(begin.mock.calls[1]?.[0].cells).toEqual([{ column: 8, row: 6, label: 'I7' }])
+    expect(within(both).getByText(/Bob's Library on D2 and Carol's Temple on I7 will be destroyed/)).toBeTruthy()
+    // Nothing is left to add
+    expect(within(both).queryByRole('button', { name: 'Add a second building' })).toBeNull()
+    fireEvent.click(within(both).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: ['bob', 'carol'], sabotage: { pieceIds: ['lib-1', 'tmp-1'] } })
+  })
+
+  it('keeps the first building when the second pick is dismissed', async () => {
+    const { picker } = mapWith({ column: 3, row: 1, label: 'D2' }, null)
+    renderCard(sabotageCard([library, carols], {}, 'Disaster', 2), picker)
+    fireEvent.click(playButton('Disaster'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Disaster on D2?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add a second building' }))
+    expect(await screen.findByRole('dialog', { name: 'Play Disaster on D2?' })).toBeTruthy()
+  })
+
+  it('needs the consent of the owner of the United Nations', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 3, row: 1, label: 'D2' })
+    renderCard(sabotageCard([library], { unitedNations: ['bob'] }), picker)
+    fireEvent.click(playButton('Sabotage'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Sabotage on D2?' })
+    const confirm = within(dialog).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Bob owns the United Nations/ }))
+    expect(confirm.disabled).toBe(false)
+    fireEvent.click(confirm)
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toMatchObject({ targets: ['bob'], consents: ['bob'] })
+  })
+
+  it('follows the squares as the engine lists them now: a destroyed building disables Confirm', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 3, row: 1, label: 'D2' })
+    const view = (played: PlayableCard) => (
+      <MapPickerContext.Provider value={picker}>
+        <PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />
+      </MapPickerContext.Provider>
+    )
+    const { rerender } = render(view(sabotageCard([library])))
+    fireEvent.click(playButton('Sabotage'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Sabotage on D2?' })
+    rerender(view(sabotageCard([])))
+    expect((within(dialog).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(within(dialog).getByText(/has gone from the square you chose/)).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('opens the plain form on Play when no building is in reach, and plays by hand on request', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { begin, picker } = mapWith()
+    renderCard(sabotageCard([]), picker)
+    expect(screen.queryByRole('button', { name: 'Play Sabotage by hand' })).toBeNull()
+    fireEvent.click(playButton('Sabotage'))
+    expect(begin).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    cleanup()
+    const withBuilding = mapWith()
+    renderCard(sabotageCard([library]), withBuilding.picker)
+    fireEvent.click(screen.getByRole('button', { name: 'Play Sabotage by hand' }))
+    expect(withBuilding.begin).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+})

@@ -139,6 +139,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     Person card to be handled by hand. A Great Person's owner is the one whose city has it in its outskirts (else who placed
     it); one without an owner cannot be struck from the map (use "Play by hand"). What a figure did before it was struck (a
     token drawn, a battle) is not rewound.
+- **Sabotage, Catastrophe and Disaster:** a building with no owner (no city has it in its outskirts and nobody placed it) cannot be
+  picked from the map; use "Play by hand". What a building did before it was destroyed is not rewound, and a city whose building
+  was destroyed is not told (its production estimate follows the board). Wonders are not buildings and are not offered.
 - **Movement routes:**
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.

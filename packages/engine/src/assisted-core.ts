@@ -255,6 +255,8 @@ export interface PlayCardPayload {
   readonly disasterSquare?: CardSquare
   /** Defection, Mass Defection and Wholesale Defection: the map square to strike and the figures in it to kill. */
   readonly defection?: { readonly column: number; readonly row: number; readonly pieceIds: readonly string[] }
+  /** Sabotage, Catastrophe and Disaster: the buildings of other players to destroy, wherever they stand. */
+  readonly sabotage?: { readonly pieceIds: readonly string[] }
   /** The map square whose figures move (Galileo and the movement culture cards). */
   readonly from?: CardSquare
   /** The empty square they move to. */
