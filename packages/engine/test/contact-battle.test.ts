@@ -81,9 +81,21 @@ describe('an army that moves onto another player’s figures', () => {
     expect(march(own, 'figures/redarmy').battle).toBeNull()
   })
 
-  it('leaves the battle to the players when figures of two other players share the square', () => {
-    const crowded = place(scene(), 'figures/greenscout', 2, 1, ITCHI)
+  it('leaves the battle to the players when armies of two other players share the square', () => {
+    const crowded = place(scene(), 'figures/greenarmy', 2, 1, ITCHI)
     expect(march(crowded, 'figures/redarmy').battle).toBeNull()
+  })
+
+  it('starts no battle for scouts alone: they are taken without one', () => {
+    const scouts = place(place(game(), 'figures/redarmy', 1, 1), 'figures/bluescout', 2, 1, KARANDRAS1)
+    const moved = march(scouts, 'figures/redarmy')
+    expect(moved.battle).toBeNull()
+    expect(piece(moved, 'figures/redarmy').x).not.toBe(piece(scouts, 'figures/redarmy').x)
+  })
+
+  it('fights the army, not the scouts, when scouts of another player share its square', () => {
+    const mixed = place(place(scene(), 'figures/bluescout', 2, 1, KARANDRAS1), 'figures/greenscout', 2, 1, ITCHI)
+    expect(march(mixed, 'figures/redarmy').battle).toMatchObject({ defender: { playerId: KARANDRAS1 } })
   })
 
   it('starts one battle for a group of two armies, when the lead army is on the square', () => {
@@ -136,8 +148,24 @@ describe('an army that moves onto another player’s figures', () => {
       expect(undone.battle).toBeNull()
       expect(piece(undone, 'figures/redarmy').x).toBe(piece(scene(), 'figures/redarmy').x)
       expect(undone.log.at(-1)?.publicLog).toContain('the battle it started is called off')
-      // A Redo brings the army back without a second battle
-      expect(unwrap(redoLastBoardChange(undone, CASH1981)).battle).toBeNull()
+    })
+
+    it('is followed by a Redo that starts the battle again, which an Undo calls off once more', () => {
+      const moved = march(scene(), 'figures/redarmy')
+      const undone = unwrap(undoLastBoardChange(moved, CASH1981))
+      const redone = unwrap(redoLastBoardChange(undone, CASH1981))
+      expect(redone.battle).toMatchObject({ attacker: { playerId: CASH1981 }, defender: { playerId: KARANDRAS1 } })
+      expect(redone.battle?.id).not.toBe(moved.battle?.id)
+      expect(piece(redone, 'figures/redarmy').x).toBe(piece(moved, 'figures/redarmy').x)
+      expect(unwrap(undoLastBoardChange(redone, CASH1981)).battle).toBeNull()
+    })
+
+    it('is followed by no battle at a Redo when the first battle had begun and stayed on', () => {
+      const moved = march(scene(), 'figures/redarmy')
+      const begun = { ...moved, battle: { ...(moved.battle as NonNullable<typeof moved.battle>), techWounds: [{} as never] } }
+      const undone = unwrap(undoLastBoardChange(begun, CASH1981))
+      expect(undone.battle).not.toBeNull()
+      expect(undone.startedBattles ?? []).toHaveLength(0)
     })
 
     it('brings back the window of the battle that had just ended', () => {

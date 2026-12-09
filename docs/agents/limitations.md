@@ -148,9 +148,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Free-unit cards and Gustavus Adolphus undo:** a draw that had to reshuffle a unit discard pile into an empty deck is not reversed by an
   undo, so those discards stay in the deck.
 - **Battle started by a move:** the board Undo of an army's move onto another player's figures calls the battle off only while
-  nothing has happened in it; after that End battle (with nothing killed) closes it. With figures of two other players on the
-  square no battle is started. Any enemy figure counts as contact, scouts included; whether an army meeting only a scout should
-  fight is not checked against the rulebook.
+  nothing has happened in it; after that End battle (with nothing killed) closes it. With armies of two other players on the
+  square no battle is started. An enemy scout on a village or relic square still blocks the fight for the village and the token
+  or relic collection (`contested()` counts every foreign figure), so remove the scout by hand and move again.
 - **Movement routes:**
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.

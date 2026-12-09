@@ -1404,6 +1404,11 @@ export interface StartedBattle {
   readonly historyId: string
   readonly battleId: string
   readonly endedBefore: EndedBattle | null
+  /** The players of the battle, so a Redo of the move can start it again. */
+  readonly attackerId: string
+  readonly opponentId: string
+  /** The Undo of the move called the battle off, and a Redo of the move starts it again. */
+  readonly calledOff?: true
 }
 
 /** One hut or village a figure collected: the token's move into the player's area, and the card it gave. Server only. */

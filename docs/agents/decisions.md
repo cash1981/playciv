@@ -418,14 +418,14 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     leave the board at once, each a board entry of its own; the pieces and their places in the stack are kept on the record
     (`effect.defection.removed`). An undo vote puts them back; a cancel card rewinds the game, so they come back, and a
     counter of that cancel brings the card back with them gone again. The board Undo cannot take them back alone. What a
-    figure did before it was struck (a token drawn, a battle) is not rewound. "Play by hand" logs the card without a figure.
+    figure did before it was struck (a token drawn, a battle) is not rewound. With no figure in reach the card is not playable; "Play by hand" logs the card without a figure while one is.
   - **Sabotage, Catastrophe and Disaster** (#352; `culture-sabotage.ts`, human 2026-12-09, the same reach as Defection): Play
     highlights on the map every square that holds a building of another player in reach, the player clicks one, and a popup
     confirms (a square with several buildings lists them to tick). Sabotage reaches 4 and Catastrophe 6 squares from the
     player's own figures or cities (`card-reach.ts`) and destroys one building. Disaster has no limit and destroys up to two
     buildings, in different squares and of different players if the player likes (the popup adds a second pick). With no building
     in reach the card is not playable (`unavailable`, with the reach in the reason; human 2026-12-09: Play must not open a form
-    that asks whom to hit), and "Play by hand" is offered only while a building is in reach. Only buildings
+    that asks whom to hit), and "Play by hand" is offered only while a building is in reach. The Defection cards follow the same rule. Only buildings
     count, not wonders, and never one of the player's own (Disaster's text says "belonging to any other player"; Sabotage and
     Catastrophe do not say, so this follows Defection, where own figures never count; "Play by hand" covers the rest). A building's owner is the owner of the city whose outskirts it stands in, else who placed it; a building with
     no owner (nobody's outskirts, nobody placed it, or its owner has withdrawn) cannot be picked from the map and does not count as in reach, so it cannot be hit with these cards. The owners are the card's targets, and their United Nations
@@ -606,9 +606,11 @@ Own map figures move by `travelFigure`, a walk up to the travel speed that check
 position and spent movement in one board entry, so board Undo restores both. Loot stays manual (human), and so does figure
 removal. The battle is started by the move (human 2026-12-09, `travelFigureCollecting`): an army that ends on another player's
 figures is in a battle with them, attacker the mover, defender the owner, as the fight for a village starts one at once; the web
-opens the Battle panel. No battle starts for a disbanding move, while a battle is on, or when figures of two other players
-share the square (then the players start it by hand). A scout cannot enter such a square. A group move starts one battle, when
-its lead army is on the square. The board Undo of the move calls the battle off again while nothing has happened in it (empty arena, no unit departed, no battle card, wound, heal or pass, no assisted action logged since) and brings back the window of the battle that had just ended (`endedBattle`, kept server only in `startedBattles`, never projected); once the battle has begun it stays on, and so does a village fight's battle.
+opens the Battle panel. Scouts are killed and taken without a battle, so only armies on the square start one: scouts alone
+start none, and a scout never starts a battle by attacking (human 2026-12-09). No battle starts for a disbanding move, while
+a battle is on, or when armies of two other players share the square (then the players start it by hand). A scout cannot
+enter such a square. A group move starts one battle, when
+its lead army is on the square. The board Undo of the move calls the battle off again while nothing has happened in it (empty arena, no unit departed, no battle card, wound, heal or pass, no assisted action logged since) and brings back the window of the battle that had just ended (`endedBattle`, kept server only in `startedBattles`, never projected), and a Redo of the move starts it again; once the battle has begun it stays on, and so does a village fight's battle.
 
 - **Speed** (human): the base is the larger of the typed Movement base and the best revealed tech speed (Horseback Riding 3,
   Sailing 4, Steam Power 5, Flight 6; they do not add up), so a higher typed base wins; typed `+` terms are bonuses on top.
@@ -663,7 +665,7 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   take villages free, ruling 113).
 - **Scouts** may not enter a hut or village square, not even crossing (base p. 15 and 20), except huts under a revealed
   Pacifism, nor a relic square unless one of the owner's armies stands there. A Republic makes no difference.
-- **Other players' figures** (human): an army may end on them, asked first and logged as settled by hand; without Flight
+- **Other players' figures** (human): an army may end on them, asked first, and the battle starts at once ("Figure movement" below), the loot is settled by hand; without Flight
   they cannot be crossed (rule 52). A scout never attacks (rule 431): it never lands on them and crosses only with Flight.
 - **Exploring:** fog is never walked onto nor a card destination. A figure next to fog spends 1 movement to draw the next
   tile and lay it with its arrow facing the side explored from; it can still be turned by hand. Exploring neither moves nor

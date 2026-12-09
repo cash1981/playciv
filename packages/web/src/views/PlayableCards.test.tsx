@@ -1767,6 +1767,18 @@ describe('Sabotage, Catastrophe and Disaster', () => {
       </MapPickerContext.Provider>,
     )
 
+  it('keeps Play disabled, opens no form and offers no Play by hand for a card with no building in reach', () => {
+    const { begin, picker } = mapWith()
+    const reason = 'No building of another player is within 4 squares (no diagonals) of your figures or cities, so Sabotage has nothing to destroy.'
+    renderCard(sabotageCard([], { status: 'unavailable', reason }), picker)
+    const play = playButton('Sabotage') as HTMLButtonElement
+    expect(play.disabled).toBe(true)
+    fireEvent.click(play)
+    expect(begin).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Whose building is destroyed/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
+  })
+
   it('sends Play to the map, highlighting the squares with buildings in reach, and asks in a popup', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
     const { begin, picker } = mapWith({ column: 3, row: 1, label: 'D2' })

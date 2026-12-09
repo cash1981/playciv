@@ -386,6 +386,20 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
+    // Defection, Mass Defection and Wholesale Defection are played on figures in reach, so with none they cannot be played
+    if (timed.status === 'ready' && base.defection != null && base.defection.squares.length === 0) {
+      const range = base.defection.range
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason:
+            range === null
+              ? `No figure of another player is on the map, so ${name} has nothing to strike.`
+              : `No figure of another player is within ${range} squares (no diagonals) of your figures or cities, so ${name} has nothing to strike. Get a figure or city closer first.`,
+        },
+      ]
+    }
     if (timed.status === 'ready' && base.squares?.length === 0) {
       return [{ ...base, status: 'unavailable', reason: `No square on the map can take the ${name} token now.` }]
     }

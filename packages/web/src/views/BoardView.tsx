@@ -1051,7 +1051,7 @@ export function BoardView({
     if (
       cell.contact === true &&
       !window.confirm(
-        `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against them if none is on' : ''}; settle any loot by hand. Continue?`,
+        `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
       )
     ) {
       return

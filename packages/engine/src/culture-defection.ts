@@ -168,8 +168,8 @@ export function applyDefection(
     return err(`Name ${struck[0]?.ownerName ?? 'the owner'}, whose ${struck[0]?.kind === 'greatperson' ? 'Great Person' : 'figure'} is struck, and nobody else.`)
   }
 
-  const taken = takeOffBoard(state, player.playerId, struck.map((figure) => figure.id), at)
-  if (!taken.ok) return err(taken.error.replace('pieces', 'figures'))
+  const taken = takeOffBoard(state, player.playerId, struck.map((figure) => figure.id), at, 'figures')
+  if (!taken.ok) return err(taken.error)
   const { state: working, removed } = taken.value
   const labels = removed.map((entry) => entry.piece.label).join(', ')
   return ok({

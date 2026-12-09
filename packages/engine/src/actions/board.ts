@@ -63,7 +63,8 @@ import { claimsRelic } from '../relic-claims.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { Item } from '../item.js'
-import type { GameState, Playerhand, StartedBattle } from '../state.js'
+import type { EndedBattle, GameState, Playerhand, StartedBattle } from '../state.js'
+import { initiateBattle } from './arena.js'
 import { findPlayer, hasUserAccess } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
@@ -1428,7 +1429,28 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
   const last = state.board.history.at(-1)
   const started = last === undefined ? undefined : state.startedBattles?.find((candidate) => candidate.historyId === last.id)
   if (!undone.ok || last === undefined || started === undefined) return undone
-  return ok(endStartedBattle({ ...undone.value, startedBattles: (state.startedBattles ?? []).filter((candidate) => candidate !== started) }, started, last.logLength))
+  const ended = endStartedBattle(undone.value, started, last.logLength)
+  // A battle called off is remembered, so a Redo of the move starts it again; one that has begun stays on and is forgotten
+  const calledOff = state.battle !== null && ended.battle === null
+  const others = (state.startedBattles ?? []).filter((candidate) => candidate !== started)
+  return ok({ ...ended, startedBattles: calledOff ? [...others, { ...started, calledOff: true as const }] : others })
+}
+
+/**
+ * Records the battle a move started (server only, `startedBattles`) and counts the log through the battle's line on the move's
+ * board entry, so the board Undo of the move can end the battle again (`undoOneBoardChange`) and a Redo start it again.
+ */
+export function tagStartedBattle(state: GameState, endedBefore: EndedBattle | null): GameState {
+  const last = state.board.history.at(-1)
+  const battle = state.battle
+  if (last === undefined || battle === null || battle.attacker.kind !== 'player' || battle.defender.kind !== 'player') return state
+  const entry = { ...last, logLength: state.log.length }
+  return {
+    ...state,
+    board: { ...state.board, history: [...state.board.history.slice(0, -1), entry] },
+    // Only one battle is on at a time, so the record of an earlier one can never be used again
+    startedBattles: [{ historyId: last.id, battleId: battle.id, endedBefore, attackerId: battle.attacker.playerId, opponentId: battle.defender.playerId }],
+  }
 }
 
 /**
@@ -1693,6 +1715,18 @@ export function undoLastBoardChange(state: GameState, playerId: string): ActionR
 
 /** Brings back the most recently undone change, and the rest of its group (see `undoLastBoardChange`). */
 export function redoLastBoardChange(state: GameState, playerId: string): ActionResult {
+  const redone = redoBoardChanges(state, playerId)
+  if (!redone.ok) return redone
+  // A move whose battle the Undo called off starts it again: the army stands on the figures it met
+  const last = redone.value.board.history.at(-1)
+  const called = last === undefined ? undefined : redone.value.startedBattles?.find((candidate) => candidate.historyId === last.id && candidate.calledOff === true)
+  if (called === undefined || redone.value.battle !== null) return redone
+  const started = initiateBattle(redone.value, { initiatorId: called.attackerId, opponentId: called.opponentId })
+  // A battle that cannot start (a player who has left) leaves the Redo as it was: the players start it by hand
+  return ok(started.ok ? tagStartedBattle(started.value, redone.value.endedBattle) : redone.value)
+}
+
+function redoBoardChanges(state: GameState, playerId: string): ActionResult {
   const group = state.board.redo.at(-1)?.group
   const first = redoOneBoardChange(state, playerId)
   if (!first.ok || group === undefined) return first

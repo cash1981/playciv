@@ -223,13 +223,15 @@ describe('playing a Defection on a square', () => {
   })
 
   it('refuses a figure out of the card\'s range and says how far it is', () => {
-    const state = inMovement(place(place(game(), 'figures/redarmy', 5, 1), 'figures/bluearmy', 0, 1, BLUE))
+    // A second red army within reach keeps the card playable, so the far one is what gets refused
+    const state = inMovement(place(place(place(game(), 'figures/redarmy', 5, 1), 'figures/redarmy', 2, 1), 'figures/bluearmy', 0, 1, BLUE))
     const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
-    expect(reason(play(held, itemId, { column: 5, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))).toContain(
+    const far = held.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy').slice(0, 1).map((piece) => piece.id)
+    expect(reason(play(held, itemId, { column: 5, row: 1, pieceIds: far }))).toContain(
       'F2 is 5 squares from your nearest figure or city, and Defection reaches 4 squares',
     )
     const wholesale = withCardInHand(state, 'Wholesale Defection', BLUE)
-    expect(play(wholesale.state, wholesale.itemId, { column: 5, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }).ok).toBe(true)
+    expect(play(wholesale.state, wholesale.itemId, { column: 5, row: 1, pieceIds: far }).ok).toBe(true)
   })
 
   it('refuses an empty square, a figure that is not on it, the wrong or no target, and the own figures', () => {
@@ -274,6 +276,29 @@ describe('what the others see', () => {
     const other = JSON.stringify(toPlayerView(held, RED))
     expect(other).not.toContain(itemId)
     expect(other).not.toContain('"defection"')
+  })
+})
+
+describe('a Defection card with no figure to strike', () => {
+  const listed = (state: GameState, name: string) => {
+    const held = withCardInHand(state, name, BLUE)
+    return playableCardsOf(held.state, held.state.players.find((candidate) => candidate.playerId === BLUE)!).find((candidate) => candidate.itemId === held.itemId)
+  }
+
+  it('is not playable when no figure of another player is within reach, and says how far it reaches', () => {
+    const far = inMovement(place(place(game(), 'figures/redarmy', 9, 1), 'figures/bluearmy', 0, 1, BLUE))
+    expect(listed(far, 'Defection')).toMatchObject({ status: 'unavailable' })
+    expect(listed(far, 'Defection')?.reason).toContain('within 4 squares')
+    expect(listed(far, 'Wholesale Defection')).toMatchObject({ status: 'ready' })
+  })
+
+  it('is not playable with no figure of another player on the map at all', () => {
+    const none = inMovement(place(game(), 'figures/bluearmy', 0, 1, BLUE))
+    expect(listed(none, 'Wholesale Defection')).toMatchObject({ status: 'unavailable' })
+  })
+
+  it('is playable once a figure comes into reach', () => {
+    expect(listed(scene(), 'Defection')).toMatchObject({ status: 'ready' })
   })
 })
 
@@ -341,7 +366,8 @@ describe('the figures it kills', () => {
     const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
     const army = idsOf(held, 'figures/redarmy')
     const gone = unwrap(removePiece(held, { playerId: RED, pieceId: army[0] ?? '' }))
-    expect(reason(play(gone, itemId, { column: 3, row: 1, pieceIds: army }))).toContain('holds no figure')
+    // With no figure left in reach the card is not playable at all
+    expect(reason(play(gone, itemId, { column: 3, row: 1, pieceIds: army }))).toContain('nothing to strike')
   })
 
   it('puts the figures back, in the same place in the stack, when an undo vote takes the card back', () => {

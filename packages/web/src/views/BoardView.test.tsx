@@ -1953,7 +1953,7 @@ describe('BoardView mobile placement', () => {
     fireEvent.click(target)
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('starts a battle against them if none is on'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('starts a battle against their armies there if none is on'))
     await waitFor(() => expect(travel).toHaveBeenCalledWith('game', 'army-1', 2, 1, false, false, false, [{ column: 2, row: 1 }]))
     await waitFor(() => expect(travel).toHaveBeenCalledTimes(1))
     // The panel opens only for a battle the move started

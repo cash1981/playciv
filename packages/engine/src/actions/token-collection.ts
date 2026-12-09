@@ -17,12 +17,12 @@ import { squareLabel } from '../build-options.js'
 import type { EngineError } from '../errors.js'
 import type { Result } from '../result.js'
 import { ok } from '../result.js'
-import type { EndedBattle, GameState } from '../state.js'
+import type { GameState } from '../state.js'
 import { findPlayer } from '../state.js'
 import { appendPublicLog } from '../log.js'
 import { figureBelongsTo, occupancyOf } from '../movement.js'
 import { mapTokensOf } from '../zheng-he.js'
-import { removePiece, travelFigure } from './board.js'
+import { removePiece, tagStartedBattle, travelFigure } from './board.js'
 import { collectMapToken } from './collect-token.js'
 import { conquestCivOf, pendingConquestOf, withPendingConquest } from '../conquest.js'
 import { figureKindOf } from '../disband.js'
@@ -105,24 +105,9 @@ const villageTokenAt = (state: GameState, input: TravelCollectingInput): boolean
   )
 
 /**
- * Records the battle a move started (server only, `startedBattles`) and counts the log through the battle's line on the move's
- * board entry, so the board Undo of the move can end the battle again (`undoOneBoardChange`).
- */
-function tagStartedBattle(state: GameState, endedBefore: EndedBattle | null): GameState {
-  const last = state.board.history.at(-1)
-  if (last === undefined || state.battle === null) return state
-  const entry = { ...last, logLength: state.log.length }
-  return {
-    ...state,
-    board: { ...state.board, history: [...state.board.history.slice(0, -1), entry] },
-    // Only one battle is on at a time, so the record of an earlier one can never be used again
-    startedBattles: [{ historyId: last.id, battleId: state.battle.id, endedBefore }],
-  }
-}
-
-/**
- * The player an army has met by ending its move on their figures, or `undefined` when no battle starts: a scout and a disbanding
- * move never fight, a battle may already be on, and a square with figures of more than one other player is left to the players.
+ * The player an army has met by ending its move on their armies, or `undefined` when no battle starts: a scout never fights
+ * and is taken without a battle, as is a square with only scouts on it, a disbanding move never fights, a battle may already
+ * be on, and a square with armies of more than one other player is left to the players.
  */
 function contactBattleOpponent(before: GameState, moved: GameState, input: TravelCollectingInput): string | undefined {
   if (input.disband === true || before.battle !== null) return undefined
@@ -131,6 +116,8 @@ function contactBattleOpponent(before: GameState, moved: GameState, input: Trave
   const owners = new Set<string>()
   for (const piece of moved.board.pieces) {
     if (piece.category !== 'figure' || piece.id === mover.id) continue
+    // Scouts are killed and taken without a battle (human, 2026-12-09), so they never start one
+    if (figureKindOf(piece) === 'scout') continue
     const cell = mapCellOf(moved.board, piece)
     if (cell === null || cell.column !== input.column || cell.row !== input.row) continue
     const owner = moved.players.find((candidate) => figureBelongsTo(candidate, piece))
