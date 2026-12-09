@@ -18,6 +18,7 @@ import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './ass
 import { cityActionsOf } from './city-actions.js'
 import { BATTLE_CARDS, applyBattleCard, battleCardBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
+import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
 import { TESLA_NAME, applyTesla, teslaBlock, teslaChoicesOf, teslaUndoBlock, undoTesla } from './tesla.js'
 import { ZHENG_HE_NAME, lookUnderTokens, putBackTokens } from './zheng-he.js'
 import {
@@ -228,6 +229,7 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
       harbors: name === 'Jacques Cousteau' ? harborChoicesOf(state, player) : null,
       cities: WE_LOVE_HAMMERS.has(name) ? ownCityChoicesOf(state, player) : null,
       gustavus: name === 'Gustavus Adolphus' ? gustavusChoiceOf(player) : null,
+      freeUnits: FREE_UNIT_CARDS.has(name) ? freeUnitsChoiceOf(player, name) : null,
       tesla: name === TESLA_NAME ? teslaChoicesOf(state, player) : null,
       cultureHand:
         name === FRIDA
@@ -332,6 +334,16 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
     if (name === TESLA_NAME && now === 'RESEARCH') {
       const block = teslaBlock(state, player)
       if (block !== undefined) return [{ ...base, status: 'unavailable', reason: block }]
+    }
+    // Duty and Honor, Nationalism and Patriotism build units before the battle force is drawn: ready for a combatant of a
+    // battle and before a battle, in any phase of the turn
+    if (FREE_UNIT_CARDS.has(name) && kind === 'culture') {
+      const block = freeUnitsBlock(state, player)
+      return [
+        block === undefined
+          ? { ...base, status: 'ready' as const, reason: 'Can be played before you draw your battle force.' }
+          : { ...base, status: 'wrong-phase' as const, reason: block },
+      ]
     }
     // A card played in a battle is ready for a combatant while one is on, in any phase of the turn
     if (BATTLE_CARDS.has(name) && base.timings.includes('BATTLE')) {
@@ -443,6 +455,7 @@ interface Automated {
     | 'zhengHe'
     | 'battleCard'
     | 'gustavus'
+    | 'freeUnits'
     | 'tesla'
     | 'coinDiscard'
     | 'disaster'
@@ -1289,6 +1302,18 @@ function automate(
       // Without a chosen move the card is only logged, as before
       return struck.value === null ? ok(null) : ok({ state: struck.value.state, extra: { defection: struck.value.effect }, said: struck.value.said })
     }
+    case 'Duty and Honor':
+    case 'Nationalism':
+    case 'Patriotism': {
+      const built = applyFreeUnits(state, player, name, payload?.units)
+      if (!built.ok) return err(built.error)
+      return ok({
+        state: built.value.state,
+        extra: { freeUnits: built.value.effect },
+        said: built.value.said,
+        privateLines: built.value.privateLines,
+      })
+    }
     case 'Sabotage':
     case 'Catastrophe':
     case 'Disaster': {
@@ -1414,9 +1439,9 @@ export const playCard: AssistedActionDefinition = {
     const now = currentPhaseOf(state, player.playerId)
     const when = card.timings.includes('ANY')
       ? CARD_TIMING_TEXT.ANY
-      : card.name === 'Gustavus Adolphus' && state.battle === null
+      : (card.name === 'Gustavus Adolphus' || FREE_UNIT_CARDS.has(card.name)) && state.battle === null
         ? 'before a battle'
-      : BATTLE_CARDS.has(card.name)
+      : BATTLE_CARDS.has(card.name) || FREE_UNIT_CARDS.has(card.name)
         ? CARD_TIMING_TEXT.BATTLE
         : CARD_TIMING_TEXT[now ?? 'SOT']
 
@@ -1439,6 +1464,7 @@ export const playCard: AssistedActionDefinition = {
       DISASTER_CARDS.has(card.name) ||
       (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
       (SABOTAGE_CARDS.has(card.name) && payload.sabotage !== undefined) ||
+      (FREE_UNIT_CARDS.has(card.name) && payload.units !== undefined) ||
       /^The Citizens are Revolting/.test(card.name) ||
       (card.name === SUPPLY_DROP_NAME && now === 'SOT')
         ? automate(moved, playerOf(moved, player.playerId) ?? player, card.name, context.at, payload, targets, context.requestId)
@@ -1643,6 +1669,10 @@ export const playCard: AssistedActionDefinition = {
       if (cell === null || cell.column !== effect.disaster.square.column || cell.row !== effect.disaster.square.row) {
         return blockedBy(`The disaster token has left ${effect.disaster.square.label}. Move it back first.`)
       }
+    }
+    if (effect.freeUnits !== undefined) {
+      const cards = freeUnitsUndoBlock(state, player, effect.name, effect.freeUnits)
+      if (cards !== undefined) return blockedBy(cards)
     }
     // Figures or buildings a card took off the board: another build or placement may have taken their place since
     const crowded = putBackBlock(state, [...(effect.defection?.removed ?? []), ...(effect.sabotage?.removed ?? [])])
@@ -1926,6 +1956,10 @@ export const playCard: AssistedActionDefinition = {
       current = undone.value
       hand = playerOf(current, player.playerId) ?? hand
     }
+    if (effect.freeUnits !== undefined) {
+      current = undoFreeUnits(current, hand, effect.freeUnits)
+      hand = playerOf(current, player.playerId) ?? hand
+    }
     if (effect.battleCard !== undefined) {
       current = undoBattleCard(current, effect.battleCard, record.id)
       hand = playerOf(current, player.playerId) ?? hand
@@ -1937,6 +1971,7 @@ export const playCard: AssistedActionDefinition = {
 
     const tableUndone =
       (effect.coinDiscard === undefined ? '' : `, and the discarded coin${effect.coinDiscard.length === 1 ? ' was' : 's were'} given back`) +
+      (effect.freeUnits === undefined ? '' : `, and the free ${effect.freeUnits.drew.length === 1 ? 'unit went' : 'units went'} back to ${effect.freeUnits.drew.length === 1 ? 'its deck' : 'their decks'}`) +
       (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`) +
       (effect.defection?.removed === undefined || effect.defection.removed.length === 0
         ? ''

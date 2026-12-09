@@ -1,0 +1,125 @@
+/**
+ * Duty and Honor, Nationalism and Patriotism: "Battle: Before drawing your battle force, build 1 / up to 2 / up to 3
+ * unlocked units for free." A free unit is a unit card drawn into the hand, as Orville Wright and Attila's Village
+ * give one. The units are built before the battle force is drawn, so they wait in the hand (not the battlehand) and
+ * the draw may pick them.
+ *
+ * The card is ready for a combatant of a battle and before a battle, as Gustavus Adolphus is. "Before drawing" is not
+ * enforced: the battlehand stays after a battle, so it cannot tell a stale hand from one drawn for this battle.
+ */
+
+import { drawCandidates, shuffleSheetTwice } from './assisted-culture.js'
+import { deckWith } from './item-number.js'
+import { playerOf, withPlayerHand } from './assisted-core.js'
+import { playerSideOf } from './battle-cards.js'
+import { builtName, gustavusSheetsOf } from './gustavus.js'
+import { isUnit } from './item.js'
+import type { UnitItem } from './item.js'
+import { itemName } from './item.js'
+import { err, ok } from './result.js'
+import type { Result } from './result.js'
+import type { SheetName } from './sheet-name.js'
+import type { GameState, Playerhand } from './state.js'
+
+/** The cards of this kind and the most units each builds. */
+export const FREE_UNIT_CARDS: ReadonlyMap<string, number> = new Map([
+  ['Duty and Honor', 1],
+  ['Nationalism', 2],
+  ['Patriotism', 3],
+])
+
+const SHEET_NOUN: Readonly<Partial<Record<SheetName, string>>> = {
+  INFANTRY: 'infantry',
+  MOUNTED: 'mounted',
+  ARTILLERY: 'artillery',
+  AIRCRAFT: 'aircraft',
+}
+
+export interface FreeUnitsEffect {
+  readonly drew: readonly { readonly itemId: string; readonly sheetName: SheetName }[]
+}
+
+/** How many units the card builds at most and the unit decks to build from (aircraft only with Flight). */
+export function freeUnitsChoiceOf(player: Playerhand, name: string): { readonly max: number; readonly sheets: readonly SheetName[] } {
+  return { max: FREE_UNIT_CARDS.get(name) ?? 0, sheets: gustavusSheetsOf(player) }
+}
+
+/** Why the player cannot play the card now, or `undefined`: while a battle is on it must be one the player fights. */
+export function freeUnitsBlock(state: GameState, player: Playerhand): string | undefined {
+  if (state.battle !== null && playerSideOf(state.battle, player.playerId) === null) return 'You are not fighting in this battle.'
+  return undefined
+}
+
+export interface AppliedFreeUnits {
+  readonly state: GameState
+  readonly effect: FreeUnitsEffect
+  readonly said: string
+  readonly privateLines: readonly string[]
+}
+
+/** Draws one unit card per chosen deck into the hand, or says why not (then nothing has changed). */
+export function applyFreeUnits(
+  state: GameState,
+  player: Playerhand,
+  name: string,
+  sheets: readonly string[] | undefined,
+): Result<AppliedFreeUnits, string> {
+  const { max, sheets: allowed } = freeUnitsChoiceOf(player, name)
+  const nouns = allowed.map((sheet) => SHEET_NOUN[sheet]).join(', ')
+  if (sheets === undefined || sheets.length === 0) return err(`Choose the unit type of at least one unit to build: ${nouns}.`)
+  if (sheets.length > max) return err(`${name} builds ${max === 1 ? 'one unit' : `up to ${max} units`}, not ${sheets.length}.`)
+  const chosen = sheets.filter((sheet): sheet is SheetName => (allowed as readonly string[]).includes(sheet))
+  if (chosen.length !== sheets.length) return err(`Choose each unit from the decks you have unlocked: ${nouns}.`)
+
+  let next = state
+  const drew: { itemId: string; sheetName: SheetName }[] = []
+  const built: UnitItem[] = []
+  for (const sheetName of chosen) {
+    const drawn = drawCandidates(next, sheetName, 1)
+    const first = drawn.ok ? drawn.value.items[0] : undefined
+    if (!drawn.ok || first === undefined || !isUnit(first)) {
+      return err(`No ${SHEET_NOUN[sheetName]} unit cards are left in the deck or the discard pile.`)
+    }
+    const card: UnitItem = { ...first, ownerId: player.playerId, hidden: true }
+    const holder = playerOf(drawn.value.state, player.playerId) ?? player
+    next = withPlayerHand(drawn.value.state, { ...holder, items: [...holder.items, card] })
+    drew.push({ itemId: card.id, sheetName })
+    built.push(card)
+  }
+
+  return ok({
+    state: next,
+    effect: { drew },
+    // A built unit is still hidden: the public line gives its type and item number, the player's own log the card
+    said: `, building ${built.length === 1 ? 'a unit' : `${built.length} units`} for free (${built.map(builtName).join(', ')})`,
+    privateLines: built.map((unit) => `${name}: you built ${itemName(unit)} item number #${unit.itemNumber}`),
+  })
+}
+
+/** Why the cards cannot be taken back, or `undefined`: each must be free in the hand, never drawn for a battle or in an arena. */
+export function freeUnitsUndoBlock(state: GameState, player: Playerhand, name: string, effect: FreeUnitsEffect): string | undefined {
+  const fought = [state.battle, state.endedBattle?.battle ?? null].flatMap((battle) =>
+    battle === null ? [] : [...battle.arena, ...battle.departedUnits].map((unit) => unit.unit.id),
+  )
+  for (const drew of effect.drew) {
+    const held = player.items.find((item) => item.id === drew.itemId)
+    if (held === undefined) return `A unit card ${name} built is no longer in ${player.username}'s hand, so it cannot be undone.`
+    if (!isUnit(held) || held.inBattle || fought.includes(held.id) || player.battlehand.some((unit) => unit.id === held.id)) {
+      return `A unit ${name} built has been drawn for a battle, so it cannot be undone.`
+    }
+  }
+  return undefined
+}
+
+/** Puts the built cards back in their decks and shuffles them. Call after `freeUnitsUndoBlock` found nothing. */
+export function undoFreeUnits(state: GameState, player: Playerhand, effect: FreeUnitsEffect): GameState {
+  const ids = new Set(effect.drew.map((drew) => drew.itemId))
+  const cards = player.items.filter((item) => ids.has(item.id))
+  let current: GameState = withPlayerHand(state, { ...player, items: player.items.filter((item) => !ids.has(item.id)) })
+  // Back in the deck with a new item number, so the number in the public line cannot be matched to a later draw by someone else
+  current = { ...current, ...deckWith(current, cards) }
+  for (const sheetName of new Set(effect.drew.map((drew) => drew.sheetName))) {
+    current = shuffleSheetTwice(current, sheetName)
+  }
+  return current
+}

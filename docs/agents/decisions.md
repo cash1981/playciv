@@ -434,8 +434,17 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     building that was not on the square when the card was played now stands there (square-mates that were there all along, kept as
     `sharedWith`, do not block) or another build or placement has used the freed place in the supply (`putBackBlock`). What the building did before it was destroyed (a build, a
     production) is not rewound.
+  - **Duty and Honor, Nationalism and Patriotism** (#352; `culture-unit-cards.ts`, human 2026-12-09: "the ones that give you
+    unit cards"): "Battle: Before drawing your battle force, build 1 / up to 2 / up to 3 unlocked units for free." The popup has
+    a count (not for Duty and Honor) and a unit deck for each unit, as Gustavus Adolphus has (the same `units` payload; aircraft
+    only with Flight). Each unit is a unit card drawn into the hand, like Orville Wright's. The battlehand is not touched, since
+    the units are built before the battle force is drawn; the draw may pick them. Ready for a combatant of a battle and before a
+    battle, like Gustavus; "before drawing" is not enforced, as the battlehand stays after a battle and cannot tell a stale hand
+    from a drawn one. The public line names type and item number only, the player's own log the card. An undo vote and a cancel
+    card put the cards back in their decks (renumbered and shuffled twice); the vote is refused once a built unit has been drawn for a battle,
+    put in an arena or left the hand. The web always sends units; a play without them (API only) just logs the card.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
-  `culture-sabotage`.
+  `culture-sabotage`, `culture-unit-cards`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's
   level and keeps one, and needs one advance first (human: the start space has no level); Rationalism spends 6 or 11 trade

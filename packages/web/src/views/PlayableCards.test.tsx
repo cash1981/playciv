@@ -401,6 +401,51 @@ describe('choosing who the card names', () => {
     expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], units: ['INFANTRY', 'MOUNTED', 'ARTILLERY'] })
   })
 
+  it('lets Nationalism build up to two units: a count, a deck for each unit, and sends them', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const nationalism = card({
+      name: 'Nationalism',
+      kind: 'culture',
+      timings: ['BATTLE'],
+      targets: { kind: 'none' },
+      prompt: '',
+      discards: true,
+      freeUnits: { max: 2, sheets: ['INFANTRY', 'MOUNTED', 'ARTILLERY'] },
+    })
+    renderControl(viewWith([nationalism]), nationalism)
+    fireEvent.click(playButton('Nationalism'))
+    // Two units until the player says fewer, each from the first deck until another is chosen
+    expect((screen.getByRole('combobox', { name: /Number of units/ }) as HTMLSelectElement).value).toBe('2')
+    const decks = (): HTMLSelectElement[] => screen.getAllByRole('combobox', { name: /^Unit \d/ }) as HTMLSelectElement[]
+    expect(decks().map((select) => select.value)).toEqual(['INFANTRY', 'INFANTRY'])
+    fireEvent.change(decks()[1] as HTMLSelectElement, { target: { value: 'ARTILLERY' } })
+    fireEvent.click(confirmButton())
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], units: ['INFANTRY', 'ARTILLERY'] })
+  })
+
+  it('lets Patriotism build fewer units, and Duty and Honor has no count to choose', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const base = { kind: 'culture' as const, timings: ['BATTLE' as const], targets: { kind: 'none' as const }, prompt: '', discards: true }
+    const patriotism = card({ ...base, name: 'Patriotism', freeUnits: { max: 3, sheets: ['INFANTRY', 'MOUNTED'] } })
+    const { unmount } = renderControl(viewWith([patriotism]), patriotism)
+    fireEvent.click(playButton('Patriotism'))
+    expect(screen.getAllByRole('combobox', { name: /^Unit \d/ })).toHaveLength(3)
+    fireEvent.change(screen.getByRole('combobox', { name: /Number of units/ }), { target: { value: '1' } })
+    expect(screen.getAllByRole('combobox', { name: /^Unit \d/ })).toHaveLength(1)
+    fireEvent.change(screen.getByRole('combobox', { name: /^Unit 1/ }), { target: { value: 'MOUNTED' } })
+    fireEvent.click(confirmButton())
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], units: ['MOUNTED'] })
+    unmount()
+
+    const duty = card({ ...base, name: 'Duty and Honor', freeUnits: { max: 1, sheets: ['INFANTRY', 'MOUNTED'] } })
+    renderControl(viewWith([duty]), duty)
+    fireEvent.click(playButton('Duty and Honor'))
+    expect(screen.queryByRole('combobox', { name: /Number of units/ })).toBeNull()
+    expect(screen.getAllByRole('combobox', { name: /^Unit \d/ })).toHaveLength(1)
+  })
+
   it('lets Nikola Tesla choose the tech to place one level lower, and sends its name', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
     const tesla = card({

@@ -208,6 +208,9 @@ export const AUTOMATIC_EFFECTS: ReadonlyMap<string, string> = new Map([
   ['Marco Polo', 'gains 27 trade, up to the ceiling of 27'],
   ['St. Francis of Assisi', 'gains 3 culture for every army you have not built'],
   ['Orville Wright', 'draws an aircraft unit card into your hand'],
+  ['Duty and Honor', 'draws one unlocked unit card of the type you choose into your hand'],
+  ['Nationalism', 'draws up to 2 unlocked unit cards of the types you choose into your hand'],
+  ['Patriotism', 'draws up to 3 unlocked unit cards of the types you choose into your hand'],
   ['Khalid ibn al-Walid', 'moves the start player marker to your area, so the next turn passes clockwise from you'],
   ['Michelangelo', 'takes 5 production off your next wonder'],
   ['Thomas Edison', 'grants a free research of a tech another player has revealed'],
@@ -322,6 +325,8 @@ export interface PlayableCard {
   readonly conversion?: { readonly trade: number; readonly culture: number } | null
   /** Gustavus Adolphus: how many units are drawn for a battle and the unit decks that can be built from, null for every other card. */
   readonly gustavus?: { readonly count: number; readonly sheets: readonly string[] } | null
+  /** Duty and Honor, Nationalism and Patriotism: the most units the card builds and the unit decks to build from, null for every other card. */
+  readonly freeUnits?: { readonly max: number; readonly sheets: readonly string[] } | null
   /** The techs Nikola Tesla can place one level lower now, null for every other card. Own view only. */
   readonly tesla?: readonly TeslaChoice[] | null
   /** The squares Jacques Cousteau can put a free Harbor on, null for every other card. */

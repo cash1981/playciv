@@ -892,6 +892,10 @@ export type AssistedEffect =
         readonly discarded: readonly UnitItem[]
         readonly drew: readonly { readonly itemId: string; readonly sheetName: SheetName }[]
       }
+      /** Duty and Honor, Nationalism and Patriotism: the unit cards drawn into the hand, so an undo can put them back. Never projected. */
+      readonly freeUnits?: {
+        readonly drew: readonly { readonly itemId: string; readonly sheetName: SheetName }[]
+      }
       /** A movement culture card: the source and destination, and each moved figure. */
       readonly cardMove?: {
         readonly card: string

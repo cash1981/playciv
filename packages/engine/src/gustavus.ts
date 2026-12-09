@@ -33,7 +33,7 @@ const typeName = (unit: UnitItem): string => `${unit.kind.charAt(0).toUpperCase(
 export const discardedName = (unit: UnitItem): string => `${itemName(unit)} item number #${unit.itemNumber}`
 
 /** A unit that was built, for the public log: the type and the item number, not the strength: "Infantry item number #61". */
-const builtName = (unit: UnitItem): string => `${typeName(unit)} item number #${unit.itemNumber}`
+export const builtName = (unit: UnitItem): string => `${typeName(unit)} item number #${unit.itemNumber}`
 
 /** The unit decks the player may build from: aircraft only once Flight is known. */
 export function gustavusSheetsOf(player: Playerhand): readonly SheetName[] {

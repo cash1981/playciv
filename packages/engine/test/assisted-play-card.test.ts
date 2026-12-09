@@ -91,11 +91,11 @@ describe('which cards can be played, and when', () => {
     expect(cardOf(cm, 'Supply Drop').status).toBe('ready')
   })
 
-  it('never makes a Battle card ready', () => {
-    const { state } = withCardInHand(startOfTurn(), 'Duty and Honor')
-    const card = cardOf(state, 'Duty and Honor')
-    expect(card.status).toBe('wrong-phase')
-    expect(card.reason).toBe('Played during a battle.')
+  it('does not make a Battle card ready with no battle on', () => {
+    // Duty and Honor, Nationalism and Patriotism are the exception: they are played before the battle force is drawn
+    // (`culture-unit-cards.test.ts`)
+    const { state } = withCardInHand(startOfTurn(), 'Leonidas')
+    expect(cardOf(state, 'Leonidas')).toMatchObject({ status: 'wrong-phase', reason: 'Played during a battle.' })
   })
 
   it('lists an automated passive Great Person as a Use button', () => {

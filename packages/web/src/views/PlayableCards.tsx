@@ -121,6 +121,7 @@ export function PlayCardControl({
   const [harborKeys, setHarborKeys] = useState<readonly string[]>([])
   const [discardIds, setDiscardIds] = useState<readonly string[]>([])
   const [unitChoices, setUnitChoices] = useState<readonly string[]>([])
+  const [unitCount, setUnitCount] = useState<number | null>(null)
   const [moveFrom, setMoveFrom] = useState<{ readonly column: number; readonly row: number } | null>(null)
   const [moveTo, setMoveTo] = useState<{ readonly column: number; readonly row: number } | null>(null)
   const [moveHint, setMoveHint] = useState<string | null>(null)
@@ -179,12 +180,16 @@ export function PlayCardControl({
     cultureHand === null ? [] : discardIds.filter((id) => cultureHand.some((held) => held.itemId === id))
   // Gustavus Adolphus: one deck for each unit of the battle force, the first deck until another is chosen
   const gustavus = card.gustavus ?? null
+  // Duty and Honor, Nationalism and Patriotism: up to the card's number of units, as many as the player chooses
+  const freeUnits = card.freeUnits ?? null
+  const freeCount = freeUnits === null ? 0 : Math.min(freeUnits.max, Math.max(1, unitCount ?? freeUnits.max))
+  const unitPlan = gustavus !== null ? gustavus : freeUnits === null ? null : { count: freeCount, sheets: freeUnits.sheets }
   const chosenUnits =
-    gustavus === null
+    unitPlan === null
       ? []
-      : Array.from({ length: gustavus.count }, (_, index) => {
+      : Array.from({ length: unitPlan.count }, (_, index) => {
           const picked = unitChoices[index]
-          return picked !== undefined && gustavus.sheets.includes(picked) ? picked : (gustavus.sheets[0] ?? '')
+          return picked !== undefined && unitPlan.sheets.includes(picked) ? picked : (unitPlan.sheets[0] ?? '')
         })
   const isGalileo = card.name === GALILEO_NAME
   const cardMove = card.mapMove ?? null
@@ -499,7 +504,7 @@ export function PlayCardControl({
                   .map((choice) => ({ cityPieceId: choice.cityPieceId, column: choice.column, row: choice.row })),
               }),
           ...(cultureHand === null ? {} : { discard: cultureHand.filter((held) => chosenDiscards.includes(held.itemId)).map((held) => held.itemId) }),
-          ...(gustavus === null ? {} : { units: chosenUnits }),
+          ...(unitPlan === null ? {} : { units: chosenUnits }),
           ...(tesla === null ? {} : { tech: chosenTesla }),
           ...(cityChoices === null ? {} : { hammerCityId: chosenCity }),
           ...(coinTargets === null ? {} : { coinPicks: coinAffected.map((target) => ({ targetId: target.playerId, source: coinPickOf(target) })) }),
@@ -1277,6 +1282,48 @@ export function PlayCardControl({
               </p>
             </fieldset>
           )}
+          {freeUnits !== null && (
+            <fieldset className="play-card-targets">
+              <legend>Which units do you build?</legend>
+              {freeUnits.max > 1 && (
+                <label className="play-card-target">
+                  Number of units{' '}
+                  <select
+                    value={freeCount}
+                    disabled={disabled}
+                    onChange={(event) => setUnitCount(Number(event.target.value))}
+                  >
+                    {Array.from({ length: freeUnits.max }, (_, index) => index + 1).map((count) => (
+                      <option key={count} value={count}>
+                        {count}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {chosenUnits.map((choice, index) => (
+                <label key={index} className="play-card-target">
+                  Unit {index + 1}{' '}
+                  <select
+                    value={choice}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      setUnitChoices(chosenUnits.map((current, at) => (at === index ? event.target.value : current)))
+                    }
+                  >
+                    {freeUnits.sheets.map((sheet) => (
+                      <option key={sheet} value={sheet}>
+                        {capitalized(sheet.toLowerCase())}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <p className="muted">
+                A unit card of each type is drawn into your hand. Do it before you draw your battle force.
+              </p>
+            </fieldset>
+          )}
           <p className="muted play-card-note">
             The game logs this and {card.discards ? 'discards the card' : 'turns the card faceup'}.{' '}
             {card.passive
@@ -1329,7 +1376,7 @@ export function PlayableCardList({
       card.status === 'ready' &&
       (card.timings.includes(phase) ||
         card.timings.includes('ANY') ||
-        // A battle card is ready only while a battle is on, and then in every phase tab
+        // A battle card is ready while a battle is on (or, for Gustavus and the free-unit cards, before one), in every phase tab
         card.timings.includes('BATTLE')),
   )
   if (cards.length === 0) return null
