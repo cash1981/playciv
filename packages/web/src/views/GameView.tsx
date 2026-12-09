@@ -713,6 +713,7 @@ export function GameView({
         viewerColor={you?.color ?? null}
         movementPlayer={movementPlayer}
         movementTurn={displayedView.activeTurn?.turnNumber ?? null}
+        battleId={displayedView.battle?.id ?? null}
         movementLocks={displayedView.communismLocks}
         movementForbidden={movementForbidden}
         movementOverlay={currentPhaseOf(displayedView) === 'MOVEMENT'}

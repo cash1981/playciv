@@ -5,14 +5,16 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { initiateBattle } from '../src/actions/arena.js'
-import { placePiece } from '../src/actions/board.js'
+import { endBattleAction, initiateBattle } from '../src/actions/arena.js'
+import { placePiece, redoLastBoardChange, undoLastBoardChange } from '../src/actions/board.js'
+import { withdrawFromGame } from '../src/actions/game.js'
 import { travelFigureCollecting } from '../src/actions/token-collection.js'
 import { travelGroup } from '../src/actions/travel-group.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
 import type { BoardPiece } from '../src/board.js'
 import { unwrap } from '../src/result.js'
 import type { GameState } from '../src/state.js'
+import { toPlayerView } from '../src/state.js'
 
 import { coverMap } from './cover-map.js'
 import { CASH1981, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
@@ -100,5 +102,92 @@ describe('an army that moves onto another player’s figures', () => {
     expect(moved.log.filter((entry) => entry.publicLog.includes('has initiated a battle'))).toHaveLength(1)
     // The group's one board entry still counts every line made since
     expect(moved.board.history.at(-1)?.logLength).toBe(moved.log.length)
+  })
+
+  it('starts no battle for a disbanding move', () => {
+    const state = scene()
+    const result = travelFigureCollecting(state, { playerId: CASH1981, pieceId: piece(state, 'figures/redarmy').id, column: 2, row: 1, disband: true })
+    // Whether the rules let an army disband there or not, no battle starts
+    expect(result.ok ? result.value.battle : null).toBeNull()
+  })
+
+  it('keeps the move and starts no battle when the owner has withdrawn', () => {
+    const left = unwrap(withdrawFromGame(scene(), KARANDRAS1))
+    const moved = march(left, 'figures/redarmy')
+    expect(moved.battle).toBeNull()
+    expect(piece(moved, 'figures/redarmy').x).not.toBe(piece(left, 'figures/redarmy').x)
+  })
+
+  it('does not count figures that belong to nobody as an opponent', () => {
+    // No one plays the Russians, so a white army is nobody's (it is made from a blue one: only Russians may place it)
+    const white = (state: GameState): GameState => {
+      const first = state.board.pieces.find((candidate) => candidate.assetId === 'figures/bluearmy')
+      return { ...state, board: { ...state.board, pieces: state.board.pieces.map((candidate) => (candidate === first ? { ...candidate, assetId: 'figures/whitearmy' } : candidate)) } }
+    }
+    const mixed = white(place(scene(), 'figures/bluearmy', 2, 1, KARANDRAS1))
+    expect(march(mixed, 'figures/redarmy').battle).toMatchObject({ defender: { playerId: KARANDRAS1 } })
+    expect(march(white(scene()), 'figures/redarmy').battle).toBeNull()
+  })
+
+  describe('the Undo of the move', () => {
+    it('calls off the battle it started and puts the army back', () => {
+      const moved = march(scene(), 'figures/redarmy')
+      const undone = unwrap(undoLastBoardChange(moved, CASH1981))
+      expect(undone.battle).toBeNull()
+      expect(piece(undone, 'figures/redarmy').x).toBe(piece(scene(), 'figures/redarmy').x)
+      expect(undone.log.at(-1)?.publicLog).toContain('the battle it started is called off')
+      // A Redo brings the army back without a second battle
+      expect(unwrap(redoLastBoardChange(undone, CASH1981)).battle).toBeNull()
+    })
+
+    it('brings back the window of the battle that had just ended', () => {
+      const ended = unwrap(endBattleAction(unwrap(initiateBattle(scene(), { initiatorId: KARANDRAS1, opponentId: ITCHI })), { playerId: KARANDRAS1 }))
+      expect(ended.endedBattle).not.toBeNull()
+      const moved = march(ended, 'figures/redarmy')
+      expect(moved.endedBattle).toBeNull()
+      expect(unwrap(undoLastBoardChange(moved, CASH1981)).endedBattle).toEqual(ended.endedBattle)
+    })
+
+    it.each([
+      ['a unit departed', { departedUnits: [{} as never] }],
+      ['a battle card was played', { cardBonuses: [{} as never] }],
+      ['a tech wound was paid', { techWounds: [{} as never] }],
+      ['a heal was used', { heals: [{} as never] }],
+      ['Sun Tzu passed', { sunTzu: [KARANDRAS1] }],
+      ['Zhukov was played', { zhukov: [{} as never] }],
+    ])('leaves the battle on once something has happened in it: %s', (_what, change) => {
+      const moved = march(scene(), 'figures/redarmy')
+      const begun = { ...moved, battle: { ...(moved.battle as NonNullable<typeof moved.battle>), ...change } }
+      const undone = unwrap(undoLastBoardChange(begun, CASH1981))
+      expect(undone.battle).not.toBeNull()
+      // The army is back all the same
+      expect(piece(undone, 'figures/redarmy').x).toBe(piece(scene(), 'figures/redarmy').x)
+    })
+
+    it('leaves the battle on once an assisted action was played after the move', () => {
+      const moved = march(scene(), 'figures/redarmy')
+      const played = { ...moved, log: [...moved.log, { ...moved.log.at(-1)!, assistedActionId: 'u1' }] }
+      expect(unwrap(undoLastBoardChange(played, CASH1981)).battle).not.toBeNull()
+    })
+
+    it('keeps what it records about the battle before it out of every projection', () => {
+      const ended = unwrap(endBattleAction(unwrap(initiateBattle(scene(), { initiatorId: KARANDRAS1, opponentId: ITCHI })), { playerId: KARANDRAS1 }))
+      const moved = march(ended, 'figures/redarmy')
+      expect(moved.startedBattles).toHaveLength(1)
+      for (const viewer of [CASH1981, KARANDRAS1, ITCHI]) {
+        const view = JSON.stringify(toPlayerView(moved, viewer))
+        expect(view).not.toContain('startedBattles')
+        expect(view).not.toContain('endedBefore')
+      }
+    })
+
+    it('calls off the one battle of a group move', () => {
+      const twoArmies = place(scene(), 'figures/redarmy', 1, 1)
+      const ids = twoArmies.board.pieces.filter((candidate) => candidate.assetId === 'figures/redarmy').map((candidate) => candidate.id)
+      const moved = unwrap(travelGroup(twoArmies, { playerId: CASH1981, pieceIds: ids, column: 2, row: 1, route: [{ column: 2, row: 1 }] }))
+      const undone = unwrap(undoLastBoardChange(moved, CASH1981))
+      expect(undone.battle).toBeNull()
+      expect(undone.board.history.length).toBe(twoArmies.board.history.length)
+    })
   })
 })

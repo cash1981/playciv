@@ -147,11 +147,10 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   and there is no hand play in the web; the card must be played with the decks that have cards.
 - **Free-unit cards and Gustavus Adolphus undo:** a draw that had to reshuffle a unit discard pile into an empty deck is not reversed by an
   undo, so those discards stay in the deck.
-- **Battle started by a move:** the board Undo of an army's move onto another player's figures leaves the battle it started on;
-  End battle (with nothing killed) closes it. With figures of two other players on the square no battle is started. A battle
-  started by a move closes the window of the battle that has just ended (`endedBattle`), as a manual Start battle does, so
-  Florence Nightingale's "right after a battle" play and the undo of End battle are gone then. Any enemy figure counts as
-  contact, scouts included; whether an army meeting only a scout should fight is not checked against the rulebook.
+- **Battle started by a move:** the board Undo of an army's move onto another player's figures calls the battle off only while
+  nothing has happened in it; after that End battle (with nothing killed) closes it. With figures of two other players on the
+  square no battle is started. Any enemy figure counts as contact, scouts included; whether an army meeting only a scout should
+  fight is not checked against the rulebook.
 - **Movement routes:**
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.

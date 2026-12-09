@@ -229,7 +229,7 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
       harbors: name === 'Jacques Cousteau' ? harborChoicesOf(state, player) : null,
       cities: WE_LOVE_HAMMERS.has(name) ? ownCityChoicesOf(state, player) : null,
       gustavus: name === 'Gustavus Adolphus' ? gustavusChoiceOf(player) : null,
-      freeUnits: FREE_UNIT_CARDS.has(name) ? freeUnitsChoiceOf(player, name) : null,
+      freeUnits: FREE_UNIT_CARDS.has(name) ? freeUnitsChoiceOf(state, player, name) : null,
       tesla: name === TESLA_NAME ? teslaChoicesOf(state, player) : null,
       cultureHand:
         name === FRIDA

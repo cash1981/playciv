@@ -606,7 +606,7 @@ removal. The battle is started by the move (human 2026-12-09, `travelFigureColle
 figures is in a battle with them, attacker the mover, defender the owner, as the fight for a village starts one at once; the web
 opens the Battle panel. No battle starts for a disbanding move, while a battle is on, or when figures of two other players
 share the square (then the players start it by hand). A scout cannot enter such a square. A group move starts one battle, when
-its lead army is on the square. Undoing the move (board Undo) does not end the battle, as for a village fight.
+its lead army is on the square. The board Undo of the move calls the battle off again while nothing has happened in it (empty arena, no unit departed, no battle card, wound, heal or pass, no assisted action logged since) and brings back the window of the battle that had just ended (`endedBattle`, kept server only in `startedBattles`, never projected); once the battle has begun it stays on, and so does a village fight's battle.
 
 - **Speed** (human): the base is the larger of the typed Movement base and the best revealed tech speed (Horseback Riding 3,
   Sailing 4, Steam Power 5, Flight 6; they do not add up), so a higher typed base wins; typed `+` terms are bonuses on top.

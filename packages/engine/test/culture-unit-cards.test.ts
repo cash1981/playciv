@@ -101,6 +101,16 @@ describe('when the free-unit cards can be played', () => {
     expect(statusOf(state, 'Nationalism').status).toBe('ready')
   })
 
+  it('offers only the unit decks that still have a card', () => {
+    const { state } = holding(fight(), 'Nationalism')
+    const noInfantry = {
+      ...state,
+      items: state.items.filter((item) => item.sheetName !== 'INFANTRY'),
+      discardedItems: state.discardedItems.filter((item) => item.sheetName !== 'INFANTRY'),
+    }
+    expect(statusOf(noInfantry, 'Nationalism')).toMatchObject({ status: 'ready', freeUnits: { sheets: ['MOUNTED', 'ARTILLERY'] } })
+  })
+
   it('is refused when a player outside the battle tries to play it', () => {
     const { state, cardId } = holding(fight(), 'Nationalism', ITCHI)
     expect(unwrapErr(play(state, cardId, ['INFANTRY'], ITCHI)).kind).toBe('ASSISTED_ACTION_REJECTED')
@@ -203,9 +213,14 @@ describe('taking the units back', () => {
     const drawn = unwrap(drawUnitsForBattle(after, { playerId: CASH1981, numberOfDraws: 10 }))
     const inArena = unwrap(placeUnitInArena(drawn, { playerId: CASH1981, unitId: built.id, side: 'attacker', position: 0, attack: 1, health: 1 }))
     // Only the arena says the unit fought: the battlehand no longer lists it
+    // (and its `inBattle` flag is cleared, so that flag does not refuse the undo instead)
     const placed = {
       ...inArena,
-      players: inArena.players.map((candidate) => (candidate.playerId === CASH1981 ? { ...candidate, battlehand: [] } : candidate)),
+      players: inArena.players.map((candidate) =>
+        candidate.playerId === CASH1981
+          ? { ...candidate, battlehand: [], items: candidate.items.map((item) => (item.id === built.id ? { ...item, inBattle: false } : item)) }
+          : candidate,
+      ),
     }
     const entry = placed.log.find((candidate) => candidate.assistedActionId === 'u1')!
     let next = unwrap(initiateUndo(placed, { logId: entry.id, playerId: CASH1981 }))

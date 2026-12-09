@@ -1851,7 +1851,11 @@ describe('BoardView mobile placement', () => {
   })
 
 
-  it('offers an enemy square as a red destination and asks before the battle starts (issue #302)', async () => {
+  it.each([
+    // [the battle on before the move, whether the move brings the Battle panel into view]
+    [null, 1],
+    ['battle-1', 0],
+  ] as const)('offers an enemy square as a red destination and asks before the battle starts, with %s on (issue #302)', async (onBefore, opened) => {
     vi.spyOn(api, 'boardAssets').mockResolvedValue([])
     // The move starts the battle against the owner of the figures: the collapsed Battle panel is opened (as `revealPanel` finds it)
     const travel = vi.spyOn(api, 'travelFigure').mockResolvedValue({ battle: { id: 'battle-1' } } as unknown as PlayerView)
@@ -1925,6 +1929,7 @@ describe('BoardView mobile placement', () => {
         busy={false}
         movementPlayer={movementPlayer}
         movementTurn={1}
+        battleId={onBefore}
         run={async action => { await action() }}
       />,
     )
@@ -1950,7 +1955,10 @@ describe('BoardView mobile placement', () => {
 
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('starts a battle against them if none is on'))
     await waitFor(() => expect(travel).toHaveBeenCalledWith('game', 'army-1', 2, 1, false, false, false, [{ column: 2, row: 1 }]))
-    await waitFor(() => expect(toggled).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(travel).toHaveBeenCalledTimes(1))
+    // The panel opens only for a battle the move started
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(toggled).toHaveBeenCalledTimes(opened)
     toggle.remove()
     travel.mockRestore()
     confirm.mockRestore()

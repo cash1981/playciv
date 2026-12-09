@@ -40,9 +40,16 @@ export interface FreeUnitsEffect {
   readonly drew: readonly { readonly itemId: string; readonly sheetName: SheetName }[]
 }
 
-/** How many units the card builds at most and the unit decks to build from (aircraft only with Flight). */
-export function freeUnitsChoiceOf(player: Playerhand, name: string): { readonly max: number; readonly sheets: readonly SheetName[] } {
-  return { max: FREE_UNIT_CARDS.get(name) ?? 0, sheets: gustavusSheetsOf(player) }
+/**
+ * How many units the card builds at most and the unit decks to offer: the ones the player has unlocked (aircraft only with
+ * Flight) that still have a card in the deck or on the discard pile to draw.
+ */
+export function freeUnitsChoiceOf(
+  state: GameState,
+  player: Playerhand,
+  name: string,
+): { readonly max: number; readonly sheets: readonly SheetName[] } {
+  return { max: FREE_UNIT_CARDS.get(name) ?? 0, sheets: gustavusSheetsOf(player).filter((sheet) => unitCardAvailable(state, sheet)) }
 }
 
 /** Why the player cannot play the card now, or `undefined`: a battle must have started and the player must fight in it. */
@@ -73,7 +80,9 @@ export function applyFreeUnits(
   name: string,
   sheets: readonly string[] | undefined,
 ): Result<AppliedFreeUnits, string> {
-  const { max, sheets: allowed } = freeUnitsChoiceOf(player, name)
+  const max = FREE_UNIT_CARDS.get(name) ?? 0
+  // Every unlocked deck is named in the errors; a deck with no card left is refused below, with its own message
+  const allowed = gustavusSheetsOf(player)
   const nouns = allowed.map((sheet) => SHEET_NOUN[sheet]).join(', ')
   if (sheets === undefined || sheets.length === 0) return err(`Choose the unit type of at least one unit to build: ${nouns}.`)
   if (sheets.length > max) return err(`${name} builds ${max === 1 ? 'one unit' : `up to ${max} units`}, not ${sheets.length}.`)

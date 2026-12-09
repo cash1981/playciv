@@ -1399,6 +1399,13 @@ export interface TechRevealEffect {
   readonly paid?: true
 }
 
+/** A battle a move started (`startedBattles`): the board entry of the move, the battle, and the ended battle it replaced. Server only. */
+export interface StartedBattle {
+  readonly historyId: string
+  readonly battleId: string
+  readonly endedBefore: EndedBattle | null
+}
+
 /** One hut or village a figure collected: the token's move into the player's area, and the card it gave. Server only. */
 export interface TokenCollection {
   /** The board history entry that moved the token into the player's area. */
@@ -1619,6 +1626,11 @@ export interface GameState {
    * back and return the card. Server only: it names the drawn card, so a projection must never carry it.
    */
   readonly tokenCollections?: readonly TokenCollection[]
+  /**
+   * The battles a move started by ending on another player's figures, so the board Undo of the move can call the battle off. Server
+   * only, never projected: `endedBefore` is the ended battle the new one replaced, with the real unit cards of its arena.
+   */
+  readonly startedBattles?: readonly StartedBattle[]
   /** What the first reveal of a tech gave its player (Germans, Greeks), so taking the tech back takes it back. Server only, never projected. */
   readonly techRevealEffects?: readonly TechRevealEffect[]
   /** The conquests an army may have made with its last move (Romans, Chinese), one per player. Server only, never projected. */

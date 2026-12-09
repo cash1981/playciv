@@ -17,7 +17,7 @@ import { squareLabel } from '../build-options.js'
 import type { EngineError } from '../errors.js'
 import type { Result } from '../result.js'
 import { ok } from '../result.js'
-import type { GameState } from '../state.js'
+import type { EndedBattle, GameState } from '../state.js'
 import { findPlayer } from '../state.js'
 import { appendPublicLog } from '../log.js'
 import { figureBelongsTo, occupancyOf } from '../movement.js'
@@ -93,7 +93,7 @@ export function travelFigureCollecting(state: GameState, input: TravelCollecting
     if (opponentId === undefined) return ok(recorded)
     const started = initiateBattle(recorded, { initiatorId: input.playerId, opponentId })
     // A battle that cannot start (a player who has left) leaves the move as it was: the players settle it by hand
-    return started.ok ? started : ok(recorded)
+    return started.ok && started.value.battle !== null ? ok(tagStartedBattle(started.value, recorded.endedBattle)) : ok(recorded)
   }
   // The army stands on the village: the fight for it starts at once, against the barbarians
   return initiateBattle(recorded, { initiatorId: input.playerId, opponentId: 'barbarians' })
@@ -103,6 +103,22 @@ const villageTokenAt = (state: GameState, input: TravelCollectingInput): boolean
   mapTokensOf(state.board).some(
     (token) => token.sheet === 'VILLAGES' && token.cell.column === input.column && token.cell.row === input.row,
   )
+
+/**
+ * Records the battle a move started (server only, `startedBattles`) and counts the log through the battle's line on the move's
+ * board entry, so the board Undo of the move can end the battle again (`undoOneBoardChange`).
+ */
+function tagStartedBattle(state: GameState, endedBefore: EndedBattle | null): GameState {
+  const last = state.board.history.at(-1)
+  if (last === undefined || state.battle === null) return state
+  const entry = { ...last, logLength: state.log.length }
+  return {
+    ...state,
+    board: { ...state.board, history: [...state.board.history.slice(0, -1), entry] },
+    // Only one battle is on at a time, so the record of an earlier one can never be used again
+    startedBattles: [{ historyId: last.id, battleId: state.battle.id, endedBefore }],
+  }
+}
 
 /**
  * The player an army has met by ending its move on their figures, or `undefined` when no battle starts: a scout and a disbanding

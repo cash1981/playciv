@@ -63,7 +63,7 @@ import { claimsRelic } from '../relic-claims.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { Item } from '../item.js'
-import type { GameState, Playerhand } from '../state.js'
+import type { GameState, Playerhand, StartedBattle } from '../state.js'
 import { findPlayer, hasUserAccess } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
@@ -1424,6 +1424,43 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
  * bring it straight back.
  */
 function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
+  const undone = undoBoardEntry(state, playerId)
+  const last = state.board.history.at(-1)
+  const started = last === undefined ? undefined : state.startedBattles?.find((candidate) => candidate.historyId === last.id)
+  if (!undone.ok || last === undefined || started === undefined) return undone
+  return ok(endStartedBattle({ ...undone.value, startedBattles: (state.startedBattles ?? []).filter((candidate) => candidate !== started) }, started, last.logLength))
+}
+
+/**
+ * The Undo of a move that started a battle takes the battle back too, while it is the same battle and nothing has happened in
+ * it: an empty arena, no unit gone from it, no battle card, wound, heal or pass, and no assisted action (a free-unit card, say)
+ * logged since the move. The ended battle it replaced can then be undone again. A battle that has begun stays on.
+ */
+function endStartedBattle(state: GameState, started: StartedBattle, logLength: number): GameState {
+  const battle = state.battle
+  if (battle === null || battle.id !== started.battleId) return state
+  const begun =
+    battle.arena.length > 0 ||
+    battle.departedUnits.length > 0 ||
+    (battle.cardBonuses ?? []).length > 0 ||
+    (battle.sunTzu ?? []).length > 0 ||
+    (battle.zhukov ?? []).length > 0 ||
+    (battle.techWounds ?? []).length > 0 ||
+    (battle.heals ?? []).length > 0 ||
+    state.log.slice(logLength).some((entry) => entry.assistedActionId !== undefined)
+  if (begun) return state
+  const attacker = battle.attacker.kind === 'player' ? findPlayer(state, battle.attacker.playerId) : undefined
+  const ended: GameState = { ...state, battle: null, endedBattle: started.endedBefore }
+  return attacker === undefined
+    ? ended
+    : appendLog(ended, {
+        username: attacker.username,
+        playerId: attacker.playerId,
+        publicLog: `${attacker.username} took the move back; the battle it started is called off`,
+      })
+}
+
+function undoBoardEntry(state: GameState, playerId: string): ActionResult {
   const denied = requireAccess(state, playerId)
   if (denied !== undefined) return err(denied)
 

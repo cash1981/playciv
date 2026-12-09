@@ -141,6 +141,8 @@ interface Props {
   readonly movementPlayer?: MovementPlayer | null
   /** The current turn number, so a figure's movement allowance is fresh each turn. */
   readonly movementTurn?: number | null
+  /** The id of the battle that is on now, if any: a move that starts a battle brings the Battle panel into view, one that finds it on does not. */
+  readonly battleId?: string | null
   /** Squares locked by Communism for this turn. */
   readonly movementLocks?: readonly { readonly column: number; readonly row: number }[]
   /** Squares the viewer's figures may not end a move on: the outskirts of another player's Brandenburg Gate. */
@@ -387,6 +389,7 @@ export function BoardView({
   pickSquares,
   movementPlayer = null,
   movementTurn = null,
+  battleId = null,
   movementLocks = [],
   movementForbidden = [],
   movementOverlay = true,
@@ -1118,7 +1121,7 @@ export function BoardView({
       // ignores the fight on a contested square or while a battle is active, so only a started battle scrolls.
       void run(async () => {
         const result = await travel(true, false)
-        if (result.battle != null) revealPanel('battle')
+        if (result.battle != null && result.battle.id !== battleId) revealPanel('battle')
         return result
       })
       return
@@ -1126,7 +1129,7 @@ export function BoardView({
     // An army that meets another player's figures is in a battle at once: bring the Battle panel (the arena) into view
     void run(async () => {
       const result = await travel(false, collectToken)
-      if (cell.contact === true && result.battle != null) revealPanel('battle')
+      if (cell.contact === true && result.battle != null && result.battle.id !== battleId) revealPanel('battle')
       return result
     })
   }
