@@ -1560,6 +1560,28 @@ describe('Defection, Mass Defection and Wholesale Defection', () => {
     expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: ['bob'], defection: { column: 1, row: 6, pieceIds: ['army-1'] } })
   })
 
+  it('follows the square as the engine lists it now: a figure that has left disables Confirm, one that arrives is listed', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 1, row: 6, label: 'B7' })
+    const first = defectionCard([lone])
+    const view = (played: PlayableCard) => (
+      <MapPickerContext.Provider value={picker}>
+        <PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />
+      </MapPickerContext.Provider>
+    )
+    const { rerender } = render(view(first))
+    fireEvent.click(playButton('Defection'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Defection on B7?' })
+    // Another figure steps onto the square: the list grows
+    rerender(view(defectionCard([{ ...lone, figures: [...lone.figures, figure('scout-9', 'Red scout')] }])))
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2)
+    // The army leaves and nothing else stands there: nothing to confirm
+    rerender(view(defectionCard([])))
+    expect((within(dialog).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(within(dialog).getByText(/stands on B7 any more/)).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('sends nothing when the popup is cancelled, or the map pick is', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
     const { picker } = mapWith({ column: 1, row: 6, label: 'B7' })

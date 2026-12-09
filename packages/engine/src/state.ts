@@ -927,7 +927,7 @@ export type AssistedEffect =
         readonly pieceIds: readonly string[]
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
         /** The figures taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
-        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string }[]
+        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null }[]
       }
       /** Galileo Galilei: the edge source and destination, and each figure's before/after position. */
       readonly galileo?: {

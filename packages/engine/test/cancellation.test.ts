@@ -67,6 +67,16 @@ function cultureScene(targets: readonly string[] = [], twainOwner = B) {
 
 
 describe('cancellation', () => {
+  it('needs the baseline to start exactly at an ordinary record: one with fewer actions before it is refused', () => {
+    const { baseline, current, ids } = cultureScene()
+    const target = current.assistedActions[0]
+    if (target === undefined) throw new Error('missing action')
+    // An action before the target that the baseline does not have: the saved game is not the one just before the target
+    const crowded = { ...current, assistedActions: [{ ...target, id: 'earlier', logId: 'earlier-log' }, ...current.assistedActions] }
+    expect(cancel(crowded, baseline, ids['joust'] ?? '')).toMatchObject({ ok: false, error: { reason: expect.stringContaining('The exact game before that action is unavailable') } })
+    expect(cancel(current, baseline, ids['joust'] ?? '').ok).toBe(true)
+  })
+
   it.each(['twain', 'joust'])('rejects a new %s cancellation in an inactive game but replays a committed request unchanged', (card) => {
     const { baseline, current, ids } = cultureScene()
     const inactive = { ...current, active: false }

@@ -356,6 +356,40 @@ describe('the figures it kills', () => {
     expect(blue(current).items.some((item) => item.id === itemId)).toBe(true)
   })
 
+  it('puts a figure back just below the piece that lay above it, also when the stack has shifted since', () => {
+    // Blue's army is the lowest piece, then Red's army (struck), then Red's scout above it
+    let state = place(game(), 'figures/bluearmy', 0, 1, BLUE)
+    state = place(state, 'figures/redarmy', 2, 1)
+    state = inMovement(place(state, 'figures/redscout', 2, 1))
+    const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
+    const [army] = idsOf(held, 'figures/redarmy')
+    const [scout] = idsOf(held, 'figures/redscout')
+    const played = unwrap(play(held, itemId, { column: 2, row: 1, pieceIds: [army ?? ''] }))
+    // The piece under them leaves, so every index below the scout moves down by one
+    const shifted = unwrap(removePiece(played, { playerId: BLUE, pieceId: idsOf(played, 'figures/bluearmy')[0] ?? '' }))
+    const logId = played.assistedActions.at(-1)?.logId ?? ''
+    let current = unwrap(initiateUndo(shifted, { logId, playerId: BLUE }))
+    for (const voter of shifted.players.filter((candidate) => candidate.playerId !== BLUE)) {
+      current = unwrap(vote(current, { logId, playerId: voter.playerId, vote: true }))
+    }
+    const order = current.board.pieces.map((piece) => piece.id).filter((id) => id === army || id === scout)
+    expect(order).toEqual([army, scout])
+  })
+
+  it('puts a struck figure that was on top back on top', () => {
+    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
+    const army = idsOf(held, 'figures/redarmy')[0] ?? ''
+    const played = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: [army] }))
+    // A piece placed after the strike lies above where the army was
+    const later = place(played, 'figures/redscout', 5, 5)
+    const logId = played.assistedActions.at(-1)?.logId ?? ''
+    let current = unwrap(initiateUndo(later, { logId, playerId: BLUE }))
+    for (const voter of later.players.filter((candidate) => candidate.playerId !== BLUE)) {
+      current = unwrap(vote(current, { logId, playerId: voter.playerId, vote: true }))
+    }
+    expect(current.board.pieces.map((piece) => piece.id)).toContain(army)
+  })
+
   it('cannot be taken back by the board Undo alone, which would bring the figures back without the card', () => {
     const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
     const played = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))

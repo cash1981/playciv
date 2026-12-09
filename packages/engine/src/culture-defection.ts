@@ -13,7 +13,7 @@
  * game, gives them back, and a counter of that cancel takes them off again with the rest of the rewound game.
  */
 
-import { mapCellOf, pieceOwnerColor } from './blockade.js'
+import { mapCellOf, pieceOwnerColorLookup } from './blockade.js'
 import type { Cell } from './blockade.js'
 import { findPiece } from './board.js'
 import { putPieceBackKeepingSheet, removePieceKeepingSheet } from './actions/board.js'
@@ -74,16 +74,28 @@ export interface DefectionEffect {
   readonly pieceIds: readonly string[]
   readonly square: { readonly column: number; readonly row: number; readonly label: string }
   /** The figures taken off the board, with their place in the stack and the board entry that did it, for the undo. */
-  readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string }[]
+  readonly removed: readonly {
+    readonly piece: BoardPiece
+    readonly index: number
+    readonly historyId: string
+    /** The piece that lay just above it in the stack, `null` when it was on top: the undo puts it back below that piece, wherever the stack has moved to. */
+    readonly above?: string | null
+  }[]
 }
 
 const keyOf = (cell: Cell): string => `${cell.column},${cell.row}`
 
 /** The owner of a piece of another player: a figure's by its colour, a Great Person's by the city it stands at. */
-function strikableOwner(state: GameState, player: Playerhand, piece: BoardPiece, rule: DefectionRule): Playerhand | undefined {
+function strikableOwner(
+  state: GameState,
+  player: Playerhand,
+  piece: BoardPiece,
+  rule: DefectionRule,
+  ownerColorOf: (piece: BoardPiece) => string | undefined,
+): Playerhand | undefined {
   if (piece.category === 'figure') return state.players.find((candidate) => candidate.playerId !== player.playerId && figureBelongsTo(candidate, piece))
   if (piece.category === 'greatperson' && rule.greatPerson) {
-    const colour = pieceOwnerColor(state, piece)
+    const colour = ownerColorOf(piece)
     return colour === undefined ? undefined : state.players.find((candidate) => candidate.playerId !== player.playerId && candidate.color?.toLowerCase() === colour)
   }
   return undefined
@@ -92,9 +104,11 @@ function strikableOwner(state: GameState, player: Playerhand, piece: BoardPiece,
 /** Every square holding a figure (or, when the card may, a Great Person) of another player, with its distance from the player's reach. */
 function candidateSquares(state: GameState, player: Playerhand, rule: DefectionRule): readonly DefectionSquare[] {
   const origins = reachOrigins(state, player)
+  // One index of the board for every Great Person asked about
+  const ownerColorOf = pieceOwnerColorLookup(state)
   const bySquare = new Map<string, { cell: Cell; figures: DefectionFigure[] }>()
   for (const piece of state.board.pieces) {
-    const owner = strikableOwner(state, player, piece, rule)
+    const owner = strikableOwner(state, player, piece, rule, ownerColorOf)
     const cell = owner === undefined ? null : mapCellOf(state.board, piece)
     if (owner === undefined || cell === null) continue
     const found = bySquare.get(keyOf(cell)) ?? { cell, figures: [] }
@@ -168,7 +182,8 @@ export function applyDefection(
     const taken = removePieceKeepingSheet(working, { playerId: player.playerId, pieceId: figure.id, ...(at === undefined ? {} : { at }) })
     if (taken === undefined) return err('One of those figures could not be taken off the board.')
     working = taken.state
-    removed.push({ piece, index: taken.index, historyId: taken.historyId })
+    // What lay just above it is what stands at its old place now
+    removed.push({ piece, index: taken.index, historyId: taken.historyId, above: working.board.pieces[taken.index]?.id ?? null })
   }
   const labels = removed.map((entry) => entry.piece.label).join(', ')
   return ok({
@@ -178,14 +193,19 @@ export function applyDefection(
   })
 }
 
-/** Puts the figures a Defection killed back, each at its old place in the stack, newest first. */
+/**
+ * Puts the figures a Defection killed back, newest first, each just below the piece that lay above it. Other pieces may have been
+ * put in or taken out of the stack since, so the old index is only the fallback (a record from before `above` was kept, or the piece
+ * above has left the board).
+ */
 export function restoreDefection(
   state: GameState,
   effect: DefectionEffect,
   by: { readonly playerId: string; readonly at?: string },
 ): GameState {
-  return [...(effect.removed ?? [])].reverse().reduce(
-    (working, entry) => putPieceBackKeepingSheet(working, { playerId: by.playerId, piece: entry.piece, index: entry.index, ...(by.at === undefined ? {} : { at: by.at }) }),
-    state,
-  )
+  return [...(effect.removed ?? [])].reverse().reduce((working, entry) => {
+    const above = entry.above === undefined || entry.above === null ? -1 : working.board.pieces.findIndex((piece) => piece.id === entry.above)
+    const index = entry.above === null ? working.board.pieces.length : above >= 0 ? above : entry.index
+    return putPieceBackKeepingSheet(working, { playerId: by.playerId, piece: entry.piece, index, ...(by.at === undefined ? {} : { at: by.at }) })
+  }, state)
 }

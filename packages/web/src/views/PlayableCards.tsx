@@ -660,7 +660,10 @@ export function PlayCardControl({
       </div>
 
       {defectionAsk !== null && defection !== null && (() => {
-        const { square, picked } = defectionAsk
+        // The square as the engine lists it now: a refresh can have moved a figure away or brought another onto it
+        const live = defection.squares.find((candidate) => candidate.column === defectionAsk.square.column && candidate.row === defectionAsk.square.row)
+        const square = live ?? defectionAsk.square
+        const picked = defectionAsk.picked.filter((id) => square.figures.some((figure) => figure.id === id))
         const chosenFigures = picked.flatMap((id) => square.figures.filter((figure) => figure.id === id))
         const owner = chosenFigures[0]
         const needsConsent = owner !== undefined && (card.unitedNations ?? []).includes(owner.ownerId)
@@ -670,7 +673,7 @@ export function PlayCardControl({
           <ChoiceDialog
             title={`Play ${card.name} on ${square.label}?`}
             okLabel="Confirm"
-            okDisabled={disabled || !ready || chosenFigures.length === 0 || (needsConsent && owner !== undefined && !agreed.includes(owner.ownerId))}
+            okDisabled={disabled || !ready || live === undefined || chosenFigures.length === 0 || (needsConsent && owner !== undefined && !agreed.includes(owner.ownerId))}
             onOk={() => {
               setDefectionAsk(null)
               sendDefection(square, picked)
@@ -698,8 +701,9 @@ export function PlayCardControl({
               </fieldset>
             ) : null}
             <p>
-              {chosenFigures.length === 0 ? 'Choose what to kill.' : `${names} will be taken off the board.`} The card is played and
-              discarded.
+              {live === undefined
+                ? `Nothing of another player that ${card.name} reaches stands on ${square.label} any more. Cancel and choose again.`
+                : `${chosenFigures.length === 0 ? 'Choose what to kill.' : `${names} will be taken off the board.`} The card is played and discarded.`}
             </p>
             {needsConsent && owner !== undefined && (
               <label className="play-card-target">

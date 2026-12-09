@@ -275,6 +275,20 @@ export function pieceOwnerColor(
 }
 
 /**
+ * {@link pieceOwnerColor} for a caller that asks about many pieces: the index of the board is built once, and only when the first
+ * piece is asked about.
+ */
+export function pieceOwnerColorLookup(
+  state: Pick<GameState, 'board' | 'players'>,
+): (piece: BoardPiece) => string | undefined {
+  let index: BlockadeIndex | undefined
+  return (piece) => {
+    index ??= new BlockadeIndex(state)
+    return index.ownerColor(piece)
+  }
+}
+
+/**
  * A building's owner only when its map square is in exactly one colour's city
  * footprint. Unlike {@link pieceOwnerColor}, this never guesses from who placed
  * the piece; derived Bank coins use it so a transferred or misplaced Bank is

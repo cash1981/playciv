@@ -3,7 +3,7 @@
  * hand (4, 6 or 8 hammers) and a tech production boost (Animal Husbandry 3, Construction 5, Banking 7, Plastics 10, each
  * for a Wheat). Build offers these as ways to pay, so the player does not press Play on a card first and then find the
  * hand space spent on something else: the cards and boosts that are needed are used together with the build, each as an
- * action record of its own (`assisted.ts`, `embedCards`), so an opponent can still cancel the card.
+ * action record of its own (`assisted.ts`, `embedSources`), so an opponent can still cancel the card.
  *
  * The arithmetic lives here and is pure: for an item with a cost, a production and the sources, which sets of cards and
  * boosts make a difference to the trade the build costs. Only the viewer's own options carry the cards (the hand is private).
