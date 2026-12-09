@@ -443,8 +443,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     the units are built before the battle force is drawn; the draw may pick them (if the force was drawn already, they wait in the hand for the next draw). Played only in a battle that has started, by a player
     who fights in it (human 2026-12-09; not before a battle, unlike Gustavus); "before drawing" is not enforced, as the battlehand
     stays after a battle and cannot tell a stale hand from a drawn one. The public line names type and item number only, the player's own log the card. An undo vote and a cancel
-    card put the cards back in their decks (renumbered and shuffled twice); the vote is refused once a built unit has been drawn for a battle,
-    put in an arena or left the hand. The web always sends units; a play without them (API only) just logs the card.
+    card put the cards back in their decks (renumbered and shuffled twice); the vote is refused once a built unit has been revealed (as the
+    Reveal of the battlehand does), is in the battlehand or an arena, or has left the hand. A cancel renumbers the drawn cards of every cancelled play
+    that drew unit cards (`renumberReturnedUnits`: the three cards, Gustavus Adolphus, Orville Wright). The web always sends units; a play without them (API only) just logs the card.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
   `culture-sabotage`, `culture-unit-cards`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on

@@ -9,6 +9,7 @@ import { currentTurnOf } from './assisted-tech-abilities.js'
 import { itemPaymentIds, spendResource } from './assisted-resources.js'
 import type { ResourcePaymentChoice } from './assisted-resources.js'
 import { shuffleSheetTwice } from './assisted-culture.js'
+import { renumberReturnedUnits } from './culture-unit-cards.js'
 import { blockadedGreatPersonTypes, pieceColorOf } from './blockade.js'
 import type { EngineError } from './errors.js'
 import { itemName } from './item.js'
@@ -433,7 +434,9 @@ export function applyCancellation(
   if (!kept.ok) return err(kept.error)
   const paid = spendReaction(kept.value, input.playerId, reaction.value)
   if (!paid.ok) return err(paid.error)
-  const next = reshuffleChanged(paid.value.state, state)
+  // The unit cards the cancelled plays drew are back in their decks: renumbered first, so the holder cannot match a number to a later draw
+  const renumbered = renumberReturnedUnits(paid.value.state, state.assistedActions.slice(baseline.assistedActions.length))
+  const next = reshuffleChanged(renumbered, state)
   return finish(eventLog(next, input.requestId, `${actor.username} cancelled "${text}" with ${reaction.value.name}${withSpy(paid.value.said)}. Everything played after it is undone; orders and notes are kept.${ability === undefined ? '' : ' What the ability spent stays spent, and it counts as used this turn.'}`, input.playerId),
     eventOf(reaction.value, 'cancel', record.logId), rewound.board.history.length)
 }

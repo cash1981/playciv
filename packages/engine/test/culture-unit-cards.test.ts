@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { endBattleAction, initiateBattle, placeUnitInArena } from '../src/actions/arena.js'
-import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
+import { draw, drawUnitsForBattle, revealAndDiscardBattlehand } from '../src/actions/draw.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
@@ -233,6 +233,27 @@ describe('taking the units back', () => {
     expect(JSON.stringify(error)).toContain('has been drawn for a battle')
   })
 
+  it('is refused once the built unit has been drawn for the battle and revealed, though it never entered the arena', () => {
+    const { state, cardId } = holding(fight(), 'Duty and Honor')
+    const after = unwrap(play(state, cardId, ['INFANTRY']))
+    const built = builtSince(state, after)[0]!
+    // Draw every unit in the hand, reveal the battlehand: it is emptied and the unit stays in the hand, no longer hidden
+    const drawn = unwrap(drawUnitsForBattle(after, { playerId: CASH1981, numberOfDraws: 20 }))
+    const revealed = unwrap(revealAndDiscardBattlehand(drawn, CASH1981))
+    const held = findPlayer(revealed, CASH1981)!.items.find((item) => item.id === built.id)!
+    expect(held.hidden).toBe(false)
+    expect(findPlayer(revealed, CASH1981)!.battlehand).toHaveLength(0)
+    const entry = revealed.log.find((candidate) => candidate.assistedActionId === 'u1')!
+    let next = unwrap(initiateUndo(revealed, { logId: entry.id, playerId: CASH1981 }))
+    let error: unknown
+    for (const voter of [KARANDRAS1, ITCHI, CHUL]) {
+      const result = vote(next, { logId: entry.id, playerId: voter, vote: true, at: AT })
+      if (!result.ok) error = result.error
+      else next = result.value
+    }
+    expect(JSON.stringify(error)).toContain('drawn for a battle or revealed')
+  })
+
   it('names the battle in the public line when played during one', () => {
     const { state, cardId } = holding(fight(), 'Patriotism')
     const after = unwrap(play(state, cardId, ['INFANTRY']))
@@ -290,5 +311,36 @@ describe('taking the units back', () => {
     expect(cancelled.discardedItems.some((item) => item.id === duty.cardId)).toBe(true)
     const countered = unwrap(applyCancellation(cancelled, { playerId: CASH1981, requestId: 'counter', command: { logId: 'cancellation:cancel', itemId: tv.itemId } }, played))
     expect(builtSince(baseline, countered)).toHaveLength(1)
+  })
+
+  it('puts the built units back in their decks with new item numbers when a cancel card rewinds the card', () => {
+    const duty = holding(fight(), 'Nationalism')
+    const joust = withCardInHand(duty.state, 'Jousting Tourney', ITCHI)
+    const baseline = joust.state
+    const played = unwrap(play(baseline, duty.cardId, ['INFANTRY', 'ARTILLERY']))
+    const built = builtSince(baseline, played)
+    expect(built).toHaveLength(2)
+    const log = played.assistedActions.find((record) => record.id === 'u1')?.logId ?? ''
+    const cancelled = unwrap(applyCancellation(played, { playerId: ITCHI, requestId: 'cancel', command: { logId: log, itemId: joust.itemId } }, baseline))
+    expect(builtSince(baseline, cancelled)).toHaveLength(0)
+    for (const unit of built) {
+      const back = cancelled.items.find((item) => item.id === unit.id)
+      // The unit cards are in their decks again, under another number than the holder knows
+      expect(back?.ownerId).toBeNull()
+      expect(back?.itemNumber).not.toBe(unit.itemNumber)
+    }
+    // Everyone else draws: no card they get carries a number the holder saw
+    const known = new Set(built.map((unit) => unit.itemNumber))
+    let drawing = cancelled
+    for (let i = 0; i < 6; i++) {
+      for (const sheetName of ['INFANTRY', 'ARTILLERY'] as const) {
+        const result = draw(drawing, { playerId: KARANDRAS1, sheetName, confirmedOutOfTurn: true })
+        if (result.ok) {
+          drawing = result.value
+          const hand = findPlayer(drawing, KARANDRAS1)!.items
+          for (const item of hand) expect(known.has(item.itemNumber)).toBe(false)
+        }
+      }
+    }
   })
 })
