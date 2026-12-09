@@ -726,18 +726,6 @@ export function PlayCardControl({
         >
           {card.kind === 'greatPerson' && !card.discards ? 'Use' : 'Play'}
         </button>
-        {ready && ((defectionSquares?.length ?? 0) > 0 || (sabotageSquares?.length ?? 0) > 0) && !open && (
-          <button
-            type="button"
-            className="small"
-            aria-label={`Play ${card.name} by hand`}
-            disabled={disabled}
-            title={`Log the card without choosing ${sabotage === null ? 'a figure' : 'a building'}; remove ${sabotage === null ? 'it' : 'the building'} from the board yourself.`}
-            onClick={() => setOpen(true)}
-          >
-            Play by hand
-          </button>
-        )}
         {!ready && <HelpHint label={card.name}>{card.reason}</HelpHint>}
       </div>
 

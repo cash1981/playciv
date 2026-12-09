@@ -1588,7 +1588,8 @@ describe('Defection, Mass Defection and Wholesale Defection', () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
     const { begin, picker } = mapWith({ column: 1, row: 6, label: 'B7' })
     renderCard(defectionCard([lone, stack]), picker)
-    expect(screen.getByRole('button', { name: 'Play Defection by hand' })).toBeTruthy()
+    // Play is the only way: no by-hand button beside it
+    expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
     fireEvent.click(playButton('Defection'))
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
     expect(begin.mock.calls[0]?.[0].cells).toEqual([
@@ -1723,20 +1724,13 @@ describe('Defection, Mass Defection and Wholesale Defection', () => {
     expect(send.mock.calls[0]?.[4]).toMatchObject({ targets: ['bob'], consents: ['bob'] })
   })
 
-  it('opens the plain form on Play when no figure is in reach, and plays by hand on request', async () => {
-    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    const { begin, picker } = mapWith(null)
-    renderCard(defectionCard([]), picker)
-    expect(screen.queryByRole('button', { name: 'Play Defection by hand' })).toBeNull()
-    fireEvent.click(playButton('Defection'))
-    expect(begin).not.toHaveBeenCalled()
-    expect(playButton('Defection').getAttribute('aria-expanded')).toBe('true')
-    cleanup()
+  it('offers no Play by hand, with a figure in reach or without', () => {
+    const { picker } = mapWith(null)
     renderCard(defectionCard([lone]), picker)
-    fireEvent.click(screen.getByRole('button', { name: 'Play Defection by hand' }))
-    expect(begin).not.toHaveBeenCalled()
-    expect(playButton('Defection').getAttribute('aria-expanded')).toBe('true')
-    expect(send).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
+    cleanup()
+    renderCard(defectionCard([]), picker)
+    expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
   })
 
   it('has no map pick on any other card', () => {
@@ -1783,7 +1777,8 @@ describe('Sabotage, Catastrophe and Disaster', () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
     const { begin, picker } = mapWith({ column: 3, row: 1, label: 'D2' })
     renderCard(sabotageCard([library, pair]), picker)
-    expect(screen.getByRole('button', { name: 'Play Sabotage by hand' })).toBeTruthy()
+    // Play is the only way: no by-hand button beside it
+    expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
     fireEvent.click(playButton('Sabotage'))
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
     expect(begin.mock.calls[0]?.[0].cells).toEqual([
@@ -1873,19 +1868,12 @@ describe('Sabotage, Catastrophe and Disaster', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('opens the plain form on Play when no building is in reach, and plays by hand on request', async () => {
-    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    const { begin, picker } = mapWith()
-    renderCard(sabotageCard([]), picker)
-    expect(screen.queryByRole('button', { name: 'Play Sabotage by hand' })).toBeNull()
-    fireEvent.click(playButton('Sabotage'))
-    expect(begin).not.toHaveBeenCalled()
-    expect(screen.queryByRole('dialog')).toBeNull()
+  it('offers no Play by hand, with a building in reach or without', () => {
+    const { picker } = mapWith()
+    renderCard(sabotageCard([library]), picker)
+    expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
     cleanup()
-    const withBuilding = mapWith()
-    renderCard(sabotageCard([library]), withBuilding.picker)
-    fireEvent.click(screen.getByRole('button', { name: 'Play Sabotage by hand' }))
-    expect(withBuilding.begin).not.toHaveBeenCalled()
-    expect(send).not.toHaveBeenCalled()
+    renderCard(sabotageCard([]), picker)
+    expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
   })
 })

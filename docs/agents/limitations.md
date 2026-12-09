@@ -137,7 +137,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Defection cards:**
   - Defection, Mass Defection and Wholesale Defection take a Great Person's token off the board but leave the owner's Great
     Person card to be handled by hand. A Great Person's owner is the one whose city has it in its outskirts (else who placed
-    it); one without an owner cannot be struck from the map (use "Play by hand"). What a figure did before it was struck (a
+    it); one without an owner cannot be struck from the map, so these cards cannot hit it. What a figure did before it was struck (a
     token drawn, a battle) is not rewound.
 - **Sabotage, Catastrophe and Disaster:** a building with no owner (no city has it in its outskirts and nobody placed it, or whose owner has
   withdrawn) cannot be picked from the map and does not count as in reach, so these cards cannot hit it. What a building did before it was destroyed is not rewound, and a city whose building
