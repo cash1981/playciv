@@ -238,6 +238,21 @@ describe('taking the destruction back', () => {
     expect(JSON.stringify(refused)).toContain('now stands on D2, so Library cannot be put back')
   })
 
+  it('is taken back when another building shared the square all along, and refused when a newcomer stands there', () => {
+    // A Market was already on D2 beside the Library: the square holds two buildings
+    const shared = place(scene(), 'buildings/granary', 3, 1)
+    const { itemId, state: held } = withCardInHand(shared, 'Sabotage', BLUE)
+    const library = idsOf(held, 'buildings/library')
+    const played = unwrap(play(held, itemId, library))
+    const logId = played.assistedActions.at(-1)?.logId ?? ''
+    const restored = vote(played, logId)
+    expect('board' in (restored as object)).toBe(true)
+    expect(idsOf(restored as GameState, 'buildings/library')).toEqual(library)
+    // A building that came to the square after the card is a newcomer
+    const crowded = place(played, 'buildings/market', 3, 1)
+    expect(JSON.stringify(vote(crowded, logId))).toContain('now stands on D2, so Library cannot be put back')
+  })
+
   it('is not taken back when the place it freed in the supply has been used', () => {
     const { itemId, state: held } = withCardInHand(scene(), 'Sabotage', BLUE)
     const library = findBoardAsset('buildings/library')

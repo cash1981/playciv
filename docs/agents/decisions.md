@@ -431,7 +431,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     counted from the board); the pieces and their places in the stack are kept on the record (`effect.sabotage.removed`,
     shared with Defection in `card-removal.ts`). An undo vote, a cancel card and a counter of that cancel work as for Defection,
     and the board Undo cannot take the destruction back alone. An undo vote of Sabotage or Defection is refused when another
-    building now stands on the square or another build or placement has used the freed place in the supply (`putBackBlock`). What the building did before it was destroyed (a build, a
+    building that was not on the square when the card was played now stands there (square-mates that were there all along, kept as
+    `sharedWith`, do not block) or another build or placement has used the freed place in the supply (`putBackBlock`). What the building did before it was destroyed (a build, a
     production) is not rewound.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
   `culture-sabotage`.

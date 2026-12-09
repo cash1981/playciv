@@ -927,14 +927,14 @@ export type AssistedEffect =
         readonly pieceIds: readonly string[]
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
         /** The figures taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
-        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null }[]
+        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null; readonly sharedWith?: readonly string[] }[]
       }
       /** Sabotage, Catastrophe, Disaster: the buildings destroyed; they leave the board and return to the market. */
       readonly sabotage?: {
         readonly ownerIds: readonly string[]
         readonly pieceIds: readonly string[]
         /** The buildings taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
-        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null }[]
+        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null; readonly sharedWith?: readonly string[] }[]
       }
       /** Galileo Galilei: the edge source and destination, and each figure's before/after position. */
       readonly galileo?: {

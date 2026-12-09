@@ -20,6 +20,21 @@ export interface RemovedPiece {
   readonly historyId: string
   /** The piece that lay just above it in the stack, `null` when it was on top: the undo puts it back below that piece, wherever the stack has moved to. */
   readonly above?: string | null
+  /** A building's square-mates when it was taken off: the other buildings, wonders, cities and city-states on the same square, which the undo must not take for a newcomer. */
+  readonly sharedWith?: readonly string[]
+}
+
+/** The buildings, wonders, city-states and cities on the square of `piece`, other than the piece itself. */
+function squareMatesOf(state: GameState, piece: BoardPiece): readonly BoardPiece[] {
+  const where = mapCellOf(state.board, piece)
+  if (where === null) return []
+  return state.board.pieces.filter((other) => {
+    if (other.id === piece.id) return false
+    if (other.category === 'city') return (cityCenterCells(state.board, other) ?? []).some((cell) => cell.column === where.column && cell.row === where.row)
+    if (other.category !== 'building' && other.category !== 'wonder' && other.category !== 'citystate') return false
+    const cell = mapCellOf(state.board, other)
+    return cell !== null && cell.column === where.column && cell.row === where.row
+  })
 }
 
 /** Takes the pieces off the board one by one. `Err` is a sentence for the player; nothing is changed then. */
@@ -34,36 +49,30 @@ export function takeOffBoard(
   for (const pieceId of pieceIds) {
     const piece = findPiece(working.board, pieceId)
     if (piece === undefined) return err('One of those pieces is no longer on the board.')
+    const sharedWith = piece.category === 'building' ? squareMatesOf(working, piece).map((other) => other.id) : []
     const taken = removePieceKeepingSheet(working, { playerId, pieceId, ...(at === undefined ? {} : { at }) })
     if (taken === undefined) return err('One of those pieces could not be taken off the board.')
     working = taken.state
     // What lay just above it is what stands at its old place now
-    removed.push({ piece, index: taken.index, historyId: taken.historyId, above: working.board.pieces[taken.index]?.id ?? null })
+    removed.push({ piece, index: taken.index, historyId: taken.historyId, above: working.board.pieces[taken.index]?.id ?? null, ...(sharedWith.length === 0 ? {} : { sharedWith }) })
   }
   return ok({ state: working, removed })
 }
 
 /**
  * Why the pieces cannot all be put back now, or `undefined` when they can: another player's build or placement has used the
- * place they freed in the supply, or another building, wonder, city or city-state now stands on a building's square (a square
- * holds one building; other overlaps are not checked, limitations.md). A stack of figures may share a square, so only
- * buildings are checked for that. Nothing is changed.
+ * place they freed in the supply, or a building, wonder, city or city-state that was not on a building's square when it was taken
+ * off now stands there (a square-mate that was there all along does not block, see `sharedWith`). A stack of figures may share a
+ * square, so only buildings are checked for that. Nothing is changed.
  */
 export function putBackBlock(state: GameState, removed: readonly RemovedPiece[] | undefined): string | undefined {
   // A piece that is on the board again is not put back, so it needs no room
-  const pieces = (removed ?? []).map((entry) => entry.piece).filter((piece) => !state.board.pieces.some((other) => other.id === piece.id))
-  for (const piece of pieces) {
+  const entries = (removed ?? []).filter((entry) => !state.board.pieces.some((other) => other.id === entry.piece.id))
+  const pieces = entries.map((entry) => entry.piece)
+  for (const { piece, sharedWith } of entries) {
     if (piece.category !== 'building') continue
-    const where = mapCellOf(state.board, piece)
-    const taken =
-      where !== null &&
-      state.board.pieces.some((other) => {
-        if (other.category === 'city') return (cityCenterCells(state.board, other) ?? []).some((cell) => cell.column === where.column && cell.row === where.row)
-        if (other.category !== 'building' && other.category !== 'wonder' && other.category !== 'citystate') return false
-        const cell = mapCellOf(state.board, other)
-        return cell !== null && cell.column === where.column && cell.row === where.row
-      })
-    if (taken) return `A building, wonder, city or city-state now stands on ${squareOf(state.board, piece) ?? 'its square'}, so ${piece.label} cannot be put back.`
+    const newcomer = squareMatesOf(state, piece).some((other) => !(sharedWith ?? []).includes(other.id))
+    if (newcomer) return `A building, wonder, city or city-state now stands on ${squareOf(state.board, piece) ?? 'its square'}, so ${piece.label} cannot be put back.`
   }
   return restoreSupplyBlock(state, pieces)
 }
