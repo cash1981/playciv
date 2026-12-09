@@ -2033,6 +2033,62 @@ describe('BoardView mobile placement', () => {
     cleanup()
   })
 
+  it('still asks about the hut the figure ends on when only an enemy scout stands there: a scout is no contact', async () => {
+    vi.spyOn(api, 'boardAssets').mockResolvedValue([])
+    const travel = vi.spyOn(api, 'travelFigure').mockResolvedValue({} as PlayerView)
+    const army = findBoardAsset('figures/redarmy')
+    const hut = findBoardAsset('resources/hut')
+    const scout = findBoardAsset('figures/bluescout')
+    const back = findBoardAsset('tiles/tileback')
+    if (army === undefined || hut === undefined || scout === undefined || back === undefined) throw new Error('missing asset')
+    const top = mapTop(createBoard())
+    const made = (id: string, asset: typeof army, column: number, row: number, placedBy = 'player-one'): BoardPiece => ({
+      id,
+      assetId: asset.id,
+      path: asset.path,
+      label: asset.label,
+      category: asset.category,
+      x: column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2,
+      y: top + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2,
+      width: asset.width,
+      height: asset.height,
+      rotation: 0,
+      placedBy,
+    })
+    const movementPlayer: MovementPlayer = { color: 'Red', civilization: null, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [] }
+    const { container } = render(
+      <BoardView
+        gameId="game"
+        board={{ ...createBoard(), pieces: [{ ...made('tile-back', back, 0, 0), x: 0, y: top }, made('army-1', army, 1, 1), made('hut-1', hut, 2, 1), made('scout-enemy', scout, 2, 1, 'player-two')] }}
+        numOfPlayers={2}
+        areas={[]}
+        busy={false}
+        movementPlayer={movementPlayer}
+        movementTurn={1}
+        run={async action => { await action() }}
+      />,
+    )
+    const figure = container.querySelector('[data-piece-id="army-1"]')
+    if (!(figure instanceof HTMLElement)) throw new Error('piece missing')
+    const event = new Event('pointerdown', { bubbles: true })
+    for (const [name, value] of Object.entries({ pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: 20, clientY: 20 })) {
+      Object.defineProperty(event, name, { value })
+    }
+    figure.dispatchEvent(event)
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const target = await screen.findByRole('button', { name: /Route Red army to C2/ })
+    expect(target.className).not.toContain('board-contact-cell')
+    fireEvent.click(target)
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Draw the hut now?'))
+    await waitFor(() => expect(travel).toHaveBeenCalledWith('game', 'army-1', 2, 1, false, true, false, [{ column: 2, row: 1 }]))
+    travel.mockRestore()
+    confirm.mockRestore()
+    cleanup()
+  })
+
   it.each([
     // [figure, civilization, answer, the question asked, the call, a battle after the move, Battle panel opened]
     ['figures/redarmy', null, true, 'Fight the barbarians for it?', ['game', 'army-1', 2, 1, false, false, true, [{ column: 2, row: 1 }]], true, 1],

@@ -149,8 +149,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   undo, so those discards stay in the deck.
 - **Battle started by a move:** the board Undo of an army's move onto another player's figures calls the battle off only while
   nothing has happened in it; after that End battle (with nothing killed) closes it. With armies of two other players on the
-  square no battle is started. An enemy scout on a village or relic square still blocks the fight for the village and the token
-  or relic collection (`contested()` counts every foreign figure), so remove the scout by hand and move again.
+  square no battle is started. An enemy scout alone on a village or relic square is no obstacle (`contested()` counts armies and
+  Great Persons only): the army fights for the village or takes the token, and the scout is removed by hand (the movement options mark only a
+  square with armies or Great Persons as a contact, `Occupancy.foreignArmies`; a scout-only square still ends the move).
 - **Movement routes:**
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.

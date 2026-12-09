@@ -652,6 +652,13 @@ describe('fighting for a village', () => {
     expect(villageTokens(contested)).toHaveLength(1)
   })
 
+  it('fights for the village when only an enemy scout stands on it: the scout is no battle, and the barbarians are fought', () => {
+    const scene = put(villageScene(), KARANDRAS1, 'figures/bluescout', C2.column, C2.row)
+    const fighting = fightMarch(scene)
+    expect(fighting.battle).toMatchObject({ attacker: { playerId: CASH1981 }, defender: { kind: 'barbarians' } })
+    expect(armyCell(fighting)).toEqual(C2)
+  })
+
   it('offers the village to every civ after a won battle, and gains nothing before the answer', () => {
     for (const civ of ['Romans', 'Chinese', 'Japanese', 'Zulu']) {
       const ended = wonVillage({ civ })

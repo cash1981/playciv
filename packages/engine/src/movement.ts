@@ -269,20 +269,26 @@ const figureSquares = (board: Board): ReadonlySet<string> =>
 export interface Occupancy {
   readonly own: ReadonlyMap<string, number>
   readonly foreign: ReadonlySet<string>
+  /** The squares of anyone else's figures other than scouts: a move onto one is a contact that starts a battle, one onto only scouts is not. */
+  readonly foreignArmies: ReadonlySet<string>
 }
 
 export function occupancyOf(board: Board, owner: FigureOwner): Occupancy {
   const own = new Map<string, number>()
   const foreign = new Set<string>()
+  const foreignArmies = new Set<string>()
   for (const piece of board.pieces) {
     if (piece.category !== 'figure') continue
     const cell = mapCellOf(board, piece)
     if (cell === null) continue
     const key = keyOf(cell)
     if (figureBelongsTo(owner, piece)) own.set(key, (own.get(key) ?? 0) + 1)
-    else foreign.add(key)
+    else {
+      foreign.add(key)
+      if (!piece.assetId.endsWith('scout')) foreignArmies.add(key)
+    }
   }
-  return { own, foreign }
+  return { own, foreign, foreignArmies }
 }
 
 /** The resource markers a figure must stop on: it may not walk past a hut or village without Flight. */
@@ -451,7 +457,7 @@ function figureRulesOf(
         row: cell.row,
         label: `${columnLabel(cell.column)}${cell.row + 1}`,
         distance,
-        ...(occupancy.foreign.has(key) ? { contact: true } : {}),
+        ...(occupancy.foreignArmies.has(key) ? { contact: true } : {}),
         ...(occupancy.foreign.has(key) || mustStop.has(key) ? { ends: true } : {}),
       }
     },

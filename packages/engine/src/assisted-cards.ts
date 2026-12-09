@@ -1453,6 +1453,14 @@ export const playCard: AssistedActionDefinition = {
       return err(rejected('playCard', blocked('unavailable', `Choose a resource to spend instead of Uranium: ${card.substituteResources.join(', ')}.`)))
     }
 
+    // These cards are played on the map: a play with no building or figure chosen would only log the card and take nothing off
+    if (SABOTAGE_CARDS.has(card.name) && payload.sabotage === undefined) {
+      return err(rejected('playCard', blocked('unavailable', `Choose the building on the map that ${card.name} destroys.`)))
+    }
+    if (DEFECTION_CARDS.has(card.name) && payload.defection === undefined) {
+      return err(rejected('playCard', blocked('unavailable', `Choose the figure on the map that ${card.name} strikes.`)))
+    }
+
     // The resource a card is played as
     const resource = payload.resource ?? null
     if (card.resources.length > 0) {

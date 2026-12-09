@@ -160,6 +160,38 @@ describe('an army that moves onto another player’s figures', () => {
       expect(unwrap(undoLastBoardChange(redone, CASH1981)).battle).toBeNull()
     })
 
+    it('is followed by no battle at a Redo when the opponent’s army has left the square meanwhile', () => {
+      const moved = march(scene(), 'figures/redarmy')
+      const undone = unwrap(undoLastBoardChange(moved, CASH1981))
+      const bluearmy = piece(undone, 'figures/bluearmy')
+      // The board changes without a history entry of its own, as a Redo needs the stack to be left alone
+      const away = { ...undone, board: { ...undone.board, pieces: undone.board.pieces.filter((candidate) => candidate.id !== bluearmy.id) } }
+      const redone = unwrap(redoLastBoardChange(away, CASH1981))
+      expect(redone.battle).toBeNull()
+      expect(piece(redone, 'figures/redarmy').x).toBe(piece(moved, 'figures/redarmy').x)
+    })
+
+    it('is followed by no battle at a Redo when another player’s army now stands there too', () => {
+      const moved = march(scene(), 'figures/redarmy')
+      const undone = unwrap(undoLastBoardChange(moved, CASH1981))
+      const blue = piece(undone, 'figures/bluearmy')
+      const green: BoardPiece = { ...blue, id: 'green-visitor', assetId: 'figures/greenarmy' }
+      const crowded = { ...undone, board: { ...undone.board, pieces: [...undone.board.pieces, green] } }
+      expect(unwrap(redoLastBoardChange(crowded, CASH1981)).battle).toBeNull()
+    })
+
+    it('is followed by one battle at a Redo of a group move', () => {
+      const twoArmies = place(scene(), 'figures/redarmy', 1, 1)
+      const ids = twoArmies.board.pieces.filter((candidate) => candidate.assetId === 'figures/redarmy').map((candidate) => candidate.id)
+      const moved = unwrap(travelGroup(twoArmies, { playerId: CASH1981, pieceIds: ids, column: 2, row: 1, route: [{ column: 2, row: 1 }] }))
+      const undone = unwrap(undoLastBoardChange(moved, CASH1981))
+      expect(undone.battle).toBeNull()
+      const redone = unwrap(redoLastBoardChange(undone, CASH1981))
+      expect(redone.battle).toMatchObject({ attacker: { playerId: CASH1981 }, defender: { playerId: KARANDRAS1 } })
+      expect(redone.log.filter((entry) => entry.publicLog.includes('has initiated a battle'))).toHaveLength(2)
+      expect(redone.board.history.length).toBe(moved.board.history.length)
+    })
+
     it('is followed by no battle at a Redo when the first battle had begun and stayed on', () => {
       const moved = march(scene(), 'figures/redarmy')
       const begun = { ...moved, battle: { ...(moved.battle as NonNullable<typeof moved.battle>), techWounds: [{} as never] } }

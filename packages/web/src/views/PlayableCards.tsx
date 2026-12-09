@@ -698,6 +698,9 @@ export function PlayCardControl({
     return <CancellationCardControl view={view} busy={busy} readOnly={readOnly} itemId={card.itemId} name={card.name} />
   }
 
+  // Sabotage and Defection cards are played by clicking the map: with no map to click on there is no way to play them
+  const needsMap = (sabotage !== null || defection !== null) && mapPicker === null
+
   return (
     <div className="play-card">
       <div className="play-card-row">
@@ -707,8 +710,8 @@ export function PlayCardControl({
           aria-label={`${card.kind === 'greatPerson' && !card.discards ? 'Use' : 'Play'} ${card.name}`}
           aria-expanded={ready ? open : undefined}
           aria-controls={ready && open ? formId : undefined}
-          disabled={disabled || !ready}
-          title={ready ? undefined : card.reason}
+          disabled={disabled || !ready || needsMap}
+          title={ready ? (needsMap ? `${card.name} is played on the map, which is not shown here.` : undefined) : card.reason}
           onClick={() => {
             if (open) closeForm()
             else if (defectionSquares !== null && defectionSquares.length > 0 && mapPicker !== null) {

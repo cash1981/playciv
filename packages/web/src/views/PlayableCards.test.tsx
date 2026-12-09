@@ -1773,6 +1773,14 @@ describe('Sabotage, Catastrophe and Disaster', () => {
     expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
   })
 
+  it('keeps Play disabled and opens no form when there is no map to click on', () => {
+    render(<PlayCardControl card={sabotageCard([library, pair])} gameId="g1" view={viewWith([sabotageCard([library, pair])])} busy={false} run={run} />)
+    const play = playButton('Sabotage') as HTMLButtonElement
+    expect(play.disabled).toBe(true)
+    fireEvent.click(play)
+    expect(screen.queryByText(/Whose building is destroyed/)).toBeNull()
+  })
+
   it('sends Play to the map, highlighting the squares with buildings in reach, and asks in a popup', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
     const { begin, picker } = mapWith({ column: 3, row: 1, label: 'D2' })

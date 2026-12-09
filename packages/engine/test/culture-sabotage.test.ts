@@ -174,12 +174,14 @@ describe('playing Sabotage on a building', () => {
     expect(played.log.at(-1)?.publicLog).toContain("destroying cash1981's Market on G2")
   })
 
-  it('still logs the card without chosen buildings, as before', () => {
-    const { itemId, state: held } = withCardInHand(scene(), 'Sabotage', BLUE)
-    const played = unwrap(play(held, itemId, undefined, [RED]))
-    expect(played.assistedActions.at(-1)?.effect).not.toHaveProperty('sabotage')
-    expect(played.log.at(-1)?.publicLog).not.toContain('destroying')
-    expect(idsOf(played, 'buildings/library')).toHaveLength(1)
+  it('is refused without a chosen building: the card is not only logged, it stays in the hand', () => {
+    for (const name of ['Sabotage', 'Catastrophe', 'Disaster']) {
+      const { itemId, state: held } = withCardInHand(scene(), name, BLUE)
+      const refused = unwrapErr(play(held, itemId, undefined, [RED]))
+      expect(refused.kind, name).toBe('ASSISTED_ACTION_REJECTED')
+      expect(JSON.stringify(refused), name).toContain('Choose the building on the map')
+      expect(idsOf(held, 'buildings/library')).toHaveLength(1)
+    }
   })
 })
 

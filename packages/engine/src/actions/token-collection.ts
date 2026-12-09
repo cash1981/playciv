@@ -20,9 +20,9 @@ import { ok } from '../result.js'
 import type { GameState } from '../state.js'
 import { findPlayer } from '../state.js'
 import { appendPublicLog } from '../log.js'
-import { figureBelongsTo, occupancyOf } from '../movement.js'
+import { figureBelongsTo } from '../movement.js'
 import { mapTokensOf } from '../zheng-he.js'
-import { removePiece, tagStartedBattle, travelFigure } from './board.js'
+import { armyContactOpponent, removePiece, tagStartedBattle, travelFigure } from './board.js'
 import { collectMapToken } from './collect-token.js'
 import { conquestCivOf, pendingConquestOf, withPendingConquest } from '../conquest.js'
 import { figureKindOf } from '../disband.js'
@@ -54,10 +54,19 @@ const RELIC_GAINS: Readonly<Record<string, string>> = {
   'relics/attilas_village': 'two free units they have unlocked',
 }
 
-/** Another player's figures on the square: a battle comes first, so nothing is collected or taken until it is settled. */
+/**
+ * Another player's armies (or Great Persons) on the square: a battle comes first, so nothing is collected or taken until it is
+ * settled. A scout is taken without a battle, so a lone enemy scout is no obstacle: the move may fight for the village or take the
+ * token, and the scout is removed by hand.
+ */
 function contested(state: GameState, input: TravelCollectingInput): boolean {
   const player = findPlayer(state, input.playerId)
-  return player !== undefined && occupancyOf(state.board, player).foreign.has(`${input.column},${input.row}`)
+  if (player === undefined) return false
+  return state.board.pieces.some((piece) => {
+    if (piece.category !== 'figure' || figureBelongsTo(player, piece) || figureKindOf(piece) === 'scout') return false
+    const cell = mapCellOf(state.board, piece)
+    return cell !== null && cell.column === input.column && cell.row === input.row
+  })
 }
 
 /** The relic marker on the map square an army moves to, or `undefined` for a scout or a square without one. */
@@ -93,7 +102,7 @@ export function travelFigureCollecting(state: GameState, input: TravelCollecting
     if (opponentId === undefined) return ok(recorded)
     const started = initiateBattle(recorded, { initiatorId: input.playerId, opponentId })
     // A battle that cannot start (a player who has left) leaves the move as it was: the players settle it by hand
-    return started.ok && started.value.battle !== null ? ok(tagStartedBattle(started.value, recorded.endedBattle)) : ok(recorded)
+    return started.ok && started.value.battle !== null ? ok(tagStartedBattle(started.value, recorded.endedBattle, input.pieceId)) : ok(recorded)
   }
   // The army stands on the village: the fight for it starts at once, against the barbarians
   return initiateBattle(recorded, { initiatorId: input.playerId, opponentId: 'barbarians' })
@@ -111,20 +120,8 @@ const villageTokenAt = (state: GameState, input: TravelCollectingInput): boolean
  */
 function contactBattleOpponent(before: GameState, moved: GameState, input: TravelCollectingInput): string | undefined {
   if (input.disband === true || before.battle !== null) return undefined
-  const mover = before.board.pieces.find((piece) => piece.id === input.pieceId)
-  if (mover === undefined || figureKindOf(mover) !== 'army') return undefined
-  const owners = new Set<string>()
-  for (const piece of moved.board.pieces) {
-    if (piece.category !== 'figure' || piece.id === mover.id) continue
-    // Scouts are killed and taken without a battle (human, 2026-12-09), so they never start one
-    if (figureKindOf(piece) === 'scout') continue
-    const cell = mapCellOf(moved.board, piece)
-    if (cell === null || cell.column !== input.column || cell.row !== input.row) continue
-    const owner = moved.players.find((candidate) => figureBelongsTo(candidate, piece))
-    // Figures that are nobody's (or the mover's own) are no opponent
-    if (owner !== undefined && owner.playerId !== input.playerId) owners.add(owner.playerId)
-  }
-  return owners.size === 1 ? [...owners][0] : undefined
+  // Scouts are killed and taken without a battle (human, 2026-12-09), so they never start one
+  return armyContactOpponent(moved, input.pieceId, input.playerId)
 }
 
 /** Whether this move is an army's fight for the village it ends on (`fightVillage`). */

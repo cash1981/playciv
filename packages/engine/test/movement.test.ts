@@ -995,6 +995,11 @@ describe('figures arriving on a stack and moving as a group', () => {
     const options = groupMovementOptions(enemy.board, stacker(enemy), [x, y], 1)
     expect(options?.destinations.find((destination) => destination.column === 2 && destination.row === 1)).toMatchObject({ contact: true, ends: true })
     expect(groupMovementOptions(place(base, 'figures/bluearmy', 2, 1, KARANDRAS1).board, stacker(base), [a, b], 1)?.destinations.some((destination) => destination.column === 2 && destination.row === 1)).toBe(false)
+    // Only an enemy scout on the square: the move still ends there, but it is no contact (no battle follows)
+    const scoutOnly = place(armies, 'figures/bluescout', 2, 1, KARANDRAS1)
+    const aloneDestination = groupMovementOptions(scoutOnly.board, stacker(scoutOnly), [x, y], 1)?.destinations.find((destination) => destination.column === 2 && destination.row === 1)
+    expect(aloneDestination).toMatchObject({ ends: true })
+    expect(aloneDestination?.contact).toBeUndefined()
     const moved = unwrap(travelGroup(enemy, { playerId: CASH1981, pieceIds: [x.id, y.id], column: 2, row: 1, route: [cell(2, 1)] }))
     for (const piece of figures(moved).filter((candidate) => candidate.assetId.startsWith('figures/red'))) {
       expect(movementOf(piece, 1)).toMatchObject({ locked: true })

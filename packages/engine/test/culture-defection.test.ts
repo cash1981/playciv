@@ -246,12 +246,14 @@ describe('playing a Defection on a square', () => {
     expect(reason(play(held, itemId, { column: 0, row: 1, pieceIds: idsOf(held, 'figures/bluearmy') }))).toContain('holds no figure')
   })
 
-  it('still logs the card without a chosen square, as before', () => {
-    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
-    const played = unwrap(play(held, itemId, undefined, [RED]))
-    expect(played.assistedActions.at(-1)?.effect).not.toHaveProperty('defection')
-    expect(played.log.at(-1)?.publicLog).not.toContain('striking')
-    expect(idsOf(played, 'figures/redarmy')).toHaveLength(1)
+  it('is refused without a chosen square: the card is not only logged, it stays in the hand', () => {
+    for (const name of ['Defection', 'Mass Defection', 'Wholesale Defection']) {
+      const { itemId, state: held } = withCardInHand(scene(), name, BLUE)
+      const refused = unwrapErr(play(held, itemId, undefined, [RED]))
+      expect(refused.kind, name).toBe('ASSISTED_ACTION_REJECTED')
+      expect(JSON.stringify(refused), name).toContain('Choose the figure on the map')
+      expect(idsOf(held, 'figures/redarmy')).toHaveLength(1)
+    }
   })
 
   it('is taken back by an undo vote, which returns the card and the figure', () => {

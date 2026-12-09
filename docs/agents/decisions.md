@@ -425,7 +425,7 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     player's own figures or cities (`card-reach.ts`) and destroys one building. Disaster has no limit and destroys up to two
     buildings, in different squares and of different players if the player likes (the popup adds a second pick). With no building
     in reach the card is not playable (`unavailable`, with the reach in the reason; human 2026-12-09: Play must not open a form
-    that asks whom to hit), and there is no "Play by hand" button (human 2026-12-09: Play on the map is enough). The Defection cards follow the same rule. Only buildings
+    that asks whom to hit), and there is no "Play by hand" button (human 2026-12-09: Play on the map is enough). The Defection cards follow the same rule. The server refuses a play of a Sabotage, Catastrophe, Disaster or Defection card with no building or figure chosen (it would only log the card), and the web keeps Play disabled where there is no map to click on. Only buildings
     count, not wonders, and never one of the player's own (Disaster's text says "belonging to any other player"; Sabotage and
     Catastrophe do not say, so this follows Defection, where own figures never count). A building's owner is the owner of the city whose outskirts it stands in, else who placed it; a building with
     no owner (nobody's outskirts, nobody placed it, or its owner has withdrawn) cannot be picked from the map and does not count as in reach, so it cannot be hit with these cards. The owners are the card's targets, and their United Nations
@@ -611,7 +611,8 @@ opens the Battle panel. Scouts are killed and taken without a battle, so only ar
 start none, and a scout never starts a battle by attacking (human 2026-12-09). No battle starts for a disbanding move, while
 a battle is on, or when armies of two other players share the square (then the players start it by hand). A scout cannot
 enter such a square. A group move starts one battle, when
-its lead army is on the square. The board Undo of the move calls the battle off again while nothing has happened in it (empty arena, no unit departed, no battle card, wound, heal or pass, no assisted action logged since) and brings back the window of the battle that had just ended (`endedBattle`, kept server only in `startedBattles`, never projected), and a Redo of the move starts it again; once the battle has begun it stays on, and so does a village fight's battle.
+its lead army is on the square. The board Undo of the move calls the battle off again while nothing has happened in it (empty arena, no unit departed, no battle card, wound, heal or pass, no assisted action logged since) and brings back the window of the battle that had just ended (`endedBattle`, kept server only in `startedBattles`, never projected), and a Redo of the move starts it again, but only while the army still meets exactly that player (the other army may have left, or another player's army may now stand there too); once the battle has begun it stays on, and so does a village fight's battle.
+    A square with only enemy scouts is no contact (`Occupancy.foreignArmies`): the move still ends there, but the village, hut and relic are offered as on any square, and an own city centre may be disbanded onto (the scout is taken without a battle and removed by hand; not confirmed by the human).
 
 - **Speed** (human): the base is the larger of the typed Movement base and the best revealed tech speed (Horseback Riding 3,
   Sailing 4, Steam Power 5, Flight 6; they do not add up), so a higher typed base wins; typed `+` terms are bonuses on top.
