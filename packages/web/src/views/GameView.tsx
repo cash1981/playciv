@@ -1245,6 +1245,9 @@ export function HandItem({
    */
   readonly blockaded?: boolean
 }): React.JSX.Element {
+  // A culture card with a Play button is played, not shown: revealing it is never needed (human, 2026-12-09)
+  const culture = item.kind === 'cultureI' || item.kind === 'cultureII' || item.kind === 'cultureIII'
+  const playsFromHand = playable !== undefined && view !== undefined
   return (
     <ItemCard
       item={item}
@@ -1263,7 +1266,7 @@ export function HandItem({
           Blockaded
         </span>
       )}
-      {item.hidden && (
+      {item.hidden && !(culture && playsFromHand) && (
         <button
           className="small"
           disabled={busy}
