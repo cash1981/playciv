@@ -423,10 +423,12 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     highlights on the map every square that holds a building of another player in reach, the player clicks one, and a popup
     confirms (a square with several buildings lists them to tick). Sabotage reaches 4 and Catastrophe 6 squares from the
     player's own figures or cities (`card-reach.ts`) and destroys one building. Disaster has no limit and destroys up to two
-    buildings, in different squares and of different players if the player likes (the popup adds a second pick). Only buildings
+    buildings, in different squares and of different players if the player likes (the popup adds a second pick). With no building
+    in reach the card is not playable (`unavailable`, with the reach in the reason; human 2026-12-09: Play must not open a form
+    that asks whom to hit), and "Play by hand" is offered only while a building is in reach. Only buildings
     count, not wonders, and never one of the player's own (Disaster's text says "belonging to any other player"; Sabotage and
     Catastrophe do not say, so this follows Defection, where own figures never count; "Play by hand" covers the rest). A building's owner is the owner of the city whose outskirts it stands in, else who placed it; a building with
-    no owner cannot be picked from the map (use "Play by hand"). The owners are the card's targets, and their United Nations
+    no owner (nobody's outskirts, nobody placed it, or its owner has withdrawn) cannot be picked from the map and does not count as in reach, so it cannot be hit with these cards. The owners are the card's targets, and their United Nations
     consent applies. The building leaves the board at once, a board entry of its own, so it is back in the market (the supply is
     counted from the board); the pieces and their places in the stack are kept on the record (`effect.sabotage.removed`,
     shared with Defection in `card-removal.ts`). An undo vote, a cancel card and a counter of that cancel work as for Defection,

@@ -139,8 +139,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     Person card to be handled by hand. A Great Person's owner is the one whose city has it in its outskirts (else who placed
     it); one without an owner cannot be struck from the map (use "Play by hand"). What a figure did before it was struck (a
     token drawn, a battle) is not rewound.
-- **Sabotage, Catastrophe and Disaster:** a building with no owner (no city has it in its outskirts and nobody placed it) cannot be
-  picked from the map; use "Play by hand". What a building did before it was destroyed is not rewound, and a city whose building
+- **Sabotage, Catastrophe and Disaster:** a building with no owner (no city has it in its outskirts and nobody placed it, or whose owner has
+  withdrawn) cannot be picked from the map and does not count as in reach, so these cards cannot hit it. What a building did before it was destroyed is not rewound, and a city whose building
   was destroyed is not told (its production estimate follows the board). Wonders are not buildings and are not offered.
 - **Duty and Honor, Nationalism and Patriotism:** "before drawing your battle force" is not enforced, so the card can be played after the
   force was drawn (the new units then wait in the hand for the next draw). With a unit deck empty the card cannot build from it,

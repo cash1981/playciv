@@ -372,6 +372,20 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
     if (timed.status === 'ready' && base.coinTargets?.length === 0) {
       return [{ ...base, status: 'unavailable', reason: `No other player holds a coin token, so ${name} has nobody to make discard one.` }]
     }
+    // Sabotage, Catastrophe and Disaster are played on a building in reach: with none there is nothing to play it on
+    if (timed.status === 'ready' && base.sabotage != null && base.sabotage.squares.length === 0) {
+      const range = base.sabotage.range
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason:
+            range === null
+              ? `No building of another player is on the map, so ${name} has nothing to destroy.`
+              : `No building of another player is within ${range} squares (no diagonals) of your figures or cities, so ${name} has nothing to destroy. Get a figure or city closer first.`,
+        },
+      ]
+    }
     if (timed.status === 'ready' && base.squares?.length === 0) {
       return [{ ...base, status: 'unavailable', reason: `No square on the map can take the ${name} token now.` }]
     }

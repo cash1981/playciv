@@ -220,6 +220,36 @@ describe('when the cards can be played', () => {
   })
 })
 
+describe('a card with no building to play it on', () => {
+  const listed = (state: GameState, name: string) => {
+    const held = withCardInHand(state, name, BLUE)
+    return { held, card: playableCardsOf(held.state, blue(held.state)).find((candidate) => candidate.itemId === held.itemId) }
+  }
+
+  it('is not playable, and says how far it reaches, when no building of another player is in reach', () => {
+    // Blue's army on A2 is 9 squares from the Library on J2: out of reach of Sabotage (4) and Catastrophe (6), Disaster has no limit
+    const far = place(place(place(game(), 'cities/redcity2', 8, 1), 'buildings/library', 9, 1), 'figures/bluearmy', 0, 1, BLUE)
+    const sabotage = listed(far, 'Sabotage')
+    expect(sabotage.card).toMatchObject({ status: 'unavailable' })
+    expect(sabotage.card?.reason).toContain('within 4 squares')
+    expect(unwrapErr(play(sabotage.held.state, sabotage.held.itemId, undefined, [RED])).kind).toBe('ASSISTED_ACTION_REJECTED')
+    expect(listed(far, 'Catastrophe').card).toMatchObject({ status: 'unavailable' })
+    expect(listed(far, 'Disaster').card).toMatchObject({ status: 'ready' })
+  })
+
+  it('is not playable with no figure or city on the map, and Disaster with no building of another player at all', () => {
+    const none = place(game(), 'cities/redcity2', 2, 1)
+    expect(listed(none, 'Sabotage').card).toMatchObject({ status: 'unavailable' })
+    const disaster = listed(place(game(), 'figures/bluearmy', 0, 1, BLUE), 'Disaster').card
+    expect(disaster).toMatchObject({ status: 'unavailable' })
+    expect(disaster?.reason).toContain('No building of another player is on the map')
+  })
+
+  it('is playable as soon as a building comes into reach', () => {
+    expect(listed(scene(), 'Sabotage').card).toMatchObject({ status: 'ready' })
+  })
+})
+
 describe('taking the destruction back', () => {
   it('is taken back by an undo vote, which returns the card and the building in the same place', () => {
     const { itemId, state: held } = withCardInHand(scene(), 'Sabotage', BLUE)
