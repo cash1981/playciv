@@ -142,8 +142,8 @@ export function applySabotage(
     return err(`Name ${named}, whose ${chosen.length === 1 ? 'building is' : 'buildings are'} destroyed, and nobody else.`)
   }
 
-  const taken = takeOffBoard(state, player.playerId, chosen.map((entry) => entry.building.id), at)
-  if (!taken.ok) return err(taken.error.replace('pieces', 'buildings'))
+  const taken = takeOffBoard(state, player.playerId, chosen.map((entry) => entry.building.id), at, 'buildings')
+  if (!taken.ok) return err(taken.error)
   const list = chosen.map((entry) => `${entry.building.ownerName}'s ${entry.building.label} on ${entry.square.label}`).join(' and ')
   return ok({
     state: taken.value.state,

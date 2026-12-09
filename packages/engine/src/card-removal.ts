@@ -43,15 +43,16 @@ export function takeOffBoard(
   playerId: string,
   pieceIds: readonly string[],
   at: string | undefined,
+  noun = 'pieces',
 ): Result<{ readonly state: GameState; readonly removed: readonly RemovedPiece[] }, string> {
   let working = state
   const removed: RemovedPiece[] = []
   for (const pieceId of pieceIds) {
     const piece = findPiece(working.board, pieceId)
-    if (piece === undefined) return err('One of those pieces is no longer on the board.')
+    if (piece === undefined) return err(`One of those ${noun} is no longer on the board.`)
     const sharedWith = piece.category === 'building' ? squareMatesOf(working, piece).map((other) => other.id) : []
     const taken = removePieceKeepingSheet(working, { playerId, pieceId, ...(at === undefined ? {} : { at }) })
-    if (taken === undefined) return err('One of those pieces could not be taken off the board.')
+    if (taken === undefined) return err(`One of those ${noun} could not be taken off the board.`)
     working = taken.state
     // What lay just above it is what stands at its old place now
     removed.push({ piece, index: taken.index, historyId: taken.historyId, above: working.board.pieces[taken.index]?.id ?? null, ...(sharedWith.length === 0 ? {} : { sharedWith }) })

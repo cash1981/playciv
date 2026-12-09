@@ -79,6 +79,22 @@ describe('when the free-unit cards can be played', () => {
     expect(statusOf(outside, 'Nationalism', ITCHI)).toMatchObject({ status: 'wrong-phase', reason: 'You are not fighting in this battle.' })
   })
 
+  it('is unavailable when no unlocked unit deck has a card left', () => {
+    const { state } = holding(firstCivGame(), 'Nationalism')
+    const empty = {
+      ...state,
+      items: state.items.filter((item) => !['INFANTRY', 'MOUNTED', 'ARTILLERY'].includes(item.sheetName)),
+      discardedItems: state.discardedItems.filter((item) => !['INFANTRY', 'MOUNTED', 'ARTILLERY'].includes(item.sheetName)),
+    }
+    expect(statusOf(empty, 'Nationalism')).toMatchObject({ status: 'unavailable' })
+    expect(statusOf(state, 'Nationalism').status).toBe('ready')
+  })
+
+  it('is refused when a player outside the battle tries to play it', () => {
+    const { state, cardId } = holding(fight(), 'Nationalism', ITCHI)
+    expect(unwrapErr(play(state, cardId, ['INFANTRY'], ITCHI)).kind).toBe('ASSISTED_ACTION_REJECTED')
+  })
+
   it('is ready again after the battle has ended', () => {
     const ended = unwrap(endBattleAction(fight(), { playerId: CASH1981 }))
     expect(statusOf(holding(ended, 'Patriotism').state, 'Patriotism').status).toBe('ready')

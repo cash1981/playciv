@@ -18,7 +18,7 @@ import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './ass
 import { cityActionsOf } from './city-actions.js'
 import { BATTLE_CARDS, applyBattleCard, battleCardBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
-import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
+import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsDecksBlock, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
 import { TESLA_NAME, applyTesla, teslaBlock, teslaChoicesOf, teslaUndoBlock, undoTesla } from './tesla.js'
 import { ZHENG_HE_NAME, lookUnderTokens, putBackTokens } from './zheng-he.js'
 import {
@@ -339,10 +339,13 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
     // battle and before a battle, in any phase of the turn
     if (FREE_UNIT_CARDS.has(name) && kind === 'culture') {
       const block = freeUnitsBlock(state, player)
+      const empty = freeUnitsDecksBlock(state, player)
       return [
-        block === undefined
-          ? { ...base, status: 'ready' as const, reason: 'Can be played before you draw your battle force.' }
-          : { ...base, status: 'wrong-phase' as const, reason: block },
+        block !== undefined
+          ? { ...base, status: 'wrong-phase' as const, reason: block }
+          : empty !== undefined
+            ? { ...base, status: 'unavailable' as const, reason: empty }
+            : { ...base, status: 'ready' as const, reason: 'Can be played before you draw your battle force.' },
       ]
     }
     // A card played in a battle is ready for a combatant while one is on, in any phase of the turn

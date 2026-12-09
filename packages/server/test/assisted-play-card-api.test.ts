@@ -229,6 +229,10 @@ describe('playing a card through the actions route', () => {
     expect(parseActionArgs('playCard', { itemId: 'c1', targets: ['bob'], sabotage: { pieceIds: ['a', 'b'] } })).toMatchObject({
       sabotage: { pieceIds: ['a', 'b'] },
     })
+    // Unit decks for Duty and Honor, Nationalism and Patriotism are passed on as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], units: ['INFANTRY', 'ARTILLERY'] })).toMatchObject({
+      units: ['INFANTRY', 'ARTILLERY'],
+    })
     expect((await send({ itemId: t.itemId, targets: [], extra: 1 })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [] }, { family: 'x' })).status).toBe(400)
     // A field of the body that no action reads is refused too, not ignored

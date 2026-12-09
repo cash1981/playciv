@@ -409,6 +409,8 @@ export function PlayCardControl({
       if (succeeded) {
         resetMove()
         setAgreed([])
+        setUnitCount(null)
+        setUnitChoices([])
         setOpen(false)
       }
     })
@@ -687,6 +689,8 @@ export function PlayCardControl({
     mapPicker?.cancel()
     resetMove()
     setAgreed([])
+    setUnitCount(null)
+    setUnitChoices([])
     setOpen(false)
   }
 

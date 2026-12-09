@@ -145,8 +145,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Duty and Honor, Nationalism and Patriotism:** "before drawing your battle force" is not enforced, so the card can be played after the
   force was drawn (the new units then wait in the hand for the next draw). With a unit deck empty the card cannot build from it,
   and there is no hand play in the web; the card must be played with the decks that have cards.
-- **Gustavus Adolphus undo:** the new unit cards go back into their decks with the item numbers they had (`undoGustavus` appends them; the free-unit
-  cards use `deckWith`, which renumbers). A public line that named such a number can then be matched to a later hidden draw.
+- **Free-unit cards and Gustavus Adolphus undo:** a draw that had to reshuffle a unit discard pile into an empty deck is not reversed by an
+  undo, so those discards stay in the deck.
 - **Movement routes:**
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.

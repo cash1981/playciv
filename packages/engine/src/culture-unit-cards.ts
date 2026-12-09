@@ -12,6 +12,7 @@ import { drawCandidates, shuffleSheetTwice } from './assisted-culture.js'
 import { deckWith } from './item-number.js'
 import { playerOf, withPlayerHand } from './assisted-core.js'
 import { playerSideOf } from './battle-cards.js'
+import { unitCardAvailable } from './build-options.js'
 import { builtName, gustavusSheetsOf } from './gustavus.js'
 import { isUnit } from './item.js'
 import type { UnitItem } from './item.js'
@@ -48,6 +49,13 @@ export function freeUnitsChoiceOf(player: Playerhand, name: string): { readonly 
 export function freeUnitsBlock(state: GameState, player: Playerhand): string | undefined {
   if (state.battle !== null && playerSideOf(state.battle, player.playerId) === null) return 'You are not fighting in this battle.'
   return undefined
+}
+
+/** Why the card cannot build anything now, or `undefined`: no unlocked unit deck has a card left in it or on its discard pile. */
+export function freeUnitsDecksBlock(state: GameState, player: Playerhand): string | undefined {
+  const sheets = gustavusSheetsOf(player)
+  if (sheets.some((sheet) => unitCardAvailable(state, sheet))) return undefined
+  return 'No unit cards are left in the decks or the discard piles, so there is nothing to build.'
 }
 
 export interface AppliedFreeUnits {
