@@ -847,6 +847,7 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 - **Spanish free building:** each tile the Spanish explore gives one credit for a free basic building (no upgrade, walls or
   wonder; no unlock needed), placed by Build's rules. Board Undo of the tile takes an unspent credit back and is refused
   once it is spent.
+- **Unit level in the arena** (human 2026-12-09): a unit is placed at the level its owner's techs give (`stats` level or revealed unit techs, e.g. Chivalry for mounted): printed attack and health plus level minus one, the card already turned that many steps, so a rotate press goes on to the next tier. Hidden techs and barbarian units count nothing, aircraft have no levels. The Himeji Samurai Castle's +1 is not automated.
 - **Japanese strength** (human): infantry has +1 attack, fixed at placement (so it is not in the combat bonus) and kept
   through rotation; Metalworking stacks; barbarian units they control get none; a hand edit wins until the next rotation.
 - **Japanese research discount** (human): 3 less trade at every level, Space Flight included, shown in the tech tree and

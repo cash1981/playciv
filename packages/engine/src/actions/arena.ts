@@ -31,6 +31,7 @@ import { earnTechCoin, returnTechCoin } from '../tech-coins.js'
 import { discardKilledUnits, killedCardOnPile, restoreKilledCard, returnKilledCard } from '../killed-units.js'
 import { chineseSaveCandidates } from '../chinese-save.js'
 import { civilizationAttackBonus } from '../civ-strength.js'
+import { unitLevelFromTechs } from '../build-item.js'
 import type { TechCoinGrant } from '../tech-coins.js'
 
 type ActionResult = Result<GameState, EngineError>
@@ -621,16 +622,19 @@ export function placeUnitInArena(
   // A civilization's strength (the Japanese infantry's +1) is added to the printed attack the client sends. A
   // barbarian unit is not the controller's army.
   const attackBonus = isBarbController ? 0 : civilizationAttackBonus(player, sourceUnit)
+  // The unit's level from the player's techs (Chivalry makes mounted level 2, a 3/3 for the printed 2/2): the card is placed
+  // already turned to that tier, so a rotate press goes on to the next one. A barbarian unit has no techs behind it.
+  const techBonus = isBarbController ? 0 : unitTechBonus(player, sourceUnit)
   const arenaUnit: ArenaUnit = {
     id: arenaUnitId,
     side: input.side,
     position: input.position,
     unit: sourceUnit,
-    attack: input.attack + attackBonus,
+    attack: input.attack + attackBonus + techBonus,
     ...(attackBonus > 0 ? { attackBonus } : {}),
-    health: input.health,
+    health: input.health + techBonus,
     placedBy: input.playerId,
-    rotation: 0,
+    rotation: rotationOfLevel(techBonus),
     killed: false,
     arrival: null,
     announced: false,
@@ -896,6 +900,21 @@ export interface RotateArenaUnitInput {
  */
 function rotationLevel(rotation: Rotation): 0 | 1 | 2 | 3 {
   return (((360 - rotation) / 90) % 4) as 0 | 1 | 2 | 3
+}
+
+/** The rotation that shows `bonus` steps up from the printed tier (the inverse of `rotationLevel`). */
+const rotationOfLevel = (bonus: number): Rotation => ((360 - 90 * bonus) % 360) as Rotation
+
+/**
+ * The steps up from the printed card that the player's techs give a unit: its level minus one, from the unit level the player
+ * has (`stats`, raised when a unit tech is revealed, or set by hand) and the revealed techs. Aircraft have no levels.
+ */
+function unitTechBonus(player: Playerhand, unit: Pick<UnitItem, 'kind'>): number {
+  if (unit.kind === 'aircraft') return 0
+  const raw = player.stats[unit.kind]
+  const fromStats = Number.isFinite(raw) ? Math.min(4, Math.max(1, Math.floor(raw))) : 1
+  const revealed = player.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name)
+  return Math.max(fromStats, unitLevelFromTechs(unit.kind, revealed)) - 1
 }
 
 /**
