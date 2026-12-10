@@ -32,4 +32,20 @@ describe('the Tab trap of a choice dialog', () => {
     )
     expect(document.activeElement).toBe(screen.getByRole('dialog'))
   })
+
+  it('keeps Shift+Tab inside when the dialog itself holds focus, and sends Tab to the first control', () => {
+    render(
+      <ChoiceDialog title="Pick" okLabel="OK" okDisabled onOk={() => undefined} onCancel={() => undefined}>
+        <p>Loading</p>
+      </ChoiceDialog>,
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(document.activeElement).toBe(dialog)
+    // Shift+Tab from the dialog would leave it for the page behind: it wraps to the last control, Cancel
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    dialog.focus()
+    fireEvent.keyDown(dialog, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+  })
 })

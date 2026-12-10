@@ -39,6 +39,8 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
   const [selected, setSelected] = useState<string | null>(null)
   const [helpFor, setHelpFor] = useState<ReadonlySet<string>>(new Set())
   const groupRef = useRef<HTMLDivElement | null>(null)
+  // Techs this popup has chosen: when the reveal that follows fails, a retry must reveal and not choose again
+  const chosenHere = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     let current = true
@@ -66,7 +68,9 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
   // The player's own hidden techs that fit come first (their card is already in the tree), then the ones still to be chosen
   const held = (view.you?.techsChosen ?? []).filter((tech) => tech.hidden && fits(grant, tech))
   const heldNames = new Set(held.map((tech) => tech.name))
-  const candidates = [...held, ...(available ?? []).filter((tech) => fits(grant, tech) && !heldNames.has(tech.name))].sort(
+  // The catalogue is fetched once, so a tech chosen since (from another tab) is left out by the techs the player has now
+  const chosenNames = new Set((view.you?.techsChosen ?? []).map((tech) => tech.name))
+  const candidates = [...held, ...(available ?? []).filter((tech) => fits(grant, tech) && !chosenNames.has(tech.name))].sort(
     (a, b) => a.level - b.level || a.name.localeCompare(b.name),
   )
   const choice = candidates.find((tech) => tech.name === selected)
@@ -74,7 +78,7 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
   const learn = (): void => {
     if (choice === undefined) return
     const name = choice.name
-    const alreadyChosen = heldNames.has(name)
+    const alreadyChosen = heldNames.has(name) || chosenHere.current.has(name)
     // A tech the player already holds is on the pyramid; a new one with no room there is a warning the player may override
     const question = alreadyChosen ? undefined : noRoomQuestion(view.you, choice)
     if (question !== undefined && !window.confirm(question)) return
@@ -82,7 +86,10 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
     // The popup stays open when one is refused (the error is shown by `run`), so the player can pick again.
     let done = false
     void run(async () => {
-      if (!alreadyChosen) await api.chooseTech(gameId, name)
+      if (!alreadyChosen) {
+        await api.chooseTech(gameId, name)
+        chosenHere.current.add(name)
+      }
       const revealed = await api.revealTech(gameId, name)
       done = true
       return revealed

@@ -455,7 +455,7 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     log and the card's status, that they hold it; revealing it then spends the grant on a tech they had paid for. The lists are taken when the card is played, so a tech either side learns with its grant afterwards does not
     enter the other list. A grant is spent by revealing a tech that fits in a Start of Turn of the same turn, so the other player
     must still be in theirs. The card is playable when at least one side has something to give, and a side with nothing gets no
-    grant. An undo vote takes both grants away and is refused while the other player has learned a tech with theirs; a cancel card
+    grant. An undo vote takes both grants away (the other player's is found by its id, so it is still found when a replacement took over the seat of a player who withdrew) and is refused while the other player has learned a tech with theirs; a cancel card
     rewinds both with the baseline. The grant shows on the other player's own Start of Turn tab and in the public line.
     Every free tech waiting in the Start of Turn tab has a **Choose a tech** button (`FreeTechPicker.tsx`, human 2026-12-10): a
     popup shows the techs that fit as cards, as the Research tab does, with a `?` per card for what the tech does; the player picks

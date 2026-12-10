@@ -162,6 +162,34 @@ describe('the free tech popup', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
+  it('retries only the reveal when the reveal failed after the tech was chosen', async () => {
+    const choose = vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+    const reveal = vi.spyOn(api, 'revealTech').mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({} as PlayerView)
+    const onClose = vi.fn()
+    const quietRun: Run = async (action) => {
+      await action().catch(() => undefined)
+    }
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([tech('Agriculture')])
+    render(<FreeTechPicker gameId="g1" view={viewWith()} grant={grant({ allowedTechNames: ['Agriculture'] })} busy={false} run={quietRun} onClose={onClose} />)
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    fireEvent.click(cardNamed('Agriculture'))
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
+    await waitFor(() => expect(reveal).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(onClose).not.toHaveBeenCalled()
+    // The tech is already saved hidden: choosing it again would be refused, so only the reveal is sent
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
+    await waitFor(() => expect(reveal).toHaveBeenCalledTimes(2))
+    expect(choose).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('leaves out a tech the player has chosen since the techs were fetched', async () => {
+    open({ techsChosen: [tech('Agriculture')], available: [tech('Agriculture'), tech('Code of Laws')] })
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    expect(cardNames()).toEqual(['Code of Laws'])
+  })
+
   it('only reveals a tech the player already holds hidden', async () => {
     const choose = vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
     const reveal = vi.spyOn(api, 'revealTech').mockResolvedValue({} as PlayerView)

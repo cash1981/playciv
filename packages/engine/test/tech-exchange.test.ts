@@ -7,11 +7,13 @@
 import { describe, expect, it } from 'vitest'
 
 import { chooseTech, revealTech } from '../src/actions/player.js'
+import { joinGame, withdrawFromGame } from '../src/actions/game.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
 import { applyCancellation } from '../src/cancellation.js'
+import { techExchangeUndoBlock, undoTechExchange } from '../src/culture-tech-exchange.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import { findPlayer, toPlayerView } from '../src/state.js'
 import type { GameState } from '../src/state.js'
@@ -69,11 +71,11 @@ function withFillers(state: GameState, playerId: string, level: 1 | 2 | 3, count
   }
 }
 
-function undoByVote(state: GameState, requestId: string) {
+function undoByVote(state: GameState, requestId: string, voters: readonly string[] = [KARANDRAS1, ITCHI, CHUL]) {
   const entry = state.log.find((candidate) => candidate.assistedActionId === requestId)!
   let next = unwrap(initiateUndo(state, { logId: entry.id, playerId: CASH1981 }))
   let error: unknown
-  for (const voter of [KARANDRAS1, ITCHI, CHUL]) {
+  for (const voter of voters) {
     const result = vote(next, { logId: entry.id, playerId: voter, vote: true, at: AT })
     if (!result.ok) error = result.error
     else next = result.value
@@ -315,6 +317,45 @@ describe('room on the tech pyramid', () => {
     const card = playableCardsOf(bare, findPlayer(bare, CASH1981)!).find((candidate) => candidate.name === 'Knowledge Shared')
     expect(card?.status).toBe('unavailable')
     expect(card?.reason).toContain('room')
+  })
+})
+
+describe('a partner who withdrew and was replaced', () => {
+  // The replacement takes over the hand under a new player id, so the id stored with the play is nobody's any more
+  const replaced = (state: GameState): GameState => {
+    const gone = unwrap(withdrawFromGame(state, KARANDRAS1))
+    return unwrap(joinGame(gone, { playerId: 'replacement', username: 'Replacement' }))
+  }
+
+  it('takes the replacement’s grant away when the exchange is undone', () => {
+    const { state, itemId } = swapScene()
+    const after = replaced(unwrap(play(state, itemId)))
+    expect(grantsOf(after, 'replacement')).toHaveLength(1)
+    const undone = undoByVote(after, 'x1', ['replacement', ITCHI, CHUL])
+    expect(undone.error).toBeUndefined()
+    expect(grantsOf(undone.state)).toEqual([])
+    expect(grantsOf(undone.state, 'replacement')).toEqual([])
+    expect(findPlayer(undone.state, CASH1981)!.items.some((item) => item.id === itemId)).toBe(true)
+  })
+
+  it('refuses the undo when the replacement has learned a tech with the grant', () => {
+    const { state, itemId } = swapScene()
+    const after = replaced(unwrap(play(state, itemId)))
+    const learned = unwrap(revealTech(unwrap(chooseTech(after, { playerId: 'replacement', techName: 'Pottery' })), { playerId: 'replacement', techName: 'Pottery' }))
+    expect(grantsOf(learned, 'replacement')[0]?.usedFor).toBe('Pottery')
+    const undone = undoByVote(learned, 'x1', ['replacement', ITCHI, CHUL])
+    expect(JSON.stringify(undone.error)).toContain('Remove it first')
+    expect(grantsOf(undone.state, 'replacement')[0]?.usedFor).toBe('Pottery')
+  })
+
+  it('finds the grant in the hand of a partner who has withdrawn and is not replaced yet', () => {
+    const { state, itemId } = swapScene()
+    const gone = unwrap(withdrawFromGame(unwrap(play(state, itemId)), KARANDRAS1))
+    const exchange = { otherId: KARANDRAS1, grantId: 'x1:exchange' }
+    expect(gone.withdrawnPlayers[0]?.techGrants).toHaveLength(1)
+    expect(undoTechExchange(gone, exchange).withdrawnPlayers[0]?.techGrants).toEqual([])
+    const learned = { ...gone, withdrawnPlayers: gone.withdrawnPlayers.map((hand) => ({ ...hand, techGrants: hand.techGrants.map((grant) => ({ ...grant, usedFor: 'Pottery' })) })) }
+    expect(techExchangeUndoBlock(learned, 'Exchange of Ideas', exchange)).toContain('Remove it first')
   })
 })
 

@@ -79,6 +79,10 @@ export function ChoiceDialog({ title, okLabel = 'OK', okDisabled = false, onOk, 
       if (!dialog.contains(active)) {
         event.preventDefault()
         firstFocusable.focus({ preventScroll: true })
+      } else if (active === dialog) {
+        // The dialog itself holds focus while nothing inside could take it: Tab goes to the first control, Shift+Tab to the last
+        event.preventDefault()
+        ;(event.shiftKey ? lastFocusable : firstFocusable).focus({ preventScroll: true })
       } else if (event.shiftKey && active === firstFocusable) {
         event.preventDefault()
         lastFocusable.focus({ preventScroll: true })

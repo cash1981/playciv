@@ -103,9 +103,17 @@ export function applyTechExchange(
   })
 }
 
+/**
+ * The hand holding the other player's grant, found by the grant's id: a player who withdrew keeps their hand, and a replacement takes it
+ * over under a new player id, so the id stored with the play may no longer be anyone's.
+ */
+function holderOf(state: GameState, grantId: string): Playerhand | undefined {
+  return [...state.players, ...state.withdrawnPlayers].find((candidate) => candidate.techGrants.some((grant) => grant.id === grantId))
+}
+
 /** Why the other player's grant stops an undo, or `undefined`: a tech learned with it has to be removed first. */
 export function techExchangeUndoBlock(state: GameState, name: string, exchange: { readonly otherId: string; readonly grantId: string }): string | undefined {
-  const other = playerOf(state, exchange.otherId)
+  const other = holderOf(state, exchange.grantId)
   const grant = other?.techGrants.find((candidate) => candidate.id === exchange.grantId)
   if (other === undefined || grant === undefined) return undefined
   return grant.usedFor === undefined
@@ -113,8 +121,13 @@ export function techExchangeUndoBlock(state: GameState, name: string, exchange: 
     : `${other.username} learned ${grant.usedFor} with the free tech from ${name}. Remove it first, then undo this.`
 }
 
-/** Takes the other player's grant away again. */
+/** Takes the other player's grant away again, from whoever holds it now (a player who withdrew included). */
 export function undoTechExchange(state: GameState, exchange: { readonly otherId: string; readonly grantId: string }): GameState {
-  const other = playerOf(state, exchange.otherId)
-  return other === undefined ? state : withPlayerHand(state, { ...other, techGrants: other.techGrants.filter((grant) => grant.id !== exchange.grantId) })
+  const without = (hand: Playerhand): Playerhand => ({ ...hand, techGrants: hand.techGrants.filter((grant) => grant.id !== exchange.grantId) })
+  const holds = (hand: Playerhand): boolean => hand.techGrants.some((grant) => grant.id === exchange.grantId)
+  return {
+    ...state,
+    players: state.players.map((hand) => (holds(hand) ? without(hand) : hand)),
+    withdrawnPlayers: state.withdrawnPlayers.map((hand) => (holds(hand) ? without(hand) : hand)),
+  }
 }

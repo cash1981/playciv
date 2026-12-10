@@ -476,6 +476,32 @@ describe('a free tech arriving', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
+  it('keeps the next popup open when the learn that closed the first one has already refreshed the grants', async () => {
+    const pottery = {
+      id: 'tech-Pottery', name: 'Pottery', level: 1, hidden: false, itemNumber: 1, description: null, used: false, ownerId: 'me',
+      sheetName: 'LEVEL_1_TECH', kind: 'tech', type: null,
+    }
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([pottery] as never)
+    vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+    vi.spyOn(api, 'revealTech').mockResolvedValue({} as PlayerView)
+    const grantsOf = (...ids: string[]): PlayerView =>
+      viewIn('TRADE', [], { startOfTurn: { techGrants: ids.map((id) => ({ id, source: `Source ${id}`, level: null, usableNow: true })) } })
+    const rendered = render(<PhaseActionsPanel gameId="g1" view={grantsOf('a')} busy={false} readOnly={false} run={run} />)
+    // The page's run reloads the view (the spent grant is gone) before it returns, as GameView.run does
+    const reloading: Run = async (action) => {
+      await action()
+      rendered.rerender(<PhaseActionsPanel gameId="g1" view={grantsOf('a', 'c')} busy={false} readOnly={false} run={reloading} />)
+    }
+    rendered.rerender(<PhaseActionsPanel gameId="g1" view={grantsOf('a', 'b', 'c')} busy={false} readOnly={false} run={reloading} />)
+    await screen.findByRole('dialog', { name: 'Learn a free tech (Source b)' })
+    fireEvent.click(await screen.findByText('Pottery'))
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
+    // b is learned and gone: c is next, and stays open
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Source c)' })).toBeTruthy()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.getByRole('dialog', { name: 'Learn a free tech (Source c)' })).toBeTruthy()
+  })
+
   it('does not open it for a free tech that cannot be used up now', async () => {
     vi.spyOn(api, 'availableTechs').mockResolvedValue([])
     const { again } = renderGrants(withGrants(1))

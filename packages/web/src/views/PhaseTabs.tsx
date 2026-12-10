@@ -276,7 +276,8 @@ export function PhaseActionsPanel({
               grant={arrived}
               busy={busy || readOnly}
               run={askOutOfTurn}
-              onClose={() => setWaitingGrants((queue) => queue.slice(1))}
+              // By id, not "the first": a reload after the learn may already have dropped this grant and moved the queue on
+              onClose={() => setWaitingGrants((queue) => queue.filter((id) => id !== arrived.id))}
             />
           )
         })()}
