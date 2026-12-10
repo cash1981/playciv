@@ -137,8 +137,21 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Defection cards:**
   - Defection, Mass Defection and Wholesale Defection take a Great Person's token off the board but leave the owner's Great
     Person card to be handled by hand. A Great Person's owner is the one whose city has it in its outskirts (else who placed
-    it); one without an owner cannot be struck from the map (use "Play by hand"). What a figure did before it was struck (a
+    it); one without an owner cannot be struck from the map, so these cards cannot hit it. What a figure did before it was struck (a
     token drawn, a battle) is not rewound.
+- **Sabotage, Catastrophe and Disaster:** a building with no owner (no city has it in its outskirts and nobody placed it, or whose owner has
+  withdrawn) cannot be picked from the map and does not count as in reach, so these cards cannot hit it. What a building did before it was destroyed is not rewound, and a city whose building
+  was destroyed is not told (its production estimate follows the board). Wonders are not buildings and are not offered.
+- **Duty and Honor, Nationalism and Patriotism:** "before drawing your battle force" is not enforced, so the card can be played after the
+  force was drawn (the new units then wait in the hand for the next draw). With a unit deck empty the card cannot build from it,
+  and there is no hand play in the web; the card must be played with the decks that have cards.
+- **Free-unit cards and Gustavus Adolphus undo:** a draw that had to reshuffle a unit discard pile into an empty deck is not reversed by an
+  undo, so those discards stay in the deck.
+- **Battle started by a move:** the board Undo of an army's move onto another player's figures calls the battle off only while
+  nothing has happened in it; after that End battle (with nothing killed) closes it. With armies of two other players on the
+  square no battle is started. An enemy scout alone on a village or relic square is no obstacle (`contested()` counts armies and
+  Great Persons only): the army fights for the village or takes the token, and the scout is removed by hand (the movement options mark only a
+  square with armies or Great Persons as a contact, `Occupancy.foreignArmies`; a scout-only square still ends the move).
 - **Movement routes:**
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.

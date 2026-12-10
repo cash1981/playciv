@@ -20,9 +20,9 @@ import { ok } from '../result.js'
 import type { GameState } from '../state.js'
 import { findPlayer } from '../state.js'
 import { appendPublicLog } from '../log.js'
-import { occupancyOf } from '../movement.js'
+import { figureBelongsTo } from '../movement.js'
 import { mapTokensOf } from '../zheng-he.js'
-import { removePiece, travelFigure } from './board.js'
+import { armyContactOpponent, removePiece, tagStartedBattle, travelFigure } from './board.js'
 import { collectMapToken } from './collect-token.js'
 import { conquestCivOf, pendingConquestOf, withPendingConquest } from '../conquest.js'
 import { figureKindOf } from '../disband.js'
@@ -38,6 +38,11 @@ export interface TravelCollectingInput extends TravelFigureInput {
    * a disbanding move, a square with another player's figures, a square without a village and while a battle is active.
    */
   readonly fightVillage?: boolean
+  /**
+   * Do not start the battle an army's move onto another player's figures starts (`contactBattleOpponent`). A group move sets it
+   * for every figure but the lead, so the one battle starts once, when the army that leads the group is on the square.
+   */
+  readonly noContactBattle?: boolean
 }
 
 /** What the owner gains by removing a relic marker (Fame and Fortune p. 9, Wisdom and Warfare). */
@@ -49,10 +54,19 @@ const RELIC_GAINS: Readonly<Record<string, string>> = {
   'relics/attilas_village': 'two free units they have unlocked',
 }
 
-/** Another player's figures on the square: a battle comes first, so nothing is collected or taken until it is settled. */
+/**
+ * Another player's armies (or Great Persons) on the square: a battle comes first, so nothing is collected or taken until it is
+ * settled. A scout is taken without a battle, so a lone enemy scout is no obstacle: the move may fight for the village or take the
+ * token, and the scout is removed by hand.
+ */
 function contested(state: GameState, input: TravelCollectingInput): boolean {
   const player = findPlayer(state, input.playerId)
-  return player !== undefined && occupancyOf(state.board, player).foreign.has(`${input.column},${input.row}`)
+  if (player === undefined) return false
+  return state.board.pieces.some((piece) => {
+    if (piece.category !== 'figure' || figureBelongsTo(player, piece) || figureKindOf(piece) === 'scout') return false
+    const cell = mapCellOf(state.board, piece)
+    return cell !== null && cell.column === input.column && cell.row === input.row
+  })
 }
 
 /** The relic marker on the map square an army moves to, or `undefined` for a scout or a square without one. */
@@ -82,7 +96,14 @@ export function travelFigureCollecting(state: GameState, input: TravelCollecting
     conquest === undefined || (drawn && conquestCivOf(findPlayer(state, input.playerId)) === undefined)
       ? moved.value
       : withPendingConquest(moved.value, conquest)
-  if (!fights) return ok(recorded)
+  if (!fights) {
+    // An army that has ended its move on another player's figures is in a battle with them, started at once
+    const opponentId = input.noContactBattle === true ? undefined : contactBattleOpponent(state, recorded, input)
+    if (opponentId === undefined) return ok(recorded)
+    const started = initiateBattle(recorded, { initiatorId: input.playerId, opponentId })
+    // A battle that cannot start (a player who has left) leaves the move as it was: the players settle it by hand
+    return started.ok && started.value.battle !== null ? ok(tagStartedBattle(started.value, recorded.endedBattle, input.pieceId)) : ok(recorded)
+  }
   // The army stands on the village: the fight for it starts at once, against the barbarians
   return initiateBattle(recorded, { initiatorId: input.playerId, opponentId: 'barbarians' })
 }
@@ -91,6 +112,17 @@ const villageTokenAt = (state: GameState, input: TravelCollectingInput): boolean
   mapTokensOf(state.board).some(
     (token) => token.sheet === 'VILLAGES' && token.cell.column === input.column && token.cell.row === input.row,
   )
+
+/**
+ * The player an army has met by ending its move on their armies, or `undefined` when no battle starts: a scout never fights
+ * and is taken without a battle, as is a square with only scouts on it, a disbanding move never fights, a battle may already
+ * be on, and a square with armies of more than one other player is left to the players.
+ */
+function contactBattleOpponent(before: GameState, moved: GameState, input: TravelCollectingInput): string | undefined {
+  if (input.disband === true || before.battle !== null) return undefined
+  // Scouts are killed and taken without a battle (human, 2026-12-09), so they never start one
+  return armyContactOpponent(moved, input.pieceId, input.playerId)
+}
 
 /** Whether this move is an army's fight for the village it ends on (`fightVillage`). */
 function fightsForVillage(state: GameState, input: TravelCollectingInput): boolean {

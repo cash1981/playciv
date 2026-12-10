@@ -115,12 +115,12 @@ export function travelGroup(state: GameState, input: TravelGroupInput): Result<G
   const order = input.disband === true ? [lead, ...others] : [...others, lead]
   const player = findPlayer(state, input.playerId)
   const squares = input.route.length
-  const contact = player !== undefined && occupancyOf(state.board, player).foreign.has(`${input.column},${input.row}`)
+  const contact = player !== undefined && occupancyOf(state.board, player).foreignArmies.has(`${input.column},${input.row}`)
   const said =
     `moved ${namesOf(pieces.map((piece) => piece.label))} together ${[from, ...input.route.map(squareName)].join(' → ')} ` +
     `(${squares} ${squares === 1 ? 'square' : 'squares'})` +
     (input.disband === true ? ', and disbanded them there' : '') +
-    (contact ? ", onto another player's figures: settle the battle and loot by hand" : '')
+    (contact ? ", onto another player's figures: settle any loot by hand" : '')
   const historyBefore = state.board.history.length
   let current = announceGroup(state, input.playerId, said, input.at)
   for (const piece of order) {
@@ -135,6 +135,7 @@ export function travelGroup(state: GameState, input: TravelGroupInput): Result<G
       ...(input.disband === true ? { disband: true } : {}),
       ...(isLead && input.collectToken === true ? { collectToken: true } : {}),
       ...(isLead && input.fightVillage === true ? { fightVillage: true } : {}),
+      ...(isLead ? {} : { noContactBattle: true }),
       ...(input.at === undefined ? {} : { at: input.at }),
     })
     if (!travelled.ok) return travelled

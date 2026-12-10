@@ -62,7 +62,7 @@ deployment reports do not establish present health.
   a battle for a city counts its defence bonus. Battle resolution, loot and
   removal stay manual by the human's choice. Hut and village tokens (#364): a tile laid on the map gets a token on each hut or
   village icon, turning with the tile; a figure that ends its move on one is asked whether to draw it, and Undo returns the card.
-  Movement is previewed as a tapped route with waypoints and recorded in board history and the public log (#362); Defection, Mass and Wholesale Defection are played from the map: the squares in reach (4, 6 or none) that hold figures of other players are highlighted, and the chosen figures are taken off the board.
+  Movement is previewed as a tapped route with waypoints and recorded in board history and the public log (#362); an army that ends on another player's figures starts the battle against them; Defection, Mass and Wholesale Defection are played from the map: the squares in reach (4, 6 or none) that hold figures of other players are highlighted, and the chosen figures are taken off the board. Sabotage, Catastrophe and Disaster work the same way on buildings of other players, which return to the market. Duty and Honor, Nationalism and Patriotism, played in a battle that has started by a player who fights in it, draw the chosen free unit cards into the hand.
   Fog out of reach can be explored by walking next to it ("Move and explore"); figures arriving on a square take separate spots; figures on one
   square travel, explore and undo as a group (Movement phase; stack selection by tapping the selected figure again).
 

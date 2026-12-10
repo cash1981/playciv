@@ -52,7 +52,7 @@ import { cityFootprintsOf, mapCellOf } from '../blockade.js'
 import { replaySheet, replaySheetApplied, sheetChangesOf, withSheetChanges } from '../coin-marker.js'
 import type { SheetChange } from '../coin-marker.js'
 import type { Cell } from '../blockade.js'
-import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, disbandOfferAt } from '../disband.js'
+import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, disbandOfferAt, figureKindOf } from '../disband.js'
 import type { DisbandOffer } from '../disband.js'
 import type { EngineError } from '../errors.js'
 import { MAX_PRODUCTION_OVERRIDE } from '../limits.js'
@@ -63,7 +63,8 @@ import { claimsRelic } from '../relic-claims.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { Item } from '../item.js'
-import type { GameState, Playerhand } from '../state.js'
+import type { EndedBattle, GameState, Playerhand, StartedBattle } from '../state.js'
+import { initiateBattle } from './arena.js'
 import { findPlayer, hasUserAccess } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
@@ -179,7 +180,7 @@ export function travelSentence(
       : [from, ...route.map(squareName)].join(' → ')
   return (
     `moved ${label} ${path} (${squares})` +
-    (destination.contact === true ? ', onto another player\'s figures: settle the battle and loot by hand' : '')
+    (destination.contact === true ? ', onto another player\'s figures: settle any loot by hand' : '')
   )
 }
 
@@ -1343,6 +1344,8 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if (effect.kind === 'playCard' && effect.disaster?.historyId === entry.id) return true
     // The figures a Defection killed leave the board with the card: only its vote undo, or a cancel, brings them back
     if (effect.kind === 'playCard' && effect.defection?.removed?.some((taken) => taken.historyId === entry.id) === true) return true
+    // The buildings Sabotage, Catastrophe or Disaster destroyed leave the same way
+    if (effect.kind === 'playCard' && effect.sabotage?.removed?.some((taken) => taken.historyId === entry.id) === true) return true
     // Cousteau's Harbors were built as part of playing the card: the board Undo must not take one alone
     if (effect.kind === 'playCard' && effect.harbors?.some((harbor) => harbor.historyId === entry.id) === true) {
       return true
@@ -1422,6 +1425,84 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
  * bring it straight back.
  */
 function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
+  const undone = undoBoardEntry(state, playerId)
+  const last = state.board.history.at(-1)
+  const started = last === undefined ? undefined : state.startedBattles?.find((candidate) => candidate.historyId === last.id)
+  if (!undone.ok || last === undefined || started === undefined) return undone
+  const ended = endStartedBattle(undone.value, started, last.logLength)
+  // A battle called off is remembered, so a Redo of the move starts it again; one that has begun stays on and is forgotten
+  const calledOff = state.battle !== null && ended.battle === null
+  const others = (state.startedBattles ?? []).filter((candidate) => candidate !== started)
+  return ok({ ...ended, startedBattles: calledOff ? [...others, { ...started, calledOff: true as const }] : others })
+}
+
+/**
+ * The one other player whose armies stand on the square an army is on, or `undefined`: scouts never count (they are taken without
+ * a battle), figures that are nobody's are no opponent, and a square with armies of more than one other player is left to the
+ * players. A battle follows when this names a player (`contactBattleOpponent`, and the Redo of a move whose battle was called off).
+ */
+export function armyContactOpponent(state: GameState, moverId: string, playerId: string): string | undefined {
+  const mover = state.board.pieces.find((piece) => piece.id === moverId)
+  const at = mover === undefined ? null : mapCellOf(state.board, mover)
+  if (mover === undefined || at === null || figureKindOf(mover) !== 'army') return undefined
+  const owners = new Set<string>()
+  for (const piece of state.board.pieces) {
+    if (piece.category !== 'figure' || piece.id === mover.id || figureKindOf(piece) === 'scout') continue
+    const cell = mapCellOf(state.board, piece)
+    if (cell === null || cell.column !== at.column || cell.row !== at.row) continue
+    const owner = state.players.find((candidate) => figureBelongsTo(candidate, piece))
+    if (owner !== undefined && owner.playerId !== playerId) owners.add(owner.playerId)
+  }
+  return owners.size === 1 ? [...owners][0] : undefined
+}
+
+/**
+ * Records the battle a move started (server only, `startedBattles`) and counts the log through the battle's line on the move's
+ * board entry, so the board Undo of the move can end the battle again (`undoOneBoardChange`) and a Redo start it again.
+ */
+export function tagStartedBattle(state: GameState, endedBefore: EndedBattle | null, moverId: string): GameState {
+  const last = state.board.history.at(-1)
+  const battle = state.battle
+  if (last === undefined || battle === null || battle.attacker.kind !== 'player' || battle.defender.kind !== 'player') return state
+  const entry = { ...last, logLength: state.log.length }
+  return {
+    ...state,
+    board: { ...state.board, history: [...state.board.history.slice(0, -1), entry] },
+    // Only one battle is on at a time, so the record of an earlier one can never be used again
+    startedBattles: [{ historyId: last.id, battleId: battle.id, endedBefore, attackerId: battle.attacker.playerId, opponentId: battle.defender.playerId, moverId }],
+  }
+}
+
+/**
+ * The Undo of a move that started a battle takes the battle back too, while it is the same battle and nothing has happened in
+ * it: an empty arena, no unit gone from it, no battle card, wound, heal or pass, and no assisted action (a free-unit card, say)
+ * logged since the move. The ended battle it replaced can then be undone again. A battle that has begun stays on.
+ */
+function endStartedBattle(state: GameState, started: StartedBattle, logLength: number): GameState {
+  const battle = state.battle
+  if (battle === null || battle.id !== started.battleId) return state
+  const begun =
+    battle.arena.length > 0 ||
+    battle.departedUnits.length > 0 ||
+    (battle.cardBonuses ?? []).length > 0 ||
+    (battle.sunTzu ?? []).length > 0 ||
+    (battle.zhukov ?? []).length > 0 ||
+    (battle.techWounds ?? []).length > 0 ||
+    (battle.heals ?? []).length > 0 ||
+    state.log.slice(logLength).some((entry) => entry.assistedActionId !== undefined)
+  if (begun) return state
+  const attacker = battle.attacker.kind === 'player' ? findPlayer(state, battle.attacker.playerId) : undefined
+  const ended: GameState = { ...state, battle: null, endedBattle: started.endedBefore }
+  return attacker === undefined
+    ? ended
+    : appendLog(ended, {
+        username: attacker.username,
+        playerId: attacker.playerId,
+        publicLog: `${attacker.username} took the move back; the battle it started is called off`,
+      })
+}
+
+function undoBoardEntry(state: GameState, playerId: string): ActionResult {
   const denied = requireAccess(state, playerId)
   if (denied !== undefined) return err(denied)
 
@@ -1654,6 +1735,20 @@ export function undoLastBoardChange(state: GameState, playerId: string): ActionR
 
 /** Brings back the most recently undone change, and the rest of its group (see `undoLastBoardChange`). */
 export function redoLastBoardChange(state: GameState, playerId: string): ActionResult {
+  const redone = redoBoardChanges(state, playerId)
+  if (!redone.ok) return redone
+  // A move whose battle the Undo called off starts it again: the army stands on the figures it met
+  const last = redone.value.board.history.at(-1)
+  const called = last === undefined ? undefined : redone.value.startedBattles?.find((candidate) => candidate.historyId === last.id && candidate.calledOff === true)
+  if (called === undefined || redone.value.battle !== null) return redone
+  // Only while the army still meets the same player: the board may have changed since (the other army left, another came)
+  if (armyContactOpponent(redone.value, called.moverId, called.attackerId) !== called.opponentId) return redone
+  const started = initiateBattle(redone.value, { initiatorId: called.attackerId, opponentId: called.opponentId })
+  // A battle that cannot start (a player who has left) leaves the Redo as it was: the players start it by hand
+  return ok(started.ok ? tagStartedBattle(started.value, redone.value.endedBattle, called.moverId) : redone.value)
+}
+
+function redoBoardChanges(state: GameState, playerId: string): ActionResult {
   const group = state.board.redo.at(-1)?.group
   const first = redoOneBoardChange(state, playerId)
   if (!first.ok || group === undefined) return first

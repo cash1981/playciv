@@ -18,6 +18,7 @@ import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './ass
 import { cityActionsOf } from './city-actions.js'
 import { BATTLE_CARDS, applyBattleCard, battleCardBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
+import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsDecksBlock, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
 import { TESLA_NAME, applyTesla, teslaBlock, teslaChoicesOf, teslaUndoBlock, undoTesla } from './tesla.js'
 import { ZHENG_HE_NAME, lookUnderTokens, putBackTokens } from './zheng-he.js'
 import {
@@ -32,7 +33,10 @@ import {
 import { capitalOf, investableCoinsOf, isImmuneToAnarchy, statsAfterGovernmentChange } from './sot.js'
 import { coinSourcesOf, findCoinSource, socialPolicyCoinSource, totalCoins, withCoinSource } from './coins.js'
 import { COIN_DISCARD_CARDS, applyCoinDiscard, coinTargetsOf, restoreCoinDiscard } from './culture-coins.js'
+import { buildingNameOf } from './building-data.js'
+import { putBackBlock } from './card-removal.js'
 import { DEFECTION_CARDS, DEFECTION_RULES, applyDefection, defectionSquaresOf, restoreDefection } from './culture-defection.js'
+import { SABOTAGE_CARDS, SABOTAGE_RULES, applySabotage, restoreSabotage, sabotageSquaresOf } from './culture-sabotage.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
 import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
@@ -225,6 +229,7 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
       harbors: name === 'Jacques Cousteau' ? harborChoicesOf(state, player) : null,
       cities: WE_LOVE_HAMMERS.has(name) ? ownCityChoicesOf(state, player) : null,
       gustavus: name === 'Gustavus Adolphus' ? gustavusChoiceOf(player) : null,
+      freeUnits: FREE_UNIT_CARDS.has(name) ? freeUnitsChoiceOf(state, player, name) : null,
       tesla: name === TESLA_NAME ? teslaChoicesOf(state, player) : null,
       cultureHand:
         name === FRIDA
@@ -238,6 +243,10 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
       defection:
         kind === 'culture' && DEFECTION_CARDS.has(name)
           ? { range: DEFECTION_RULES.get(name)?.range ?? null, kills: DEFECTION_RULES.get(name)?.kills ?? 1, greatPerson: DEFECTION_RULES.get(name)?.greatPerson ?? false, squares: defectionSquaresOf(state, player, name) }
+          : null,
+      sabotage:
+        kind === 'culture' && SABOTAGE_CARDS.has(name)
+          ? { range: SABOTAGE_RULES.get(name)?.range ?? null, destroys: SABOTAGE_RULES.get(name)?.destroys ?? 1, squares: sabotageSquaresOf(state, player, name) }
           : null,
       substituteResources:
         name === 'Marie Curie'
@@ -326,6 +335,19 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
       const block = teslaBlock(state, player)
       if (block !== undefined) return [{ ...base, status: 'unavailable', reason: block }]
     }
+    // Duty and Honor, Nationalism and Patriotism build units in a battle that has started: ready for a combatant of it, in any
+    // phase of the turn
+    if (FREE_UNIT_CARDS.has(name) && kind === 'culture') {
+      const block = freeUnitsBlock(state, player)
+      const empty = freeUnitsDecksBlock(state, player)
+      return [
+        block !== undefined
+          ? { ...base, status: 'wrong-phase' as const, reason: block }
+          : empty !== undefined
+            ? { ...base, status: 'unavailable' as const, reason: empty }
+            : { ...base, status: 'ready' as const, reason: 'Can be played in the battle you are fighting.' },
+      ]
+    }
     // A card played in a battle is ready for a combatant while one is on, in any phase of the turn
     if (BATTLE_CARDS.has(name) && base.timings.includes('BATTLE')) {
       // Gustavus works before the battle starts, on the units drawn for it, so no battle need be on
@@ -349,6 +371,34 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
     // A card with nobody to hit or nowhere to go cannot be played: it would only discard itself
     if (timed.status === 'ready' && base.coinTargets?.length === 0) {
       return [{ ...base, status: 'unavailable', reason: `No other player holds a coin token, so ${name} has nobody to make discard one.` }]
+    }
+    // Sabotage, Catastrophe and Disaster are played on a building in reach: with none there is nothing to play it on
+    if (timed.status === 'ready' && base.sabotage != null && base.sabotage.squares.length === 0) {
+      const range = base.sabotage.range
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason:
+            range === null
+              ? `No building of another player is on the map, so ${name} has nothing to destroy.`
+              : `No building of another player is within ${range} squares (no diagonals) of your figures or cities, so ${name} has nothing to destroy. Get a figure or city closer first.`,
+        },
+      ]
+    }
+    // Defection, Mass Defection and Wholesale Defection are played on figures in reach, so with none they cannot be played
+    if (timed.status === 'ready' && base.defection != null && base.defection.squares.length === 0) {
+      const range = base.defection.range
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason:
+            range === null
+              ? `No figure of another player is on the map, so ${name} has nothing to strike.`
+              : `No figure of another player is within ${range} squares (no diagonals) of your figures or cities, so ${name} has nothing to strike. Get a figure or city closer first.`,
+        },
+      ]
     }
     if (timed.status === 'ready' && base.squares?.length === 0) {
       return [{ ...base, status: 'unavailable', reason: `No square on the map can take the ${name} token now.` }]
@@ -436,10 +486,12 @@ interface Automated {
     | 'zhengHe'
     | 'battleCard'
     | 'gustavus'
+    | 'freeUnits'
     | 'tesla'
     | 'coinDiscard'
     | 'disaster'
     | 'defection'
+    | 'sabotage'
   >
   /** The end of the public line: what the game did for the card. */
   readonly said: string
@@ -1281,6 +1333,26 @@ function automate(
       // Without a chosen move the card is only logged, as before
       return struck.value === null ? ok(null) : ok({ state: struck.value.state, extra: { defection: struck.value.effect }, said: struck.value.said })
     }
+    case 'Duty and Honor':
+    case 'Nationalism':
+    case 'Patriotism': {
+      const built = applyFreeUnits(state, player, name, payload?.units)
+      if (!built.ok) return err(built.error)
+      return ok({
+        state: built.value.state,
+        extra: { freeUnits: built.value.effect },
+        said: built.value.said,
+        privateLines: built.value.privateLines,
+      })
+    }
+    case 'Sabotage':
+    case 'Catastrophe':
+    case 'Disaster': {
+      const destroyed = applySabotage(state, player, name, payload?.sabotage, targets, at)
+      if (!destroyed.ok) return err(destroyed.error)
+      // Without a chosen building the card is only logged, as before
+      return destroyed.value === null ? ok(null) : ok({ state: destroyed.value.state, extra: { sabotage: destroyed.value.effect }, said: destroyed.value.said })
+    }
     case 'Marie Curie': {
       const substitute = payload?.substitute
       if (substitute === undefined) return err('Choose the resource to spend instead of Uranium.')
@@ -1381,6 +1453,14 @@ export const playCard: AssistedActionDefinition = {
       return err(rejected('playCard', blocked('unavailable', `Choose a resource to spend instead of Uranium: ${card.substituteResources.join(', ')}.`)))
     }
 
+    // These cards are played on the map: a play with no building or figure chosen would only log the card and take nothing off
+    if (SABOTAGE_CARDS.has(card.name) && payload.sabotage === undefined) {
+      return err(rejected('playCard', blocked('unavailable', `Choose the building on the map that ${card.name} destroys.`)))
+    }
+    if (DEFECTION_CARDS.has(card.name) && payload.defection === undefined) {
+      return err(rejected('playCard', blocked('unavailable', `Choose the figure on the map that ${card.name} strikes.`)))
+    }
+
     // The resource a card is played as
     const resource = payload.resource ?? null
     if (card.resources.length > 0) {
@@ -1400,7 +1480,7 @@ export const playCard: AssistedActionDefinition = {
       ? CARD_TIMING_TEXT.ANY
       : card.name === 'Gustavus Adolphus' && state.battle === null
         ? 'before a battle'
-      : BATTLE_CARDS.has(card.name)
+      : BATTLE_CARDS.has(card.name) || FREE_UNIT_CARDS.has(card.name)
         ? CARD_TIMING_TEXT.BATTLE
         : CARD_TIMING_TEXT[now ?? 'SOT']
 
@@ -1422,6 +1502,8 @@ export const playCard: AssistedActionDefinition = {
       COIN_DISCARD_CARDS.has(card.name) ||
       DISASTER_CARDS.has(card.name) ||
       (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
+      (SABOTAGE_CARDS.has(card.name) && payload.sabotage !== undefined) ||
+      (FREE_UNIT_CARDS.has(card.name) && payload.units !== undefined) ||
       /^The Citizens are Revolting/.test(card.name) ||
       (card.name === SUPPLY_DROP_NAME && now === 'SOT')
         ? automate(moved, playerOf(moved, player.playerId) ?? player, card.name, context.at, payload, targets, context.requestId)
@@ -1474,6 +1556,7 @@ export const playCard: AssistedActionDefinition = {
         automated.value?.extra.disaster?.historyId,
         ...(automated.value?.extra.coinDiscard ?? []).map((taken) => taken.piece?.historyId),
         ...(automated.value?.extra.defection?.removed ?? []).map((taken) => taken.historyId),
+        ...(automated.value?.extra.sabotage?.removed ?? []).map((taken) => taken.historyId),
       ]),
       effect: {
         kind: 'playCard',
@@ -1626,6 +1709,13 @@ export const playCard: AssistedActionDefinition = {
         return blockedBy(`The disaster token has left ${effect.disaster.square.label}. Move it back first.`)
       }
     }
+    if (effect.freeUnits !== undefined) {
+      const cards = freeUnitsUndoBlock(state, player, effect.name, effect.freeUnits)
+      if (cards !== undefined) return blockedBy(cards)
+    }
+    // Figures or buildings a card took off the board: another build or placement may have taken their place since
+    const crowded = putBackBlock(state, [...(effect.defection?.removed ?? []), ...(effect.sabotage?.removed ?? [])])
+    if (crowded !== undefined) return blockedBy(crowded)
     if (effect.coinDiscard?.some((entry) => playerOf(state, entry.targetId) === undefined) === true) {
       return blockedBy('A player who discarded a coin is no longer in the game, so the coin cannot be given back.')
     }
@@ -1723,6 +1813,9 @@ export const playCard: AssistedActionDefinition = {
     }
     if (effect.defection !== undefined) {
       current = restoreDefection(current, effect.defection, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
+    }
+    if (effect.sabotage !== undefined) {
+      current = restoreSabotage(current, effect.sabotage, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
     }
     if (effect.coinDiscard !== undefined) {
       const given = restoreCoinDiscard(current, effect.coinDiscard, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
@@ -1902,6 +1995,10 @@ export const playCard: AssistedActionDefinition = {
       current = undone.value
       hand = playerOf(current, player.playerId) ?? hand
     }
+    if (effect.freeUnits !== undefined) {
+      current = undoFreeUnits(current, hand, effect.freeUnits)
+      hand = playerOf(current, player.playerId) ?? hand
+    }
     if (effect.battleCard !== undefined) {
       current = undoBattleCard(current, effect.battleCard, record.id)
       hand = playerOf(current, player.playerId) ?? hand
@@ -1913,10 +2010,14 @@ export const playCard: AssistedActionDefinition = {
 
     const tableUndone =
       (effect.coinDiscard === undefined ? '' : `, and the discarded coin${effect.coinDiscard.length === 1 ? ' was' : 's were'} given back`) +
+      (effect.freeUnits === undefined ? '' : `, and the free ${effect.freeUnits.drew.length === 1 ? 'unit went' : 'units went'} back to ${effect.freeUnits.drew.length === 1 ? 'its deck' : 'their decks'}`) +
       (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`) +
       (effect.defection?.removed === undefined || effect.defection.removed.length === 0
         ? ''
-        : `, and ${effect.defection.removed.map((taken) => taken.piece.label).join(', ')} ${effect.defection.removed.length === 1 ? 'was' : 'were'} put back on the board`)
+        : `, and ${effect.defection.removed.map((taken) => taken.piece.label).join(', ')} ${effect.defection.removed.length === 1 ? 'was' : 'were'} put back on the board`) +
+      (effect.sabotage?.removed === undefined || effect.sabotage.removed.length === 0
+        ? ''
+        : `, and ${effect.sabotage.removed.map((taken) => buildingNameOf(taken.piece.assetId) ?? taken.piece.label).join(', ')} ${effect.sabotage.removed.length === 1 ? 'was' : 'were'} built again`)
     const freeTurnUse = (state: GameState): GameState => {
       let freed = state
       if (effect.coin !== undefined) {

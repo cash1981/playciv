@@ -12,7 +12,7 @@ import { applyCancellation } from '../src/cancellation.js'
 import { placePiece, removePiece, setWonderOwner, undoLastBoardChange } from '../src/actions/board.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
-import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
+import { SQUARE_SIZE, findBoardAsset, mapTop, remainingBoardAssetCount } from '../src/board.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, Playerhand } from '../src/state.js'
@@ -223,13 +223,15 @@ describe('playing a Defection on a square', () => {
   })
 
   it('refuses a figure out of the card\'s range and says how far it is', () => {
-    const state = inMovement(place(place(game(), 'figures/redarmy', 5, 1), 'figures/bluearmy', 0, 1, BLUE))
+    // A second red army within reach keeps the card playable, so the far one is what gets refused
+    const state = inMovement(place(place(place(game(), 'figures/redarmy', 5, 1), 'figures/redarmy', 2, 1), 'figures/bluearmy', 0, 1, BLUE))
     const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
-    expect(reason(play(held, itemId, { column: 5, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))).toContain(
+    const far = held.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy').slice(0, 1).map((piece) => piece.id)
+    expect(reason(play(held, itemId, { column: 5, row: 1, pieceIds: far }))).toContain(
       'F2 is 5 squares from your nearest figure or city, and Defection reaches 4 squares',
     )
     const wholesale = withCardInHand(state, 'Wholesale Defection', BLUE)
-    expect(play(wholesale.state, wholesale.itemId, { column: 5, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }).ok).toBe(true)
+    expect(play(wholesale.state, wholesale.itemId, { column: 5, row: 1, pieceIds: far }).ok).toBe(true)
   })
 
   it('refuses an empty square, a figure that is not on it, the wrong or no target, and the own figures', () => {
@@ -244,12 +246,14 @@ describe('playing a Defection on a square', () => {
     expect(reason(play(held, itemId, { column: 0, row: 1, pieceIds: idsOf(held, 'figures/bluearmy') }))).toContain('holds no figure')
   })
 
-  it('still logs the card without a chosen square, as before', () => {
-    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
-    const played = unwrap(play(held, itemId, undefined, [RED]))
-    expect(played.assistedActions.at(-1)?.effect).not.toHaveProperty('defection')
-    expect(played.log.at(-1)?.publicLog).not.toContain('striking')
-    expect(idsOf(played, 'figures/redarmy')).toHaveLength(1)
+  it('is refused without a chosen square: the card is not only logged, it stays in the hand', () => {
+    for (const name of ['Defection', 'Mass Defection', 'Wholesale Defection']) {
+      const { itemId, state: held } = withCardInHand(scene(), name, BLUE)
+      const refused = unwrapErr(play(held, itemId, undefined, [RED]))
+      expect(refused.kind, name).toBe('ASSISTED_ACTION_REJECTED')
+      expect(JSON.stringify(refused), name).toContain('Choose the figure on the map')
+      expect(idsOf(held, 'figures/redarmy')).toHaveLength(1)
+    }
   })
 
   it('is taken back by an undo vote, which returns the card and the figure', () => {
@@ -274,6 +278,29 @@ describe('what the others see', () => {
     const other = JSON.stringify(toPlayerView(held, RED))
     expect(other).not.toContain(itemId)
     expect(other).not.toContain('"defection"')
+  })
+})
+
+describe('a Defection card with no figure to strike', () => {
+  const listed = (state: GameState, name: string) => {
+    const held = withCardInHand(state, name, BLUE)
+    return playableCardsOf(held.state, held.state.players.find((candidate) => candidate.playerId === BLUE)!).find((candidate) => candidate.itemId === held.itemId)
+  }
+
+  it('is not playable when no figure of another player is within reach, and says how far it reaches', () => {
+    const far = inMovement(place(place(game(), 'figures/redarmy', 9, 1), 'figures/bluearmy', 0, 1, BLUE))
+    expect(listed(far, 'Defection')).toMatchObject({ status: 'unavailable' })
+    expect(listed(far, 'Defection')?.reason).toContain('within 4 squares')
+    expect(listed(far, 'Wholesale Defection')).toMatchObject({ status: 'ready' })
+  })
+
+  it('is not playable with no figure of another player on the map at all', () => {
+    const none = inMovement(place(game(), 'figures/bluearmy', 0, 1, BLUE))
+    expect(listed(none, 'Wholesale Defection')).toMatchObject({ status: 'unavailable' })
+  })
+
+  it('is playable once a figure comes into reach', () => {
+    expect(listed(scene(), 'Defection')).toMatchObject({ status: 'ready' })
   })
 })
 
@@ -341,7 +368,8 @@ describe('the figures it kills', () => {
     const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
     const army = idsOf(held, 'figures/redarmy')
     const gone = unwrap(removePiece(held, { playerId: RED, pieceId: army[0] ?? '' }))
-    expect(reason(play(gone, itemId, { column: 3, row: 1, pieceIds: army }))).toContain('holds no figure')
+    // With no figure left in reach the card is not playable at all
+    expect(reason(play(gone, itemId, { column: 3, row: 1, pieceIds: army }))).toContain('nothing to strike')
   })
 
   it('puts the figures back, in the same place in the stack, when an undo vote takes the card back', () => {
@@ -388,6 +416,25 @@ describe('the figures it kills', () => {
       current = unwrap(vote(current, { logId, playerId: voter.playerId, vote: true }))
     }
     expect(current.board.pieces.map((piece) => piece.id)).toContain(army)
+  })
+
+  it('is not taken back when the place the army freed in the supply has been used', () => {
+    const { itemId, state: held } = withCardInHand(scene(), 'Defection', BLUE)
+    const army = findBoardAsset('figures/redarmy')
+    if (army === undefined) throw new Error('no army')
+    let state = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
+    const logId = state.assistedActions.at(-1)?.logId ?? ''
+    for (let column = 0; (remainingBoardAssetCount(army, state.board.pieces, state.players.length) ?? 0) > 0; column += 1) {
+      state = place(state, 'figures/redarmy', column, 9)
+    }
+    let current = unwrap(initiateUndo(state, { logId, playerId: BLUE }))
+    let refused: unknown = null
+    for (const voter of state.players.filter((candidate) => candidate.playerId !== BLUE)) {
+      const next = vote(current, { logId, playerId: voter.playerId, vote: true })
+      if (!next.ok) refused = next.error
+      else current = next.value
+    }
+    expect(JSON.stringify(refused)).toContain('would use more of the supply than is left')
   })
 
   it('cannot be taken back by the board Undo alone, which would bring the figures back without the card', () => {

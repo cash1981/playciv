@@ -30,7 +30,7 @@ import {
   galileoSources,
   squareLabel,
 } from '@civ/engine'
-import type { CardTiming, DefectionSquare, PlayableCard, TurnPhase } from '@civ/engine'
+import type { CardTiming, DefectionSquare, PlayableCard, SabotageSquare, TurnPhase } from '@civ/engine'
 
 import { api } from '../lib/api.js'
 import { isCancellationCard } from '@civ/engine'
@@ -65,6 +65,10 @@ const toggleStrike = (square: DefectionSquare, picked: readonly string[], id: st
   })
   return [...kept, id].slice(-kills)
 }
+
+/** Ticks or unticks one building: no more than the card destroys, the newest ticks kept. */
+const toggleBuilding = (picked: readonly string[], id: string, destroys: number): readonly string[] =>
+  picked.includes(id) ? picked.filter((other) => other !== id) : [...picked, id].slice(-destroys)
 
 const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
@@ -117,6 +121,7 @@ export function PlayCardControl({
   const [harborKeys, setHarborKeys] = useState<readonly string[]>([])
   const [discardIds, setDiscardIds] = useState<readonly string[]>([])
   const [unitChoices, setUnitChoices] = useState<readonly string[]>([])
+  const [unitCount, setUnitCount] = useState<number | null>(null)
   const [moveFrom, setMoveFrom] = useState<{ readonly column: number; readonly row: number } | null>(null)
   const [moveTo, setMoveTo] = useState<{ readonly column: number; readonly row: number } | null>(null)
   const [moveHint, setMoveHint] = useState<string | null>(null)
@@ -131,6 +136,8 @@ export function PlayCardControl({
   const [disasterAsk, setDisasterAsk] = useState<{ readonly column: number; readonly row: number; readonly label: string } | null>(null)
   // Defection, Mass Defection, Wholesale Defection: the square just clicked on the map and the figures ticked to die, in a popup
   const [defectionAsk, setDefectionAsk] = useState<{ readonly square: DefectionSquare; readonly picked: readonly string[] } | null>(null)
+  // Sabotage, Catastrophe, Disaster: the squares clicked on the map (Disaster may take a second) and the buildings ticked to be destroyed
+  const [sabotageAsk, setSabotageAsk] = useState<{ readonly squares: readonly SabotageSquare[]; readonly picked: readonly string[] } | null>(null)
   const mapPicker = useMapPicker()
   const formId = useId()
   if (view.you === null) return null
@@ -173,12 +180,16 @@ export function PlayCardControl({
     cultureHand === null ? [] : discardIds.filter((id) => cultureHand.some((held) => held.itemId === id))
   // Gustavus Adolphus: one deck for each unit of the battle force, the first deck until another is chosen
   const gustavus = card.gustavus ?? null
+  // Duty and Honor, Nationalism and Patriotism: up to the card's number of units, as many as the player chooses
+  const freeUnits = card.freeUnits ?? null
+  const freeCount = freeUnits === null ? 0 : Math.min(freeUnits.max, Math.max(1, unitCount ?? freeUnits.max))
+  const unitPlan = gustavus !== null ? gustavus : freeUnits === null ? null : { count: freeCount, sheets: freeUnits.sheets }
   const chosenUnits =
-    gustavus === null
+    unitPlan === null
       ? []
-      : Array.from({ length: gustavus.count }, (_, index) => {
+      : Array.from({ length: unitPlan.count }, (_, index) => {
           const picked = unitChoices[index]
-          return picked !== undefined && gustavus.sheets.includes(picked) ? picked : (gustavus.sheets[0] ?? '')
+          return picked !== undefined && unitPlan.sheets.includes(picked) ? picked : (unitPlan.sheets[0] ?? '')
         })
   const isGalileo = card.name === GALILEO_NAME
   const cardMove = card.mapMove ?? null
@@ -211,6 +222,9 @@ export function PlayCardControl({
   // Defection and its kin: the engine lists the squares in reach that hold figures of other players, shown on the map
   const defection = card.defection ?? null
   const defectionSquares = defection?.squares ?? null
+  // Sabotage and its kin: the engine lists the squares in reach that hold buildings of other players, shown on the map
+  const sabotage = card.sabotage ?? null
+  const sabotageSquares = sabotage?.squares ?? null
   const viewerForbidden = brandenburgForbiddenCells(view.brandenburgZones, viewer.playerId)
   const isLockedSquare = (cell: { readonly column: number; readonly row: number }): boolean =>
     view.communismLocks.some((locked) => locked.column === cell.column && locked.row === cell.row)
@@ -340,6 +354,68 @@ export function PlayCardControl({
     setDefectionAsk({ square, picked: defaultStrike(square, defection.kills) })
   }
 
+  /** The player clicks a square that holds a building in reach, other than those already chosen. `undefined` when nothing was picked. */
+  const pickSabotageSquare = async (taken: readonly SabotageSquare[]): Promise<SabotageSquare | undefined> => {
+    if (mapPicker === null || sabotage === null) return undefined
+    const squares = sabotage.squares.filter((square) => !taken.some((other) => other.column === square.column && other.row === square.row))
+    if (squares.length === 0) return undefined
+    const picked = await mapPicker.begin({
+      title: `the ${card.name} building`,
+      cells: squares.map(({ column, row, label }) => ({ column, row, label })),
+      describeCell: (cell) => {
+        const found = squares.find((square) => square.column === cell.column && square.row === cell.row)
+        return `${card.name} on ${cell.label}: ${found?.buildings.map((building) => `${building.ownerName}'s ${building.label}`).join(', ') ?? 'buildings'}`
+      },
+    })
+    return picked === null ? undefined : squares.find((candidate) => candidate.column === picked.column && candidate.row === picked.row)
+  }
+
+  /** Plays from the map: the first building, or one more for a card that destroys two. */
+  const chooseSabotage = async (): Promise<void> => {
+    const before = sabotageAsk
+    // The dialog is out of the way while the map is clicked
+    setSabotageAsk(null)
+    const square = await pickSabotageSquare(before?.squares ?? [])
+    if (square === undefined) {
+      setSabotageAsk(before)
+      return
+    }
+    const destroys = sabotage?.destroys ?? 1
+    const first = square.buildings[0]
+    setSabotageAsk({
+      squares: [...(before?.squares ?? []), square],
+      picked: first === undefined ? (before?.picked ?? []) : [...(before?.picked ?? []), first.id].slice(-destroys),
+    })
+  }
+
+  const sendSabotage = (owners: readonly string[], pieceIds: readonly string[]): void => {
+    if (owners.length === 0 || pieceIds.length === 0) return
+    // The owner of the United Nations must have agreed to be named
+    const needed = owners.filter((id) => (card.unitedNations ?? []).includes(id))
+    if (needed.some((id) => !agreed.includes(id))) return
+    const key = `${gameId}:${viewer.playerId}:playCard:${card.itemId}:sabotage:${[...pieceIds].sort().join(',')}:${needed.join(',')}`
+    void pressOnce(
+      key,
+      run,
+      (requestId) =>
+        api.actionWithArgs(gameId, 'playCard', requestId, view.rev, {
+          itemId: card.itemId,
+          targets: owners,
+          ...(needed.length > 0 ? { consents: needed } : {}),
+          sabotage: { pieceIds },
+        }),
+      view,
+    ).then((succeeded) => {
+      if (succeeded) {
+        resetMove()
+        setAgreed([])
+        setUnitCount(null)
+        setUnitChoices([])
+        setOpen(false)
+      }
+    })
+  }
+
   const sendDefection = (square: DefectionSquare, pieceIds: readonly string[]): void => {
     const owner = square.figures.find((figure) => figure.id === pieceIds[0])?.ownerId
     if (owner === undefined || pieceIds.length === 0) return
@@ -373,6 +449,7 @@ export function PlayCardControl({
     setDisasterAsk(null)
     setDisasterHint(null)
     setDefectionAsk(null)
+    setSabotageAsk(null)
     setMoveFrom(null)
     setMoveTo(null)
     setMoveFigureId(null)
@@ -429,7 +506,7 @@ export function PlayCardControl({
                   .map((choice) => ({ cityPieceId: choice.cityPieceId, column: choice.column, row: choice.row })),
               }),
           ...(cultureHand === null ? {} : { discard: cultureHand.filter((held) => chosenDiscards.includes(held.itemId)).map((held) => held.itemId) }),
-          ...(gustavus === null ? {} : { units: chosenUnits }),
+          ...(unitPlan === null ? {} : { units: chosenUnits }),
           ...(tesla === null ? {} : { tech: chosenTesla }),
           ...(cityChoices === null ? {} : { hammerCityId: chosenCity }),
           ...(coinTargets === null ? {} : { coinPicks: coinAffected.map((target) => ({ targetId: target.playerId, source: coinPickOf(target) })) }),
@@ -612,12 +689,17 @@ export function PlayCardControl({
     mapPicker?.cancel()
     resetMove()
     setAgreed([])
+    setUnitCount(null)
+    setUnitChoices([])
     setOpen(false)
   }
 
   if (isCancellationCard(card.name)) {
     return <CancellationCardControl view={view} busy={busy} readOnly={readOnly} itemId={card.itemId} name={card.name} />
   }
+
+  // Sabotage and Defection cards are played by clicking the map: with no map to click on there is no way to play them
+  const needsMap = (sabotage !== null || defection !== null) && mapPicker === null
 
   return (
     <div className="play-card">
@@ -628,13 +710,16 @@ export function PlayCardControl({
           aria-label={`${card.kind === 'greatPerson' && !card.discards ? 'Use' : 'Play'} ${card.name}`}
           aria-expanded={ready ? open : undefined}
           aria-controls={ready && open ? formId : undefined}
-          disabled={disabled || !ready}
-          title={ready ? undefined : card.reason}
+          disabled={disabled || !ready || needsMap}
+          title={ready ? (needsMap ? `${card.name} is played on the map, which is not shown here.` : undefined) : card.reason}
           onClick={() => {
             if (open) closeForm()
             else if (defectionSquares !== null && defectionSquares.length > 0 && mapPicker !== null) {
               // Defection goes straight to the map: the squares in reach are highlighted for the click
               void pickDefectionSquare()
+            } else if (sabotageSquares !== null && sabotageSquares.length > 0 && mapPicker !== null) {
+              // Sabotage, Catastrophe and Disaster go to the map too: the buildings in reach are highlighted for the click
+              void chooseSabotage()
             } else {
               setOpen(true)
               // A disaster card goes straight to the map: the legal squares are highlighted for the click
@@ -644,18 +729,6 @@ export function PlayCardControl({
         >
           {card.kind === 'greatPerson' && !card.discards ? 'Use' : 'Play'}
         </button>
-        {ready && defectionSquares !== null && defectionSquares.length > 0 && !open && (
-          <button
-            type="button"
-            className="small"
-            aria-label={`Play ${card.name} by hand`}
-            disabled={disabled}
-            title="Log the card without choosing a figure; remove it from the board yourself."
-            onClick={() => setOpen(true)}
-          >
-            Play by hand
-          </button>
-        )}
         {!ready && <HelpHint label={card.name}>{card.reason}</HelpHint>}
       </div>
 
@@ -716,6 +789,71 @@ export function PlayCardControl({
                 {owner.ownerName} owns the United Nations and has agreed
               </label>
             )}
+          </ChoiceDialog>
+        )
+      })()}
+
+      {sabotageAsk !== null && sabotage !== null && (() => {
+        // The squares as the engine lists them now: a refresh can have destroyed a building or brought another into reach
+        const live = sabotageAsk.squares.flatMap((asked) => sabotage.squares.filter((candidate) => candidate.column === asked.column && candidate.row === asked.row))
+        const buildings = live.flatMap((square) => square.buildings.map((building) => ({ building, square })))
+        const picked = sabotageAsk.picked.filter((id) => buildings.some((entry) => entry.building.id === id))
+        const chosen = picked.flatMap((id) => buildings.filter((entry) => entry.building.id === id))
+        const owners = [...new Map(chosen.map((entry) => [entry.building.ownerId, entry.building.ownerName])).entries()]
+        const consent = owners.filter(([id]) => (card.unitedNations ?? []).includes(id))
+        const names = chosen.map((entry) => `${entry.building.ownerName}'s ${entry.building.label} on ${entry.square.label}`).join(' and ')
+        const gone = live.length < sabotageAsk.squares.length
+        const more = picked.length < sabotage.destroys && sabotage.squares.some((square) => !sabotageAsk.squares.some((asked) => asked.column === square.column && asked.row === square.row))
+        return (
+          <ChoiceDialog
+            title={`Play ${card.name} on ${chosen.length === 0 ? (sabotageAsk.squares[0]?.label ?? 'a building') : [...new Set(chosen.map((entry) => entry.square.label))].join(' and ')}?`}
+            okLabel="Confirm"
+            okDisabled={disabled || !ready || gone || chosen.length === 0 || consent.some(([id]) => !agreed.includes(id))}
+            onOk={() => {
+              setSabotageAsk(null)
+              sendSabotage(owners.map(([id]) => id), picked)
+            }}
+            onCancel={() => setSabotageAsk(null)}
+          >
+            {buildings.length > 1 ? (
+              <fieldset className="defection-figures">
+                <legend>
+                  {sabotage.destroys === 1 ? 'Which building is destroyed?' : `Which are destroyed? Up to ${sabotage.destroys} buildings.`}
+                </legend>
+                {buildings.map(({ building, square }) => (
+                  <label key={building.id}>
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(building.id)}
+                      disabled={disabled}
+                      onChange={() => setSabotageAsk({ squares: sabotageAsk.squares, picked: toggleBuilding(picked, building.id, sabotage.destroys) })}
+                    />{' '}
+                    {building.ownerName}'s {building.label} on {square.label}
+                  </label>
+                ))}
+              </fieldset>
+            ) : null}
+            <p>
+              {gone
+                ? `A building that ${card.name} reaches has gone from the square you chose. Cancel and choose again.`
+                : `${chosen.length === 0 ? 'Choose what to destroy.' : `${names} will be destroyed and returned to the market.`} The card is played and discarded.`}
+            </p>
+            {more && (
+              <button type="button" className="small" disabled={disabled} onClick={() => void chooseSabotage()}>
+                Add a second building
+              </button>
+            )}
+            {consent.map(([id, name]) => (
+              <label key={id} className="play-card-target">
+                <input
+                  type="checkbox"
+                  checked={agreed.includes(id)}
+                  disabled={disabled}
+                  onChange={() => setAgreed(agreed.includes(id) ? agreed.filter((other) => other !== id) : [...agreed, id])}
+                />{' '}
+                {name} owns the United Nations and has agreed
+              </label>
+            ))}
           </ChoiceDialog>
         )
       })()}
@@ -1139,6 +1277,48 @@ export function PlayCardControl({
               </p>
             </fieldset>
           )}
+          {freeUnits !== null && (
+            <fieldset className="play-card-targets">
+              <legend>Which units do you build?</legend>
+              {freeUnits.max > 1 && (
+                <label className="play-card-target">
+                  Number of units{' '}
+                  <select
+                    value={freeCount}
+                    disabled={disabled}
+                    onChange={(event) => setUnitCount(Number(event.target.value))}
+                  >
+                    {Array.from({ length: freeUnits.max }, (_, index) => index + 1).map((count) => (
+                      <option key={count} value={count}>
+                        {count}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {chosenUnits.map((choice, index) => (
+                <label key={index} className="play-card-target">
+                  Unit {index + 1}{' '}
+                  <select
+                    value={choice}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      setUnitChoices(chosenUnits.map((current, at) => (at === index ? event.target.value : current)))
+                    }
+                  >
+                    {freeUnits.sheets.map((sheet) => (
+                      <option key={sheet} value={sheet}>
+                        {capitalized(sheet.toLowerCase())}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <p className="muted">
+                A unit card of each type is drawn into your hand. Play it before you draw your battle force.
+              </p>
+            </fieldset>
+          )}
           <p className="muted play-card-note">
             The game logs this and {card.discards ? 'discards the card' : 'turns the card faceup'}.{' '}
             {card.passive
@@ -1191,7 +1371,7 @@ export function PlayableCardList({
       card.status === 'ready' &&
       (card.timings.includes(phase) ||
         card.timings.includes('ANY') ||
-        // A battle card is ready only while a battle is on, and then in every phase tab
+        // A battle card is ready while a battle is on (or, for Gustavus, before one), in every phase tab
         card.timings.includes('BATTLE')),
   )
   if (cards.length === 0) return null

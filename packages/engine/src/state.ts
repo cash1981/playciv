@@ -892,6 +892,10 @@ export type AssistedEffect =
         readonly discarded: readonly UnitItem[]
         readonly drew: readonly { readonly itemId: string; readonly sheetName: SheetName }[]
       }
+      /** Duty and Honor, Nationalism and Patriotism: the unit cards drawn into the hand, so an undo can put them back. Never projected. */
+      readonly freeUnits?: {
+        readonly drew: readonly { readonly itemId: string; readonly sheetName: SheetName }[]
+      }
       /** A movement culture card: the source and destination, and each moved figure. */
       readonly cardMove?: {
         readonly card: string
@@ -927,7 +931,14 @@ export type AssistedEffect =
         readonly pieceIds: readonly string[]
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
         /** The figures taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
-        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null }[]
+        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null; readonly sharedWith?: readonly string[] }[]
+      }
+      /** Sabotage, Catastrophe, Disaster: the buildings destroyed; they leave the board and return to the market. */
+      readonly sabotage?: {
+        readonly ownerIds: readonly string[]
+        readonly pieceIds: readonly string[]
+        /** The buildings taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
+        readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null; readonly sharedWith?: readonly string[] }[]
       }
       /** Galileo Galilei: the edge source and destination, and each figure's before/after position. */
       readonly galileo?: {
@@ -1388,6 +1399,20 @@ export interface TechRevealEffect {
   readonly paid?: true
 }
 
+/** A battle a move started (`startedBattles`): the board entry of the move, the battle, and the ended battle it replaced. Server only. */
+export interface StartedBattle {
+  readonly historyId: string
+  readonly battleId: string
+  readonly endedBefore: EndedBattle | null
+  /** The players of the battle, so a Redo of the move can start it again. */
+  readonly attackerId: string
+  readonly opponentId: string
+  /** The army that made the move, so a Redo can check that it still meets the opponent. */
+  readonly moverId: string
+  /** The Undo of the move called the battle off, and a Redo of the move starts it again. */
+  readonly calledOff?: true
+}
+
 /** One hut or village a figure collected: the token's move into the player's area, and the card it gave. Server only. */
 export interface TokenCollection {
   /** The board history entry that moved the token into the player's area. */
@@ -1608,6 +1633,11 @@ export interface GameState {
    * back and return the card. Server only: it names the drawn card, so a projection must never carry it.
    */
   readonly tokenCollections?: readonly TokenCollection[]
+  /**
+   * The battles a move started by ending on another player's figures, so the board Undo of the move can call the battle off. Server
+   * only, never projected: `endedBefore` is the ended battle the new one replaced, with the real unit cards of its arena.
+   */
+  readonly startedBattles?: readonly StartedBattle[]
   /** What the first reveal of a tech gave its player (Germans, Greeks), so taking the tech back takes it back. Server only, never projected. */
   readonly techRevealEffects?: readonly TechRevealEffect[]
   /** The conquests an army may have made with its last move (Romans, Chinese), one per player. Server only, never projected. */

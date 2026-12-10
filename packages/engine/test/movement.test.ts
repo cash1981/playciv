@@ -995,6 +995,11 @@ describe('figures arriving on a stack and moving as a group', () => {
     const options = groupMovementOptions(enemy.board, stacker(enemy), [x, y], 1)
     expect(options?.destinations.find((destination) => destination.column === 2 && destination.row === 1)).toMatchObject({ contact: true, ends: true })
     expect(groupMovementOptions(place(base, 'figures/bluearmy', 2, 1, KARANDRAS1).board, stacker(base), [a, b], 1)?.destinations.some((destination) => destination.column === 2 && destination.row === 1)).toBe(false)
+    // Only an enemy scout on the square: the move still ends there, but it is no contact (no battle follows)
+    const scoutOnly = place(armies, 'figures/bluescout', 2, 1, KARANDRAS1)
+    const aloneDestination = groupMovementOptions(scoutOnly.board, stacker(scoutOnly), [x, y], 1)?.destinations.find((destination) => destination.column === 2 && destination.row === 1)
+    expect(aloneDestination).toMatchObject({ ends: true })
+    expect(aloneDestination?.contact).toBeUndefined()
     const moved = unwrap(travelGroup(enemy, { playerId: CASH1981, pieceIds: [x.id, y.id], column: 2, row: 1, route: [cell(2, 1)] }))
     for (const piece of figures(moved).filter((candidate) => candidate.assetId.startsWith('figures/red'))) {
       expect(movementOf(piece, 1)).toMatchObject({ locked: true })
@@ -1097,14 +1102,16 @@ describe('figures arriving on a stack and moving as a group', () => {
     expect(figures(tired).find((piece) => piece.id === a.id)?.movement).toBeUndefined()
   })
 
-  it('writes the group line before what the move itself logs, and adds the battle note', () => {
+  it('writes the group line before what the move itself logs, and adds the battle note and starts the battle', () => {
     const armies = place(place(withSpeed(game(), '4'), 'figures/redarmy', 1, 1), 'figures/redarmy', 1, 1)
     const [x, y] = figures(armies) as [BoardPiece, BoardPiece]
     const enemy = place(armies, 'figures/bluearmy', 2, 1, KARANDRAS1)
     const moved = unwrap(travelGroup(enemy, { playerId: CASH1981, pieceIds: [x.id, y.id], column: 2, row: 1, route: [cell(2, 1)] }))
-    expect(moved.log.at(-1)?.publicLog).toBe(
-      "cash1981 moved Red army and Red army together B2 → C2 (1 square), onto another player's figures: settle the battle and loot by hand",
+    // The group line is written first; the battle the move starts follows it
+    expect(moved.log.at(-2)?.publicLog).toBe(
+      "cash1981 moved Red army and Red army together B2 → C2 (1 square), onto another player's figures: settle any loot by hand",
     )
+    expect(moved.log.at(-1)?.publicLog).toContain('has initiated a battle against')
     expect(moved.board.history.at(-1)?.logLength).toBe(moved.log.length)
   })
 

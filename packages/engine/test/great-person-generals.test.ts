@@ -317,6 +317,17 @@ describe('Gustavus Adolphus', () => {
     expect(new Set(player.items.map((item) => item.id))).toEqual(new Set([...before.items.map((item) => item.id), cardId]))
   })
 
+  it('puts the new unit cards back in their decks with new item numbers', () => {
+    const { state, cardId } = base()
+    const after = unwrap(play(state, CASH1981, cardId, 'g1', ['MOUNTED', 'ARTILLERY']))
+    const built = findPlayer(after, CASH1981)!.battlehand.filter((unit) => !unit.inBattle)
+    const numbers = built.map((unit) => unit.itemNumber)
+    const undone = undoByVote(after, CASH1981, 'g1')
+    const back = undone.items.filter((item) => built.some((unit) => unit.id === item.id))
+    expect(back).toHaveLength(2)
+    for (const item of back) expect(numbers).not.toContain(item.itemNumber)
+  })
+
   it('cannot be undone once a new unit has been put in the arena, also after End battle', () => {
     const { state, cardId } = base()
     const after = unwrap(play(state, CASH1981, cardId, 'g1', ['MOUNTED', 'ARTILLERY']))

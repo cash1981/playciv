@@ -1288,6 +1288,27 @@ describe('HandItem: playing the card from the hand', () => {
     expect(screen.queryByRole('button', { name: 'Play Counterfeiters' })).toBeNull()
   })
 
+  it('offers no Reveal for a culture card that can be played, and keeps it for one that cannot', () => {
+    const hidden: Item = { ...card, hidden: true }
+    const { unmount } = render(
+      <HandItem item={hidden} gameId="g" busy={false} run={run} opponents={[]} view={view} playable={playable} />,
+    )
+    expect(screen.getByRole('button', { name: 'Play Counterfeiters' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Reveal' })).toBeNull()
+    // The other controls stay
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy()
+    unmount()
+    // No Play for the card (the engine does not list it): Reveal stays
+    render(<HandItem item={hidden} gameId="g" busy={false} run={run} opponents={[]} />)
+    expect(screen.getByRole('button', { name: 'Reveal' })).toBeTruthy()
+  })
+
+  it('keeps Reveal for a hidden card that is not a culture card, even with a Play button', () => {
+    const resource: Item = { ...card, hidden: true, sheetName: 'GREAT_PERSON', kind: 'greatperson', name: 'Sun Tzu', type: 'General' }
+    render(<HandItem item={resource} gameId="g" busy={false} run={run} opponents={[]} view={view} playable={playable} />)
+    expect(screen.getByRole('button', { name: 'Reveal' })).toBeTruthy()
+  })
+
   it('plays the card with the revision of the view', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
     render(<HandItem item={card} gameId="g" busy={false} run={run} opponents={[]} view={view} playable={playable} />)
