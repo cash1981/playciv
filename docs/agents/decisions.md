@@ -464,6 +464,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     The button is disabled, with the reason, for a free tech that cannot be used up now (`usableNow` in the Start of Turn view: the player's open
     phase is not the phase it is learned in, e.g. the exchange partner who has left Start of Turn, or Education before City Management),
     since the tech would be taken for nothing.
+    A free tech that arrives and can be used now opens that popup by itself, wherever the page is (human 2026-12-10), instead of taking the
+    page to the tech tree as before; **Go to the tech tree** is still there.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
   `culture-sabotage`, `culture-unit-cards`, `tech-exchange`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on

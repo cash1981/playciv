@@ -419,7 +419,7 @@ describe('a free tech arriving', () => {
   const withGrants = (count: number): PlayerView =>
     viewIn('TRADE', [], {
       startOfTurn: {
-        techGrants: Array.from({ length: count }, (_, index) => ({ id: `g${index}`, source: 'Atlantis', level: null })),
+        techGrants: Array.from({ length: count }, (_, index) => ({ id: `g${index}`, source: 'Atlantis', level: null, usableNow: true })),
       },
     })
 
@@ -432,21 +432,38 @@ describe('a free tech arriving', () => {
     ) }
   }
 
-  it('opens Research and takes the page to the tech tree when a grant arrives, and not for one that was already there', async () => {
+  it('opens the popup to choose the tech when a grant arrives, and not for one that was already there', async () => {
     const scroll = vi.fn()
     Element.prototype.scrollIntoView = scroll
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([])
     const { again } = renderGrants(withGrants(1))
+    expect(selected()).toBe('Trade (now)')
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    again(withGrants(2))
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Atlantis)' })).toBeTruthy()
+    // The page stays where it was: no jump to the tech tree
     expect(selected()).toBe('Trade (now)')
     expect(scroll).not.toHaveBeenCalled()
 
-    again(withGrants(2))
-    expect(selected()).toBe('Research')
-    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1))
-    // The same grants on a refresh do not scroll again, and using one up does not either
+    // Closing it keeps it closed on a refresh with the same grants, and using one up does not open it again
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     again(withGrants(2))
     again(withGrants(1))
     await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('does not open it for a free tech that cannot be used up now', async () => {
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([])
+    const { again } = renderGrants(withGrants(1))
+    again(
+      viewIn('TRADE', [], {
+        startOfTurn: { techGrants: [{ id: 'g0', source: 'Atlantis', level: null }, { id: 'cm', source: 'Education', level: null, phase: 'CM', usableNow: false }] },
+      }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('does not take the page there when the viewer returns from a replayed revision', async () => {
