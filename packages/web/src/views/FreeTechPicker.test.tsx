@@ -104,7 +104,26 @@ describe('the free tech popup', () => {
     await waitFor(() => expect(reveal).toHaveBeenCalledWith('g1', 'Code of Laws'))
     expect(choose).toHaveBeenCalledWith('g1', 'Code of Laws')
     expect(choose.mock.invocationCallOrder[0]).toBeLessThan(reveal.mock.invocationCallOrder[0] as number)
-    expect(onClose).toHaveBeenCalled()
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('stays open when the tech cannot be learned, so another can be picked', async () => {
+    vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+    const reveal = vi.spyOn(api, 'revealTech').mockRejectedValue(new Error('refused'))
+    const onClose = vi.fn()
+    // The page's run shows the error and does not throw
+    const quietRun: Run = async (action) => {
+      await action().catch(() => undefined)
+    }
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([tech('Agriculture')])
+    render(<FreeTechPicker gameId="g1" view={viewWith()} grant={grant({ allowedTechNames: ['Agriculture'] })} busy={false} run={quietRun} onClose={onClose} />)
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    fireEvent.click(cardNamed('Agriculture'))
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
+    await waitFor(() => expect(reveal).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
   it('only reveals a tech the player already holds hidden', async () => {

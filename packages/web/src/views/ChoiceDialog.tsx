@@ -24,7 +24,7 @@ interface Props {
   readonly children: ReactNode
 }
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"]):not([disabled])'
 
 /**
  * What Tab can land on, in order. A radio group is one tab stop (its checked radio, or the first when none is), so the

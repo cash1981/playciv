@@ -454,6 +454,28 @@ describe('a free tech arriving', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('opens the next popup when the first is closed if two free techs arrive together, and not for one that went away', async () => {
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([])
+    const grantsOf = (...ids: string[]): PlayerView =>
+      viewIn('TRADE', [], { startOfTurn: { techGrants: ids.map((id) => ({ id, source: `Source ${id}`, level: null, usableNow: true })) } })
+    const { again } = renderGrants(grantsOf('a'))
+    again(grantsOf('a', 'b', 'c'))
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Source b)' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Source c)' })).toBeTruthy()
+    // c is used up while its popup is open: the popup goes, and nothing is left waiting
+    again(grantsOf('a'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    again(grantsOf('a'))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // A free tech that comes back (an undo) is a new arrival and opens its popup once
+    again(grantsOf('a', 'c'))
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Source c)' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('does not open it for a free tech that cannot be used up now', async () => {
     vi.spyOn(api, 'availableTechs').mockResolvedValue([])
     const { again } = renderGrants(withGrants(1))

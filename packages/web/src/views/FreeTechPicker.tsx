@@ -74,11 +74,16 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
     if (choice === undefined) return
     const name = choice.name
     const alreadyChosen = heldNames.has(name)
-    onClose()
-    // Choosing the tech and revealing it are two requests: the reveal is what uses up the free tech
+    // Choosing the tech and revealing it are two requests: the reveal is what uses up the free tech.
+    // The popup stays open when one is refused (the error is shown by `run`), so the player can pick again.
+    let done = false
     void run(async () => {
       if (!alreadyChosen) await api.chooseTech(gameId, name)
-      return api.revealTech(gameId, name)
+      const revealed = await api.revealTech(gameId, name)
+      done = true
+      return revealed
+    }).then(() => {
+      if (done) onClose()
     })
   }
 

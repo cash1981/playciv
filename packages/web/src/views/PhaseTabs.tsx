@@ -181,14 +181,14 @@ export function PhaseActionsPanel({
   const grants = view.you?.startOfTurn?.techGrants ?? null
   const grantIds = grants?.map((grant) => grant.id).join('\n') ?? null
   const seenGrants = useRef<ReadonlySet<string> | null>(grants === null ? null : new Set(grants.map((grant) => grant.id)))
-  const [choosingGrant, setChoosingGrant] = useState<string | null>(null)
+  // The free techs whose popup is waiting, in the order they arrived: the first is open, the next one opens when it closes
+  const [waitingGrants, setWaitingGrants] = useState<readonly string[]>([])
   useEffect(() => {
     if (grants === null) return
     const seen = seenGrants.current
-    if (seen !== null) {
-      const arrived = grants.find((grant) => !seen.has(grant.id) && grant.usableNow !== false)
-      if (arrived !== undefined) setChoosingGrant(arrived.id)
-    }
+    const arrived = seen === null ? [] : grants.filter((grant) => !seen.has(grant.id) && grant.usableNow !== false).map((grant) => grant.id)
+    // A free tech that is gone (used up) leaves the queue, so it cannot open a popup if the same id comes back
+    setWaitingGrants((queue) => [...queue.filter((id) => grants.some((grant) => grant.id === id)), ...arrived])
     seenGrants.current = new Set(grants.map((grant) => grant.id))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the ids are the change; the array is a new one on every refresh
   }, [grantIds])
@@ -268,7 +268,7 @@ export function PhaseActionsPanel({
         <ChineseSavePrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <SpanishFreeBuild gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
         {(() => {
-          const arrived = grants?.find((grant) => grant.id === choosingGrant)
+          const arrived = grants?.find((grant) => grant.id === waitingGrants[0])
           return arrived === undefined ? null : (
             <FreeTechPicker
               gameId={gameId}
@@ -276,7 +276,7 @@ export function PhaseActionsPanel({
               grant={arrived}
               busy={busy || readOnly}
               run={askOutOfTurn}
-              onClose={() => setChoosingGrant(null)}
+              onClose={() => setWaitingGrants((queue) => queue.slice(1))}
             />
           )
         })()}
