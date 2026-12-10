@@ -830,7 +830,7 @@ export type AssistedEffect =
       readonly drew?: { readonly itemId: string; readonly sheetName: SheetName }
       /** The start player marker the game moved for the card: who held it, and the board entry of the move. */
       readonly starter?: { readonly from: string; readonly historyId: string }
-      /** A free tech the card granted (Thomas Edison). */
+      /** The player's own free tech the card granted (Thomas Edison; Exchange of Ideas, Knowledge Shared, Think Tank). */
       readonly grantId?: string
       /** The free tech the other player got from a tech exchange card (Exchange of Ideas, Knowledge Shared, Think Tank). `grantId` is the player's own. */
       readonly exchange?: { readonly otherId: string; readonly grantId: string }

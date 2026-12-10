@@ -4,12 +4,14 @@
  * belonging to you for free."
  *
  * Each side gets a free tech grant (as Thomas Edison's), limited to the other's revealed techs of the allowed levels: the giver's
- * hidden techs are private, so never offered; a tech the receiver holds hidden still is, so the lists reveal nothing about it. The lists are taken when the card is played. A grant is spent by revealing a tech that
- * fits in a Start of Turn of the same turn, so a player who has left theirs by then cannot use it.
+ * hidden techs are private, so never offered; a tech the receiver holds hidden still is, so the lists reveal nothing about it.
+ * The lists are taken when the card is played. A grant is spent by revealing a tech that fits in a Start of Turn of the same turn,
+ * so a player who has left theirs by then cannot use it, and the public line says so.
  */
 
 import { playerOf, withPlayerHand } from './assisted-core.js'
 import { err, ok } from './result.js'
+import { openPhaseOf } from './sot.js'
 import type { Result } from './result.js'
 import type { GameState, Playerhand, TechGrant } from './state.js'
 import { turnStatus } from './turn.js'
@@ -68,7 +70,7 @@ export function applyTechExchange(
   const mine = exchangeableTechs(target, player, maxLevel)
   const theirs = exchangeableTechs(player, target, maxLevel)
   if (mine.length === 0 && theirs.length === 0) {
-    return err(`Neither ${player.username} nor ${target.username} has a revealed tech of level ${maxLevel} or lower that the other lacks.`)
+    return err(`Neither ${player.username} nor ${target.username} has a revealed tech of level ${maxLevel} or lower that the other has not revealed.`)
   }
   const turnNumber = turnStatus(state).currentTurn
   const grantFor = (id: string, source: string, names: readonly string[]): TechGrant => ({ id, source, level: null, turnNumber, allowedTechNames: names })
@@ -84,7 +86,10 @@ export function applyTechExchange(
     state: next,
     grantId: mine.length > 0 ? grantId : null,
     exchange: theirs.length > 0 ? { otherId: target.playerId, grantId: otherGrantId } : null,
-    said: `, exchanging techs with ${target.username}: ${player.username} may learn ${wordsOf(mine)} and ${target.username} may learn ${wordsOf(theirs)}, for free`,
+    said:
+      `, exchanging techs with ${target.username}: ${player.username} may learn ${wordsOf(mine)} and ${target.username} may learn ${wordsOf(theirs)}, for free` +
+      // The grant ends with the turn: a player who is past their Start of Turn cannot use theirs
+      (theirs.length > 0 && openPhaseOf(state, target.playerId) !== 'SOT' ? ` (${target.username} is not in the Start of Turn phase, so cannot learn it this turn)` : ''),
   })
 }
 

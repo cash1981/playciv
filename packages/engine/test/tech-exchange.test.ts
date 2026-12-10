@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { chooseTech, revealTech } from '../src/actions/player.js'
+import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
@@ -74,6 +75,27 @@ describe('Exchange of Ideas', () => {
     expect(grantsOf(right)[0]?.usedFor).toBe('Code of Laws')
     const theirs = unwrap(revealTech(unwrap(chooseTech(right, { playerId: KARANDRAS1, techName: 'Pottery' })), { playerId: KARANDRAS1, techName: 'Pottery' }))
     expect(grantsOf(theirs, KARANDRAS1)[0]?.usedFor).toBe('Pottery')
+  })
+
+  it('cannot be spent by the other player outside their Start of Turn or in a later turn, and the line says so', () => {
+    const { state, itemId } = swapScene()
+    // Karandras1 has left the Start of Turn phase before the card is played
+    const left = unwrap(markPhasesDone(state, { playerId: KARANDRAS1, turnNumber: 1, upToPhase: 'SOT' }))
+    const played = unwrap(play(left, itemId))
+    expect(played.log.at(-1)?.publicLog).toContain('Karandras1 is not in the Start of Turn phase')
+    const tried = unwrap(revealTech(unwrap(chooseTech(played, { playerId: KARANDRAS1, techName: 'Pottery' })), { playerId: KARANDRAS1, techName: 'Pottery' }))
+    expect(grantsOf(tried, KARANDRAS1)[0]?.usedFor).toBeUndefined()
+    // In Start of Turn the line has no such note, and a grant from an earlier turn is not spent
+    const inSot = unwrap(play(state, itemId))
+    expect(inSot.log.at(-1)?.publicLog).not.toContain('is not in the Start of Turn')
+    const stale = {
+      ...inSot,
+      players: inSot.players.map((candidate) =>
+        candidate.playerId === KARANDRAS1 ? { ...candidate, techGrants: candidate.techGrants.map((grant) => ({ ...grant, turnNumber: 0 })) } : candidate,
+      ),
+    }
+    const late = unwrap(revealTech(unwrap(chooseTech(stale, { playerId: KARANDRAS1, techName: 'Pottery' })), { playerId: KARANDRAS1, techName: 'Pottery' }))
+    expect(grantsOf(late, KARANDRAS1)[0]?.usedFor).toBeUndefined()
   })
 
   it('offers only level I techs', () => {
