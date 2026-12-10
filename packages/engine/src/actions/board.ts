@@ -286,6 +286,11 @@ export function announceManualBoardChange(
   // building or wonder removes it) is said in a line of its own, so no destruction goes unlogged; the hut and village
   // tokens a tile brings are not. Each line belongs to its entry, so each Undo step deletes exactly its own.
   const first = before.board.history.length
+  // The line the reducer itself wrote when the start player marker changed hands belongs to the first entry, so an Undo takes them too
+  const system = after.log
+    .slice(before.log.length)
+    .filter((written) => written.username === 'System' && written.publicLog.endsWith(' is now the start player'))
+    .map((written) => ({ id: written.id, line: written.publicLog, system: true as const }))
   const lines = new Map<number, string>([[first, publicLog ?? `${actorLabel(actor)} ${sentenceOf(entry)}`]])
   after.board.history.forEach((candidate, index) => {
     if (index > first && (candidate.change.kind === 'remove' || candidate.change.kind === 'move')) {
@@ -306,7 +311,8 @@ export function announceManualBoardChange(
       history: logged.board.history.map((candidate, index) => {
         if (index < first) return candidate
         const mine = written.get(index)
-        return { ...candidate, logLength: logged.log.length, ...(mine === undefined ? {} : { announced: [mine] }) }
+        const all = mine === undefined ? undefined : index === first ? [...system, mine] : [mine]
+        return { ...candidate, logLength: logged.log.length, ...(all === undefined ? {} : { announced: all }) }
       }),
     },
   }
@@ -1522,7 +1528,7 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
   }
   if (last.playerId !== playerId) return err({ kind: 'BOARD_UNDO_NOT_YOURS' })
   // What was done in a phase the player has since ended stays (#406)
-  if (state.board.history.length - 1 < (state.board.undoSeals?.[playerId] ?? 0)) return err({ kind: 'BOARD_UNDO_PHASE_ENDED' })
+  if (last.phaseEnded === true) return err({ kind: 'BOARD_UNDO_PHASE_ENDED' })
   if (isAssistedBoardChange(state, last)) return err({ kind: 'BOARD_UNDO_ASSISTED' })
 
   // A token a figure collected (issue #364): the card goes back with it. It is not offered for a redo,
@@ -1599,11 +1605,17 @@ function withLinesAgain(state: GameState, entry: BoardHistoryEntry): GameState {
   const index = state.board.history.length - 1
   if (actor === undefined || entry.announced === undefined || index < 0) return state
   let logged = state
-  const written: { readonly id: string; readonly line: string }[] = []
-  for (const { line } of entry.announced) {
-    logged = appendLog(logged, { username: actor.username, playerId: actor.playerId, publicLog: line, createdAt: null })
+  const written: { readonly id: string; readonly line: string; readonly system?: true }[] = []
+  for (const item of entry.announced) {
+    // Written again as it was: under the maker's name, or System's for a line the engine wrote, at the time of the change
+    logged = appendLog(
+      logged,
+      item.system === true
+        ? { username: 'System', publicLog: item.line, createdAt: entry.at }
+        : { username: actor.username, playerId: actor.playerId, publicLog: item.line, createdAt: entry.at },
+    )
     const id = logged.log.at(-1)?.id
-    if (id !== undefined) written.push({ id, line })
+    if (id !== undefined) written.push({ id, line: item.line, ...(item.system === true ? { system: true as const } : {}) })
   }
   return {
     ...logged,

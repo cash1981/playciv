@@ -15,7 +15,7 @@ import { errorMessage, isUnauthorized } from '../App.js'
 import { confirmationText } from '../lib/confirmation.js'
 import { clearToasts, showToast } from '../lib/toasts.js'
 import { useActivity } from '../lib/activity.js'
-import { ApiError, api } from '../lib/api.js'
+import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, LootCategory, PlayerDto, PlayerView } from '../lib/api.js'
 
 import { AssistedActionButton, hasActionsPanel } from './AssistedActions.js'
@@ -427,7 +427,8 @@ export function GameView({
       setError(null)
       const revisionBefore = latestStoredRevisionRef.current
       try {
-        await action()
+        const outcome = await action()
+        if (outcome === ACTION_CANCELLED) return
         if (activeGameIdRef.current !== gameId) return
         const reloaded = await reload()
         if (activeGameIdRef.current !== gameId) return

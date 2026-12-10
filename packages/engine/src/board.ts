@@ -503,7 +503,9 @@ export interface BoardHistoryEntry {
    * Undoing it inside the phase it was made in deletes exactly these lines, and a Redo writes them again. Absent on a
    * change that drew or got something from the system, whose Undo keeps its lines and says so in the log instead.
    */
-  readonly announced?: readonly { readonly id: string; readonly line: string }[]
+  readonly announced?: readonly { readonly id: string; readonly line: string; readonly system?: true }[]
+  /** Set on every entry a player made before ending a phase: their Undo cannot take it back any more (#406). */
+  readonly phaseEnded?: true
 }
 
 /**
@@ -563,11 +565,6 @@ export interface Board {
    * to the deck. Absent means no limit.
    */
   readonly undoFloor?: number
-  /**
-   * Per player: how many history entries existed when they last ended a phase. Their Undo cannot go back past it, so
-   * what was done in a finished phase stays (#406). Absent means no seal.
-   */
-  readonly undoSeals?: Readonly<Record<string, number>>
 }
 
 /** Whether board Undo has reached the floor and has nothing left it may revert. */

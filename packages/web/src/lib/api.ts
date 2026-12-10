@@ -376,6 +376,9 @@ export interface GameRevisionView extends GameRevisionSummary {
   readonly privateLog: readonly LogEntryDto[]
 }
 
+/** What an action given to `run` returns when the player backed out of its question: nothing is reloaded and nothing is reported. */
+export const ACTION_CANCELLED = Symbol('action cancelled')
+
 /** An error from the server, with the engine's error code intact. */
 export class ApiError extends Error {
   readonly status: number

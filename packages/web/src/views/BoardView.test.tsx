@@ -22,7 +22,7 @@ import type { Terrain } from '@civ/engine'
 import type { BoardAsset, BoardPiece, MovementPlayer, PlayerView } from '@civ/engine'
 
 import type { GameRevisionView } from '../lib/api.js'
-import { api } from '../lib/api.js'
+import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { DISPLAY_SETTINGS_KEY } from '../lib/displaySettings.js'
 
 import { BoardPalette, BoardView, fittingBoardZoom, groupBuildings } from './BoardView.js'
@@ -2856,6 +2856,38 @@ describe('BoardView undo and redo', () => {
     fireEvent.click(undo)
     await waitFor(() => expect(undoBoard).toHaveBeenCalledWith('game'))
     undoBoard.mockRestore()
+    cleanup()
+  })
+
+  it('disables Undo for a change made before the player ended a phase', () => {
+    const board = { ...createBoard(), history: [{ ...historyEntry('alice'), phaseEnded: true as const }] }
+    render(
+      <BoardView gameId="game" board={board} numOfPlayers={2} areas={[]} busy={false} youId="alice" run={async () => undefined} />,
+    )
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(true)
+    cleanup()
+  })
+
+  it('warns before an Undo that is written in the log, asks again with confirm, and does nothing when declined', async () => {
+    const logged = new ApiError(409, 'BOARD_UNDO_LOGGED', 'Undoing this will be written in the game log')
+    const undoBoard = vi.spyOn(api, 'undoBoard').mockRejectedValueOnce(logged).mockResolvedValue({} as PlayerView)
+    const results: unknown[] = []
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true).mockReturnValueOnce(false)
+    const board = { ...createBoard(), history: [historyEntry('alice')] }
+    render(
+      <BoardView gameId="game" board={board} numOfPlayers={2} areas={[]} busy={false} youId="alice" run={async (action) => { results.push(await action()) }} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(undoBoard).toHaveBeenLastCalledWith('game', true))
+    expect(String(confirm.mock.calls[0]?.[0])).toContain('written in the game log')
+
+    undoBoard.mockReset().mockRejectedValueOnce(logged)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(results).toHaveLength(2))
+    expect(results[1]).toBe(ACTION_CANCELLED)
+    expect(undoBoard).toHaveBeenCalledTimes(1)
+    undoBoard.mockRestore()
+    confirm.mockRestore()
     cleanup()
   })
 

@@ -71,7 +71,7 @@ import type { Board, BoardArea, BoardAsset, BoardPiece, Cell, MovementPlayer, Re
 
 import { errorMessage } from '../App.js'
 import { useMoveReplay } from '../lib/moveReplay.js'
-import { ApiError, api } from '../lib/api.js'
+import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
 import { DisplaySettings, formatZoom, useDisplaySettings } from './DisplaySettings.js'
 import { revealPanel } from '../lib/reveal.js'
@@ -1492,7 +1492,7 @@ export function BoardView({
         />
         <button
           className="small"
-          disabled={busy || readOnly || board.history.at(-1)?.playerId !== youId || boardUndoBlocked(board)}
+          disabled={busy || readOnly || board.history.at(-1)?.playerId !== youId || board.history.at(-1)?.phaseEnded === true || boardUndoBlocked(board)}
           title="Take back your last change to the board, as long as it was made in the phase you are in"
           onClick={() =>
             void run(async () => {
@@ -1501,7 +1501,7 @@ export function BoardView({
               } catch (caught) {
                 // An Undo that draws or gives back something from the system is written in the log: ask first (#406)
                 if (caught instanceof ApiError && caught.code === 'BOARD_UNDO_LOGGED') {
-                  return window.confirm(`${caught.message}. Undo anyway?`) ? api.undoBoard(gameId, true) : undefined
+                  return window.confirm(`${caught.message}. Undo anyway?`) ? api.undoBoard(gameId, true) : ACTION_CANCELLED
                 }
                 throw caught
               }

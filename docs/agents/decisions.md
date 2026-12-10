@@ -137,9 +137,10 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
   The lines come from the board routes (`announceManualBoardChange`), not the reducers, so assisted actions that call them
   keep their own single line. Test: `board-manual-log.test.ts`.
 - **Board Undo leaves no trace for simple changes** (human, #406): inside the phase it was made in, Undo deletes the log lines of a
-  hand-made change or a plain figure move (`BoardHistoryEntry.announced` holds their ids), and Redo writes them again. A player
-  cannot Undo what they did before ending a phase (`Board.undoSeals`, set by `markPhasesDone`; `BOARD_UNDO_PHASE_ENDED`). An Undo
-  that draws or gives back something from the system (a drawn tile, a collected token, a group move) keeps its lines and adds a
+  hand-made change or a plain figure move (`BoardHistoryEntry.announced` holds their ids, a start player line included), and
+  Redo writes them again as they were. Ending a phase marks the player's entries `phaseEnded` and empties the Redo stack, so
+  Undo refuses them (`BOARD_UNDO_PHASE_ENDED`) and nothing undone before comes back into the finished phase. An Undo that
+  draws or gives back something from the system (a drawn tile, a collected token, a group move) keeps its lines and adds a
   "took back" line; the route refuses it with `BOARD_UNDO_LOGGED` until the body says `confirm: true`, which the web asks for
   with a warning. Open: lines already read by others, emails and anything that referred to the line are not recalled.
 

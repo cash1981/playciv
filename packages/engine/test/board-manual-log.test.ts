@@ -17,7 +17,7 @@ import {
   undoLastBoardChange,
 } from '../src/actions/board.js'
 import { draw } from '../src/actions/draw.js'
-import { mapTop } from '../src/board.js'
+import { mapTop, playerAreas } from '../src/board.js'
 import type { BoardPiece } from '../src/board.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { appendLog } from '../src/log.js'
@@ -137,11 +137,44 @@ describe('manual board changes in the public log', () => {
   })
 
   it('logs a typed city production, and nothing when it did not change', () => {
-    const city = firstCivGame().board.pieces.find((piece) => piece.category === 'city')
-    if (city === undefined) return
-    const typed = done(firstCivGame(), (s) => setCityProductionOverride(s, { playerId: CASH1981, pieceId: city.id, value: 7 }))
+    const withCity = done(firstCivGame(), (s) => placePiece(s, { playerId: CASH1981, assetId: 'cities/redcity2', x: 200, y: top + 300 }))
+    const city = withCity.board.pieces.find((candidate) => candidate.category === 'city')
+    if (city === undefined) throw new Error('the city should be on the board')
+    const typed = done(withCity, (s) => setCityProductionOverride(s, { playerId: CASH1981, pieceId: city.id, value: 7 }))
     expect(lines(typed).at(-1)).toMatch(new RegExp(`^${who} set the production of .* to 7$`))
     const same = done(typed, (s) => setCityProductionOverride(s, { playerId: CASH1981, pieceId: city.id, value: 7 }))
     expect(same.log).toHaveLength(typed.log.length)
+  })
+
+  it('does not bring an undone change back into a phase the player has ended', () => {
+    const undone = unwrap(undoLastBoardChange(placed, CASH1981))
+    expect(undone.board.redo).toHaveLength(1)
+    const ended = unwrap(markPhasesDone(undone, { playerId: CASH1981, turnNumber: 1, upToPhase: 'SOT' }))
+    expect(ended.board.redo).toHaveLength(0)
+    expect(unwrapErr(redoLastBoardChange(ended, CASH1981)).kind).toBe('NOTHING_TO_REDO_ON_BOARD')
+  })
+
+  it('keeps Undo working for a player when another player Undo made the history shorter', () => {
+    const other = placed.players.find((player) => player.playerId !== CASH1981)
+    if (other === undefined) throw new Error('the game should have a second player')
+    // The other player has a change of their own at the bottom, then Cash ends a phase on top of it
+    const theirs = unwrap(placePiece(firstCivGame(), { playerId: other.playerId, assetId: 'resources/hut', x: 400, y: top + 300 }))
+    const ended = unwrap(markPhasesDone(theirs, { playerId: CASH1981, turnNumber: 1, upToPhase: 'SOT' }))
+    const shorter = unwrap(undoLastBoardChange(ended, other.playerId))
+    const mine = done(shorter, (s) => placePiece(s, { playerId: CASH1981, assetId: 'resources/hut', x: 200, y: top + 300 }))
+    expect(unwrap(undoLastBoardChange(mine, CASH1981)).board.history).toHaveLength(0)
+  })
+
+  it('takes the start player line away with an Undo of the marker move', () => {
+    const marker = done(firstCivGame(), (s) => placePiece(s, { playerId: CASH1981, assetId: 'markers/startplayer', x: 200, y: top + 300 }))
+    const startLines = (state: GameState): number => lines(state).filter((line) => line.includes('is now the start player')).length
+    const moved = marker.board.pieces.find((candidate) => candidate.assetId === 'markers/startplayer')
+    if (moved === undefined) throw new Error('the marker should be on the board')
+    const other = marker.players.find((player) => player.playerId !== CASH1981)
+    const area = other === undefined ? undefined : playerAreas(marker.board, marker.players).find((candidate) => candidate.playerId === other.playerId)
+    if (area === undefined) throw new Error('the other player should have an area')
+    const dragged = done(marker, (s) => movePiece(s, { playerId: CASH1981, pieceId: moved.id, x: area.x + 20, y: area.y + 40 }))
+    expect(startLines(dragged)).toBeGreaterThan(startLines(marker))
+    expect(startLines(unwrap(undoLastBoardChange(dragged, CASH1981)))).toBe(startLines(marker))
   })
 })
