@@ -25,7 +25,7 @@
  * so moving a tech does not also open its detail view.
  */
 
-import { researchTradeCostOf } from '@civ/engine'
+import { PYRAMID_PLACES, researchTradeCostOf } from '@civ/engine'
 
 type Level = 1 | 2 | 3 | 4 | 5
 
@@ -73,9 +73,6 @@ interface Props {
   readonly onTechClick?: (techName: string, opener: HTMLElement) => void
 }
 
-/** Java's TechController hard-coded these: 5, 4, 3, 2, 1 slots per level. */
-const SLOTS_PER_LEVEL: Record<Level, number> = { 1: 5, 2: 4, 3: 3, 4: 2, 5: 1 }
-
 // Level 1 is the base of the pyramid (rendered last, more slots); level 5 is
 // the apex (rendered first, fewer slots). "Lower"/"higher" in the stepper
 // labels below refer to the row number, matching this order.
@@ -93,7 +90,7 @@ export function TechTree({
   return (
     <div className="tech-pyramid">
       {LEVELS_APEX_FIRST.map((level) => {
-        const slots = SLOTS_PER_LEVEL[level]
+        const slots = PYRAMID_PLACES[level] ?? 0
         const researched = techs.filter((tech) => (tech.slot ?? tech.level) === level)
         const placed = placements.filter((placement) => placement.slot === level)
         const emptyCount = Math.max(slots - researched.length - placed.length, 0)

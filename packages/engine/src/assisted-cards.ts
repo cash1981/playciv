@@ -375,7 +375,7 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         {
           ...base,
           status: 'unavailable',
-          reason: `No other player has a revealed tech of level ${TECH_EXCHANGE_CARDS.get(name) ?? 1} or lower that you have not revealed, and you have none to give. Reveal techs first.`,
+          reason: `No other player has a revealed tech of level ${TECH_EXCHANGE_CARDS.get(name) ?? 1} or lower that you have not revealed and have room for on your tech pyramid, and you have none to give that they have room for. Reveal techs first, or wait until a pyramid has room.`,
         },
       ]
     }

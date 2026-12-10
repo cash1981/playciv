@@ -15,6 +15,7 @@ import type { PlayerView } from '../lib/api.js'
 import { ChoiceDialog } from './ChoiceDialog.js'
 import type { Run } from './GameView.js'
 import { ItemCard } from './ItemCard.js'
+import { noRoomQuestion } from './techRoom.js'
 import { TECH_TEXT } from './techText.js'
 
 type Grant = NonNullable<NonNullable<NonNullable<PlayerView['you']>['startOfTurn']>['techGrants']>[number]
@@ -74,6 +75,9 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
     if (choice === undefined) return
     const name = choice.name
     const alreadyChosen = heldNames.has(name)
+    // A tech the player already holds is on the pyramid; a new one with no room there is a warning the player may override
+    const question = alreadyChosen ? undefined : noRoomQuestion(view.you, choice)
+    if (question !== undefined && !window.confirm(question)) return
     // Choosing the tech and revealing it are two requests: the reveal is what uses up the free tech.
     // The popup stays open when one is refused (the error is shown by `run`), so the player can pick again.
     let done = false

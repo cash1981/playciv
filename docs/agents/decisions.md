@@ -469,8 +469,18 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     The exchange cards judge a tech's level by the level printed on its card (`printedTechLevel`, from the game data), not by the item in the
     tree: a civ's starting tech is listed there as level 1 whatever it is, so the Russians' Communism (level III) is offered by Think Tank only,
     not by Exchange of Ideas or Knowledge Shared (human 2026-12-10).
+    **Room on the tech pyramid** (`tech-pyramid.ts`; rulebook p. 21, "The Tech Pyramid", human 2026-12-10): a level I tech always has room;
+    a level N tech goes above two level N-1 techs already in the pyramid, so it has room only while level N-1 has two more techs than level
+    N has (3 level I hold 2 level II, which hold 1 level III), and the rows hold 5, 4, 3, 2 and 1. A civ's starting tech sits in the bottom
+    row. The exchange cards leave out a tech the receiver has no room for, as they leave out one that is too high; for that list only the
+    receiver's revealed techs and blank occupants count, so a hidden tech never changes what is offered (a face-down card is in the pyramid
+    too, so the list can be stricter than the rule). Everywhere else placement stays bookkeeping: researching a tech in the Research tab, or
+    learning one in the free tech popup, asks "Add it anyway?" when there is no room and goes on after a yes (as the Draw button does out
+    of turn); the player's own view counts all their techs, hidden ones too. So the question can come for a tech an exchange card
+    offered (the player has a hidden tech in that row that the public list did not count), and for a tech Tesla will place one row lower
+    (the question is about the tech's own row); both are overridable and left as they are.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
-  `culture-sabotage`, `culture-unit-cards`, `tech-exchange`.
+  `culture-sabotage`, `culture-unit-cards`, `tech-exchange`, `tech-pyramid`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's
   level and keeps one, and needs one advance first (human: the start space has no level); Rationalism spends 6 or 11 trade

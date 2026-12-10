@@ -50,6 +50,25 @@ function withStartingCommunism(state: GameState, playerId: string): GameState {
   }
 }
 
+/**
+ * The player's pyramid holds `count` more occupants in row `level`, so the room for a higher tech can be set up without choosing real
+ * techs. They are blank occupants (as Sir Isaac Newton's), so they count for the room but are nothing to exchange; with `revealed`
+ * false they are hidden techs instead, which do not count in what is offered.
+ */
+function withFillers(state: GameState, playerId: string, level: 1 | 2 | 3, count: number, revealed = true): GameState {
+  const template = state.techs.find((tech) => tech.level === level)!
+  return {
+    ...state,
+    players: state.players.map((p) =>
+      p.playerId !== playerId
+        ? p
+        : revealed
+          ? { ...p, pyramidPlacements: [...p.pyramidPlacements, ...Array.from({ length: count }, (_, index) => ({ name: `Filler ${level}-${index}`, slot: level }))] }
+          : { ...p, techsChosen: [...p.techsChosen, ...Array.from({ length: count }, (_, index) => ({ ...template, id: `filler-${level}-${index}`, name: `Filler ${level}-${index}`, hidden: true }))] },
+    ),
+  }
+}
+
 function undoByVote(state: GameState, requestId: string) {
   const entry = state.log.find((candidate) => candidate.assistedActionId === requestId)!
   let next = unwrap(initiateUndo(state, { logId: entry.id, playerId: CASH1981 }))
@@ -64,7 +83,8 @@ function undoByVote(state: GameState, requestId: string) {
 
 describe('a starting tech listed as level 1', () => {
   const scene = (card: string) => {
-    const held = withCardInHand(withStartingCommunism(knows(firstCivGame(), KARANDRAS1, 'Code of Laws'), CASH1981), card, CASH1981)
+    // Karandras1 has room for a level III tech: two level II techs below it
+    const held = withCardInHand(withFillers(withStartingCommunism(knows(firstCivGame(), KARANDRAS1, 'Code of Laws'), CASH1981), KARANDRAS1, 2, 2), card, CASH1981)
     return { state: held.state, itemId: held.itemId }
   }
 
@@ -216,7 +236,9 @@ describe('Knowledge Shared and Think Tank', () => {
       ['Knowledge Shared', 'Banking', false],
       ['Think Tank', 'Banking', true],
     ] as const) {
-      const held = withCardInHand(knows(firstCivGame(), KARANDRAS1, tech), card, CASH1981)
+      // cash1981 has room for the tech: a level II one sits on two level I techs, a level III one on two level II techs
+      const room = withFillers(withFillers(firstCivGame(), CASH1981, 1, 3), CASH1981, 2, tech === 'Banking' ? 2 : 0)
+      const held = withCardInHand(knows(room, KARANDRAS1, tech), card, CASH1981)
       // A tech above the card's level leaves the card with nothing to give: it is refused
       if (!offered) {
         expect(unwrapErr(play(held.state, held.itemId)).kind, `${card} ${tech}`).toBe('ASSISTED_ACTION_REJECTED')
@@ -227,8 +249,72 @@ describe('Knowledge Shared and Think Tank', () => {
   })
 
   it('Think Tank does not reach a level IV tech', () => {
-    const held = withCardInHand(knows(firstCivGame(), KARANDRAS1, 'Flight'), 'Think Tank', CASH1981)
+    const room = withFillers(withFillers(withFillers(firstCivGame(), CASH1981, 1, 4), CASH1981, 2, 3), CASH1981, 3, 2)
+    const held = withCardInHand(knows(room, KARANDRAS1, 'Flight'), 'Think Tank', CASH1981)
     expect(unwrapErr(play(held.state, held.itemId)).kind).toBe('ASSISTED_ACTION_REJECTED')
+  })
+})
+
+describe('room on the tech pyramid', () => {
+  // Karandras1 gives Mathematics (level II) with Knowledge Shared; cash1981 has Pottery for Karandras1 in return
+  const scene = (receiverBelow: number, receiverLevel2 = 0, hiddenBelow = 0) => {
+    let state = knows(knows(firstCivGame(), KARANDRAS1, 'Mathematics'), CASH1981, 'Pottery')
+    state = withFillers(withFillers(state, CASH1981, 1, receiverBelow), CASH1981, 2, receiverLevel2)
+    state = withFillers(state, CASH1981, 1, hiddenBelow, false)
+    const held = withCardInHand(state, 'Knowledge Shared', CASH1981)
+    return { state: held.state, itemId: held.itemId }
+  }
+
+  it('does not offer a level II tech when there are not two more level I techs than level II ones', () => {
+    // cash1981 has Pottery (one level I): one tech below a level II tech is not enough, two are
+    const none = scene(0)
+    expect(grantsOf(unwrap(play(none.state, none.itemId)))).toEqual([])
+    const two = scene(1)
+    expect(grantsOf(unwrap(play(two.state, two.itemId)))).toMatchObject([{ allowedTechNames: ['Mathematics'] }])
+  })
+
+  it('follows the pyramid: three level I techs hold two level II techs, and no third', () => {
+    // Pottery + 2 fillers = 3 level I. One level II filler leaves room for another, two do not
+    const one = scene(2, 1)
+    expect(grantsOf(unwrap(play(one.state, one.itemId)))).toMatchObject([{ allowedTechNames: ['Mathematics'] }])
+    const full = scene(2, 2)
+    expect(grantsOf(unwrap(play(full.state, full.itemId)))).toEqual([])
+  })
+
+  it('does not offer a level III tech without two level II techs below and no level III tech', () => {
+    let state = knows(withFillers(knows(firstCivGame(), KARANDRAS1, 'Banking'), CASH1981, 1, 4), CASH1981, 'Pottery')
+    const noLevel2 = withCardInHand(withFillers(state, CASH1981, 2, 1), 'Think Tank', CASH1981)
+    expect(grantsOf(unwrap(play(noLevel2.state, noLevel2.itemId)))).toEqual([])
+    const twoLevel2 = withCardInHand(withFillers(state, CASH1981, 2, 2), 'Think Tank', CASH1981)
+    expect(grantsOf(unwrap(play(twoLevel2.state, twoLevel2.itemId)))).toMatchObject([{ allowedTechNames: ['Banking'] }])
+    const taken = withCardInHand(withFillers(withFillers(state, CASH1981, 2, 2), CASH1981, 3, 1), 'Think Tank', CASH1981)
+    expect(grantsOf(unwrap(play(taken.state, taken.itemId)))).toEqual([])
+  })
+
+  it('always offers a level I tech, whatever the level I row holds', () => {
+    const state = withFillers(knows(knows(firstCivGame(), KARANDRAS1, 'Code of Laws'), CASH1981, 'Pottery'), CASH1981, 1, 4)
+    const held = withCardInHand(state, 'Exchange of Ideas', CASH1981)
+    expect(grantsOf(unwrap(play(held.state, held.itemId)))).toMatchObject([{ allowedTechNames: ['Code of Laws'] }])
+  })
+
+  it('counts only revealed techs, so a hidden one changes nothing that is offered', () => {
+    // Hidden level I techs do not support the level II tech above them in what is offered: the list must not depend on them
+    const hiddenOnly = scene(0, 0, 3)
+    expect(grantsOf(unwrap(play(hiddenOnly.state, hiddenOnly.itemId)))).toEqual([])
+    // And they take nothing away: with room, the offer is the same whatever else is hidden
+    const roomy = scene(1)
+    const roomyHidden = scene(1, 0, 3)
+    const offered = grantsOf(unwrap(play(roomy.state, roomy.itemId))).map((grant) => grant.allowedTechNames)
+    expect(offered).toEqual([['Mathematics']])
+    expect(grantsOf(unwrap(play(roomyHidden.state, roomyHidden.itemId))).map((grant) => grant.allowedTechNames)).toEqual(offered)
+  })
+
+  it('leaves the card unplayable when no tech has room', () => {
+    const state = scene(0, 0).state
+    const bare = { ...state, players: state.players.map((p) => (p.playerId === CASH1981 ? { ...p, techsChosen: [] } : p)) }
+    const card = playableCardsOf(bare, findPlayer(bare, CASH1981)!).find((candidate) => candidate.name === 'Knowledge Shared')
+    expect(card?.status).toBe('unavailable')
+    expect(card?.reason).toContain('room')
   })
 })
 

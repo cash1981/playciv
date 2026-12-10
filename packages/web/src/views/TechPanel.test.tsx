@@ -431,6 +431,35 @@ describe('TechPanel picker', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('asks before researching a tech the pyramid has no room for, and researches it only on a yes', async () => {
+    const choose = vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([tech('Banking', false, 3)])
+    render(<TechPanel gameId="game-1" busy={false} run={run} view={view([tech('Writing', false, 1)])} reloadCount={0} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Level 3' }))
+    fireEvent.click(screen.getByText('Banking'))
+    fireEvent.click(screen.getByRole('button', { name: 'Research' }))
+    expect(confirm.mock.calls[0]?.[0]).toContain('no room for a level 3 tech')
+    expect(choose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Research' }))
+    await waitFor(() => expect(choose).toHaveBeenCalledWith('game-1', 'Banking'))
+  })
+
+  it('does not ask when the pyramid has room', async () => {
+    const choose = vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([tech('Bronze Working', false, 2)])
+    render(<TechPanel gameId="game-1" busy={false} run={run} view={view([tech('Writing', false, 1), tech('Pottery', false, 1)])} reloadCount={0} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Level 2' }))
+    fireEvent.click(screen.getByText('Bronze Working'))
+    fireEvent.click(screen.getByRole('button', { name: 'Research' }))
+    await waitFor(() => expect(choose).toHaveBeenCalledWith('game-1', 'Bronze Working'))
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
   it('disables Research while busy', async () => {
     vi.spyOn(api, 'availableTechs').mockResolvedValue([tech('Writing', false, 1)])
     render(<TechPanel gameId="game-1" busy={true} run={run} view={view([])} reloadCount={0} />)

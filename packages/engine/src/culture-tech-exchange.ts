@@ -11,6 +11,7 @@
 
 import { playerOf, withPlayerHand } from './assisted-core.js'
 import { printedTechLevel } from './civ-starting-tech.js'
+import { pyramidNoRoomReason } from './tech-pyramid.js'
 import { err, ok } from './result.js'
 import { openPhaseOf } from './sot.js'
 import type { Result } from './result.js'
@@ -26,14 +27,21 @@ export const TECH_EXCHANGE_CARDS: ReadonlyMap<string, 1 | 2 | 3> = new Map([
 
 /**
  * The tech names `receiver` may learn from `giver`: revealed, at most `maxLevel` by the level printed on the card (a civ's starting
- * tech is listed as level 1 whatever it is, so the level comes from the game data), and not already revealed by the receiver. A tech the
- * receiver holds hidden is still offered: leaving it out would tell everyone, through the log and the card's status, that they hold it.
- * Revealing it with the grant just spends a grant on a tech they had already paid for.
+ * tech is listed as level 1 whatever it is, so the level comes from the game data), not already revealed by the receiver, and with
+ * room on the receiver's tech pyramid (a level II tech needs two more level I techs than level II ones, and so on). A tech the
+ * receiver holds hidden is still offered, by the same tests: leaving it out would tell everyone, through the log and the card's status,
+ * that they hold it. Revealing it with the grant just spends a grant on a tech they had already paid for. Only the receiver's revealed
+ * techs (and blank occupants, whose row is public) are counted for the room, so a hidden tech changes nothing of what is offered.
  */
 function exchangeableTechs(giver: Playerhand, receiver: Playerhand, maxLevel: number): readonly string[] {
   const known = new Set(receiver.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name))
+  const seen = [...receiver.techsChosen.filter((tech) => !tech.hidden), ...receiver.pyramidPlacements.map((placement) => ({ slot: placement.slot }))]
   return giver.techsChosen
-    .filter((tech) => !tech.hidden && (printedTechLevel(tech.name) ?? tech.level) <= maxLevel && !known.has(tech.name))
+    .filter((tech) => {
+      if (tech.hidden || known.has(tech.name)) return false
+      const level = printedTechLevel(tech.name) ?? tech.level
+      return level <= maxLevel && pyramidNoRoomReason(seen, level) === undefined
+    })
     .map((tech) => tech.name)
     .sort((a, b) => a.localeCompare(b))
 }
@@ -72,7 +80,7 @@ export function applyTechExchange(
   const mine = exchangeableTechs(target, player, maxLevel)
   const theirs = exchangeableTechs(player, target, maxLevel)
   if (mine.length === 0 && theirs.length === 0) {
-    return err(`Neither ${player.username} nor ${target.username} has a revealed tech of level ${maxLevel} or lower that the other has not revealed.`)
+    return err(`Neither ${player.username} nor ${target.username} has a revealed tech of level ${maxLevel} or lower that the other has not revealed and has room for on their tech pyramid.`)
   }
   const turnNumber = turnStatus(state).currentTurn
   const grantFor = (id: string, source: string, names: readonly string[]): TechGrant => ({ id, source, level: null, turnNumber, allowedTechNames: names })
