@@ -772,7 +772,7 @@ describe('routes (issue #362)', () => {
     expect(movementOf(figure(rest), 1)).toMatchObject({ used: 4, locked: true })
   })
 
-  it('says in the public log which squares the figure went through, and takes the line back with an Undo', () => {
+  it('says in the public log which squares the figure went through, and deletes the line with an Undo and writes it again with a Redo', () => {
     const state = place(game(), 'figures/redarmy', 1, 1)
     const moved = unwrap(travel(state, [cell(2, 1), cell(2, 2)]))
     const line = moved.log.at(-1)
@@ -782,9 +782,10 @@ describe('routes (issue #362)', () => {
     expect(moved.board.history.at(-1)?.logLength).toBe(moved.log.length)
 
     const undone = unwrap(undoLastBoardChange(moved, CASH1981))
-    expect(undone.log.at(-1)?.publicLog).toBe('cash1981 took back the move of Red army: it is on B2 again')
+    // A plain move leaves no trace once it is taken back inside the phase (#406)
+    expect(undone.log).toHaveLength(moved.log.length - 1)
     const redone = unwrap(redoLastBoardChange(undone, CASH1981))
-    expect(redone.log.at(-1)?.publicLog).toBe('cash1981 moved Red army to C3 again, after the Undo')
+    expect(redone.log.at(-1)?.publicLog).toBe('cash1981 moved Red army B2 → C2 → C3 (2 squares)')
     expect(redone.board.history.at(-1)?.logLength).toBe(redone.log.length)
   })
 

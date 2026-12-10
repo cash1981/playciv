@@ -209,23 +209,36 @@ export function announceBoardChange(
   actorId: string,
   text: string,
   at: string | undefined,
-  /** Names the actor with the civilization too ("Ola - Aztecs"), as the lines for hand-made changes do (#406). */
-  withCivilization = false,
+  options: {
+    /** Names the actor with the civilization too ("Ola - Aztecs"), as the lines for hand-made changes do (#406). */
+    readonly withCivilization?: boolean
+    /** A simple change: an Undo inside the phase deletes this line instead of adding a "took back" line, and a Redo writes it again (#406). */
+    readonly simple?: boolean
+  } = {},
 ): GameState {
   const actor = findPlayer(state, actorId)
   const last = state.board.history.at(-1)
   if (actor === undefined || last === undefined) return state
+  const line = `${options.withCivilization === true ? actorLabel(actor) : actor.username} ${text}`
   const logged = appendLog(state, {
     username: actor.username,
     playerId: actor.playerId,
-    publicLog: `${withCivilization ? actorLabel(actor) : actor.username} ${text}`,
+    publicLog: line,
     createdAt: at ?? null,
   })
+  const written = logged.log.at(-1)
   return {
     ...logged,
     board: {
       ...logged.board,
-      history: [...logged.board.history.slice(0, -1), { ...last, logLength: logged.log.length }],
+      history: [
+        ...logged.board.history.slice(0, -1),
+        {
+          ...last,
+          logLength: logged.log.length,
+          ...(options.simple === true && written !== undefined ? { announced: [{ id: written.id, line }] } : {}),
+        },
+      ],
     },
   }
 }
@@ -269,26 +282,32 @@ export function announceManualBoardChange(
   } else if (change.kind !== 'place' && change.kind !== 'remove' && change.kind !== 'rotate' && change.kind !== 'owner' && change.kind !== 'productionOverride') {
     return after
   }
-  // The first entry is what the player did. A piece the change took away besides (a Great Person put on a building or
-  // wonder removes it) is said in a line of its own, so no destruction goes unlogged; the hut and village tokens a
-  // tile brings are not.
-  const secondary = after.board.history.slice(before.board.history.length + 1).filter((candidate) => candidate.change.kind === 'remove' || candidate.change.kind === 'move')
-  const logged = [
-    publicLog ?? `${actorLabel(actor)} ${sentenceOf(entry)}`,
-    ...secondary.map((candidate) => `${actorLabel(actor)} ${sentenceOf(candidate)}`),
-  ].reduce(
-    (state, line) => appendLog(state, { username: actor.username, playerId: actor.playerId, publicLog: line, createdAt: at ?? null }),
-    after,
-  )
+  // The first entry is what the player did. A piece the change took away or moved besides (a Great Person put on a
+  // building or wonder removes it) is said in a line of its own, so no destruction goes unlogged; the hut and village
+  // tokens a tile brings are not. Each line belongs to its entry, so each Undo step deletes exactly its own.
+  const first = before.board.history.length
+  const lines = new Map<number, string>([[first, publicLog ?? `${actorLabel(actor)} ${sentenceOf(entry)}`]])
+  after.board.history.forEach((candidate, index) => {
+    if (index > first && (candidate.change.kind === 'remove' || candidate.change.kind === 'move')) {
+      lines.set(index, `${actorLabel(actor)} ${sentenceOf(candidate)}`)
+    }
+  })
+  let logged = after
+  const written = new Map<number, { readonly id: string; readonly line: string }>()
+  for (const [index, line] of lines) {
+    logged = appendLog(logged, { username: actor.username, playerId: actor.playerId, publicLog: line, createdAt: at ?? null })
+    const id = logged.log.at(-1)?.id
+    if (id !== undefined) written.set(index, { id, line })
+  }
   return {
     ...logged,
     board: {
       ...logged.board,
-      history: logged.board.history.map((candidate, index) =>
-        index < before.board.history.length
-          ? candidate
-          : { ...candidate, logLength: logged.log.length, announced: true as const },
-      ),
+      history: logged.board.history.map((candidate, index) => {
+        if (index < first) return candidate
+        const mine = written.get(index)
+        return { ...candidate, logLength: logged.log.length, ...(mine === undefined ? {} : { announced: [mine] }) }
+      }),
     },
   }
 }
@@ -779,6 +798,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
           input.playerId,
           travelSentence(piece.label, locationOf(state.board, areas, piece), destination, route),
           input.at,
+          { simple: true },
         )
   if (offer === undefined) return ok(announced)
   const disbanded = disbandUnchecked(announced, input, piece.id, destination, offer)
@@ -1501,6 +1521,8 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
     return err({ kind: 'NOTHING_TO_UNDO_ON_BOARD' })
   }
   if (last.playerId !== playerId) return err({ kind: 'BOARD_UNDO_NOT_YOURS' })
+  // What was done in a phase the player has since ended stays (#406)
+  if (state.board.history.length - 1 < (state.board.undoSeals?.[playerId] ?? 0)) return err({ kind: 'BOARD_UNDO_PHASE_ENDED' })
   if (isAssistedBoardChange(state, last)) return err({ kind: 'BOARD_UNDO_ASSISTED' })
 
   // A token a figure collected (issue #364): the card goes back with it. It is not offered for a redo,
@@ -1561,7 +1583,35 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
     history: undone.state.board.history.slice(0, -1),
     redo: [...undone.state.board.redo, withSheet(last, undone.applied)],
   })
-  return ok(announceTravelUndone(state, result, last))
+  // A simple change leaves no trace: its lines are deleted. Anything else says in the log that it was taken back (#406)
+  return ok(last.announced === undefined ? announceTravelUndone(state, result, last) : withoutLines(result, last.announced))
+}
+
+/** The game log without the given lines. */
+function withoutLines(state: GameState, lines: readonly { readonly id: string }[]): GameState {
+  const ids = new Set(lines.map((line) => line.id))
+  return { ...state, log: state.log.filter((entry) => !ids.has(entry.id)) }
+}
+
+/** Writes the lines of a change that is redone, in the name of its maker, and counts them into its history entry. */
+function withLinesAgain(state: GameState, entry: BoardHistoryEntry): GameState {
+  const actor = findPlayer(state, entry.playerId)
+  const index = state.board.history.length - 1
+  if (actor === undefined || entry.announced === undefined || index < 0) return state
+  let logged = state
+  const written: { readonly id: string; readonly line: string }[] = []
+  for (const { line } of entry.announced) {
+    logged = appendLog(logged, { username: actor.username, playerId: actor.playerId, publicLog: line, createdAt: null })
+    const id = logged.log.at(-1)?.id
+    if (id !== undefined) written.push({ id, line })
+  }
+  return {
+    ...logged,
+    board: {
+      ...logged.board,
+      history: logged.board.history.map((candidate, at) => (at === index ? { ...candidate, logLength: logged.log.length, announced: written } : candidate)),
+    },
+  }
 }
 
 /** The figure and the squares of a recorded travel move, or `undefined` for any other board change (a shift inside a square included). */
@@ -1585,12 +1635,7 @@ function announceTravelUndone(before: GameState, after: GameState, entry: BoardH
   const travel = travelOf(before, entry)
   const actor = findPlayer(after, entry.playerId)
   if (actor === undefined) return after
-  if (travel === undefined) {
-    // A change made by hand that said so in the log (#406): the Undo says it took it back
-    return entry.announced === true
-      ? appendLog(after, { username: actor.username, playerId: actor.playerId, publicLog: `${actorLabel(actor)} took back: ${sentenceOf(entry)}` })
-      : after
-  }
+  if (travel === undefined) return after
   return appendLog(after, {
     username: actor.username,
     playerId: actor.playerId,
@@ -1631,10 +1676,9 @@ function redoOneBoardChange(state: GameState, playerId: string): ActionResult {
     history: [...redone.state.board.history, { ...withSheet(last, redone.applied), logLength: state.log.length }],
     redo: redone.state.board.redo.slice(0, -1),
   })
+  // A simple change gets its lines back, as if it had just been made
+  if (last.announced !== undefined) return ok(withLinesAgain(result, last))
   const travel = travelOf(state, last)
-  if (travel === undefined && last.announced === true) {
-    return ok(announceBoardChange(result, playerId, `did again, after the Undo: ${sentenceOf(last)}`, undefined, true))
-  }
   return ok(
     travel === undefined
       ? result
@@ -1714,7 +1758,29 @@ function returnDrawnTile(state: GameState, entry: BoardHistoryEntry): GameState 
  * Takes back the board's last change, and with it the rest of its group when it belongs to a group move (see
  * `tagBoardGroup`). All or nothing: a step that is refused refuses the whole Undo.
  */
-export function undoLastBoardChange(state: GameState, playerId: string): ActionResult {
+export function undoLastBoardChange(
+  state: GameState,
+  playerId: string,
+  options: {
+    /**
+     * Refuse with `BOARD_UNDO_LOGGED` when the Undo would write to the game log (a draw, a collected token, a group
+     * move), so the caller can warn the player and ask again without it (#406).
+     */
+    readonly requireConfirmation?: boolean
+  } = {},
+): ActionResult {
+  const done = undoWholeGroup(state, playerId)
+  if (options.requireConfirmation === true && done.ok && writesToLog(state, done.value)) return err({ kind: 'BOARD_UNDO_LOGGED' })
+  return done
+}
+
+/** Whether an Undo left a trace in the game log: a line added or an old one changed. Deleting lines is not one. */
+function writesToLog(before: GameState, after: GameState): boolean {
+  if (after.log.length > before.log.length) return true
+  return after.log.length === before.log.length && after.log.some((entry, index) => entry !== before.log[index])
+}
+
+function undoWholeGroup(state: GameState, playerId: string): ActionResult {
   const group = state.board.history.at(-1)?.group
   const first = undoOneBoardChange(state, playerId)
   if (!first.ok || group === undefined) return first

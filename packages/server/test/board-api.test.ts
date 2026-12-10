@@ -161,6 +161,14 @@ describe('hand-made changes in the public log (#406)', () => {
     const turned = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/rotate`, headers: bearer(starter), payload: {} })
     expect(((await turned.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${who} turned ${piece.label} to 90 degrees`)
 
+    // Undo inside the phase leaves no trace: the line is deleted, with no confirmation needed (#406)
+    const logBefore = (await repo.findGame(gameId))?.log.length ?? 0
+    const taken = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter) })
+    expect(taken.status).toBe(200)
+    expect((await repo.findGame(gameId))?.log).toHaveLength(logBefore - 1)
+    const again = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/redo`, headers: bearer(starter) })
+    expect(again.status).toBe(200)
+
     const removed = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/remove`, headers: bearer(starter), payload: {} })
     expect(((await removed.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${who} removed ${piece.label} from C4`)
   })
@@ -366,8 +374,11 @@ describe('history over HTTP', () => {
     const grouped = view.board.history.length
     expect(grouped).toBeGreaterThanOrEqual(2)
 
-    // One Undo takes the whole group back
-    const undone = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter) })
+    // One Undo takes the whole group back. It writes to the log, so it is first refused until it is confirmed (#406)
+    const asked = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter) })
+    expect(asked.status).toBe(409)
+    expect((await asked.json() as { error: string }).error).toBe('BOARD_UNDO_LOGGED')
+    const undone = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter), payload: { confirm: true } })
     expect(undone.status).toBe(200)
     const after = await undone.json() as { board: { history: unknown[]; pieces: { id: string; x: number }[] } }
     expect(after.board.history.length).toBe(grouped - 2)
@@ -495,10 +506,15 @@ describe('history over HTTP', () => {
     const saved = await repo.findGame(gameId)
     expect(saved?.tokenCollections).toHaveLength(1)
 
+    // The draw is taken back in the log, so Undo asks first (#406)
+    const asked = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter) })
+    expect(asked.status).toBe(409)
+    expect((await repo.findGame(gameId))?.tokenCollections).toHaveLength(1)
     const undone = await inject(app, {
       method: 'POST',
       url: `/api/games/${gameId}/board/undo`,
       headers: bearer(starter),
+      payload: { confirm: true },
     })
     expect(undone.status).toBe(200)
     expect((await repo.findGame(gameId))?.tokenCollections ?? []).toHaveLength(0)

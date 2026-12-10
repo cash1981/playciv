@@ -146,7 +146,12 @@ export function markPhasesDone(state: GameState, input: MarkPhasesDoneInput): Ac
     privateLog: message,
     publicLog: message,
   })
-  return ok(startMissingTurns(marked, player.playerId, input.at))
+  // Ending a phase seals the board Undo of what the player has done so far (#406): later Undo reaches only newer changes
+  const sealed: GameState = {
+    ...marked,
+    board: { ...marked.board, undoSeals: { ...(marked.board.undoSeals ?? {}), [player.playerId]: marked.board.history.length } },
+  }
+  return ok(startMissingTurns(sealed, player.playerId, input.at))
 }
 
 export interface UnmarkPhaseDoneInput {

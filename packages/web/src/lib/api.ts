@@ -1076,7 +1076,9 @@ export const api = {
     post<PlayerView>(`/api/games/${gameId}/board/pieces/${pieceId}/back`),
   removePiece: (gameId: string, pieceId: string) =>
     post<PlayerView>(`/api/games/${gameId}/board/pieces/${pieceId}/remove`),
-  undoBoard: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/board/undo`),
+  /** `confirm` agrees that an Undo which writes to the game log (a draw, a token) is made anyway (#406). */
+  undoBoard: (gameId: string, confirm = false) =>
+    post<PlayerView>(`/api/games/${gameId}/board/undo`, confirm ? { confirm: true } : undefined),
   redoBoard: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/board/redo`),
 
   /** The timeline: the current turn, or the turn before `before` (a message id). */

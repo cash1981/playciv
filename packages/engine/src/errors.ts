@@ -108,6 +108,13 @@ export type EngineError =
    * Only the undo vote on that action's log line may put it back.
    */
   | { readonly kind: 'BOARD_UNDO_ASSISTED' }
+  /** The change belongs to a phase its player has ended since, so Undo can no longer take it back (#406). */
+  | { readonly kind: 'BOARD_UNDO_PHASE_ENDED' }
+  /**
+   * The Undo would write to the game log (a card or tile drawn, a token collected, a group move), so the player is
+   * asked to confirm first: the line stays and a line saying it was taken back is added (#406).
+   */
+  | { readonly kind: 'BOARD_UNDO_LOGGED' }
   /** The card drawn from a hut or village token is no longer in the player's hand, so collecting it cannot be undone (issue #364). */
   | { readonly kind: 'BOARD_UNDO_TOKEN_CARD_GONE' }
   | { readonly kind: 'BOARD_UNDO_TOKEN_CULTURE_SPENT' }
@@ -301,6 +308,10 @@ export function describeError(error: EngineError): string {
       return 'The last board change was made by someone else'
     case 'BOARD_UNDO_ASSISTED':
       return 'The last board change was made by an assisted action. Ask for an undo vote on its log line instead'
+    case 'BOARD_UNDO_PHASE_ENDED':
+      return 'That change was made in a phase you have ended, so it can no longer be undone'
+    case 'BOARD_UNDO_LOGGED':
+      return 'Undoing this will be written in the game log: the log keeps what you did and says you took it back'
     case 'BOARD_UNDO_TOKEN_CARD_GONE':
       return 'The card drawn from that token has left the hand, so collecting it cannot be undone'
     case 'BOARD_UNDO_TOKEN_CULTURE_SPENT':

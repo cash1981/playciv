@@ -381,11 +381,16 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     })
   })
 
-  /** Takes back the current player's own last board change. */
+  /**
+   * Takes back the current player's own last board change, inside the phase it was made in. A simple change leaves no
+   * trace in the log. One that would write to it (a draw, a collected token, a group move) is refused with
+   * `BOARD_UNDO_LOGGED` until the body says `{ confirm: true }` (#406).
+   */
   app.post('/api/games/:gameId/board/undo', auth, async (c) => {
     const gameId = c.req.param('gameId')
+    const confirmed = asRecord(await c.req.json().catch(() => ({})))['confirm'] === true
     return applyToGame(context, c, gameId, (state) =>
-      undoLastBoardChange(state, currentPlayer(c).id),
+      undoLastBoardChange(state, currentPlayer(c).id, { requireConfirmation: !confirmed }),
     )
   })
 

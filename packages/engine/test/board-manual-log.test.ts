@@ -19,7 +19,9 @@ import {
 import { draw } from '../src/actions/draw.js'
 import { mapTop } from '../src/board.js'
 import type { BoardPiece } from '../src/board.js'
-import { unwrap } from '../src/result.js'
+import { markPhasesDone } from '../src/actions/turn.js'
+import { appendLog } from '../src/log.js'
+import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
 
 import { CASH1981, firstCivGame } from './fixture.js'
@@ -65,29 +67,58 @@ describe('manual board changes in the public log', () => {
     expect(lines(removed).at(-1)).toBe(`${who} removed ${piece.label} from C4`)
   })
 
-  it('says it when the change is undone and when it is done again', () => {
+  it('deletes the line when the change is undone and writes it again on a Redo', () => {
     const undone = unwrap(undoLastBoardChange(placed, CASH1981))
-    expect(lines(undone).at(-1)).toBe(`${who} took back: placed ${piece.label} at C4`)
+    expect(undone.log).toHaveLength(placed.log.length - 1)
+    expect(lines(undone).join('\n')).not.toContain('placed')
     const redone = unwrap(redoLastBoardChange(undone, CASH1981))
-    expect(lines(redone).at(-1)).toBe(`${who} did again, after the Undo: placed ${piece.label} at C4`)
+    expect(lines(redone).at(-1)).toBe(`${who} placed ${piece.label} at C4`)
+    expect(redone.board.history.at(-1)?.announced?.[0]?.id).toBe(redone.log.at(-1)?.id)
+    // Undo again after the Redo still deletes the new line
+    expect(unwrap(undoLastBoardChange(redone, CASH1981)).log).toHaveLength(placed.log.length - 1)
   })
 
-  it('does not log a change that was not announced', () => {
+  it('deletes only its own line when other lines were written after it', () => {
+    const later = appendLog(placed, { username: 'System', publicLog: 'something else' })
+    const undone = unwrap(undoLastBoardChange(later, CASH1981))
+    expect(lines(undone)).toEqual(['something else'])
+  })
+
+  it('refuses Undo of a change made in a phase the player has ended since', () => {
+    const ended = unwrap(markPhasesDone(placed, { playerId: CASH1981, turnNumber: 1, upToPhase: 'SOT' }))
+    expect(unwrapErr(undoLastBoardChange(ended, CASH1981)).kind).toBe('BOARD_UNDO_PHASE_ENDED')
+    // A change made after that is still undoable, and the older one stays sealed
+    const next = done(ended, (s) => rotatePiece(s, { playerId: CASH1981, pieceId: piece.id }))
+    const undone = unwrap(undoLastBoardChange(next, CASH1981))
+    expect(undone.board.history).toHaveLength(ended.board.history.length)
+    expect(unwrapErr(undoLastBoardChange(undone, CASH1981)).kind).toBe('BOARD_UNDO_PHASE_ENDED')
+  })
+
+  it('asks for confirmation when the Undo would write to the log, and not when it only deletes', () => {
+    expect(unwrap(undoLastBoardChange(placed, CASH1981, { requireConfirmation: true })).log).toHaveLength(placed.log.length - 1)
+    // The drawn tile: its hut and village tokens come off first, then the tile itself goes back into the deck
+    let drawn = unwrap(draw(firstCivGame(), { playerId: CASH1981, sheetName: 'TILES' }))
+    while (drawn.board.history.length > 1) drawn = unwrap(undoLastBoardChange(drawn, CASH1981))
+    const asked = undoLastBoardChange(drawn, CASH1981, { requireConfirmation: true })
+    expect(asked.ok ? 'ok' : unwrapErr(asked).kind).toBe('BOARD_UNDO_LOGGED')
+    expect(unwrap(undoLastBoardChange(drawn, CASH1981)).board.history).toHaveLength(0)
+  })
+
+  it('does not log a change that was not announced, nor delete anything when it is undone', () => {
     const quiet = unwrap(placePiece(firstCivGame(), { playerId: CASH1981, assetId: 'resources/hut', x: 200, y: top + 300 }))
     const undone = unwrap(undoLastBoardChange(quiet, CASH1981))
     expect(undone.log).toHaveLength(quiet.log.length)
   })
 
-  it('flags every entry one change made, so each Undo step says so', () => {
-    // A drawn tile makes the tile entry and one entry per hut or village icon
+  it('does not give the hut and village tokens a tile brings a line of their own', () => {
     const before = firstCivGame()
     const drawn = unwrap(draw(before, { playerId: CASH1981, sheetName: 'TILES' }))
     const announced = announceManualBoardChange(before, drawn, CASH1981, undefined)
-    expect(announced.board.history.length).toBeGreaterThan(0)
-    expect(announced.board.history.every((entry) => entry.announced === true && entry.logLength === announced.log.length)).toBe(true)
+    expect(announced.board.history[0]?.announced).toHaveLength(1)
+    expect(announced.board.history.slice(1).every((entry) => entry.announced === undefined && entry.logLength === announced.log.length)).toBe(true)
   })
 
-  it('uses a given line for a wonder owner and says so when it is undone', () => {
+  it('uses a given line for a wonder owner and deletes it when it is undone', () => {
     const wonder = done(placed, (s) => placePiece(s, { playerId: CASH1981, assetId: 'wonders/internet', x: 1300, y: 1800 }))
     const wonderPiece = wonder.board.pieces.at(-1) as BoardPiece
     const assigned = announceManualBoardChange(
@@ -99,7 +130,7 @@ describe('manual board changes in the public log', () => {
     )
     expect(lines(assigned).at(-1)).toBe('Wonder The Internet is assigned to cash1981')
     const undone = unwrap(undoLastBoardChange(assigned, CASH1981))
-    expect(lines(undone).at(-1)).toMatch(new RegExp(`^${who} took back: assigned `))
+    expect(lines(undone)).toEqual(lines(wonder))
 
     const cleared = done(assigned, (s) => setWonderOwner(s, { playerId: CASH1981, pieceId: wonderPiece.id, ownerId: null }))
     expect(lines(cleared).at(-1)).toMatch(new RegExp(`^${who} cleared the owner of `))
@@ -112,13 +143,5 @@ describe('manual board changes in the public log', () => {
     expect(lines(typed).at(-1)).toMatch(new RegExp(`^${who} set the production of .* to 7$`))
     const same = done(typed, (s) => setCityProductionOverride(s, { playerId: CASH1981, pieceId: city.id, value: 7 }))
     expect(same.log).toHaveLength(typed.log.length)
-  })
-
-  it('names whoever redoes the change, not its first author', () => {
-    const undone = unwrap(undoLastBoardChange(placed, CASH1981))
-    const other = placed.players.find((player) => player.playerId !== CASH1981)
-    if (other === undefined) throw new Error('the game should have a second player')
-    const redone = unwrap(redoLastBoardChange(undone, other.playerId))
-    expect(lines(redone).at(-1)).toMatch(new RegExp(`^${other.username}( - [^ ]+)? did again, after the Undo: placed `))
   })
 })

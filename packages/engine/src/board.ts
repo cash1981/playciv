@@ -498,8 +498,12 @@ export interface BoardHistoryEntry {
   readonly group?: string
   /** On the entry that laid a drawn map tile: the id of the tile card, so an Undo returns that card (and only a drawn tile's). */
   readonly drawnCard?: string
-  /** Set when this hand-made change wrote a public log line (issue #406), so an Undo or Redo says so in the log too. */
-  readonly announced?: true
+  /**
+   * The public log lines a simple change wrote (a hand-made board change, a plain move), each with its id and text (#406).
+   * Undoing it inside the phase it was made in deletes exactly these lines, and a Redo writes them again. Absent on a
+   * change that drew or got something from the system, whose Undo keeps its lines and says so in the log instead.
+   */
+  readonly announced?: readonly { readonly id: string; readonly line: string }[]
 }
 
 /**
@@ -559,6 +563,11 @@ export interface Board {
    * to the deck. Absent means no limit.
    */
   readonly undoFloor?: number
+  /**
+   * Per player: how many history entries existed when they last ended a phase. Their Undo cannot go back past it, so
+   * what was done in a finished phase stays (#406). Absent means no seal.
+   */
+  readonly undoSeals?: Readonly<Record<string, number>>
 }
 
 /** Whether board Undo has reached the floor and has nothing left it may revert. */
