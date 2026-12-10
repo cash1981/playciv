@@ -29,6 +29,12 @@ function done(before: GameState, run: (state: GameState) => ReturnType<typeof pl
   return announceManualBoardChange(before, unwrap(run(before)), CASH1981, undefined)
 }
 
+/** How the log names the player: name and civilization. */
+const who = ((): string => {
+  const player = firstCivGame().players.find((candidate) => candidate.playerId === CASH1981)
+  return player?.civilization?.name === undefined ? 'cash1981' : `cash1981 - ${player.civilization.name}`
+})()
+
 const lines = (state: GameState): string[] => state.log.map((line) => line.publicLog ?? '')
 
 describe('manual board changes in the public log', () => {
@@ -37,13 +43,13 @@ describe('manual board changes in the public log', () => {
   const piece = placed.board.pieces[0] as BoardPiece
 
   it('says what was placed and where', () => {
-    expect(lines(placed).at(-1)).toBe(`cash1981 placed ${piece.label} at C4`)
+    expect(lines(placed).at(-1)).toBe(`${who} placed ${piece.label} at C4`)
     expect(placed.board.history.at(-1)?.logLength).toBe(placed.log.length)
   })
 
   it('logs a move to another square', () => {
     const moved = done(placed, (s) => movePiece(s, { playerId: CASH1981, pieceId: piece.id, x: 600, y: top + 600 }))
-    expect(lines(moved).at(-1)).toMatch(new RegExp(`^cash1981 moved ${piece.label} from C4 to `))
+    expect(lines(moved).at(-1)).toMatch(new RegExp(`^${who} moved ${piece.label} from C4 to `))
   })
 
   it('leaves a nudge inside the same square out of the log', () => {
@@ -54,16 +60,16 @@ describe('manual board changes in the public log', () => {
 
   it('logs a turn and a removal', () => {
     const turned = done(placed, (s) => rotatePiece(s, { playerId: CASH1981, pieceId: piece.id }))
-    expect(lines(turned).at(-1)).toBe(`cash1981 turned ${piece.label} to 90 degrees`)
+    expect(lines(turned).at(-1)).toBe(`${who} turned ${piece.label} to 90 degrees`)
     const removed = done(placed, (s) => removePiece(s, { playerId: CASH1981, pieceId: piece.id }))
-    expect(lines(removed).at(-1)).toBe(`cash1981 removed ${piece.label} from C4`)
+    expect(lines(removed).at(-1)).toBe(`${who} removed ${piece.label} from C4`)
   })
 
   it('says it when the change is undone and when it is done again', () => {
     const undone = unwrap(undoLastBoardChange(placed, CASH1981))
-    expect(lines(undone).at(-1)).toBe(`cash1981 took back: placed ${piece.label} at C4`)
+    expect(lines(undone).at(-1)).toBe(`${who} took back: placed ${piece.label} at C4`)
     const redone = unwrap(redoLastBoardChange(undone, CASH1981))
-    expect(lines(redone).at(-1)).toBe(`cash1981 did again, after the Undo: placed ${piece.label} at C4`)
+    expect(lines(redone).at(-1)).toBe(`${who} did again, after the Undo: placed ${piece.label} at C4`)
   })
 
   it('does not log a change that was not announced', () => {
@@ -93,17 +99,17 @@ describe('manual board changes in the public log', () => {
     )
     expect(lines(assigned).at(-1)).toBe('Wonder The Internet is assigned to cash1981')
     const undone = unwrap(undoLastBoardChange(assigned, CASH1981))
-    expect(lines(undone).at(-1)).toMatch(/^cash1981 took back: assigned /)
+    expect(lines(undone).at(-1)).toMatch(new RegExp(`^${who} took back: assigned `))
 
     const cleared = done(assigned, (s) => setWonderOwner(s, { playerId: CASH1981, pieceId: wonderPiece.id, ownerId: null }))
-    expect(lines(cleared).at(-1)).toMatch(/^cash1981 cleared the owner of /)
+    expect(lines(cleared).at(-1)).toMatch(new RegExp(`^${who} cleared the owner of `))
   })
 
   it('logs a typed city production, and nothing when it did not change', () => {
     const city = firstCivGame().board.pieces.find((piece) => piece.category === 'city')
     if (city === undefined) return
     const typed = done(firstCivGame(), (s) => setCityProductionOverride(s, { playerId: CASH1981, pieceId: city.id, value: 7 }))
-    expect(lines(typed).at(-1)).toMatch(/^cash1981 set the production of .* to 7$/)
+    expect(lines(typed).at(-1)).toMatch(new RegExp(`^${who} set the production of .* to 7$`))
     const same = done(typed, (s) => setCityProductionOverride(s, { playerId: CASH1981, pieceId: city.id, value: 7 }))
     expect(same.log).toHaveLength(typed.log.length)
   })

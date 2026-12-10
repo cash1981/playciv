@@ -149,18 +149,20 @@ describe('hand-made changes in the public log (#406)', () => {
     const { gameId, starter, starterName } = await startedGame('ManualLog')
     const state = await repo.findGame(gameId)
     if (state === undefined) throw new Error('The game should be stored')
+    const civ = state.players.find((player) => player.username === starterName)?.civilization?.name
+    const who = civ === undefined ? starterName : `${starterName} - ${civ}`
     const placed = await place(gameId, starter, 'resources/hut', 200, mapTop(state.board) + 300)
     expect(placed.status).toBe(200)
     const view = await placed.json() as { board: { pieces: { id: string; label: string }[] }; log: { publicLog: string }[] }
     const piece = view.board.pieces[0]
     if (piece === undefined) throw new Error('The placed piece should be on the board')
-    expect(view.log.at(-1)?.publicLog).toBe(`${starterName} placed ${piece.label} at C4`)
+    expect(view.log.at(-1)?.publicLog).toBe(`${who} placed ${piece.label} at C4`)
 
     const turned = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/rotate`, headers: bearer(starter), payload: {} })
-    expect(((await turned.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${starterName} turned ${piece.label} to 90 degrees`)
+    expect(((await turned.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${who} turned ${piece.label} to 90 degrees`)
 
     const removed = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/remove`, headers: bearer(starter), payload: {} })
-    expect(((await removed.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${starterName} removed ${piece.label} from C4`)
+    expect(((await removed.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${who} removed ${piece.label} from C4`)
   })
 })
 

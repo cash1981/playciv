@@ -204,14 +204,21 @@ export function tagBoardGroup(state: GameState, fromLength: number): GameState {
  * Adds a public log line for the board change just recorded, made in the name of `actorId`. The line is counted
  * into that history entry's `logLength`, so stepping back through the history keeps it with the move.
  */
-export function announceBoardChange(state: GameState, actorId: string, text: string, at: string | undefined): GameState {
+export function announceBoardChange(
+  state: GameState,
+  actorId: string,
+  text: string,
+  at: string | undefined,
+  /** Names the actor with the civilization too ("Ola - Aztecs"), as the lines for hand-made changes do (#406). */
+  withCivilization = false,
+): GameState {
   const actor = findPlayer(state, actorId)
   const last = state.board.history.at(-1)
   if (actor === undefined || last === undefined) return state
   const logged = appendLog(state, {
     username: actor.username,
     playerId: actor.playerId,
-    publicLog: `${actor.username} ${text}`,
+    publicLog: `${withCivilization ? actorLabel(actor) : actor.username} ${text}`,
     createdAt: at ?? null,
   })
   return {
@@ -221,6 +228,12 @@ export function announceBoardChange(state: GameState, actorId: string, text: str
       history: [...logged.board.history.slice(0, -1), { ...last, logLength: logged.log.length }],
     },
   }
+}
+
+/** The player as the log names them for hand-made changes: "Ola - Aztecs", or just the name before a civilization is chosen. */
+function actorLabel(actor: Playerhand): string {
+  const civilization = actor.civilization?.name
+  return civilization === undefined ? actor.username : `${actor.username} - ${civilization}`
 }
 
 /** The words of a history entry without the player's name in front: "moved Red army from E4 to H8". */
@@ -259,7 +272,7 @@ export function announceManualBoardChange(
   const logged = appendLog(after, {
     username: actor.username,
     playerId: actor.playerId,
-    publicLog: publicLog ?? `${actor.username} ${sentenceOf(entry)}`,
+    publicLog: publicLog ?? `${actorLabel(actor)} ${sentenceOf(entry)}`,
     createdAt: at ?? null,
   })
   return {
@@ -1570,7 +1583,7 @@ function announceTravelUndone(before: GameState, after: GameState, entry: BoardH
   if (travel === undefined) {
     // A change made by hand that said so in the log (#406): the Undo says it took it back
     return entry.announced === true
-      ? appendLog(after, { username: actor.username, playerId: actor.playerId, publicLog: `${actor.username} took back: ${sentenceOf(entry)}` })
+      ? appendLog(after, { username: actor.username, playerId: actor.playerId, publicLog: `${actorLabel(actor)} took back: ${sentenceOf(entry)}` })
       : after
   }
   return appendLog(after, {
@@ -1615,7 +1628,7 @@ function redoOneBoardChange(state: GameState, playerId: string): ActionResult {
   })
   const travel = travelOf(state, last)
   if (travel === undefined && last.announced === true) {
-    return ok(announceBoardChange(result, last.playerId, `did again, after the Undo: ${sentenceOf(last)}`, undefined))
+    return ok(announceBoardChange(result, last.playerId, `did again, after the Undo: ${sentenceOf(last)}`, undefined, true))
   }
   return ok(
     travel === undefined
