@@ -131,6 +131,11 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
   leader marker.
 - **Display settings (#342)** are kept per browser in `localStorage`, never on the server; Show labels is on by default.
   Visible investment labels are abbreviations (EftA, Infra, MIC, PE); tooltips and accessible names use the full names.
+- **Hand-made board changes are logged** (human, #406): placing, moving between squares or areas, turning and removing a piece,
+  clearing a wonder's owner and typing a city's production each write a public line, and an Undo or Redo of one says so. A nudge
+  or re-drop that leaves a piece on its square, in its area or on its culture space, and front/back order, stay out of the log.
+  The lines come from the board routes (`announceManualBoardChange`), not the reducers, so assisted actions that call them
+  keep their own single line. Test: `board-manual-log.test.ts`.
 
 Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actions/player.ts`; tests
 `white-figures.test.ts`, `undo-civ-reveal.test.ts`, `player-action.test.ts`.

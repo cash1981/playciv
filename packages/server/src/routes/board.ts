@@ -10,7 +10,7 @@
 
 import {
   BOARD_ASSETS,
-  appendLog,
+  announceManualBoardChange,
   bringToFront,
   movePiece,
   placePiece,
@@ -30,6 +30,7 @@ import {
 } from '@civ/engine'
 
 import type { App } from '../app.js'
+import type { EngineError, GameState, Result } from '@civ/engine'
 import type { AppContext } from '../context.js'
 import {
   applyToGame,
@@ -51,6 +52,14 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
   const optionalAuth = authenticateOptionallyWith(context)
 
   const now = (): string => new Date().toISOString()
+
+  /** Writes the public log line for a hand-made change that succeeded (#406); an error passes through. */
+  const logged = (
+    before: GameState,
+    result: Result<GameState, EngineError>,
+    actorId: string,
+  ): Result<GameState, EngineError> =>
+    result.ok ? { ok: true, value: announceManualBoardChange(before, result.value, actorId, now()) } : result
 
   /**
    * The catalogue of piece types. The client builds its palette from this so it
@@ -77,7 +86,7 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     }
 
     return applyToGame(context, c, gameId, (state) =>
-      placePiece(state, { playerId: currentPlayer(c).id, assetId, x, y, at: now() }),
+      logged(state, placePiece(state, { playerId: currentPlayer(c).id, assetId, x, y, at: now() }), currentPlayer(c).id),
     )
   })
 
@@ -94,14 +103,18 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     const snap = optionalBoolean(body, 'snap')
 
     return applyToGame(context, c, gameId, (state) =>
-      movePiece(state, {
-        playerId: currentPlayer(c).id,
-        pieceId,
-        x,
-        y,
-        at: now(),
-        ...(snap !== undefined ? { snap } : {}),
-      }),
+      logged(
+        state,
+        movePiece(state, {
+          playerId: currentPlayer(c).id,
+          pieceId,
+          x,
+          y,
+          at: now(),
+          ...(snap !== undefined ? { snap } : {}),
+        }),
+        currentPlayer(c).id,
+      ),
     )
   })
 
@@ -280,17 +293,10 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
         : ownerId === null
           ? undefined
           : `Wonder ${wonder.label} is assigned to ${state.players.find((player) => player.playerId === ownerId)?.username ?? ownerId}`
-      return publicLog === undefined
-        ? changed
-        : {
-            ok: true,
-            value: appendLog(changed.value, {
-              username: actor.username,
-              playerId: actor.id,
-              publicLog,
-              createdAt: now(),
-            }),
-          }
+      return {
+        ok: true,
+        value: announceManualBoardChange(state, changed.value, actor.id, now(), ...(publicLog === undefined ? [] : [publicLog])),
+      }
     })
   })
 
@@ -312,7 +318,11 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
       c,
       gameId,
       (state) =>
-        setCityProductionOverride(state, { playerId: currentPlayer(c).id, pieceId, value: production, at: now() }),
+        logged(
+          state,
+          setCityProductionOverride(state, { playerId: currentPlayer(c).id, pieceId, value: production, at: now() }),
+          currentPlayer(c).id,
+        ),
       clientRev,
       { skipSaveWhenUnchanged: true },
     )
@@ -345,12 +355,16 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     }
 
     return applyToGame(context, c, gameId, (state) =>
-      rotatePiece(state, {
-        playerId: currentPlayer(c).id,
-        pieceId,
-        at: now(),
-        ...(requested !== undefined ? { rotation: requested as 0 | 90 | 180 | 270 } : {}),
-      }),
+      logged(
+        state,
+        rotatePiece(state, {
+          playerId: currentPlayer(c).id,
+          pieceId,
+          at: now(),
+          ...(requested !== undefined ? { rotation: requested as 0 | 90 | 180 | 270 } : {}),
+        }),
+        currentPlayer(c).id,
+      ),
     )
   })
 
@@ -363,7 +377,7 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     return applyToGame(context, c, gameId, (state) => {
       const playerId = currentPlayer(c).id
       const at = now()
-      return takeBackOpenBuild(state, { playerId, pieceId, at }) ?? removePiece(state, { playerId, pieceId, at })
+      return takeBackOpenBuild(state, { playerId, pieceId, at }) ?? logged(state, removePiece(state, { playerId, pieceId, at }), playerId)
     })
   })
 

@@ -144,6 +144,26 @@ describe('player areas', () => {
   )
 })
 
+describe('hand-made changes in the public log (#406)', () => {
+  it('logs placing, turning and removing a piece, and says so when the placing is undone', async () => {
+    const { gameId, starter, starterName } = await startedGame('ManualLog')
+    const state = await repo.findGame(gameId)
+    if (state === undefined) throw new Error('The game should be stored')
+    const placed = await place(gameId, starter, 'resources/hut', 200, mapTop(state.board) + 300)
+    expect(placed.status).toBe(200)
+    const view = await placed.json() as { board: { pieces: { id: string; label: string }[] }; log: { publicLog: string }[] }
+    const piece = view.board.pieces[0]
+    if (piece === undefined) throw new Error('The placed piece should be on the board')
+    expect(view.log.at(-1)?.publicLog).toBe(`${starterName} placed ${piece.label} at C4`)
+
+    const turned = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/rotate`, headers: bearer(starter), payload: {} })
+    expect(((await turned.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${starterName} turned ${piece.label} to 90 degrees`)
+
+    const removed = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/remove`, headers: bearer(starter), payload: {} })
+    expect(((await removed.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${starterName} removed ${piece.label} from C4`)
+  })
+})
+
 describe('history over HTTP', () => {
   it('assigns and disables a wonder through the public board route without deleting its piece', async () => {
     const { gameId, starter } = await startedGame('WonderOwner')

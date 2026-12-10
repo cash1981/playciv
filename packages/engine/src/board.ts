@@ -498,6 +498,8 @@ export interface BoardHistoryEntry {
   readonly group?: string
   /** On the entry that laid a drawn map tile: the id of the tile card, so an Undo returns that card (and only a drawn tile's). */
   readonly drawnCard?: string
+  /** Set when this hand-made change wrote a public log line (issue #406), so an Undo or Redo says so in the log too. */
+  readonly announced?: true
 }
 
 /**
