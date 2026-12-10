@@ -22,6 +22,9 @@ export default defineConfig(({ command }) => ({
       output: {
         manualChunks(id) {
           if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-vendor'
+          // The game engine is the other big part of the app: its own chunk keeps the app chunk under the 500 kB warning
+          // and is cached separately, so a change to a view does not make everyone download the engine again
+          if (/packages\/engine\/(dist|data)\//.test(id)) return 'engine'
         },
       },
     },
