@@ -39,6 +39,17 @@ function swapScene(card = 'Exchange of Ideas'): { readonly state: GameState; rea
   return { state: held.state, itemId: held.itemId }
 }
 
+/** The Russians' Communism is a level III tech, but their starting tech is listed in the tree as level 1. */
+function withStartingCommunism(state: GameState, playerId: string): GameState {
+  const known = knows(state, playerId, 'Communism')
+  return {
+    ...known,
+    players: known.players.map((p) =>
+      p.playerId === playerId ? { ...p, techsChosen: p.techsChosen.map((tech) => (tech.name === 'Communism' ? { ...tech, level: 1 } : tech)) } : p,
+    ),
+  }
+}
+
 function undoByVote(state: GameState, requestId: string) {
   const entry = state.log.find((candidate) => candidate.assistedActionId === requestId)!
   let next = unwrap(initiateUndo(state, { logId: entry.id, playerId: CASH1981 }))
@@ -50,6 +61,33 @@ function undoByVote(state: GameState, requestId: string) {
   }
   return { state: next, error }
 }
+
+describe('a starting tech listed as level 1', () => {
+  const scene = (card: string) => {
+    const held = withCardInHand(withStartingCommunism(knows(firstCivGame(), KARANDRAS1, 'Code of Laws'), CASH1981), card, CASH1981)
+    return { state: held.state, itemId: held.itemId }
+  }
+
+  it('is not offered by Exchange of Ideas or Knowledge Shared: Communism is a level III tech', () => {
+    for (const card of ['Exchange of Ideas', 'Knowledge Shared']) {
+      const { state, itemId } = scene(card)
+      const played = unwrap(play(state, itemId))
+      expect(grantsOf(played, KARANDRAS1), card).toEqual([])
+      expect(played.log.at(-1)?.publicLog, card).toContain('Karandras1 may learn nothing')
+    }
+  })
+
+  it('is offered by Think Tank, which exchanges up to level III', () => {
+    const { state, itemId } = scene('Think Tank')
+    const played = unwrap(play(state, itemId))
+    expect(grantsOf(played, KARANDRAS1)).toMatchObject([{ allowedTechNames: ['Communism'] }])
+  })
+
+  it('is refused when it is the only tech to give and the card is too low', () => {
+    const held = withCardInHand(withStartingCommunism(firstCivGame(), CASH1981), 'Exchange of Ideas', CASH1981)
+    expect(unwrapErr(play(held.state, held.itemId)).kind).toBe('ASSISTED_ACTION_REJECTED')
+  })
+})
 
 describe('Exchange of Ideas', () => {
   it('gives each player a free tech limited to the other’s revealed techs', () => {

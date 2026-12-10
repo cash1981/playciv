@@ -466,6 +466,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     since the tech would be taken for nothing.
     A free tech that arrives and can be used now opens that popup by itself, wherever the page is (human 2026-12-10), instead of taking the
     page to the tech tree as before; **Go to the tech tree** is still there.
+    The exchange cards judge a tech's level by the level printed on its card (`printedTechLevel`, from the game data), not by the item in the
+    tree: a civ's starting tech is listed there as level 1 whatever it is, so the Russians' Communism (level III) is offered by Think Tank only,
+    not by Exchange of Ideas or Knowledge Shared (human 2026-12-10).
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
   `culture-sabotage`, `culture-unit-cards`, `tech-exchange`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on

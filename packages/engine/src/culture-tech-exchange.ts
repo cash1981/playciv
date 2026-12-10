@@ -10,6 +10,7 @@
  */
 
 import { playerOf, withPlayerHand } from './assisted-core.js'
+import { printedTechLevel } from './civ-starting-tech.js'
 import { err, ok } from './result.js'
 import { openPhaseOf } from './sot.js'
 import type { Result } from './result.js'
@@ -24,14 +25,15 @@ export const TECH_EXCHANGE_CARDS: ReadonlyMap<string, 1 | 2 | 3> = new Map([
 ])
 
 /**
- * The tech names `receiver` may learn from `giver`: revealed, at most `maxLevel`, and not already revealed by the receiver. A tech the
+ * The tech names `receiver` may learn from `giver`: revealed, at most `maxLevel` by the level printed on the card (a civ's starting
+ * tech is listed as level 1 whatever it is, so the level comes from the game data), and not already revealed by the receiver. A tech the
  * receiver holds hidden is still offered: leaving it out would tell everyone, through the log and the card's status, that they hold it.
  * Revealing it with the grant just spends a grant on a tech they had already paid for.
  */
 function exchangeableTechs(giver: Playerhand, receiver: Playerhand, maxLevel: number): readonly string[] {
   const known = new Set(receiver.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name))
   return giver.techsChosen
-    .filter((tech) => !tech.hidden && tech.level <= maxLevel && !known.has(tech.name))
+    .filter((tech) => !tech.hidden && (printedTechLevel(tech.name) ?? tech.level) <= maxLevel && !known.has(tech.name))
     .map((tech) => tech.name)
     .sort((a, b) => a.localeCompare(b))
 }
