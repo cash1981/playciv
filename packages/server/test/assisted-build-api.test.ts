@@ -700,7 +700,7 @@ describe('removing the built piece over HTTP', () => {
     expect((await view(table.gameId, table.other)).assistedActions[0]?.status).toBe('undone')
   })
 
-  it('after End turn is a plain removal: the line stays alone and nothing is refunded', async () => {
+  it('after End turn is a plain removal: only the removal is logged and nothing is refunded', async () => {
     const table = await buildTable('RemoveLate', { techs: ['Printing Press'], trade: 12 })
     expect((await sendBuild(table, 'req-1', (await view(table.gameId, table.starter)).rev, UNIVERSITY, C2, true)).status).toBe(200)
     expect((await post(table.starter, `/api/games/${table.gameId}/turns/done`, { phase: 'CM' })).status).toBe(200)
@@ -712,7 +712,9 @@ describe('removing the built piece over HTTP', () => {
     expect(piecesOf(after, UNIVERSITY)).toEqual([])
     expect(tradeOf(after, table)).toBe(3)
     expect(after.assistedActions[0]?.status).toBe('applied')
-    expect(after.log.at(-1)?.publicLog).toBe(built.log.at(-1)?.publicLog)
+    expect(after.log).toHaveLength(built.log.length + 1)
+    expect(after.log.at(-2)?.publicLog).toBe(built.log.at(-1)?.publicLog)
+    expect(after.log.at(-1)?.publicLog).toMatch(/ removed University from /)
   })
 
   it('another player removing the piece gets a plain removal', async () => {
@@ -822,8 +824,9 @@ describe('wonders over HTTP', () => {
     expect((await post(table.starter, `/api/games/${table.gameId}/board/pieces/${colossus.id}/remove`, {})).status).toBe(200)
     const after = await stored(table)
     expect(piecesOf(after, COLOSSUS)).toEqual([])
-    // Nothing was taken back: the record stays and no new line was written
+    // Nothing was taken back: the record stays and only the removal itself is logged (#406)
     expect(after.assistedActions[0]?.status).toBe('applied')
-    expect(after.log).toHaveLength(built.log.length)
+    expect(after.log).toHaveLength(built.log.length + 1)
+    expect(after.log.at(-1)?.publicLog).toMatch(/ removed .* from /)
   })
 })

@@ -96,6 +96,8 @@ export function statusFor(error: EngineError): number {
     case 'ASSISTED_ACTION_ALREADY_UNDONE':
     case 'ASSISTED_UNDO_BLOCKED':
     case 'BOARD_UNDO_ASSISTED':
+    case 'BOARD_UNDO_PHASE_ENDED':
+    case 'BOARD_UNDO_LOGGED':
     case 'BOARD_UNDO_TOKEN_CARD_GONE':
     case 'BOARD_UNDO_TOKEN_CULTURE_SPENT':
     case 'BOARD_UNDO_SPANISH_BUILDING_USED':

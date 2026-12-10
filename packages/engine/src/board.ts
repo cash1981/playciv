@@ -498,6 +498,14 @@ export interface BoardHistoryEntry {
   readonly group?: string
   /** On the entry that laid a drawn map tile: the id of the tile card, so an Undo returns that card (and only a drawn tile's). */
   readonly drawnCard?: string
+  /**
+   * The public log lines a simple change wrote (a hand-made board change, a plain move), each with its id and text (#406).
+   * Undoing it inside the phase it was made in deletes exactly these lines, and a Redo writes them again. Absent on a
+   * change that drew or got something from the system, whose Undo keeps its lines and says so in the log instead.
+   */
+  readonly announced?: readonly { readonly id: string; readonly line: string; readonly system?: true }[]
+  /** Set on every entry a player made before ending a phase: their Undo cannot take it back any more (#406). */
+  readonly phaseEnded?: true
 }
 
 /**
