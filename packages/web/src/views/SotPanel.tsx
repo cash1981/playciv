@@ -15,6 +15,7 @@ import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
 import { AssistedActionButton, pressOnce } from './AssistedActions.js'
 import type { Run } from './GameView.js'
+import { FreeTechPicker } from './FreeTechPicker.js'
 import { HelpHint } from './HelpHint.js'
 import { useMapPicker } from './mapPick.js'
 import { SELECT_PIECE_EVENT, goToPanel } from './PhaseSummary.js'
@@ -52,7 +53,7 @@ export function StartOfTurnChoices({ gameId, view, busy, readOnly, run }: Props)
   const common = { gameId, view, busy: busy || readOnly, run, sot }
   return (
     <>
-      <TechGrants grants={sot.techGrants} />
+      <TechGrants {...common} grants={sot.techGrants} />
       <GovernmentChange {...common} />
       {sot.feudalism !== null && <FeudalismHarvest {...common} feudalism={sot.feudalism} />}
       <Invest {...common} />
@@ -103,15 +104,31 @@ interface ChoiceProps {
   readonly sot: StartOfTurn
 }
 
-function TechGrants({ grants }: { readonly grants: StartOfTurn['techGrants'] }): React.JSX.Element | null {
+/** A free tech is used up by revealing a tech in the phase it is learned in; elsewhere the tech would be taken for nothing. */
+const NOT_USABLE_NOW = 'It can only be used in the phase it is learned in, which is not open now.'
+
+function TechGrants({ gameId, view, busy, run, grants }: ChoiceProps & { readonly grants: StartOfTurn['techGrants'] }): React.JSX.Element | null {
+  // The free tech whose cards are open, by id: a grant used up meanwhile closes the popup
+  const [choosing, setChoosing] = useState<string | null>(null)
   if (grants.length === 0) return null
+  const open = grants.find((grant) => grant.id === choosing)
   return (
     <section className="phase-group sot-grants" aria-label="Free techs">
       <h3 className="phase-group-title">Free techs waiting</h3>
       <ul className="sot-grant-list">
         {grants.map((grant) => (
           <li key={grant.id}>
-            You may learn {techWords(grant.level, grant.allowedTechNames)} for free ({grant.source}).
+            You may learn {techWords(grant.level, grant.allowedTechNames)} for free ({grant.source}).{' '}
+            <button
+              type="button"
+              className="small"
+              disabled={busy || grant.usableNow === false}
+              title={grant.usableNow === false ? NOT_USABLE_NOW : undefined}
+              onClick={() => setChoosing(grant.id)}
+            >
+              Choose a tech
+            </button>
+            {grant.usableNow === false && <span className="muted"> {NOT_USABLE_NOW}</span>}
           </li>
         ))}
       </ul>
@@ -120,9 +137,10 @@ function TechGrants({ grants }: { readonly grants: StartOfTurn['techGrants'] }):
           Go to the tech tree
         </button>
         <HelpHint label="Free techs">
-          Choose the tech and reveal it in the tech tree. Revealing a tech that fits uses up the free tech.
+          Choose a tech here, or in the tech tree: reveal a tech that fits and the free tech is used up.
         </HelpHint>
       </div>
+      {open !== undefined && <FreeTechPicker gameId={gameId} view={view} grant={open} busy={busy} run={run} onClose={() => setChoosing(null)} />}
     </section>
   )
 }

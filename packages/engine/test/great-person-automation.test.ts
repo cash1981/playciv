@@ -414,7 +414,7 @@ describe('Thomas Edison', () => {
     expect(grant?.allowedTechNames).toEqual(['Code of Laws'])
     expect(played.log.at(-1)?.publicLog).toContain('another player knows (Code of Laws)')
     expect(toPlayerView(played, CASH1981).you?.startOfTurn?.techGrants).toEqual([
-      { id: 'edison-1', source: 'Thomas Edison', level: null, allowedTechNames: ['Code of Laws'] },
+      { id: 'edison-1', source: 'Thomas Edison', level: null, usableNow: true, allowedTechNames: ['Code of Laws'] },
     ])
 
     const wrong = unwrap(chooseTech(played, { playerId: CASH1981, techName: 'Pottery' }))

@@ -83,6 +83,9 @@ describe('Exchange of Ideas', () => {
     const left = unwrap(markPhasesDone(state, { playerId: KARANDRAS1, turnNumber: 1, upToPhase: 'SOT' }))
     const played = unwrap(play(left, itemId))
     expect(played.log.at(-1)?.publicLog).toContain('Karandras1 is not in the Start of Turn phase')
+    // The grant is listed on their tab, but is marked as not usable now, so no client offers to learn with it
+    expect(toPlayerView(played, KARANDRAS1).you?.startOfTurn?.techGrants).toMatchObject([{ usableNow: false }])
+    expect(toPlayerView(unwrap(play(state, itemId)), KARANDRAS1).you?.startOfTurn?.techGrants).toMatchObject([{ usableNow: true }])
     const tried = unwrap(revealTech(unwrap(chooseTech(played, { playerId: KARANDRAS1, techName: 'Pottery' })), { playerId: KARANDRAS1, techName: 'Pottery' }))
     expect(grantsOf(tried, KARANDRAS1)[0]?.usedFor).toBeUndefined()
     // In Start of Turn the line has no such note, and a grant from an earlier turn is not spent

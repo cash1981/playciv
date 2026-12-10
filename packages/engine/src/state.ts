@@ -2235,6 +2235,8 @@ export interface StartOfTurnView {
     readonly allowedTechNames?: readonly string[]
     /** `CM` for a free tech learned in City Management (Education); absent for the Start of Turn. */
     readonly phase?: 'CM'
+    /** Whether revealing a tech now uses it up: the player's open phase is the phase it is learned in. */
+    readonly usableNow: boolean
   }[]
 }
 

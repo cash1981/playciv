@@ -457,6 +457,13 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     must still be in theirs. The card is playable when at least one side has something to give, and a side with nothing gets no
     grant. An undo vote takes both grants away and is refused while the other player has learned a tech with theirs; a cancel card
     rewinds both with the baseline. The grant shows on the other player's own Start of Turn tab and in the public line.
+    Every free tech waiting in the Start of Turn tab has a **Choose a tech** button (`FreeTechPicker.tsx`, human 2026-12-10): a
+    popup shows the techs that fit as cards, as the Research tab does, with a `?` per card for what the tech does; the player picks
+    one and **Learn** chooses it and reveals it (a tech already held hidden is only revealed), and the reveal uses up the free tech.
+    This is for every free tech (Rationalism, Thomas Edison, the exchange cards), not only the exchange cards; the tech tree still works.
+    The button is disabled, with the reason, for a free tech that cannot be used up now (`usableNow` in the Start of Turn view: the player's open
+    phase is not the phase it is learned in, e.g. the exchange partner who has left Start of Turn, or Education before City Management),
+    since the tech would be taken for nothing.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
   `culture-sabotage`, `culture-unit-cards`, `tech-exchange`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on

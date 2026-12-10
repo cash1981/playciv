@@ -567,7 +567,7 @@ describe('free techs', () => {
       'cash1981 used Statue of Liberty: may research one tech another player knows for free',
     )
     expect(toPlayerView(used, CASH1981).you?.startOfTurn?.techGrants).toEqual([
-      { id: 'req-1', source: 'Statue of Liberty', level: null },
+      { id: 'req-1', source: 'Statue of Liberty', level: null, usableNow: true },
     ])
     // Spent by revealing a hidden tech, whatever its level
     const tech = used.techs.find((candidate) => candidate.level === 3)

@@ -256,7 +256,7 @@ describe('Rationalism', () => {
     // What the refusal says works: removing the tech gives the free tech back, and the undo then goes through
     const without = unwrap(removeTech(learned, { playerId: CASH1981, techName: 'Pottery' }))
     expect(toPlayerView(without, CASH1981).you?.startOfTurn?.techGrants).toEqual([
-      { id: 'req-1', source: 'Rationalism', level: 1 },
+      { id: 'req-1', source: 'Rationalism', level: 1, usableNow: true },
     ])
     const undoneAfterRemoval = undoByVote(without, 'req-1')
     expect(me(undoneAfterRemoval).stats.trade).toBe(20)
@@ -768,7 +768,7 @@ describe('what other players can see', () => {
     }
     // The owner sees the grant waiting
     expect(toPlayerView(used, CASH1981).you?.startOfTurn?.techGrants).toEqual([
-      { id: 'req-1', source: 'Rationalism', level: 1 },
+      { id: 'req-1', source: 'Rationalism', level: 1, usableNow: true },
     ])
   })
 

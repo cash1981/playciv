@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { TechItem } from '@civ/engine'
+
+import { api } from '../lib/api.js'
+import type { PlayerView } from '../lib/api.js'
+import { FreeTechPicker } from './FreeTechPicker.js'
+import type { Run } from './GameView.js'
+import { TECH_TEXT } from './techText.js'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+const tech = (name: string, level: 1 | 2 | 3 | 4 | 5 = 1, hidden = false): TechItem => ({
+  id: `tech-${name}`,
+  name,
+  level,
+  hidden,
+  itemNumber: 1,
+  description: null,
+  used: false,
+  ownerId: 'me',
+  sheetName: `LEVEL_${level}_TECH`,
+  kind: 'tech',
+  type: null,
+})
+
+type Grant = Parameters<typeof FreeTechPicker>[0]['grant']
+const grant = (overrides: Partial<Grant> = {}): Grant => ({ id: 'g1', source: 'Exchange of Ideas', level: null, ...overrides }) as Grant
+
+const viewWith = (techsChosen: readonly TechItem[] = []): PlayerView =>
+  ({ rev: 1, you: { playerId: 'me', username: 'Alice', techsChosen }, opponents: [] }) as unknown as PlayerView
+
+const run: Run = async (action) => {
+  await action()
+}
+
+function open(props: { grant?: Grant; available?: readonly TechItem[]; techsChosen?: readonly TechItem[]; busy?: boolean; onClose?: () => void } = {}) {
+  vi.spyOn(api, 'availableTechs').mockResolvedValue([...(props.available ?? [tech('Agriculture'), tech('Code of Laws'), tech('Navigation'), tech('Pottery'), tech('Bronze Working', 2)])])
+  return render(
+    <FreeTechPicker
+      gameId="g1"
+      view={viewWith(props.techsChosen)}
+      grant={props.grant ?? grant({ allowedTechNames: ['Agriculture', 'Code of Laws', 'Navigation'] })}
+      busy={props.busy ?? false}
+      run={run}
+      onClose={props.onClose ?? (() => undefined)}
+    />,
+  )
+}
+
+/** The card of a tech (not its ? button, whose name also holds the tech's name). */
+const cardNamed = (name: string): HTMLElement => {
+  const found = Array.from(screen.getByRole('radiogroup', { name: 'Techs you may learn' }).querySelectorAll<HTMLElement>('li.card')).find((card) => card.querySelector('strong')?.textContent === name)
+  if (found === undefined) throw new Error(`no card for ${name}`)
+  return found
+}
+
+const cardNames = (): string[] => within(screen.getByRole('radiogroup', { name: 'Techs you may learn' })).getAllByRole('radio').map((card) => card.querySelector('strong')?.textContent ?? '')
+
+describe('the free tech popup', () => {
+  it('shows only the techs the free tech allows, as cards', async () => {
+    open()
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    expect(cardNames().sort()).toEqual(['Agriculture', 'Code of Laws', 'Navigation'])
+    expect(screen.getByRole('dialog', { name: 'Learn a free tech (Exchange of Ideas)' })).toBeTruthy()
+  })
+
+  it('shows the techs of a level when the free tech names no tech', async () => {
+    open({ grant: grant({ source: 'Rationalism', level: 2 }) })
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    expect(cardNames()).toEqual(['Bronze Working'])
+  })
+
+  it('opens what a tech does under its card with the ? button, without picking the card', async () => {
+    open()
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    expect(screen.queryByText(TECH_TEXT['Agriculture'] as string)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Help: Agriculture' }))
+    expect(screen.getByText(TECH_TEXT['Agriculture'] as string)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Learn' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Help: Agriculture' }))
+    expect(screen.queryByText(TECH_TEXT['Agriculture'] as string)).toBeNull()
+  })
+
+  it('keeps Learn disabled until a card is picked, then chooses and reveals that tech', async () => {
+    const choose = vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+    const reveal = vi.spyOn(api, 'revealTech').mockResolvedValue({} as PlayerView)
+    const onClose = vi.fn()
+    open({ onClose })
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    const learn = screen.getByRole('button', { name: 'Learn' }) as HTMLButtonElement
+    expect(learn.disabled).toBe(true)
+    fireEvent.click(cardNamed('Code of Laws'))
+    expect(learn.disabled).toBe(false)
+    expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(1)
+    expect(cardNamed('Code of Laws').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(learn)
+    await waitFor(() => expect(reveal).toHaveBeenCalledWith('g1', 'Code of Laws'))
+    expect(choose).toHaveBeenCalledWith('g1', 'Code of Laws')
+    expect(choose.mock.invocationCallOrder[0]).toBeLessThan(reveal.mock.invocationCallOrder[0] as number)
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('only reveals a tech the player already holds hidden', async () => {
+    const choose = vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+    const reveal = vi.spyOn(api, 'revealTech').mockResolvedValue({} as PlayerView)
+    open({ techsChosen: [tech('Navigation', 1, true)], available: [tech('Agriculture'), tech('Code of Laws')] })
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    expect(cardNames().sort()).toEqual(['Agriculture', 'Code of Laws', 'Navigation'])
+    fireEvent.click(cardNamed('Navigation'))
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
+    await waitFor(() => expect(reveal).toHaveBeenCalledWith('g1', 'Navigation'))
+    expect(choose).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing on Cancel and says so when no tech fits', async () => {
+    const choose = vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+    const onClose = vi.fn()
+    open({ onClose, grant: grant({ allowedTechNames: ['Mathematics'] }) })
+    await screen.findByText('No tech fits this free tech now.')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalled()
+    expect(choose).not.toHaveBeenCalled()
+  })
+
+  it('keeps Learn disabled when the free tech can no longer be used up', async () => {
+    open({ grant: grant({ allowedTechNames: ['Agriculture', 'Code of Laws'], usableNow: false }) })
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    fireEvent.click(cardNamed('Code of Laws'))
+    expect((screen.getByRole('button', { name: 'Learn' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('moves Shift+Tab from the first card to the last control inside the dialog, so focus does not leave it', async () => {
+    open()
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    await waitFor(() => expect(document.activeElement).toBe(cardNamed('Agriculture')))
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab', shiftKey: true })
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+  })
+
+  it('keeps Learn disabled while busy', async () => {
+    open({ busy: true })
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    fireEvent.click(cardNamed('Code of Laws'))
+    expect((screen.getByRole('button', { name: 'Learn' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
