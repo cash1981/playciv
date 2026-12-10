@@ -832,6 +832,8 @@ export type AssistedEffect =
       readonly starter?: { readonly from: string; readonly historyId: string }
       /** A free tech the card granted (Thomas Edison). */
       readonly grantId?: string
+      /** The free tech the other player got from a tech exchange card (Exchange of Ideas, Knowledge Shared, Think Tank). `grantId` is the player's own. */
+      readonly exchange?: { readonly otherId: string; readonly grantId: string }
       /** The production discount the card armed (Michelangelo), so an undo can take it back. */
       readonly wonderDiscount?: number
       /** The extra hammers a culture card gave one city this turn (We Love the ... Day!). Derived into the city's production while the record stands. */

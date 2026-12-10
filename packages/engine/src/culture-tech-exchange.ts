@@ -1,0 +1,105 @@
+/**
+ * Exchange of Ideas, Knowledge Shared and Think Tank: "Start of Turn: Choose another player. Learn a level I (I or II, III or
+ * less) tech of your choice belonging to that player for free. That player then learns a level I (...) tech of their choice
+ * belonging to you for free."
+ *
+ * Each side gets a free tech grant (as Thomas Edison's), limited to the other's revealed techs of the allowed levels: the giver's
+ * hidden techs are private, so never offered; a tech the receiver holds hidden still is, so the lists reveal nothing about it. The lists are taken when the card is played. A grant is spent by revealing a tech that
+ * fits in a Start of Turn of the same turn, so a player who has left theirs by then cannot use it.
+ */
+
+import { playerOf, withPlayerHand } from './assisted-core.js'
+import { err, ok } from './result.js'
+import type { Result } from './result.js'
+import type { GameState, Playerhand, TechGrant } from './state.js'
+import { turnStatus } from './turn.js'
+
+/** The cards of this kind and the highest tech level each exchanges. */
+export const TECH_EXCHANGE_CARDS: ReadonlyMap<string, 1 | 2 | 3> = new Map([
+  ['Exchange of Ideas', 1],
+  ['Knowledge Shared', 2],
+  ['Think Tank', 3],
+])
+
+/**
+ * The tech names `receiver` may learn from `giver`: revealed, at most `maxLevel`, and not already revealed by the receiver. A tech the
+ * receiver holds hidden is still offered: leaving it out would tell everyone, through the log and the card's status, that they hold it.
+ * Revealing it with the grant just spends a grant on a tech they had already paid for.
+ */
+function exchangeableTechs(giver: Playerhand, receiver: Playerhand, maxLevel: number): readonly string[] {
+  const known = new Set(receiver.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name))
+  return giver.techsChosen
+    .filter((tech) => !tech.hidden && tech.level <= maxLevel && !known.has(tech.name))
+    .map((tech) => tech.name)
+    .sort((a, b) => a.localeCompare(b))
+}
+
+/** Whether the card has anything to give with some other player, for the list of playable cards. */
+export function techExchangeHasPartner(state: GameState, player: Playerhand, name: string): boolean {
+  const maxLevel = TECH_EXCHANGE_CARDS.get(name)
+  if (maxLevel === undefined) return true
+  return state.players.some(
+    (other) =>
+      other.playerId !== player.playerId &&
+      (exchangeableTechs(other, player, maxLevel).length > 0 || exchangeableTechs(player, other, maxLevel).length > 0),
+  )
+}
+
+export interface AppliedTechExchange {
+  readonly state: GameState
+  /** The player's own grant (`null` when the other has nothing to give) and the other player's (`null` when the player has nothing to give). */
+  readonly grantId: string | null
+  readonly exchange: { readonly otherId: string; readonly grantId: string } | null
+  readonly said: string
+}
+
+const wordsOf = (names: readonly string[]): string => (names.length === 0 ? 'nothing' : names.join(', '))
+
+export function applyTechExchange(
+  state: GameState,
+  player: Playerhand,
+  name: string,
+  target: Playerhand | undefined,
+  requestId: string,
+): Result<AppliedTechExchange | null, string> {
+  const maxLevel = TECH_EXCHANGE_CARDS.get(name)
+  if (maxLevel === undefined) return ok(null)
+  if (target === undefined || target.playerId === player.playerId) return err(`Choose the other player ${name} exchanges a tech with.`)
+  const mine = exchangeableTechs(target, player, maxLevel)
+  const theirs = exchangeableTechs(player, target, maxLevel)
+  if (mine.length === 0 && theirs.length === 0) {
+    return err(`Neither ${player.username} nor ${target.username} has a revealed tech of level ${maxLevel} or lower that the other lacks.`)
+  }
+  const turnNumber = turnStatus(state).currentTurn
+  const grantFor = (id: string, source: string, names: readonly string[]): TechGrant => ({ id, source, level: null, turnNumber, allowedTechNames: names })
+  let next = state
+  const grantId = requestId
+  if (mine.length > 0) next = withPlayerHand(next, { ...(playerOf(next, player.playerId) ?? player), techGrants: [...player.techGrants, grantFor(grantId, name, mine)] })
+  const otherGrantId = `${requestId}:exchange`
+  if (theirs.length > 0) {
+    const other = playerOf(next, target.playerId) ?? target
+    next = withPlayerHand(next, { ...other, techGrants: [...other.techGrants, grantFor(otherGrantId, `${name}, played by ${player.username}`, theirs)] })
+  }
+  return ok({
+    state: next,
+    grantId: mine.length > 0 ? grantId : null,
+    exchange: theirs.length > 0 ? { otherId: target.playerId, grantId: otherGrantId } : null,
+    said: `, exchanging techs with ${target.username}: ${player.username} may learn ${wordsOf(mine)} and ${target.username} may learn ${wordsOf(theirs)}, for free`,
+  })
+}
+
+/** Why the other player's grant stops an undo, or `undefined`: a tech learned with it has to be removed first. */
+export function techExchangeUndoBlock(state: GameState, name: string, exchange: { readonly otherId: string; readonly grantId: string }): string | undefined {
+  const other = playerOf(state, exchange.otherId)
+  const grant = other?.techGrants.find((candidate) => candidate.id === exchange.grantId)
+  if (other === undefined || grant === undefined) return undefined
+  return grant.usedFor === undefined
+    ? undefined
+    : `${other.username} learned ${grant.usedFor} with the free tech from ${name}. Remove it first, then undo this.`
+}
+
+/** Takes the other player's grant away again. */
+export function undoTechExchange(state: GameState, exchange: { readonly otherId: string; readonly grantId: string }): GameState {
+  const other = playerOf(state, exchange.otherId)
+  return other === undefined ? state : withPlayerHand(state, { ...other, techGrants: other.techGrants.filter((grant) => grant.id !== exchange.grantId) })
+}

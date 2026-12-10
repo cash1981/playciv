@@ -145,6 +145,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Duty and Honor, Nationalism and Patriotism:** "before drawing your battle force" is not enforced, so the card can be played after the
   force was drawn (the new units then wait in the hand for the next draw). With a unit deck empty the card cannot build from it,
   and there is no hand play in the web; the card must be played with the decks that have cards.
+- **Tech exchange cards:** the other player's free tech is a grant for this turn's Start of Turn: a player who has left theirs
+  cannot use it (it ends with the turn), and the players agree by hand to play the card in time. Only revealed techs are offered;
+  a hidden tech is never named, so a player who wants to give one reveals it first.
 - **Free-unit cards and Gustavus Adolphus undo:** a draw that had to reshuffle a unit discard pile into an empty deck is not reversed by an
   undo, so those discards stay in the deck.
 - **Battle started by a move:** the board Undo of an army's move onto another player's figures calls the battle off only while
