@@ -269,12 +269,17 @@ export function announceManualBoardChange(
   } else if (change.kind !== 'place' && change.kind !== 'remove' && change.kind !== 'rotate' && change.kind !== 'owner' && change.kind !== 'productionOverride') {
     return after
   }
-  const logged = appendLog(after, {
-    username: actor.username,
-    playerId: actor.playerId,
-    publicLog: publicLog ?? `${actorLabel(actor)} ${sentenceOf(entry)}`,
-    createdAt: at ?? null,
-  })
+  // The first entry is what the player did. A piece the change took away besides (a Great Person put on a building or
+  // wonder removes it) is said in a line of its own, so no destruction goes unlogged; the hut and village tokens a
+  // tile brings are not.
+  const secondary = after.board.history.slice(before.board.history.length + 1).filter((candidate) => candidate.change.kind === 'remove' || candidate.change.kind === 'move')
+  const logged = [
+    publicLog ?? `${actorLabel(actor)} ${sentenceOf(entry)}`,
+    ...secondary.map((candidate) => `${actorLabel(actor)} ${sentenceOf(candidate)}`),
+  ].reduce(
+    (state, line) => appendLog(state, { username: actor.username, playerId: actor.playerId, publicLog: line, createdAt: at ?? null }),
+    after,
+  )
   return {
     ...logged,
     board: {
@@ -1628,7 +1633,7 @@ function redoOneBoardChange(state: GameState, playerId: string): ActionResult {
   })
   const travel = travelOf(state, last)
   if (travel === undefined && last.announced === true) {
-    return ok(announceBoardChange(result, last.playerId, `did again, after the Undo: ${sentenceOf(last)}`, undefined, true))
+    return ok(announceBoardChange(result, playerId, `did again, after the Undo: ${sentenceOf(last)}`, undefined, true))
   }
   return ok(
     travel === undefined

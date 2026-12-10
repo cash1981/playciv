@@ -113,4 +113,12 @@ describe('manual board changes in the public log', () => {
     const same = done(typed, (s) => setCityProductionOverride(s, { playerId: CASH1981, pieceId: city.id, value: 7 }))
     expect(same.log).toHaveLength(typed.log.length)
   })
+
+  it('names whoever redoes the change, not its first author', () => {
+    const undone = unwrap(undoLastBoardChange(placed, CASH1981))
+    const other = placed.players.find((player) => player.playerId !== CASH1981)
+    if (other === undefined) throw new Error('the game should have a second player')
+    const redone = unwrap(redoLastBoardChange(undone, other.playerId))
+    expect(lines(redone).at(-1)).toMatch(new RegExp(`^${other.username}( - [^ ]+)? did again, after the Undo: placed `))
+  })
 })
