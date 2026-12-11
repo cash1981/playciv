@@ -229,6 +229,13 @@ describe('playing a card through the actions route', () => {
     expect(parseActionArgs('playCard', { itemId: 'c1', targets: ['bob'], sabotage: { pieceIds: ['a', 'b'] } })).toMatchObject({
       sabotage: { pieceIds: ['a', 'b'] },
     })
+    for (const horde of ['a', {}, { column: 0, row: 0 }, { column: 0, row: 0, ownerId: 'bob' }, { column: 0, row: 0, ownerId: 'bob', kind: 'scout' }, { column: 0, row: 0, ownerId: 'bad id!', kind: 'army' }, { column: -1, row: 0, ownerId: 'bob', kind: 'army' }, { column: 0, row: 0.5, ownerId: 'bob', kind: 'army' }, { column: 1000, row: 0, ownerId: 'bob', kind: 'city' }, { column: 0, row: 0, ownerId: 'bob', kind: 'army', extra: 1 }, { column: 0, row: 0, ownerId: 1, kind: 'army' }, [1]]) {
+      expect((await send({ itemId: t.itemId, targets: [], horde })).status).toBe(400)
+    }
+    // The square, the owner and the kind are passed on to the engine as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], horde: { column: 3, row: 2, ownerId: 'bob', kind: 'city' } })).toMatchObject({
+      horde: { column: 3, row: 2, ownerId: 'bob', kind: 'city' },
+    })
     for (const policySwitches of ['a', [], [{ from: 'Rationalism' }], [{ from: 'a', to: '' }], [{ from: 1, to: 'b' }], [{ from: 'a', to: 'b', extra: 1 }], [null], { from: 'a', to: 'b' }, ['a'], Array.from({ length: 4 }, () => ({ from: 'a', to: 'b' })), [{ from: 'x'.repeat(41), to: 'b' }]]) {
       expect((await send({ itemId: t.itemId, targets: [], policySwitches })).status).toBe(400)
     }

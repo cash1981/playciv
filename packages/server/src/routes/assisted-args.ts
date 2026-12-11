@@ -49,8 +49,8 @@ const extraKeys = (record: Record<string, unknown>, allowed: readonly string[]):
   Object.keys(record).filter((key) => !allowed.includes(key))
 
 function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string {
-  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'figureId', 'figureIds', 'tech', 'hammerCityId', 'coinPicks', 'disasterSquare', 'defection', 'sabotage', 'policySwitches'])
-  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, figureId, figureIds, tech, hammerCityId, coinPicks, disasterSquare, defection, sabotage and policySwitches, not ${extra.join(', ')}`
+  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'figureId', 'figureIds', 'tech', 'hammerCityId', 'coinPicks', 'disasterSquare', 'defection', 'sabotage', 'horde', 'policySwitches'])
+  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, figureId, figureIds, tech, hammerCityId, coinPicks, disasterSquare, defection, sabotage, horde and policySwitches, not ${extra.join(', ')}`
   if (!isId(args['itemId'])) return 'itemId is required: 1 to 64 characters, letters, digits and . _ : -'
   const targets = args['targets'] === undefined ? [] : args['targets']
   if (!Array.isArray(targets) || targets.length > MAX_TARGETS || !targets.every(isId)) {
@@ -179,6 +179,8 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
   if (typeof defection === 'string') return defection
   const sabotage = parseSabotage(args['sabotage'])
   if (typeof sabotage === 'string') return sabotage
+  const horde = parseHorde(args['horde'], square)
+  if (typeof horde === 'string') return horde
   const policySwitches = parsePolicySwitches(args['policySwitches'])
   if (typeof policySwitches === 'string') return policySwitches
   return {
@@ -198,6 +200,7 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
     ...(disasterSquare === undefined ? {} : { disasterSquare }),
     ...(defection === undefined ? {} : { defection }),
     ...(sabotage === undefined ? {} : { sabotage }),
+    ...(horde === undefined ? {} : { horde }),
     ...(policySwitches === undefined ? {} : { policySwitches }),
     ...(tech === undefined ? {} : { tech }),
     ...(hammerCityId === undefined ? {} : { hammerCityId }),
@@ -223,6 +226,25 @@ function parseDefection(
     return 'defection needs pieceIds: one or two piece ids'
   }
   return { ...cell, pieceIds: pieceIds as readonly string[] }
+}
+
+/** Roaming Horde: the map square, the owner of the army or city on it and whether the army or the city is attacked. */
+function parseHorde(
+  value: unknown,
+  square: (value: unknown, name: string) => { readonly column: number; readonly row: number } | string | undefined,
+): { readonly column: number; readonly row: number; readonly ownerId: string; readonly kind: 'army' | 'city' } | string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'horde must be a square, the owner and army or city'
+  const record = asRecord(value)
+  const extra = extraKeys(record, ['column', 'row', 'ownerId', 'kind'])
+  if (extra.length > 0) return `horde takes only column, row, ownerId and kind, not ${extra.join(', ')}`
+  const cell = square({ column: record['column'], row: record['row'] }, 'horde')
+  if (cell === undefined || typeof cell === 'string') return cell ?? 'horde needs a column and a row'
+  const ownerId = record['ownerId']
+  if (!isId(ownerId)) return 'horde needs the ownerId of the player whose army or city is attacked'
+  const kind = record['kind']
+  if (kind !== 'army' && kind !== 'city') return 'horde kind must be army or city'
+  return { ...cell, ownerId, kind }
 }
 
 /** Migrants, Colonists and Immigrants: the policies to switch, each with the policy it becomes (at most three). */

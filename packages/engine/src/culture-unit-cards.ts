@@ -132,7 +132,7 @@ export function freeUnitsUndoBlock(state: GameState, player: Playerhand, name: s
 
 /**
  * The unit cards the plays in `records` drew into a hand (Duty and Honor, Nationalism, Patriotism, Gustavus Adolphus, Orville
- * Wright) that a cancel rewind has put back in their decks: each gets a new item number, so a number the public line or the
+ * Wright, Roaming Horde's barbarians) that a cancel rewind has put back in their decks: each gets a new item number, so a number the public line or the
  * holder's own log gave a drawn unit cannot be matched to a later public draw. Call before the decks are shuffled.
  */
 export function renumberReturnedUnits(state: GameState, records: readonly AssistedActionRecord[]): GameState {
@@ -141,6 +141,8 @@ export function renumberReturnedUnits(state: GameState, records: readonly Assist
     if (record.effect.kind !== 'playCard') continue
     for (const drew of [...(record.effect.freeUnits?.drew ?? []), ...(record.effect.gustavus?.drew ?? [])]) ids.add(drew.itemId)
     if (record.effect.drew !== undefined) ids.add(record.effect.drew.itemId)
+    // The three barbarians Roaming Horde drew for its player are in the same case
+    for (const id of record.effect.horde?.barbarianIds ?? []) ids.add(id)
   }
   // Only the cards that lie in the deck now (the rewind gave them back); one in a hand or on a discard pile keeps its number
   const back = state.items.filter((item) => ids.has(item.id) && item.ownerId === null)

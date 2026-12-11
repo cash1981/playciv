@@ -951,6 +951,21 @@ export type AssistedEffect =
         /** The buildings taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
         readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null; readonly sharedWith?: readonly string[] }[]
       }
+      /**
+       * Roaming Horde: the battle the card opened (barbarians attack, rank II), the player attacked and the square. `barbarianIds` are
+       * the three barbarian cards the player drew; an undo returns them to their decks while they are still unplaced. `opened` is the
+       * battle exactly as the card opened it, so an undo can tell that nothing happened in it, and `endedBefore` the ended battle the
+       * card cleared, put back by the undo.
+       */
+      readonly horde?: {
+        readonly battleId: string
+        readonly targetId: string
+        readonly square: { readonly column: number; readonly row: number; readonly label: string }
+        readonly kind: 'army' | 'city'
+        readonly barbarianIds: readonly string[]
+        readonly opened: Battle
+        readonly endedBefore?: EndedBattle
+      }
       /** Galileo Galilei: the edge source and destination, and each figure's before/after position. */
       readonly galileo?: {
         readonly from: { readonly column: number; readonly row: number }

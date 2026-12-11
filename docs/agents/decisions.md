@@ -428,6 +428,24 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     until one is returned by hand, even for a count-neutral switch). Undo vote and cancel put the same items back at their
     places with the coin and movement; the undo is refused when a new policy was switched away since, an old one (or its other
     side) was adopted again, or the coin or movement no longer holds what the switch left.
+  - **Roaming Horde** (#352, `culture-horde.ts` on the arena of `initiateBarbarianAttack`, human 2026-12-11): played from the map
+    like Defection, in the player's own Movement phase only. A village is a `resources/village` token or a printed village icon
+    of a faceup tile with no building, wonder or Great Person marker on its square (a figure there is fine, unofficial rulings summary). The
+    target is another player's army group (all the armies of one owner on a square; never scouts or Great Persons) or city
+    centre square within 4 squares of a village, counted along rows and columns. Play is disabled with a reason when no target
+    is legal, a battle is on, or the player still holds barbarian units. The card names no player: the owner of the chosen army
+    or city is the record's target, so Bread and Circuses by the target and the United Nations consent work. Playing it opens a
+    battle in which the card's player is the **attacker** and controls three rank II barbarians drawn into their hand
+    (`Battle.barbarianRank: 2`: placed one level up, +1 attack and health, a rotate press goes on to level III); the target
+    places first, except against a walled city, where the card's player does (ruling 292); a city target gets its defence bonus
+    (`Battle.defendedCityId`). No loot. Code of Laws goes to the target who wins or ties (the defender wins ties), never to the
+    barbarians (existing end-battle code). A horde battle neither uses up nor offers a village conquest (a pending Roman or
+    Chinese conquest of the target stays). Killing the army or razing the city, and discarding the killed barbarians (Discard
+    barbarians), stay by hand. One public line names owner and square; the reshuffle or substitution lines of the barbarian draw
+    stay public. Undo vote: only while the battle is exactly as the card opened it (nothing placed or edited) and the three
+    barbarian cards are still in the hand; they return to their decks with new item numbers and the decks are shuffled twice, and
+    an ended battle that the card had closed is restored. A cancel card rewinds from the saved revision and renumbers them too.
+    The arena helpers `barbarianSideOf`/`controlsBarbarians` replaced the "barbarians are the defender" assumptions.
   - **Barbarian Encampment** (#352, `culture-encampment.ts`, human 2026-12-11): Start of Turn. Play highlights the legal squares
     on the map (the disaster picker and its `disasterSquare` payload) and puts a `resources/village` piece on top of the chosen
     one. Legal: a map square with known terrain that is not water (ruling 245), empty by `empty-square.ts` (a disaster or

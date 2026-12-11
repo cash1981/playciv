@@ -30,7 +30,7 @@ import {
   galileoSources,
   squareLabel,
 } from '@civ/engine'
-import type { CardTiming, DefectionSquare, PlayableCard, SabotageSquare, TurnPhase } from '@civ/engine'
+import type { CardTiming, DefectionSquare, HordeSquare, PlayableCard, SabotageSquare, TurnPhase } from '@civ/engine'
 
 import { api } from '../lib/api.js'
 import { isCancellationCard } from '@civ/engine'
@@ -136,6 +136,8 @@ export function PlayCardControl({
   const [disasterAsk, setDisasterAsk] = useState<{ readonly column: number; readonly row: number; readonly label: string } | null>(null)
   // Defection, Mass Defection, Wholesale Defection: the square just clicked on the map and the figures ticked to die, in a popup
   const [defectionAsk, setDefectionAsk] = useState<{ readonly square: DefectionSquare; readonly picked: readonly string[] } | null>(null)
+  // Roaming Horde: the square just clicked on the map and which of the army or city on it (by owner and kind) is attacked, in a popup
+  const [hordeAsk, setHordeAsk] = useState<{ readonly square: HordeSquare; readonly target: string } | null>(null)
   // Sabotage, Catastrophe, Disaster: the squares clicked on the map (Disaster may take a second) and the buildings ticked to be destroyed
   const [sabotageAsk, setSabotageAsk] = useState<{ readonly squares: readonly SabotageSquare[]; readonly picked: readonly string[] } | null>(null)
   // Migrants, Colonists, Immigrants in City Management: the open dialog and, for each policy ticked, what it becomes
@@ -224,6 +226,8 @@ export function PlayCardControl({
   // Defection and its kin: the engine lists the squares in reach that hold figures of other players, shown on the map
   const defection = card.defection ?? null
   const defectionSquares = defection?.squares ?? null
+  // Roaming Horde: the engine lists the squares with an army or city of another player near a village, shown on the map
+  const horde = card.horde ?? null
   // The policy switch: the engine lists what each held policy may become; a refresh can take a policy or a replacement away
   const policySwitch = card.policySwitch ?? null
   const policyPicks =
@@ -373,6 +377,49 @@ export function PlayCardControl({
     setDefectionAsk({ square, picked: defaultStrike(square, defection.kills) })
   }
 
+  const pickHordeSquare = async (): Promise<void> => {
+    if (mapPicker === null || horde === null || horde.squares.length === 0) return
+    const squares = horde.squares
+    const picked = await mapPicker.begin({
+      title: `the ${card.name} target`,
+      cells: squares.map(({ column, row, label }) => ({ column, row, label })),
+      describeCell: (cell) => {
+        const found = squares.find((square) => square.column === cell.column && square.row === cell.row)
+        return `${card.name} on ${cell.label}: ${found?.targets.map((target) => target.label).join(', ') ?? 'an army or city'}`
+      },
+    })
+    const square = picked === null ? undefined : squares.find((candidate) => candidate.column === picked.column && candidate.row === picked.row)
+    const first = square?.targets[0]
+    if (square === undefined || first === undefined) return
+    setHordeAsk({ square, target: `${first.ownerId}:${first.kind}` })
+  }
+
+  const sendHorde = (square: HordeSquare, ownerId: string, kind: 'army' | 'city'): void => {
+    // The owner of the United Nations must have agreed to be named
+    const needsConsent = (card.unitedNations ?? []).includes(ownerId)
+    if (needsConsent && !agreed.includes(ownerId)) return
+    const key = `${gameId}:${viewer.playerId}:playCard:${card.itemId}:horde:${square.column},${square.row}:${ownerId}:${kind}:${needsConsent}`
+    void pressOnce(
+      key,
+      run,
+      (requestId) =>
+        api.actionWithArgs(gameId, 'playCard', requestId, view.rev, {
+          itemId: card.itemId,
+          // The target is named by the square: the engine reads its owner from the choice
+          targets: [],
+          ...(needsConsent ? { consents: [ownerId] } : {}),
+          horde: { column: square.column, row: square.row, ownerId, kind },
+        }),
+      view,
+    ).then((succeeded) => {
+      if (succeeded) {
+        resetMove()
+        setAgreed([])
+        setOpen(false)
+      }
+    })
+  }
+
   /** The player clicks a square that holds a building in reach, other than those already chosen. `undefined` when nothing was picked. */
   const pickSabotageSquare = async (taken: readonly SabotageSquare[]): Promise<SabotageSquare | undefined> => {
     if (mapPicker === null || sabotage === null) return undefined
@@ -489,6 +536,7 @@ export function PlayCardControl({
     setDisasterAsk(null)
     setDisasterHint(null)
     setDefectionAsk(null)
+    setHordeAsk(null)
     setSabotageAsk(null)
     setMoveFrom(null)
     setMoveTo(null)
@@ -738,8 +786,8 @@ export function PlayCardControl({
     return <CancellationCardControl view={view} busy={busy} readOnly={readOnly} itemId={card.itemId} name={card.name} />
   }
 
-  // Sabotage and Defection cards are played by clicking the map: with no map to click on there is no way to play them
-  const needsMap = (sabotage !== null || defection !== null) && mapPicker === null
+  // Sabotage, Defection and Roaming Horde are played by clicking the map: with no map to click on there is no way to play them
+  const needsMap = (sabotage !== null || defection !== null || horde !== null) && mapPicker === null
 
   return (
     <div className="play-card">
@@ -760,6 +808,9 @@ export function PlayCardControl({
             } else if (defectionSquares !== null && defectionSquares.length > 0 && mapPicker !== null) {
               // Defection goes straight to the map: the squares in reach are highlighted for the click
               void pickDefectionSquare()
+            } else if (horde !== null && horde.squares.length > 0 && mapPicker !== null) {
+              // Roaming Horde goes to the map too: the armies and cities near a village are highlighted for the click
+              void pickHordeSquare()
             } else if (sabotageSquares !== null && sabotageSquares.length > 0 && mapPicker !== null) {
               // Sabotage, Catastrophe and Disaster go to the map too: the buildings in reach are highlighted for the click
               void chooseSabotage()
@@ -888,6 +939,70 @@ export function PlayCardControl({
                   onChange={() => setAgreed(agreed.includes(owner.ownerId) ? agreed.filter((other) => other !== owner.ownerId) : [...agreed, owner.ownerId])}
                 />{' '}
                 {owner.ownerName} owns the United Nations and has agreed
+              </label>
+            )}
+          </ChoiceDialog>
+        )
+      })()}
+
+      {hordeAsk !== null && horde !== null && (() => {
+        // The square as the engine lists it now: a refresh can have moved the army away or changed who stands on it
+        const live = horde.squares.find((candidate) => candidate.column === hordeAsk.square.column && candidate.row === hordeAsk.square.row)
+        const square = live ?? hordeAsk.square
+        // No fallback to another target: if the chosen owner is gone from the square, Confirm is disabled
+        const chosen = square.targets.find((target) => `${target.ownerId}:${target.kind}` === hordeAsk.target)
+        const needsConsent = chosen !== undefined && (card.unitedNations ?? []).includes(chosen.ownerId)
+        const choosing = square.targets.length > 1
+        return (
+          <ChoiceDialog
+            title={`Play ${card.name} on ${square.label}?`}
+            okLabel="Confirm"
+            okDisabled={disabled || !ready || live === undefined || chosen === undefined || (needsConsent && chosen !== undefined && !agreed.includes(chosen.ownerId))}
+            onOk={() => {
+              setHordeAsk(null)
+              if (chosen !== undefined) sendHorde(square, chosen.ownerId, chosen.kind)
+            }}
+            onCancel={() => {
+              setHordeAsk(null)
+              setAgreed([])
+            }}
+          >
+            {choosing ? (
+              <fieldset className="defection-figures">
+                <legend>Which is attacked?</legend>
+                {square.targets.map((target) => {
+                  const key = `${target.ownerId}:${target.kind}`
+                  return (
+                    <label key={key}>
+                      <input
+                        type="radio"
+                        name={`${formId}-horde`}
+                        checked={chosen !== undefined && `${chosen.ownerId}:${chosen.kind}` === key}
+                        disabled={disabled}
+                        onChange={() => setHordeAsk({ square, target: key })}
+                      />{' '}
+                      {target.label}
+                    </label>
+                  )
+                })}
+              </fieldset>
+            ) : null}
+            <p>
+              {live === undefined
+                ? `Nothing that ${card.name} reaches stands on ${square.label} any more. Cancel and choose again.`
+                : chosen === undefined
+                  ? `The target you chose is no longer on ${square.label}. Cancel and choose again.`
+                  : `Rank II barbarians attack ${chosen.label} on ${square.label}: you control them, ${chosen.walled === true ? 'and you place first against the city walls' : 'the opponent places first'}. Killing the army or razing the city is done by hand after the battle. The card is played and discarded.`}
+            </p>
+            {needsConsent && chosen !== undefined && (
+              <label className="play-card-target">
+                <input
+                  type="checkbox"
+                  checked={agreed.includes(chosen.ownerId)}
+                  disabled={disabled}
+                  onChange={() => setAgreed(agreed.includes(chosen.ownerId) ? agreed.filter((other) => other !== chosen.ownerId) : [...agreed, chosen.ownerId])}
+                />{' '}
+                {chosen.ownerName} owns the United Nations and has agreed
               </label>
             )}
           </ChoiceDialog>

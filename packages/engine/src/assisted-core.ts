@@ -255,6 +255,8 @@ export interface PlayCardPayload {
   readonly disasterSquare?: CardSquare
   /** Defection, Mass Defection and Wholesale Defection: the map square to strike and the figures in it to kill. */
   readonly defection?: { readonly column: number; readonly row: number; readonly pieceIds: readonly string[] }
+  /** Roaming Horde: the map square, the owner and the kind (army or city) that the barbarians attack. */
+  readonly horde?: { readonly column: number; readonly row: number; readonly ownerId: string; readonly kind: 'army' | 'city' }
   /** Sabotage, Catastrophe and Disaster: the buildings of other players to destroy, wherever they stand. */
   readonly sabotage?: { readonly pieceIds: readonly string[] }
   /** Migrants, Colonists and Immigrants in City Management: each policy to switch and the policy it becomes (its reverse side or a card not in use). */

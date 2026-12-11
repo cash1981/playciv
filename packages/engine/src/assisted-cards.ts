@@ -37,6 +37,7 @@ import { COIN_DISCARD_CARDS, applyCoinDiscard, coinTargetsOf, restoreCoinDiscard
 import { buildingNameOf } from './building-data.js'
 import { putBackBlock } from './card-removal.js'
 import { DEFECTION_CARDS, DEFECTION_RULES, applyDefection, defectionSquaresOf, restoreDefection } from './culture-defection.js'
+import { HORDE_CARD, HORDE_RANGE, applyHorde, hordeBlock, hordeNoTargetText, hordeSquaresOf, hordeUndoBlock, undoHorde } from './culture-horde.js'
 import { SABOTAGE_CARDS, SABOTAGE_RULES, applySabotage, restoreSabotage, sabotageSquaresOf } from './culture-sabotage.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
 import { ENCAMPMENT_CARD, applyEncampment, encampmentSquaresOf } from './culture-encampment.js'
@@ -258,6 +259,7 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
           ? { range: DEFECTION_RULES.get(name)?.range ?? null, kills: DEFECTION_RULES.get(name)?.kills ?? 1, greatPerson: DEFECTION_RULES.get(name)?.greatPerson ?? false, squares: defectionSquaresOf(state, player, name) }
           : null,
       policySwitch,
+      horde: kind === 'culture' && name === HORDE_CARD ? { range: HORDE_RANGE, squares: hordeSquaresOf(state, player) } : null,
       sabotage:
         kind === 'culture' && SABOTAGE_CARDS.has(name)
           ? { range: SABOTAGE_RULES.get(name)?.range ?? null, destroys: SABOTAGE_RULES.get(name)?.destroys ?? 1, squares: sabotageSquaresOf(state, player, name) }
@@ -414,6 +416,12 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
+    // Roaming Horde is played on an army or city near a village, with no battle on and no barbarians held
+    if (timed.status === 'ready' && base.horde != null) {
+      const block = hordeBlock(state, player)
+      if (block !== undefined) return [{ ...base, status: 'unavailable', reason: block }]
+      if (base.horde.squares.length === 0) return [{ ...base, status: 'unavailable', reason: hordeNoTargetText(state) }]
+    }
     // Defection, Mass Defection and Wholesale Defection are played on figures in reach, so with none they cannot be played
     if (timed.status === 'ready' && base.defection != null && base.defection.squares.length === 0) {
       const range = base.defection.range
@@ -522,6 +530,7 @@ interface Automated {
     | 'encampment'
     | 'defection'
     | 'sabotage'
+    | 'horde'
     | 'policySwitch'
   >
   /** The end of the public line: what the game did for the card. */
@@ -1399,6 +1408,11 @@ function automate(
         privateLines: built.value.privateLines,
       })
     }
+    case HORDE_CARD: {
+      const attacked = applyHorde(state, player, payload?.horde, targets)
+      if (!attacked.ok) return err(attacked.error)
+      return ok({ state: attacked.value.state, extra: { horde: attacked.value.effect }, said: attacked.value.said })
+    }
     case 'Sabotage':
     case 'Catastrophe':
     case 'Disaster': {
@@ -1462,7 +1476,10 @@ export const playCard: AssistedActionDefinition = {
     if (named.some((target) => target === undefined) || new Set(payload.targets).size !== payload.targets.length) {
       return err(rejected('playCard', blocked('unavailable', 'Choose other players of this game, each once.')))
     }
-    const targets = named.filter((target): target is Playerhand => target !== undefined)
+    // Roaming Horde names nobody in the payload: the owner of the army or city picked on the map is its target, so Bread and
+    // Circuses and the United Nations treat the card as aimed at them
+    const hordeOwner = card.name === HORDE_CARD && payload.horde !== undefined ? others.find((candidate) => candidate.playerId === payload.horde?.ownerId) : undefined
+    const targets = hordeOwner !== undefined ? [hordeOwner] : named.filter((target): target is Playerhand => target !== undefined)
     if (card.targets.kind === 'none' && payload.targets.length > 0) {
       return err(rejected('playCard', blocked('unavailable', `${card.name} names no player.`)))
     }
@@ -1510,6 +1527,12 @@ export const playCard: AssistedActionDefinition = {
     // These cards are played on the map: a play with no building or figure chosen would only log the card and take nothing off
     if (SABOTAGE_CARDS.has(card.name) && payload.sabotage === undefined) {
       return err(rejected('playCard', blocked('unavailable', `Choose the building on the map that ${card.name} destroys.`)))
+    }
+    if (card.name === HORDE_CARD && payload.horde === undefined) {
+      return err(rejected('playCard', blocked('unavailable', 'Choose the army or city on the map that Roaming Horde attacks.')))
+    }
+    if (payload.horde !== undefined && card.name !== HORDE_CARD) {
+      return err(rejected('playCard', blocked('unavailable', `${card.name} does not attack a target on the map.`)))
     }
     if (DEFECTION_CARDS.has(card.name) && payload.defection === undefined) {
       return err(rejected('playCard', blocked('unavailable', `Choose the figure on the map that ${card.name} strikes.`)))
@@ -1567,6 +1590,7 @@ export const playCard: AssistedActionDefinition = {
       card.name === ENCAMPMENT_CARD ||
       (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
       (SABOTAGE_CARDS.has(card.name) && payload.sabotage !== undefined) ||
+      (card.name === HORDE_CARD && payload.horde !== undefined) ||
       (FREE_UNIT_CARDS.has(card.name) && payload.units !== undefined) ||
       TECH_EXCHANGE_CARDS.has(card.name) ||
       /^The Citizens are Revolting/.test(card.name) ||
@@ -1797,6 +1821,10 @@ export const playCard: AssistedActionDefinition = {
     }
     if (effect.policySwitch !== undefined) {
       const stuck = policySwitchUndoBlock(player, effect.name, effect.policySwitch)
+      if (stuck !== undefined) return blockedBy(stuck)
+    }
+    if (effect.horde !== undefined) {
+      const stuck = hordeUndoBlock(state, player, effect.horde)
       if (stuck !== undefined) return blockedBy(stuck)
     }
     // Figures or buildings a card took off the board: another build or placement may have taken their place since
@@ -2103,6 +2131,10 @@ export const playCard: AssistedActionDefinition = {
       current = undoPolicySwitch(current, hand, effect.policySwitch)
       hand = playerOf(current, player.playerId) ?? hand
     }
+    if (effect.horde !== undefined) {
+      current = undoHorde(current, hand, effect.horde)
+      hand = playerOf(current, player.playerId) ?? hand
+    }
     if (effect.battleCard !== undefined) {
       current = undoBattleCard(current, effect.battleCard, record.id)
       hand = playerOf(current, player.playerId) ?? hand
@@ -2116,6 +2148,7 @@ export const playCard: AssistedActionDefinition = {
       (effect.coinDiscard === undefined ? '' : `, and the discarded coin${effect.coinDiscard.length === 1 ? ' was' : 's were'} given back`) +
       (effect.freeUnits === undefined ? '' : `, and the free ${effect.freeUnits.drew.length === 1 ? 'unit went' : 'units went'} back to ${effect.freeUnits.drew.length === 1 ? 'its deck' : 'their decks'}`) +
       (effect.policySwitch === undefined ? '' : `, and ${policySwitchUndoText(effect.policySwitch)}`) +
+      (effect.horde === undefined ? '' : `, and the battle against the barbarians was called off: the barbarian units went back to their decks`) +
       (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`) +
       (effect.encampment === undefined ? '' : `, and the village token was taken off ${effect.encampment.square.label}`) +
       (effect.defection?.removed === undefined || effect.defection.removed.length === 0
