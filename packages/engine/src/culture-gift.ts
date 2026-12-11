@@ -37,7 +37,8 @@ export function giftRecipientProblem(state: GameState, payerId: string, toId: st
 }
 
 /**
- * Puts the coin token in the recipient's player area, in the next free slot, as a board history entry. `Err` is a sentence
+ * Puts the coin token in the recipient's player area as a board history entry: it is put at the area's slot region and
+ * `placeUnchecked` tidies it into the free slot. `Err` is a sentence
  * for the player; nothing is changed then.
  */
 export function giveGiftCoin(

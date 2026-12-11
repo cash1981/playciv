@@ -2317,7 +2317,11 @@ export function reverseAssistedAction(
     (effect.kind === 'playCard' &&
       (effect.galileo !== undefined || effect.cardMove !== undefined || effect.harbors !== undefined || effect.disaster !== undefined || effect.encampment !== undefined || effect.defection !== undefined || effect.sabotage !== undefined ||
         // A coin marker the card took off an area came back by the vote, and the Sheet with it: the board Undo must not take it off again
-        effect.coinDiscard?.some((taken) => taken.piece !== undefined) === true)) ||
+        effect.coinDiscard?.some((taken) => taken.piece !== undefined) === true ||
+        // The coin A Gift from Afar gave was taken off the recipient's area by the vote: the board Undo must not put it back
+        effect.gift !== undefined)) ||
+    // An ability paid with A Gift from Afar: the same, for the coin its payment gave
+    resourceAbilityOf(record)?.some((spent) => spent.kind === 'card' && spent.gift !== undefined) === true ||
     effect.kind === 'gianniniBuild' ||
     (effect.kind === 'atomicTheory' && effect.mode === 'nuke') ||
     effect.kind === 'agriculture' ||

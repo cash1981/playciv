@@ -231,6 +231,18 @@ describe('undoing an action that paid with A Gift from Afar', () => {
     expect(JSON.stringify(refused)).toContain('is no longer on the board')
   })
 
+  it('after the vote took the coin back, the board Undo cannot put it on again: no coin, no Sheet from nothing', () => {
+    const { state, itemId } = withGift()
+    const used = unwrap(ecology(state, [choice(itemId, D)]))
+    const undone = voted(used, 'req-1')
+    expect(inHand(undone, itemId)).toBe(true)
+    expect(coinsIn(undone, D)).toBe(0)
+    expect(undone.board.undoFloor).toBe(undone.board.history.length)
+    for (const playerId of [A, D]) expect(undoLastBoardChange(undone, playerId).ok).toBe(false)
+    expect(coinsIn(undone, D)).toBe(0)
+    expect(sheet(undone, D)).toBe(sheet(state, D))
+  })
+
   it('cannot be taken back alone by the board Undo, which leaves the coin and the card', () => {
     const { state, itemId } = withGift()
     const used = unwrap(ecology(state, [choice(itemId, D)]))
@@ -253,6 +265,17 @@ describe('playing A Gift from Afar from the card list', () => {
     expect(undoLastBoardChange(played, A)).toMatchObject({ ok: false, error: { kind: 'BOARD_UNDO_ASSISTED' } })
     const undone = voted(played, 'req-1')
     expect(inHand(undone, itemId)).toBe(true)
+    expect(coinsIn(undone, C)).toBe(0)
+    expect(sheet(undone, C)).toBe(sheet(state, C))
+  })
+
+  it('after the vote took the coin back, the board Undo cannot put it on again', () => {
+    const { state, itemId } = withGift()
+    const played = unwrap(play(state, itemId, [C]))
+    const undone = voted(played, 'req-1')
+    expect(inHand(undone, itemId)).toBe(true)
+    expect(coinsIn(undone, C)).toBe(0)
+    for (const playerId of [A, C]) expect(undoLastBoardChange(undone, playerId).ok).toBe(false)
     expect(coinsIn(undone, C)).toBe(0)
     expect(sheet(undone, C)).toBe(sheet(state, C))
   })

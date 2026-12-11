@@ -150,6 +150,14 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   a hidden tech is never named, so a player who wants to give one reveals it first.
 - **Free-unit cards and Gustavus Adolphus undo:** a draw that had to reshuffle a unit discard pile into an empty deck is not reversed by an
   undo, so those discards stay in the deck.
+- **Culture event cards (#352):**
+  - Roaming Horde: the card player's barbarians are discarded by hand ("Discard barbarians") and the battle result is taken by
+    hand; a conquest pending from an earlier move is not used up by a Horde battle. Its undo does not reverse a reshuffle of the
+    barbarian discard pile. Undoing Barbarian Encampment is not refused because of a Horde that used its village.
+  - A Gift from Afar given as a resource: its undo checks that the coin marker is still in the recipient's area, not that the
+    recipient's Coins counter still holds it (Mother Teresa moves counters, not markers). No United Nations consent is asked when
+    the recipient holds that card, and Mass Media's shield does not cover a card paid as a resource. A boost paid with a Gift
+    goes back to the hand when its build is cancelled, with the other costs of that build.
 - **Battle started by a move:** the board Undo of an army's move onto another player's figures calls the battle off only while
   nothing has happened in it; after that End battle (with nothing killed) closes it. With armies of two other players on the
   square no battle is started. An enemy scout alone on a village or relic square is no obstacle (`contested()` counts armies and
