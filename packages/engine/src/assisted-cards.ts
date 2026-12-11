@@ -46,7 +46,7 @@ import { POLICY_SWITCH_CARDS, applyPolicySwitch, policySwitchBlock, policySwitch
 import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
 import { unitedNationsHolders } from './united-nations.js'
-import { moveFigureWithMovementUnchecked, placeStartMarker, placeUnchecked, removePiece } from './actions/board.js'
+import { moveFigureWithMovementUnchecked, placeStartMarker, placeUnchecked, removePiece, tagBoardGroup, travelSentence } from './actions/board.js'
 import { unbuiltArmies } from './assisted-abilities.js'
 import { awardArabCulture, takeBackArabCulture } from './assisted-resources.js'
 import {
@@ -79,10 +79,12 @@ import { communismLocksOf } from './communism.js'
 import type { BoardPiece, PieceMovement } from './board.js'
 import {
   canCultureMoveFigure,
-  cardMoveDestinations,
   cardWaterRulesOf,
+  checkCardRoute,
   figuresAt,
+  planCardRoute,
 } from './movement.js'
+import type { CardCrossing, WaterAllowed } from './movement.js'
 import { blockadedGreatPersonTypes } from './blockade.js'
 import { buildingsInCitiesOf, revealedTechNamesOfOthers, stackingLimitOf } from './great-person-effects.js'
 import {
@@ -116,7 +118,7 @@ import type { Item } from './item.js'
 import { appendLog, itemNumberText, numberedItemName } from './log.js'
 import type { AssistedEffect, GameState, PendingReward, Playerhand, PlayerStats } from './state.js'
 import { withPlayer } from './state.js'
-import type { PlayCardPayload } from './assisted-core.js'
+import type { CardSquare, PlayCardPayload } from './assisted-core.js'
 import type { TechGrant } from './state.js'
 import { startPlayerOf, turnStatus } from './turn.js'
 import type { TurnPhase } from './turn.js'
@@ -569,7 +571,43 @@ function moveOwners(state: GameState, moves: readonly { readonly pieceId: string
   return [...new Set(colours)]
 }
 
-/** Moves a set of figures together for a culture card, keeping their offsets within the square. */
+/** What a card needs to find or check the way of a figure or a group on the map: the rules the move is held to. */
+interface CardWay {
+  readonly state: GameState
+  readonly from: CardSquare
+  readonly to: CardSquare
+  readonly allowance: number
+  readonly water: WaterAllowed
+  readonly flight: boolean
+  readonly forbidden: readonly CardSquare[]
+  readonly crossing: CardCrossing
+}
+
+/**
+ * The route a movement culture card takes: the player's own when `chosen` is given (every square checked, and it must end
+ * on `to`), else the shortest legal one. A sentence for the player when there is none.
+ */
+function cardRouteOf(way: CardWay, chosen: readonly CardSquare[] | undefined): readonly CardSquare[] | string {
+  const locks = communismLocksOf(way.state)
+  const { state, from, to, allowance, water, flight, forbidden, crossing } = way
+  if (chosen === undefined) {
+    const planned = planCardRoute(state.board, from, allowance, water, flight, locks, forbidden, crossing, [], to)
+    return planned.ok
+      ? planned.route
+      : `${squareLabel(to)} is not an empty square within ${allowance} of ${squareLabel(from)}.`
+  }
+  const checked = checkCardRoute(state.board, from, allowance, water, flight, locks, forbidden, crossing, chosen)
+  if (!checked.ok) return checked.reason
+  if (checked.destination.column !== to.column || checked.destination.row !== to.row) {
+    return `The route ends on ${checked.destination.label}, not on ${squareLabel(to)}.`
+  }
+  return checked.route
+}
+
+/**
+ * Moves a set of figures together for a culture card, keeping their offsets within the square. A card that moves
+ * along a route (every movement card but Hannibal and Galileo) records it with each figure's move, as travel does.
+ */
 function moveFiguresForCard(
   state: GameState,
   playerId: string,
@@ -578,6 +616,7 @@ function moveFiguresForCard(
   from: { readonly column: number; readonly row: number },
   to: { readonly column: number; readonly row: number },
   at: string | undefined,
+  route?: readonly CardSquare[],
 ): CardMoveResult | string {
   const sourceX = from.column * state.board.squareSize
   const sourceY = mapTop(state.board) + from.row * state.board.squareSize
@@ -601,7 +640,11 @@ function moveFiguresForCard(
       y,
       movementFrom: figure.movement ?? null,
       movementTo: figure.movement ?? null,
-      description: `moved ${figure.label} from ${squareLabel(from)} to ${squareLabel(to)} with ${cardName}`,
+      ...(route === undefined ? {} : { route }),
+      description:
+        route === undefined
+          ? `moved ${figure.label} from ${squareLabel(from)} to ${squareLabel(to)} with ${cardName}`
+          : `${cardTravelSentence(figure.label, from, to, route)} with ${cardName}`,
       ...(at === undefined ? {} : { at }),
     })
     if (next === undefined) return 'The figures could not be moved.'
@@ -618,6 +661,10 @@ function moveFiguresForCard(
   }
   return { state: current, moves }
 }
+
+/** "moved Army B2 → C2 → C3 (2 squares)": the words of ordinary travel for a card's move along `route`. */
+const cardTravelSentence = (label: string, from: CardSquare, to: CardSquare, route: readonly CardSquare[]): string =>
+  travelSentence(label, squareLabel(from), { column: to.column, row: to.row, label: squareLabel(to), distance: route.length }, route)
 
 const sameCell = (
   a: { readonly column: number; readonly row: number },
@@ -1290,25 +1337,26 @@ function automate(
             : undefined
           : choices.find((candidate) => candidate.id === figureId)
       if (figure === undefined) return err('Choose one of your figures in the source square.')
-      const destinations = cardMoveDestinations(
-        state.board,
-        from,
-        rule.allowance,
-        cardWaterRulesOf(player),
-        hasFlight(player),
-        communismLocksOf(state),
-        brandenburgForbiddenFor(state, player.playerId),
-        { owner: player, stackingLimit: stackingLimitOf(state, player) },
+      const route = cardRouteOf(
+        {
+          state,
+          from,
+          to,
+          allowance: rule.allowance,
+          water: cardWaterRulesOf(player),
+          flight: hasFlight(player),
+          forbidden: brandenburgForbiddenFor(state, player.playerId),
+          crossing: { owner: player, stackingLimit: stackingLimitOf(state, player) },
+        },
+        payload?.route,
       )
-      if (!destinations.some((cell) => sameCell(cell, to))) {
-        return err(`${squareLabel(to)} is not an empty square within ${rule.allowance} of ${squareLabel(from)}.`)
-      }
-      const moved = moveFiguresForCard(state, player.playerId, name, [figure], from, to, at)
+      if (typeof route === 'string') return err(route)
+      const moved = moveFiguresForCard(state, player.playerId, name, [figure], from, to, at, route)
       if (typeof moved === 'string') return err(moved)
       return ok({
         state: moved.state,
         extra: { cardMove: { card: name, kind: 'one', owners: moveOwners(state, moved.moves), from, to, moves: moved.moves } },
-        said: `, moved ${figure.label} from ${squareLabel(from)} to ${squareLabel(to)}`,
+        said: `, ${cardTravelSentence(figure.label, from, to, route)}`,
       })
     }
     case 'Disoriented':
@@ -1339,28 +1387,30 @@ function automate(
       if (!cardMoveSources(state.board, target, turnNumber, 'group').some((cell) => sameCell(cell, from))) {
         return err(`No movable figures of ${target.username} stand on ${squareLabel(from)}.`)
       }
-      const destinations = cardMoveDestinations(
-        state.board,
-        from,
-        rule.allowance,
-        { cross: false, end: false },
-        hasFlight(target),
-        communismLocksOf(state),
-        brandenburgForbiddenFor(state, target.playerId),
-        { owner: target, stackingLimit: stackingLimitOf(state, target), moving: figuresAt(state.board, target, from).length },
-      )
-      if (!destinations.some((cell) => sameCell(cell, to))) {
-        return err(`${squareLabel(to)} is not an empty square within ${rule.allowance} of ${squareLabel(from)}.`)
-      }
       const figures = figuresAt(state.board, target, from)
-      const moved = moveFiguresForCard(state, player.playerId, name, figures, from, to, at)
+      const route = cardRouteOf(
+        {
+          state,
+          from,
+          to,
+          allowance: rule.allowance,
+          water: { cross: false, end: false },
+          flight: hasFlight(target),
+          forbidden: brandenburgForbiddenFor(state, target.playerId),
+          crossing: { owner: target, stackingLimit: stackingLimitOf(state, target), moving: figures.length },
+        },
+        payload?.route,
+      )
+      if (typeof route === 'string') return err(route)
+      // The figures walk together: every one of them is recorded on the same route
+      const moved = moveFiguresForCard(state, player.playerId, name, figures, from, to, at, route)
       if (typeof moved === 'string') return err(moved)
       return ok({
-        state: moved.state,
+        // One group in the board history, so the replay shows the figures walking together, however many there are
+        state: tagBoardGroup(moved.state, state.board.history.length),
         extra: { cardMove: { card: name, kind: 'group', owners: moveOwners(state, moved.moves), from, to, moves: moved.moves } },
         said:
-          `, moved ${figures.length} ${figures.length === 1 ? 'figure' : 'figures'} of ` +
-          `${target.username} from ${squareLabel(from)} to ${squareLabel(to)}` +
+          `, ${cardTravelSentence(`${figures.length} ${figures.length === 1 ? 'figure' : 'figures'} of ${target.username}`, from, to, route)}` +
           (unAgreed ? `, with the agreement of ${target.username} (United Nations)` : ''),
       })
     }

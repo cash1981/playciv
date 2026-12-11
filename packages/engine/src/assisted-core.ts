@@ -265,6 +265,12 @@ export interface PlayCardPayload {
   readonly from?: CardSquare
   /** The empty square they move to. */
   readonly to?: CardSquare
+  /**
+   * Migrants, Colonists, Immigrants, Disoriented, Lost and Out of Position: the squares the figures enter, in order,
+   * excluding `from` and ending on `to`, one cardinal step at a time. Each is checked like a square of ordinary travel
+   * and the route's own length must fit the card. Absent: the shortest legal route is used.
+   */
+  readonly route?: readonly CardSquare[]
   /** A one-figure movement card: the chosen figure when the source square holds several. */
   readonly figureId?: string
   /** Hannibal: any or all of the figures in the source square. */

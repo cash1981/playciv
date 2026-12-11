@@ -49,8 +49,8 @@ const extraKeys = (record: Record<string, unknown>, allowed: readonly string[]):
   Object.keys(record).filter((key) => !allowed.includes(key))
 
 function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string {
-  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'figureId', 'figureIds', 'tech', 'hammerCityId', 'coinPicks', 'disasterSquare', 'defection', 'sabotage', 'horde', 'policySwitches'])
-  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, figureId, figureIds, tech, hammerCityId, coinPicks, disasterSquare, defection, sabotage, horde and policySwitches, not ${extra.join(', ')}`
+  const extra = extraKeys(args, ['itemId', 'targets', 'consents', 'resource', 'coinSource', 'substitute', 'convert', 'harbors', 'discard', 'units', 'from', 'to', 'route', 'figureId', 'figureIds', 'tech', 'hammerCityId', 'coinPicks', 'disasterSquare', 'defection', 'sabotage', 'horde', 'policySwitches'])
+  if (extra.length > 0) return `playCard takes only itemId, targets, consents, resource, coinSource, substitute, convert, harbors, discard, units, from, to, route, figureId, figureIds, tech, hammerCityId, coinPicks, disasterSquare, defection, sabotage, horde and policySwitches, not ${extra.join(', ')}`
   if (!isId(args['itemId'])) return 'itemId is required: 1 to 64 characters, letters, digits and . _ : -'
   const targets = args['targets'] === undefined ? [] : args['targets']
   if (!Array.isArray(targets) || targets.length > MAX_TARGETS || !targets.every(isId)) {
@@ -173,6 +173,22 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
   if (typeof from === 'string') return from
   const to = square(args['to'], 'to')
   if (typeof to === 'string') return to
+  // The movement culture cards: the squares the figures enter, in order, ending on `to`
+  let route: { readonly column: number; readonly row: number }[] | undefined
+  const rawRoute = args['route']
+  if (rawRoute !== undefined) {
+    if (!Array.isArray(rawRoute) || rawRoute.length === 0 || rawRoute.length > 12) {
+      return 'route must be a list of one to 12 squares, each with whole column and row numbers'
+    }
+    route = []
+    for (const entry of rawRoute) {
+      const cell = typeof entry === 'object' && entry !== null && !Array.isArray(entry) ? square(entry, 'route') : undefined
+      if (cell === undefined || typeof cell === 'string') {
+        return typeof cell === 'string' ? cell : 'route must be a list of one to 12 squares, each with whole column and row numbers'
+      }
+      route.push(cell)
+    }
+  }
   const disasterSquare = square(args['disasterSquare'], 'disasterSquare')
   if (typeof disasterSquare === 'string') return disasterSquare
   const defection = parseDefection(args['defection'], square)
@@ -196,6 +212,7 @@ function parsePlayCard(args: Record<string, unknown>): PlayCardPayload | string 
     ...(units === undefined ? {} : { units: units as readonly string[] }),
     ...(from === undefined ? {} : { from }),
     ...(to === undefined ? {} : { to }),
+    ...(route === undefined ? {} : { route }),
     ...(coinPicks === undefined ? {} : { coinPicks }),
     ...(disasterSquare === undefined ? {} : { disasterSquare }),
     ...(defection === undefined ? {} : { defection }),

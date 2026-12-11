@@ -4077,3 +4077,79 @@ describe('BoardView status sidebar slot', () => {
     expect(container.querySelector('.board-main')?.children).toHaveLength(1)
   })
 })
+
+describe('the route of a movement culture card on the map', () => {
+  const cardRoute = {
+    route: [{ column: 1, row: 1 }, { column: 2, row: 1 }, { column: 2, row: 2 }],
+    via: [{ column: 2, row: 1 }],
+  }
+  const stepLabels = (container: HTMLElement): string[] =>
+    Array.from(container.querySelectorAll('.board-route-step')).map((step) => step.textContent ?? '')
+
+  it('draws the steps like a travel preview: numbers, a diamond on a waypoint, a flag on the last', () => {
+    const { container } = render(
+      <BoardView gameId="game" board={createBoard()} numOfPlayers={2} areas={[]} busy={false} run={async () => undefined} cardRoute={cardRoute} />,
+    )
+    expect(stepLabels(container)).toEqual(['1', '◆2', '3 ⚑'])
+    expect(container.querySelectorAll('.board-route-step.via')).toHaveLength(1)
+    expect(container.querySelectorAll('.board-route-step.end')).toHaveLength(1)
+  })
+
+  it('draws nothing without a route, and the route goes when it is cleared', () => {
+    const board = createBoard()
+    const { container, rerender } = render(
+      <BoardView gameId="game" board={board} numOfPlayers={2} areas={[]} busy={false} run={async () => undefined} />,
+    )
+    expect(stepLabels(container)).toEqual([])
+    rerender(<BoardView gameId="game" board={board} numOfPlayers={2} areas={[]} busy={false} run={async () => undefined} cardRoute={cardRoute} />)
+    expect(stepLabels(container)).toHaveLength(3)
+    rerender(<BoardView gameId="game" board={board} numOfPlayers={2} areas={[]} busy={false} run={async () => undefined} />)
+    expect(stepLabels(container)).toEqual([])
+  })
+
+  it('is not drawn together with a travel route: the travel draft wins', async () => {
+    vi.spyOn(api, 'boardAssets').mockResolvedValue([])
+    const army = findBoardAsset('figures/redarmy')
+    const back = findBoardAsset('tiles/tileback')
+    if (army === undefined || back === undefined) throw new Error('missing asset')
+    const top = mapTop(createBoard())
+    const pieces: BoardPiece[] = [
+      {
+        id: 'tile-back', assetId: back.id, path: back.path, label: back.label, category: 'tile',
+        x: 0, y: top, width: back.width, height: back.height, rotation: 0, placedBy: 'player-one',
+      },
+      {
+        id: 'army-1', assetId: army.id, path: army.path, label: army.label, category: 'figure',
+        x: SQUARE_SIZE + (SQUARE_SIZE - army.width) / 2,
+        y: top + SQUARE_SIZE + (SQUARE_SIZE - army.height) / 2,
+        width: army.width, height: army.height, rotation: 0, placedBy: 'player-one',
+      },
+    ]
+    const { container } = render(
+      <BoardView
+        gameId="game"
+        board={{ ...createBoard(), pieces }}
+        numOfPlayers={2}
+        areas={[]}
+        busy={false}
+        cardRoute={cardRoute}
+        movementPlayer={{
+          color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
+        }}
+        movementTurn={1}
+        run={async (action) => { await action() }}
+      />,
+    )
+    expect(stepLabels(container)).toEqual(['1', '◆2', '3 ⚑'])
+    const tile = container.querySelector('[data-piece-id="army-1"]')
+    if (!(tile instanceof HTMLElement)) throw new Error('piece missing')
+    const event = new Event('pointerdown', { bubbles: true })
+    for (const [name, value] of Object.entries({ pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0, clientX: 20, clientY: 20 })) {
+      Object.defineProperty(event, name, { value })
+    }
+    tile.dispatchEvent(event)
+    fireEvent.click(await screen.findByRole('button', { name: /Route Red army to C2, 1 square/ }))
+    // Only the travel route (one square, flagged) is on the map
+    expect(stepLabels(container)).toEqual(['1 ⚑'])
+  })
+})

@@ -38,7 +38,7 @@ import { PhaseActionsPanel, currentPhaseOf, notYourTurnQuestion } from './PhaseT
 import { PlayerStatusSidebar } from './PlayerStatusSidebar.js'
 import { MapPickerContext } from './mapPick.js'
 import { useAgricultureAutoOpen } from './useAgricultureAutoOpen.js'
-import type { MapPicker, MapPickRequest } from './mapPick.js'
+import type { CardRoutePreview, MapPicker, MapPickRequest } from './mapPick.js'
 import { PlayCardControl } from './PlayableCards.js'
 import { RevealedPanel } from './RevealedPanel.js'
 import { SocialPolicyPanel } from './SocialPolicyPanel.js'
@@ -541,6 +541,8 @@ export function GameView({
     setMapPick(null)
     pending.resolve(cell)
   }, [])
+  // The route a movement culture card would take, drawn on the map while its form is open
+  const [cardRoute, setCardRoute] = useState<(CardRoutePreview & { readonly gameId: string }) | null>(null)
   const mapPicker = useMemo<MapPicker>(
     () => ({
       begin: (request) =>
@@ -551,10 +553,17 @@ export function GameView({
           setMapPick(pending)
         }),
       cancel: () => settleMapPick(null),
+      showRoute: (preview) => setCardRoute(preview === null ? null : { ...preview, gameId }),
     }),
     [gameId, settleMapPick],
   )
-  useEffect(() => () => settleMapPick(null), [gameId, settleMapPick])
+  useEffect(
+    () => () => {
+      settleMapPick(null)
+      setCardRoute(null)
+    },
+    [gameId, settleMapPick],
+  )
   // Revealing Agriculture opens the capital's side pick on the map, as the button does (not on a replayed revision)
   useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })
 
@@ -718,6 +727,7 @@ export function GameView({
         movementLocks={displayedView.communismLocks}
         movementForbidden={movementForbidden}
         movementOverlay={currentPhaseOf(displayedView) === 'MOVEMENT'}
+        {...(cardRoute !== null && cardRoute.gameId === gameId && !replaying ? { cardRoute } : {})}
         repositionFigures={you?.repositionableFigures ?? []}
         outOfTurnQuestion={notYourTurnQuestion(displayedView)}
         {...(pickSquares === undefined ? {} : { pickSquares })}

@@ -85,6 +85,8 @@ const renderControl = (
 
 const playButton = (name = 'Counterfeiters', verb = 'Play'): HTMLButtonElement =>
   screen.getByRole('button', { name: `${verb} ${name}` }) as HTMLButtonElement
+const playRouteButton = (): HTMLButtonElement =>
+  screen.getByRole('button', { name: /^Play .+ on this route$/ }) as HTMLButtonElement
 const confirmButton = (): HTMLButtonElement =>
   screen.getByRole('button', { name: /^Confirm/ }) as HTMLButtonElement
 
@@ -767,6 +769,7 @@ describe('Galileo Galilei', () => {
       from: { column: 0, row: 0 },
       to: { column: 0, row: 2 },
     })
+    expect(send.mock.calls[0]?.[4]).not.toHaveProperty('route')
   })
 
   it('leaves the card unplayed when the Galileo confirmation is cancelled', async () => {
@@ -851,7 +854,6 @@ describe('movement culture cards', () => {
 
   it('picks one figure and an empty destination and sends both', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const begin = vi
       .fn()
       .mockResolvedValueOnce({ column: 0, row: 0, label: 'A1' })
@@ -866,19 +868,156 @@ describe('movement culture cards', () => {
     fireEvent.click(playButton('Migrants'))
     fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(2))
-
+    await screen.findByText(/^Route: A1 → A2 → A3 \(2 of 2 squares\)$/)
+    fireEvent.click(playRouteButton())
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({
       itemId: 'c-migrants',
       from: { column: 0, row: 0 },
       to: { column: 0, row: 2 },
       figureId: 'army-galileo',
+      route: [{ column: 0, row: 1 }, { column: 0, row: 2 }],
+    })
+  })
+
+  describe('the route', () => {
+    const roomy = { ...migrants, mapMove: { kind: 'one', allowance: 4 } } as PlayableCard
+    const a1 = { column: 0, row: 0, label: 'A1' }
+    const a3 = { column: 0, row: 2, label: 'A3' }
+    const b1 = { column: 1, row: 0, label: 'B1' }
+    const cellsOf = (route: readonly { column: number; row: number }[]) => route.map(({ column, row }) => ({ column, row }))
+
+    /** Opens Migrants, picks A1 and A3 and returns the picker double and the sent requests. */
+    const openRoute = async (picks: readonly unknown[] = []) => {
+      const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+      const begin = vi.fn().mockResolvedValueOnce(a1).mockResolvedValueOnce(a3)
+      for (const pick of picks) begin.mockResolvedValueOnce(pick)
+      const showRoute = vi.fn()
+      const cancel = vi.fn()
+      render(
+        <MapPickerContext.Provider value={{ begin, cancel, showRoute }}>
+          <PlayCardControl card={roomy} gameId="g1" view={view} busy={false} run={run} />
+        </MapPickerContext.Provider>,
+      )
+      fireEvent.click(playButton('Migrants'))
+      fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+      await screen.findByText(/^Route: A1 → A2 → A3 \(2 of 4 squares\)$/)
+      return { send, begin, showRoute, cancel }
+    }
+
+    it('shows the planned route on the map and asks nothing before Play', async () => {
+      const confirm = vi.spyOn(window, 'confirm')
+      const { send, showRoute } = await openRoute()
+      expect(showRoute).toHaveBeenLastCalledWith({
+        route: [{ column: 0, row: 1 }, { column: 0, row: 2 }],
+        via: [],
+      })
+      expect(send).not.toHaveBeenCalled()
+      expect(confirm).not.toHaveBeenCalled()
+    })
+
+    it('sends the route with a waypoint, and the route preview follows it', async () => {
+      const { send, begin, showRoute } = await openRoute([b1])
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      await waitFor(() => expect(begin).toHaveBeenCalledTimes(3))
+      const request = begin.mock.calls[2]?.[0] as { cells: { column: number; row: number }[] }
+      // The destination and the start are not waypoints; a square that fits the route is
+      expect(request.cells).toContainEqual(expect.objectContaining({ column: 1, row: 0 }))
+      expect(request.cells).not.toContainEqual(expect.objectContaining({ column: 0, row: 2 }))
+      expect(request.cells).not.toContainEqual(expect.objectContaining({ column: 0, row: 0 }))
+      await screen.findByText(/^Route: A1 → B1 → .* → A3 \(4 of 4 squares\)$/)
+      const preview = showRoute.mock.lastCall?.[0] as { route: { column: number; row: number }[]; via: unknown[] }
+      expect(preview.via).toEqual([{ column: 1, row: 0 }])
+      expect(preview.route[0]).toEqual({ column: 1, row: 0 })
+      expect(preview.route).toHaveLength(4)
+      expect(preview.route[3]).toEqual({ column: 0, row: 2 })
+
+      fireEvent.click(playRouteButton())
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+      expect(send.mock.calls[0]?.[4]).toMatchObject({ to: { column: 0, row: 2 }, route: cellsOf(preview.route) })
+      // Closing the form takes the route off the map
+      await waitFor(() => expect(showRoute).toHaveBeenLastCalledWith(null))
+    })
+
+    it('Remove last stop ends the route at the last waypoint, and Reset drops the waypoints', async () => {
+      const { begin, showRoute } = await openRoute([b1])
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      await screen.findByText(/\(4 of 4 squares\)/)
+      fireEvent.click(screen.getByRole('button', { name: 'Remove last stop' }))
+      await screen.findByText(/^Route: A1 → B1 \(1 of 4 squares\)$/)
+      expect(showRoute).toHaveBeenLastCalledWith({ route: [{ column: 1, row: 0 }], via: [] })
+      expect(screen.getByText('B1')).toBeTruthy()
+      expect((screen.getByRole('button', { name: 'Remove last stop' }) as HTMLButtonElement).disabled).toBe(true)
+
+      // Add a waypoint again and reset: the plain route to the destination is back
+      begin.mockResolvedValueOnce({ column: 0, row: 1, label: 'A2' })
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      await screen.findByText(/^Route: A1 → A2 → B2 → B1 \(3 of 4 squares\)$/)
+      fireEvent.click(screen.getByRole('button', { name: 'Reset route' }))
+      await screen.findByText(/^Route: A1 → B1 \(1 of 4 squares\)$/)
+      expect((screen.getByRole('button', { name: 'Reset route' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('choosing the destination again restarts the route without waypoints', async () => {
+      const { begin } = await openRoute([b1, a3])
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      await screen.findByText(/\(4 of 4 squares\)/)
+      fireEvent.click(screen.getByRole('button', { name: 'Choose destination square' }))
+      await waitFor(() => expect(begin).toHaveBeenCalledTimes(4))
+      await screen.findByText(/^Route: A1 → A2 → A3 \(2 of 4 squares\)$/)
+    })
+
+    it('disables Add waypoint, with the reason, when the movement leaves no square to route through', async () => {
+      const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+      const begin = vi.fn().mockResolvedValueOnce(a1).mockResolvedValueOnce({ column: 0, row: 1, label: 'A2' })
+      const short = { ...migrants, mapMove: { kind: 'one', allowance: 1 } } as PlayableCard
+      render(
+        <MapPickerContext.Provider value={{ begin, cancel: vi.fn(), showRoute: vi.fn() }}>
+          <PlayCardControl card={short} gameId="g1" view={view} busy={false} run={run} />
+        </MapPickerContext.Provider>,
+      )
+      fireEvent.click(playButton('Migrants'))
+      fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+      await screen.findByText(/^Route: A1 → A2 \(1 of 1 squares\)$/)
+      const add = screen.getByRole('button', { name: 'Add waypoint' }) as HTMLButtonElement
+      expect(add.disabled).toBe(true)
+      expect(add.title).toMatch(/No square left/)
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('Cancel drops the route, keeps the source and sends nothing', async () => {
+      const { send, cancel, showRoute } = await openRoute()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel route' }))
+      expect(screen.queryByText(/^Route:/)).toBeNull()
+      expect(screen.queryByRole('button', { name: /on this route$/ })).toBeNull()
+      expect(screen.getByText('A1')).toBeTruthy()
+      expect(screen.getByText('No destination chosen')).toBeTruthy()
+      expect(cancel).toHaveBeenCalled()
+      expect(showRoute).toHaveBeenLastCalledWith(null)
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('clears the route from the map when the form is closed', async () => {
+      const { showRoute } = await openRoute()
+      fireEvent.click(playButton('Migrants'))
+      expect(showRoute).toHaveBeenLastCalledWith(null)
+    })
+
+    it('puts the route in the de-duplication key: a different route is a new request, not a retry', async () => {
+      const { send } = await openRoute([b1])
+      send.mockRejectedValueOnce(new Error('network'))
+      fireEvent.click(playRouteButton())
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+      fireEvent.click(await screen.findByRole('button', { name: 'Add waypoint' }))
+      await screen.findByText(/\(4 of 4 squares\)/)
+      fireEvent.click(playRouteButton())
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+      expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2])
     })
   })
 
   it('asks which figure to move when the source holds several', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const second = { ...figure, id: 'army-second', x: figure.x + 8 }
     const twoFiguresView = {
       ...view,
@@ -900,13 +1039,55 @@ describe('movement culture cards', () => {
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
     fireEvent.change(screen.getByLabelText('Figure'), { target: { value: 'army-second' } })
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(2))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Migrants on this route$/ }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({ figureId: 'army-second' })
   })
 
+  it('drops the route made for the figure before when another figure is chosen, so Play never sends the old one', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const second = { ...figure, id: 'army-second', x: figure.x + 8 }
+    const twoFiguresView = { ...view, board: { ...board, pieces: [figure, second, ...testTiles] } } as unknown as PlayerView
+    // The destination pick of the second figure is cancelled: nothing may be left that plays the first
+    const begin = vi
+      .fn()
+      .mockResolvedValueOnce({ column: 0, row: 0, label: 'A1' })
+      .mockResolvedValueOnce({ column: 0, row: 2, label: 'A3' })
+      .mockResolvedValueOnce(null)
+    render(
+      <MapPickerContext.Provider value={{ begin, cancel: vi.fn(), showRoute: vi.fn() }}>
+        <PlayCardControl card={migrants} gameId="g1" view={twoFiguresView} busy={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+    fireEvent.click(playButton('Migrants'))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose destination square' }))
+    await screen.findByRole('button', { name: /^Play Migrants on this route$/ })
+    fireEvent.change(screen.getByLabelText('Figure'), { target: { value: 'army-second' } })
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /on this route$/ })).toBeNull())
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('closes a map pick that is still open when the route is played', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const begin = vi.fn().mockResolvedValueOnce({ column: 0, row: 0, label: 'A1' }).mockResolvedValueOnce({ column: 0, row: 2, label: 'A3' })
+    const cancel = vi.fn()
+    render(
+      <MapPickerContext.Provider value={{ begin, cancel, showRoute: vi.fn() }}>
+        <PlayCardControl card={migrants} gameId="g1" view={view} busy={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+    fireEvent.click(playButton('Migrants'))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Migrants on this route$/ }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(cancel).toHaveBeenCalled()
+  })
+
   it('moves every figure of the chosen opponent for a group card', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const blue = findBoardAsset('figures/bluearmy')
     if (blue === undefined) throw new Error('missing blue army')
     const blueFigure: BoardPiece = {
@@ -964,12 +1145,14 @@ describe('movement culture cards', () => {
     fireEvent.click(playButton('Lost'))
     fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(2))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Lost on this route$/ }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({
       itemId: 'c-lost',
       targets: [],
       from: { column: 2, row: 2 },
       to: { column: 2, row: 5 },
+      route: [{ column: 2, row: 3 }, { column: 2, row: 4 }, { column: 2, row: 5 }],
     })
   })
 
@@ -1035,7 +1218,6 @@ describe('movement culture cards', () => {
 describe('a group card against the owner of the United Nations', () => {
   it('asks for the agreement once the square is chosen, before the destination, and sends it', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const blue = findBoardAsset('figures/bluearmy')
     if (blue === undefined) throw new Error('missing blue army')
     const blueFigure: BoardPiece = {
@@ -1072,6 +1254,7 @@ describe('a group card against the owner of the United Nations', () => {
     expect(send).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('checkbox', { name: /Bob has agreed/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Choose destination square' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Lost on this route$/ }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({ itemId: 'c-lost', from: { column: 2, row: 2 }, to: { column: 2, row: 5 }, consents: ['bob'] })
   })
@@ -1080,7 +1263,6 @@ describe('a group card against the owner of the United Nations', () => {
 describe('re-picking the source of a group card against a United Nations owner', () => {
   it('sends the move for a square that needs no agreement after one that did', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const piece = (id: string, assetId: string, owner: string, row: number): BoardPiece => {
       const asset = findBoardAsset(assetId)
       if (asset === undefined) throw new Error(`missing ${assetId}`)
@@ -1120,6 +1302,7 @@ describe('re-picking the source of a group card against a United Nations owner',
     await screen.findByText(/Bob owns the United Nations/)
     // The player will not ask Bob and picks Carol's square instead: nothing needs agreeing, and the move is sent
     fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Lost on this route$/ }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({ itemId: 'c-lost', from: { column: 2, row: 3 }, to: { column: 2, row: 6 } })
     expect(send.mock.calls[0]?.[4]).not.toHaveProperty('consents')
@@ -1234,6 +1417,7 @@ describe('Hannibal', () => {
       to: { column: 2, row: 4 },
       figureIds: ['source-a'],
     })
+    expect(send.mock.calls[0]?.[4]).not.toHaveProperty('route')
   })
 
   it('lets the player choose fewer figures even when all source figures fit', async () => {

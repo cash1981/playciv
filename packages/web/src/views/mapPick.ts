@@ -9,6 +9,8 @@
 
 import { createContext, useContext } from 'react'
 
+import type { Cell } from '@civ/engine'
+
 import type { PickableSquare } from './BoardView.js'
 
 export interface MapPickRequest {
@@ -19,11 +21,22 @@ export interface MapPickRequest {
   readonly describeCell?: (cell: PickableSquare) => string
 }
 
+/** A route a card move would take, drawn on the map like a travel preview: the squares entered and the waypoints among them. */
+export interface CardRoutePreview {
+  readonly route: readonly Cell[]
+  readonly via: readonly Cell[]
+}
+
 export interface MapPicker {
   /** Resolves with the picked square, or `null` when the player cancels. */
   readonly begin: (request: MapPickRequest) => Promise<PickableSquare | null>
   /** Cancel an open pick, resolving it with `null`; does nothing when none is open. */
   readonly cancel: () => void
+  /**
+   * Draws the route of a card move on the map, numbered as a travel route; `null` clears it. Optional: a picker
+   * without it (a test double) just shows no route.
+   */
+  readonly showRoute?: (preview: CardRoutePreview | null) => void
 }
 
 export const MapPickerContext = createContext<MapPicker | null>(null)

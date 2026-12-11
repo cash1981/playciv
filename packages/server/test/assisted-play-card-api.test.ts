@@ -181,6 +181,19 @@ describe('playing a card through the actions route', () => {
     expect((await send({ itemId: t.itemId, targets: [], to: { column: 0, row: 0, extra: 1 } })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [], from: { column: 0, row: 0 }, to: 'A1' })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [], figureId: 'bad id!' })).status).toBe(400)
+    // A movement card's route: one to 12 squares, each a whole column and row, nothing else
+    const step = { column: 1, row: 1 }
+    for (const route of ['A1', {}, [], [step, 'B2'], [step, null], [step, [1, 2]], [{ column: 1 }], [{ column: -1, row: 0 }], [{ column: 0, row: 0.5 }], [{ ...step, extra: 1 }], [{ column: '1', row: 1 }], Array.from({ length: 13 }, () => step)]) {
+      expect((await send({ itemId: t.itemId, targets: [], route })).status).toBe(400)
+    }
+    // The route is passed on to the engine as sent, in order
+    expect(
+      parseActionArgs('playCard', { itemId: 'c1', targets: [], from: { column: 2, row: 2 }, to: { column: 3, row: 3 }, route: [{ column: 3, row: 2 }, { column: 3, row: 3 }] }),
+    ).toMatchObject({ route: [{ column: 3, row: 2 }, { column: 3, row: 3 }] })
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], route: Array.from({ length: 12 }, () => step) })).toMatchObject({
+      route: Array.from({ length: 12 }, () => step),
+    })
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [] })).not.toHaveProperty('route')
     for (const convert of [
       'trade',
       { from: 'gold', amount: 1 },

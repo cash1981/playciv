@@ -73,6 +73,7 @@ import { errorMessage } from '../App.js'
 import { useMoveReplay } from '../lib/moveReplay.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
+import type { CardRoutePreview } from './mapPick.js'
 import { DisplaySettings, formatZoom, useDisplaySettings } from './DisplaySettings.js'
 import { revealPanel } from '../lib/reveal.js'
 import { BOARD_PANEL_ID, SELECT_PIECE_EVENT } from './PhaseSummary.js'
@@ -137,6 +138,11 @@ interface Props {
   readonly blockadedPieceIds?: readonly string[]
   /** Set while a Build waits for the player to pick a square. */
   readonly pickSquares?: PickSquares
+  /**
+   * The route a movement culture card would take, drawn like a travel preview. A travel route being drawn wins: the
+   * two are never shown together.
+   */
+  readonly cardRoute?: CardRoutePreview
   /** The viewer's own seat, for enforcing figure movement (issue #302). Absent for a spectator or a test. */
   readonly movementPlayer?: MovementPlayer | null
   /** The current turn number, so a figure's movement allowance is fresh each turn. */
@@ -387,6 +393,7 @@ export function BoardView({
   viewerColor = null,
   blockadedPieceIds = [],
   pickSquares,
+  cardRoute,
   movementPlayer = null,
   movementTurn = null,
   battleId = null,
@@ -1731,26 +1738,14 @@ export function BoardView({
                   )
                 })}
 
-                {routePlan?.ok === true &&
-                  routePlan.route.map((cell, index) => {
-                    const last = index === routePlan.route.length - 1
-                    const waypoint = draft?.via.some((via) => via.column === cell.column && via.row === cell.row) === true
-                    return (
-                      <div
-                        key={`route-${cell.column}-${cell.row}`}
-                        aria-hidden="true"
-                        className={`board-route-step${last ? ' end' : ''}${waypoint ? ' via' : ''}`}
-                        style={{
-                          left: cell.column * board.squareSize * zoom,
-                          top: (mapStart + cell.row * board.squareSize) * zoom,
-                          width: board.squareSize * zoom,
-                          height: board.squareSize * zoom,
-                        }}
-                      >
-                        <span>{waypoint ? `◆${index + 1}` : last ? `${index + 1} ⚑` : index + 1}</span>
-                      </div>
-                    )
-                  })}
+                {(routePlan?.ok === true || (draft === null && cardRoute !== undefined)) && (
+                  <RouteSteps
+                    route={routePlan?.ok === true ? routePlan.route : (cardRoute?.route ?? [])}
+                    via={routePlan?.ok === true ? (draft?.via ?? []) : (cardRoute?.via ?? [])}
+                    squareSize={board.squareSize * zoom}
+                    top={mapStart * zoom}
+                  />
+                )}
 
                 {draft?.addingWaypoint === true
                   ? waypointSquares.map((cell) => (
@@ -2250,6 +2245,43 @@ export function BoardView({
 // ---------------------------------------------------------------------------
 // Coordinate labels around the map, as in the template
 // ---------------------------------------------------------------------------
+
+/**
+ * The numbered squares of a route preview: 1..n, ◆ on a waypoint, ⚑ on the last. Shared by a travel draft and the
+ * route of a movement culture card, so both look the same.
+ */
+function RouteSteps({
+  route,
+  via,
+  squareSize,
+  top,
+}: {
+  readonly route: readonly Cell[]
+  readonly via: readonly Cell[]
+  /** One square's side, in pixels at the current zoom. */
+  readonly squareSize: number
+  /** Where the map starts under the board's top edge, in pixels at the current zoom. */
+  readonly top: number
+}): React.JSX.Element {
+  return (
+    <>
+      {route.map((cell, index) => {
+        const last = index === route.length - 1
+        const waypoint = via.some((stop) => stop.column === cell.column && stop.row === cell.row)
+        return (
+          <div
+            key={`route-${cell.column}-${cell.row}`}
+            aria-hidden="true"
+            className={`board-route-step${last ? ' end' : ''}${waypoint ? ' via' : ''}`}
+            style={{ left: cell.column * squareSize, top: top + cell.row * squareSize, width: squareSize, height: squareSize }}
+          >
+            <span>{waypoint ? `◆${index + 1}` : last ? `${index + 1} ⚑` : index + 1}</span>
+          </div>
+        )
+      })}
+    </>
+  )
+}
 
 function ColumnLabels({
   board,

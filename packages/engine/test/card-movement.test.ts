@@ -11,6 +11,7 @@ import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
 import { CARD_MOVE_RULES } from '../src/card-movement.js'
+import { cardMoveDestinations, cardWaterRulesOf, checkCardRoute, planCardRoute } from '../src/movement.js'
 import { mapCellOf } from '../src/blockade.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
 import { unwrap, unwrapErr } from '../src/result.js'
@@ -97,7 +98,11 @@ const play = (
   name: string,
   from: { readonly column: number; readonly row: number },
   to: { readonly column: number; readonly row: number },
-  options: { readonly targets?: readonly string[]; readonly figureId?: string } = {},
+  options: {
+    readonly targets?: readonly string[]
+    readonly figureId?: string
+    readonly route?: readonly { readonly column: number; readonly row: number }[]
+  } = {},
 ) =>
   performAssistedAction(state, {
     playerId: CASH1981,
@@ -110,6 +115,7 @@ const play = (
       from,
       to,
       ...(options.figureId === undefined ? {} : { figureId: options.figureId }),
+      ...(options.route === undefined ? {} : { route: options.route }),
     },
   })
 
@@ -439,5 +445,361 @@ describe('crossing squares on the way (rules 50 and 52)', () => {
     expect(
       unwrapErr(play(withFigures, itemId, 'Migrants', { column: 2, row: 2 }, { column: 2, row: 4 }, { figureId: army.id })).kind,
     ).toBe('ASSISTED_ACTION_REJECTED')
+  })
+})
+
+describe('the route of a card move (issue #362)', () => {
+  const migrants = () => withCardInHand(movementTurn(), 'Migrants')
+  const colonists = () => withCardInHand(movementTurn(), 'Colonists')
+  const sq = (column: number, row: number) => ({ column, row })
+
+  /** The route recorded on each figure's move in the board history, newest first. */
+  const recordedRoutes = (state: GameState, pieceIds: readonly string[]) =>
+    state.board.history
+      .filter((entry) => entry.change.kind === 'move' && pieceIds.includes(entry.change.pieceId))
+      .map((entry) => (entry.change.kind === 'move' ? entry.change.route : undefined))
+
+  const armyAt = (state: GameState, column: number, row: number) => {
+    const army = figuresIn(state, column, row).find((piece) => piece.assetId.endsWith('army'))
+    if (army === undefined) throw new Error('missing army')
+    return army
+  }
+
+  const withStacking = (state: GameState, playerId: string, stacking: number): GameState => ({
+    ...state,
+    players: state.players.map((candidate) =>
+      candidate.playerId === playerId ? { ...candidate, stats: { ...candidate.stats, stacking } } : candidate,
+    ),
+  })
+
+  const withCommunismLock = (state: GameState, column: number, row: number): GameState => ({
+    ...state,
+    assistedActions: [
+      ...state.assistedActions,
+      {
+        id: 'lock-1',
+        kind: 'communism',
+        playerId: CASH1981,
+        turnNumber: 1,
+        phase: 'CM',
+        usageKey: null,
+        at: AT,
+        logId: 'lock-log',
+        status: 'applied',
+        effect: { kind: 'communism', square: { column, row } },
+      } as unknown as GameState['assistedActions'][number],
+    ],
+  })
+
+  describe('an explicit route', () => {
+    it('is accepted, recorded in the board history and shown in the history line and the public log', () => {
+      const { state, itemId } = migrants()
+      const withArmy = place(state, 'figures/redarmy', 2, 2)
+      const army = armyAt(withArmy, 2, 2)
+      const played = unwrap(play(withArmy, itemId, 'Migrants', sq(2, 2), sq(3, 3), { figureId: army.id, route: [sq(3, 2), sq(3, 3)] }))
+
+      expect(figuresIn(played, 3, 3).map((piece) => piece.id)).toEqual([army.id])
+      expect(recordedRoutes(played, [army.id])).toEqual([[sq(3, 2), sq(3, 3)]])
+      const entry = played.board.history.at(-1)
+      expect(entry?.description).toContain('moved Red army C3 → D3 → D4 (2 squares) with Migrants')
+      expect(played.log.at(-1)?.publicLog).toContain('moved Red army C3 → D3 → D4 (2 squares)')
+    })
+
+    it('honours the path chosen: a longer legal detour is walked square by square and charged nothing extra to the figure', () => {
+      const { state, itemId } = colonists()
+      const withArmy = place(state, 'figures/redarmy', 2, 2)
+      const army = armyAt(withArmy, 2, 2)
+      // (2, 4) is two squares south, but the player goes round by the east: 4 squares, the card's allowance
+      const detour = [sq(3, 2), sq(3, 3), sq(3, 4), sq(2, 4)]
+      const played = unwrap(play(withArmy, itemId, 'Colonists', sq(2, 2), sq(2, 4), { figureId: army.id, route: detour }))
+      expect(figuresIn(played, 2, 4).map((piece) => piece.id)).toEqual([army.id])
+      expect(recordedRoutes(played, [army.id])).toEqual([detour])
+      expect(played.log.at(-1)?.publicLog).toContain('C3 → D3 → D4 → D5 → C5 (4 squares)')
+      expect(figuresIn(played, 2, 4)[0]?.movement).toBeUndefined()
+    })
+
+    it('is refused when it is longer than the allowance, even when the destination is near', () => {
+      const { state, itemId } = migrants()
+      const withArmy = place(state, 'figures/redarmy', 2, 2)
+      const army = armyAt(withArmy, 2, 2)
+      const refused = unwrapErr(
+        play(withArmy, itemId, 'Migrants', sq(2, 2), sq(2, 4), { figureId: army.id, route: [sq(3, 2), sq(3, 3), sq(3, 4), sq(2, 4)] }),
+      )
+      expect(refused.kind).toBe('ASSISTED_ACTION_REJECTED')
+      expect(JSON.stringify(refused)).toContain('at most 2')
+      expect(figuresIn(withArmy, 2, 2)).toHaveLength(1)
+      expect(figuresIn(withArmy, 2, 4)).toHaveLength(0)
+    })
+
+    it('is refused when it does not end on the destination', () => {
+      const { state, itemId } = migrants()
+      const withArmy = place(state, 'figures/redarmy', 2, 2)
+      const army = armyAt(withArmy, 2, 2)
+      const refused = unwrapErr(
+        play(withArmy, itemId, 'Migrants', sq(2, 2), sq(2, 4), { figureId: army.id, route: [sq(2, 3)] }),
+      )
+      expect(JSON.stringify(refused)).toContain('The route ends on C4, not on C5')
+    })
+
+    it('is refused for a step that is not cardinal, a square taken twice, an empty route and a square off the map', () => {
+      const { state, itemId } = colonists()
+      const withArmy = place(state, 'figures/redarmy', 2, 2)
+      const army = armyAt(withArmy, 2, 2)
+      const attempt = (to: { column: number; row: number }, route: readonly { column: number; row: number }[]) =>
+        JSON.stringify(unwrapErr(play(withArmy, itemId, 'Colonists', sq(2, 2), to, { figureId: army.id, route })))
+      expect(attempt(sq(3, 3), [sq(3, 3)])).toContain('is not next to C3')
+      expect(attempt(sq(2, 4), [sq(2, 3), sq(3, 3), sq(2, 3), sq(2, 4)])).toContain('passes C4 twice')
+      expect(attempt(sq(2, 2), [sq(2, 3), sq(2, 2)])).toContain('passes C3 twice')
+      expect(attempt(sq(2, 3), [])).toContain('at least one square')
+      expect(attempt(sq(2, 3), [sq(2.5, 3)])).toContain('is not next to')
+      expect(figuresIn(withArmy, 2, 2)).toHaveLength(1)
+    })
+
+    it('is refused through another player’s figures without Flight, and accepted through them with Flight', () => {
+      const { state, itemId } = migrants()
+      const withFigures = place(place(state, 'figures/redarmy', 2, 2), 'figures/bluearmy', 2, 3, KARANDRAS1)
+      const army = armyAt(withFigures, 2, 2)
+      const through = [sq(2, 3), sq(2, 4)]
+      const refused = unwrapErr(play(withFigures, itemId, 'Migrants', sq(2, 2), sq(2, 4), { figureId: army.id, route: through }))
+      expect(JSON.stringify(refused)).toContain('another player')
+      const flying = withTech(withFigures, 'Flight')
+      const played = unwrap(play(flying, itemId, 'Migrants', sq(2, 2), sq(2, 4), { figureId: army.id, route: through }))
+      expect(recordedRoutes(played, [army.id])).toEqual([through])
+      expect(figuresIn(played, 2, 4).map((piece) => piece.id)).toEqual([army.id])
+    })
+
+    it('is refused through a friendly square already at the stacking limit', () => {
+      const { state, itemId } = migrants()
+      const limited = withStacking(state, CASH1981, 1)
+      const withFigures = place(place(limited, 'figures/redarmy', 2, 2), 'figures/redscout', 2, 3)
+      const army = armyAt(withFigures, 2, 2)
+      const refused = unwrapErr(
+        play(withFigures, itemId, 'Migrants', sq(2, 2), sq(2, 4), { figureId: army.id, route: [sq(2, 3), sq(2, 4)] }),
+      )
+      expect(JSON.stringify(refused)).toContain('stacking limit')
+    })
+
+    it('is refused across a hut or village, which ends the move, unless Flight crosses it; Flight may not end on it', () => {
+      const { state, itemId } = migrants()
+      const withFigures = place(place(state, 'figures/redarmy', 2, 2), 'resources/hut', 2, 3)
+      const army = armyAt(withFigures, 2, 2)
+      const through = [sq(2, 3), sq(2, 4)]
+      const refused = unwrapErr(play(withFigures, itemId, 'Migrants', sq(2, 2), sq(2, 4), { figureId: army.id, route: through }))
+      expect(JSON.stringify(refused)).toContain('a hut or village')
+
+      const flying = withTech(withFigures, 'Flight')
+      const played = unwrap(play(flying, itemId, 'Migrants', sq(2, 2), sq(2, 4), { figureId: army.id, route: through }))
+      expect(figuresIn(played, 2, 4)).toHaveLength(1)
+      expect(unwrapErr(play(flying, itemId, 'Migrants', sq(2, 2), sq(2, 3), { figureId: army.id, route: [sq(2, 3)] })).kind).toBe(
+        'ASSISTED_ACTION_REJECTED',
+      )
+    })
+
+    it('may enter a Communism-locked square but not carry on from it', () => {
+      const { state, itemId } = migrants()
+      const withFigure = withCommunismLock(place(state, 'figures/redarmy', 2, 2), 2, 3)
+      const army = armyAt(withFigure, 2, 2)
+      const refused = unwrapErr(play(withFigure, itemId, 'Migrants', sq(2, 2), sq(2, 4), { figureId: army.id, route: [sq(2, 3), sq(2, 4)] }))
+      expect(JSON.stringify(refused)).toContain('locked by Communism')
+      // Going round the locked square is fine
+      const played = unwrap(play(withFigure, itemId, 'Migrants', sq(2, 2), sq(3, 3), { figureId: army.id, route: [sq(3, 2), sq(3, 3)] }))
+      expect(figuresIn(played, 3, 3)).toHaveLength(1)
+    })
+
+    it('is refused when it leaves the map', () => {
+      const { state, itemId } = colonists()
+      const withArmy = place(state, 'figures/redarmy', 2, 2)
+      const army = armyAt(withArmy, 2, 2)
+      const refused = unwrapErr(play(withArmy, itemId, 'Colonists', sq(2, 2), sq(2, -1), { figureId: army.id, route: [sq(2, 1), sq(2, 0), sq(2, -1)] }))
+      expect(refused.kind).toBe('ASSISTED_ACTION_REJECTED')
+      expect(JSON.stringify(refused)).toContain('is not on the map')
+    })
+
+    it('undoes the card with its recorded route and returns the card', () => {
+      const { state, itemId } = migrants()
+      const withArmy = place(state, 'figures/redarmy', 2, 2)
+      const army = armyAt(withArmy, 2, 2)
+      const played = unwrap(play(withArmy, itemId, 'Migrants', sq(2, 2), sq(3, 3), { figureId: army.id, route: [sq(3, 2), sq(3, 3)] }))
+      const record = played.assistedActions.at(-1)
+      if (record === undefined) throw new Error('missing record')
+      const undone = voted(unwrap(initiateUndo(played, { logId: record.logId, playerId: CASH1981 })), record.logId)
+      expect(figuresIn(undone, 2, 2).map((piece) => piece.id)).toEqual([army.id])
+      expect(figuresIn(undone, 3, 3)).toHaveLength(0)
+      expect(player(undone).items.some((item) => 'name' in item && item.name === 'Migrants')).toBe(true)
+    })
+  })
+
+  describe('without a route', () => {
+    it('records the shortest route for a one-figure card', () => {
+      const { state, itemId } = migrants()
+      const withArmy = place(state, 'figures/redarmy', 2, 2)
+      const army = armyAt(withArmy, 2, 2)
+      const played = unwrap(play(withArmy, itemId, 'Migrants', sq(2, 2), sq(2, 4), { figureId: army.id }))
+      expect(recordedRoutes(played, [army.id])).toEqual([[sq(2, 3), sq(2, 4)]])
+      expect(played.log.at(-1)?.publicLog).toContain('moved Red army C3 → C4 → C5 (2 squares)')
+    })
+
+    it('goes round what blocks the straight way and still records a route', () => {
+      const { state, itemId } = colonists()
+      const withFigures = place(place(state, 'figures/redarmy', 2, 2), 'figures/bluearmy', 2, 3, KARANDRAS1)
+      const army = armyAt(withFigures, 2, 2)
+      const played = unwrap(play(withFigures, itemId, 'Colonists', sq(2, 2), sq(2, 4), { figureId: army.id }))
+      const [route] = recordedRoutes(played, [army.id])
+      expect(route).toHaveLength(4)
+      expect(route?.at(-1)).toEqual(sq(2, 4))
+      expect(route?.some((cell) => cell.column === 2 && cell.row === 3)).toBe(false)
+    })
+
+    it('keeps the old refusal when there is no way', () => {
+      const { state, itemId } = migrants()
+      const withArmy = place(state, 'figures/redarmy', 2, 2)
+      const army = armyAt(withArmy, 2, 2)
+      const refused = unwrapErr(play(withArmy, itemId, 'Migrants', sq(2, 2), sq(2, 5), { figureId: army.id }))
+      expect(JSON.stringify(refused)).toContain('C6 is not an empty square within 2 of C3')
+    })
+  })
+
+  describe('a group card', () => {
+    const lost = () => withCardInHand(cmTurn(), 'Lost')
+    const blues = (state: GameState, column: number, row: number, count: number): GameState => {
+      let next = state
+      for (let n = 0; n < count; n += 1) next = place(next, 'figures/bluearmy', column, row, KARANDRAS1)
+      return next
+    }
+
+    it('walks every figure along the same chosen route and records it for each', () => {
+      const { state, itemId } = lost()
+      const withFigures = blues(state, 4, 4, 2)
+      const ids = figuresIn(withFigures, 4, 4).map((piece) => piece.id)
+      const route = [sq(5, 4), sq(5, 5), sq(5, 6)]
+      const played = unwrap(play(withFigures, itemId, 'Lost', sq(4, 4), sq(5, 6), { route }))
+      expect(figuresIn(played, 5, 6).map((piece) => piece.id).sort()).toEqual([...ids].sort())
+      expect(recordedRoutes(played, ids)).toEqual([route, route])
+      expect(played.log.at(-1)?.publicLog).toContain('moved 2 figures of Karandras1 E5 → F5 → F6 → F7 (3 squares)')
+      const entries = played.board.history.filter((entry) => entry.change.kind === 'move' && ids.includes(entry.change.pieceId))
+      for (const entry of entries) expect(entry.description).toContain('E5 → F5 → F6 → F7 (3 squares) with Lost')
+    })
+
+    it('records the shortest route when none is given', () => {
+      const { state, itemId } = lost()
+      const withFigures = blues(state, 4, 4, 2)
+      const ids = figuresIn(withFigures, 4, 4).map((piece) => piece.id)
+      const played = unwrap(play(withFigures, itemId, 'Lost', sq(4, 4), sq(4, 7)))
+      expect(recordedRoutes(played, ids)).toEqual([[sq(4, 5), sq(4, 6), sq(4, 7)], [sq(4, 5), sq(4, 6), sq(4, 7)]])
+    })
+
+    it('is refused through a square of its owner’s own figures where the group would pass the stacking limit', () => {
+      const { state, itemId } = lost()
+      const limited = withStacking(state, KARANDRAS1, 2)
+      const withFigures = blues(place(limited, 'figures/bluescout', 4, 5, KARANDRAS1), 4, 4, 2)
+      const refused = unwrapErr(
+        play(withFigures, itemId, 'Lost', sq(4, 4), sq(3, 6), { route: [sq(4, 5), sq(3, 5), sq(3, 6)] }),
+      )
+      expect(JSON.stringify(refused)).toContain('stacking limit')
+      // The way round the full square is fine
+      const played = unwrap(play(withFigures, itemId, 'Lost', sq(4, 4), sq(3, 6), { route: [sq(3, 4), sq(3, 5), sq(3, 6)] }))
+      expect(figuresIn(played, 3, 6)).toHaveLength(2)
+    })
+
+    it('is refused across water', () => {
+      const { state, itemId } = lost()
+      // Tile 05 has land at A4 and water at A3
+      const withFigures = place(place(state, 'tiles/tile05', 0, 0), 'figures/bluearmy', 0, 3, KARANDRAS1)
+      const refused = unwrapErr(play(withFigures, itemId, 'Lost', sq(0, 3), sq(0, 1), { route: [sq(0, 2), sq(0, 1)] }))
+      expect(JSON.stringify(refused)).toContain('water')
+    })
+
+    it('is refused through another player’s figures without Flight', () => {
+      const { state, itemId } = lost()
+      const withFigures = place(blues(state, 4, 4, 1), 'figures/greenarmy', 4, 5, ITCHI)
+      const refused = unwrapErr(play(withFigures, itemId, 'Lost', sq(4, 4), sq(4, 6), { route: [sq(4, 5), sq(4, 6)] }))
+      expect(JSON.stringify(refused)).toContain('without Flight')
+    })
+
+    it('undoes the card and returns it', () => {
+      const { state, itemId } = lost()
+      const withFigures = blues(state, 4, 4, 2)
+      const ids = figuresIn(withFigures, 4, 4).map((piece) => piece.id)
+      const played = unwrap(play(withFigures, itemId, 'Lost', sq(4, 4), sq(5, 6), { route: [sq(5, 4), sq(5, 5), sq(5, 6)] }))
+      const record = played.assistedActions.at(-1)
+      if (record === undefined) throw new Error('missing record')
+      const undone = voted(unwrap(initiateUndo(played, { logId: record.logId, playerId: CASH1981 })), record.logId)
+      expect(figuresIn(undone, 4, 4).map((piece) => piece.id).sort()).toEqual([...ids].sort())
+      expect(figuresIn(undone, 5, 6)).toHaveLength(0)
+      expect(player(undone).items.some((item) => 'name' in item && item.name === 'Lost')).toBe(true)
+    })
+  })
+
+  describe('planCardRoute and checkCardRoute', () => {
+    const scene = () => {
+      const { state } = migrants()
+      const base = place(place(state, 'figures/redarmy', 2, 2), 'figures/bluearmy', 3, 3, KARANDRAS1)
+      return { board: base.board, owner: player(base), water: cardWaterRulesOf(player(base)) }
+    }
+
+    it('plans the shortest route through the waypoints in order', () => {
+      const { board, owner, water } = scene()
+      const crossing = { owner, stackingLimit: 3 }
+      const direct = planCardRoute(board, sq(2, 2), 4, water, false, [], [], crossing, [], sq(2, 4))
+      expect(direct).toMatchObject({ ok: true, route: [sq(2, 3), sq(2, 4)] })
+
+      const via = planCardRoute(board, sq(2, 2), 4, water, false, [], [], crossing, [sq(1, 3)], sq(2, 4))
+      expect(via.ok && via.route).toEqual([sq(1, 2), sq(1, 3), sq(2, 3), sq(2, 4)])
+      expect(via.ok && via.destination).toMatchObject({ column: 2, row: 4, distance: 4 })
+    })
+
+    it('keeps the squares still to be reached free, and refuses a waypoint the allowance cannot cover', () => {
+      const { board, owner, water } = scene()
+      const crossing = { owner, stackingLimit: 3 }
+      // The way to the waypoint (2, 3) may not use (2, 4), the final square, so the figure still gets there last
+      const planned = planCardRoute(board, sq(2, 2), 4, water, false, [], [], crossing, [sq(2, 3), sq(1, 4)], sq(2, 4))
+      expect(planned.ok && planned.route.map((cell) => `${cell.column},${cell.row}`)).toEqual(['2,3', '1,3', '1,4', '2,4'])
+      const far = planCardRoute(board, sq(2, 2), 3, water, false, [], [], crossing, [sq(1, 3)], sq(2, 4))
+      expect(far.ok).toBe(false)
+      expect(far.ok === false && far.reason).toContain('through those waypoints')
+    })
+
+    it('gives a clear reason for a square a card may not use', () => {
+      const { board, owner, water } = scene()
+      const crossing = { owner, stackingLimit: 3 }
+      const checked = checkCardRoute(board, sq(2, 2), 4, water, false, [], [], crossing, [sq(3, 2), sq(3, 3), sq(3, 4)])
+      expect(checked).toEqual({ ok: false, reason: 'D4 holds another player\'s figures, which cannot be crossed without Flight.' })
+      const ending = checkCardRoute(board, sq(2, 2), 4, water, true, [], [], crossing, [sq(3, 2), sq(3, 3)])
+      expect(ending).toEqual({ ok: false, reason: 'D4 is not an empty square.' })
+    })
+
+    it('finds a route for exactly the squares cardMoveDestinations offers, as long as the shortest distance', () => {
+      const { state } = migrants()
+      const base = place(place(place(place(state, 'figures/redarmy', 2, 2), 'figures/bluearmy', 3, 3, KARANDRAS1), 'resources/hut', 2, 3), 'figures/redscout', 1, 2)
+      const owner = player(base)
+      const water = cardWaterRulesOf(owner)
+      for (const flight of [false, true]) {
+        const crossing = { owner, stackingLimit: 2 }
+        const destinations = cardMoveDestinations(base.board, sq(2, 2), 4, water, flight, [], [], crossing)
+        for (let column = 0; column <= 6; column += 1) {
+          for (let row = 0; row <= 6; row += 1) {
+            if (column === 2 && row === 2) continue
+            const offered = destinations.find((cell) => cell.column === column && cell.row === row)
+            const planned = planCardRoute(base.board, sq(2, 2), 4, water, flight, [], [], crossing, [], sq(column, row))
+            expect(planned.ok).toBe(offered !== undefined)
+            if (offered !== undefined && planned.ok) expect(planned.route).toHaveLength(offered.distance)
+          }
+        }
+      }
+    })
+  })
+})
+
+describe('a group card in the board history', () => {
+  it('writes every figure of the group into one board group, so the replay and the vote treat them together', () => {
+    const { state, itemId } = withCardInHand(cmTurn(), 'Lost')
+    let withFigures = state
+    for (let count = 0; count < 2; count += 1) withFigures = place(withFigures, 'figures/bluearmy', 4, 4, KARANDRAS1)
+    const before = withFigures.board.history.length
+    const played = unwrap(play(withFigures, itemId, 'Lost', { column: 4, row: 4 }, { column: 4, row: 7 }))
+    const entries = played.board.history.slice(before)
+    expect(entries).toHaveLength(2)
+    expect(new Set(entries.map((entry) => entry.group)).size).toBe(1)
+    expect(entries[0]?.group).toBe(entries[0]?.id)
   })
 })
