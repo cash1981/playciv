@@ -10,19 +10,20 @@ import type { Rotation } from './board.js'
 import type { CityDefence } from './city-defence.js'
 import type { UnitItem } from './item.js'
 
-/** Which side of the arena. The initiator is always 'attacker'. */
+/** Which side of the arena. The initiator is always 'attacker', except for the barbarians of Roaming Horde. */
 export type BattleSideId = 'attacker' | 'defender'
 
 /**
  * One participant in a battle. Barbarians are their own side: the player to
- * the attacker's left moves for them. Their units come from
- * `Playerhand.barbarians` rather than the hand.
+ * the attacker's left moves for them in a village fight (the defender), the
+ * player who plays Roaming Horde moves for them as the attacker. Their units
+ * come from `Playerhand.barbarians` rather than the hand.
  */
 export interface BattleSide {
   readonly kind: 'player' | 'barbarians'
   /**
    * The player who controls this side. For barbarians, this is the player to
-   * the attacker's left.
+   * the attacker's left (a village fight) or the player of Roaming Horde.
    */
   readonly playerId: string
 }
@@ -209,6 +210,19 @@ export interface Battle {
    * The UI greys out the "end battle turn" button when it is not your turn.
    */
   readonly turn: BattleSideId
+  /**
+   * The rank of the barbarians in this battle. Absent for the barbarians of a village fight, who are rank I: their units
+   * are placed at the printed card. `2` is Roaming Horde's rank II barbarians: every barbarian unit is placed one level
+   * above the printed card (attack and health +1, the card turned one step, as a tech's level does for a player's
+   * unit), and a rotate press goes on to level III as usual. Meaningless when neither side is the barbarians.
+   */
+  readonly barbarianRank?: 2
+  /**
+   * The city this battle is for, when no army stands on it (Roaming Horde against a city token): the id of the
+   * defender's city piece, which adds its defence bonus to the defender's combat bonus like a city an attacking
+   * army stands on (`cityDefenceOf`). Absent otherwise: a battle between players derives the city from the board.
+   */
+  readonly defendedCityId?: string
   readonly arena: readonly ArenaUnit[]
   /**
    * Units reinforced away from their front (issue #74) while the battle is
@@ -253,4 +267,34 @@ export interface BattleSideSummary {
    * otherwise. Derived from the public board.
    */
   readonly cityDefence: CityDefence | null
+}
+
+/** The sides of a battle, as far as the barbarian helpers need them. */
+interface BattleSides {
+  readonly attacker: { readonly kind: 'player' | 'barbarians'; readonly playerId: string }
+  readonly defender: { readonly kind: 'player' | 'barbarians'; readonly playerId: string }
+}
+
+/**
+ * The side the barbarians fight on, or `null` when the battle is between two players. A village fight has them as the
+ * defender; Roaming Horde has them as the attacker. They are never on both sides.
+ */
+export function barbarianSideOf(battle: BattleSides): BattleSideId | null {
+  if (battle.defender.kind === 'barbarians') return 'defender'
+  if (battle.attacker.kind === 'barbarians') return 'attacker'
+  return null
+}
+
+/**
+ * The side of the battle whose barbarians `playerId` controls, or `null` when they control no barbarians in it. The
+ * controller moves for the barbarian side with units from `Playerhand.barbarians`, not the battlehand.
+ */
+export function barbarianSideControlledBy(battle: BattleSides, playerId: string): BattleSideId | null {
+  const side = barbarianSideOf(battle)
+  return side !== null && battle[side].playerId === playerId ? side : null
+}
+
+/** Whether `playerId` controls the barbarians of this battle, whichever side they fight on. */
+export function controlsBarbarians(battle: BattleSides, playerId: string): boolean {
+  return barbarianSideControlledBy(battle, playerId) !== null
 }
