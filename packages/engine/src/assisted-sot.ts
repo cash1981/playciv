@@ -1183,6 +1183,7 @@ export function startOfTurnViewOf(state: GameState, player: Playerhand): StartOf
     reason: availability.reason,
   })
   const turn = turnStatus(state).currentTurn
+  const revealedNames = new Set(player.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name))
   const colour = player.color?.toLowerCase()
   const cities =
     colour === undefined
@@ -1260,12 +1261,16 @@ export function startOfTurnViewOf(state: GameState, player: Playerhand): StartOf
     scouts: scoutViewsOf(state, player),
     techGrants: player.techGrants
       .filter((grant) => grant.turnNumber === turn && grant.usedFor === undefined)
-      .map((grant) => ({
+      // A list of techs fixed when the card was played (the tech exchange cards) shrinks with what the player has revealed since;
+      // a grant with nothing left to learn is not shown. A tech held hidden stays on the list, so the list tells nothing about it.
+      .map((grant) => ({ grant, names: grant.allowedTechNames?.filter((name) => !revealedNames.has(name)) }))
+      .filter(({ names }) => names === undefined || names.length > 0)
+      .map(({ grant, names }) => ({
         id: grant.id,
         source: grant.source,
         level: grant.level,
         usableNow: openPhaseOf(state, player.playerId) === (grant.phase ?? 'SOT'),
-        ...(grant.allowedTechNames === undefined ? {} : { allowedTechNames: grant.allowedTechNames }),
+        ...(names === undefined ? {} : { allowedTechNames: names }),
         ...(grant.phase === undefined ? {} : { phase: grant.phase }),
       })),
   }

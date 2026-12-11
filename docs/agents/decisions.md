@@ -514,8 +514,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     limited the same way). A tech the receiver holds hidden is still offered, since leaving it out would tell everyone, through the
     log and the card's status, that they hold it; revealing it then spends the grant on a tech they had paid for. The lists are taken when the card is played, so a tech either side learns with its grant afterwards does not
     enter the other list. A grant is spent by revealing a tech that fits in a Start of Turn of the same turn, so the other player
-    must still be in theirs. The card is playable when at least one side has something to give, and a side with nothing gets no
-    grant. An undo vote takes both grants away (the other player's is found by its id, so it is still found when a replacement took over the seat of a player who withdrew) and is refused while the other player has learned a tech with theirs; a cancel card
+    must still be in theirs. The two techs are learned together (human 2026-12-11), so the card is playable, and accepted, only when both sides have
+    something to give: with nothing to learn on one side, nothing is learned on the other either, and the refusal names the side. An undo vote takes both grants away (the other player's is found by its id, so it is still found when a replacement took over the seat of a player who withdrew) and is refused while the other player has learned a tech with theirs; a cancel card
     rewinds both with the baseline. The grant shows on the other player's own Start of Turn tab and in the public line.
     Every free tech waiting in the Start of Turn tab has a **Choose a tech** button (`FreeTechPicker.tsx`, human 2026-12-10): a
     popup shows the techs that fit as cards, as the Research tab does, with a `?` per card for what the tech does; the player picks
@@ -529,6 +529,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     The exchange cards judge a tech's level by the level printed on its card (`printedTechLevel`, from the game data), not by the item in the
     tree: a civ's starting tech is listed there as level 1 whatever it is, so the Russians' Communism (level III) is offered by Think Tank only,
     not by Exchange of Ideas or Knowledge Shared (human 2026-12-10).
+    The Start of Turn tab lists a free tech only while some tech of its list can still be learned (human 2026-12-11): the list is taken
+    when the card is played, and a tech the receiver has revealed since (outside the Start of Turn, say) leaves it, a grant with none left
+    is not shown. A tech held hidden stays, so the list never tells anyone what the receiver holds.
     **Room on the tech pyramid** (`tech-pyramid.ts`; rulebook p. 21, "The Tech Pyramid", human 2026-12-10): a level I tech always has room;
     a level N tech goes above two level N-1 techs already in the pyramid, so it has room only while level N-1 has two more techs than level
     N has (3 level I hold 2 level II, which hold 1 level III), and the rows hold 5, 4, 3, 2 and 1. A civ's starting tech sits in the bottom

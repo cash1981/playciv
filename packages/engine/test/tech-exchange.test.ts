@@ -84,18 +84,24 @@ function undoByVote(state: GameState, requestId: string, voters: readonly string
 }
 
 describe('a starting tech listed as level 1', () => {
-  const scene = (card: string) => {
+  // `pottery`: cash1981 also has a level I tech to give, so the exchange has something to give on both sides
+  const scene = (card: string, pottery = false) => {
     // Karandras1 has room for a level III tech: two level II techs below it
-    const held = withCardInHand(withFillers(withStartingCommunism(knows(firstCivGame(), KARANDRAS1, 'Code of Laws'), CASH1981), KARANDRAS1, 2, 2), card, CASH1981)
+    const base = withFillers(withStartingCommunism(knows(firstCivGame(), KARANDRAS1, 'Code of Laws'), CASH1981), KARANDRAS1, 2, 2)
+    const held = withCardInHand(pottery ? knows(base, CASH1981, 'Pottery') : base, card, CASH1981)
     return { state: held.state, itemId: held.itemId }
   }
 
   it('is not offered by Exchange of Ideas or Knowledge Shared: Communism is a level III tech', () => {
     for (const card of ['Exchange of Ideas', 'Knowledge Shared']) {
-      const { state, itemId } = scene(card)
+      // Communism is all cash1981 has to give, so Karandras1 has nothing to learn and the whole exchange is refused
+      const alone = scene(card)
+      expect(unwrapErr(play(alone.state, alone.itemId)).kind, card).toBe('ASSISTED_ACTION_REJECTED')
+      // With Pottery to give as well, Karandras1 may learn Pottery and never Communism
+      const { state, itemId } = scene(card, true)
       const played = unwrap(play(state, itemId))
-      expect(grantsOf(played, KARANDRAS1), card).toEqual([])
-      expect(played.log.at(-1)?.publicLog, card).toContain('Karandras1 may learn nothing')
+      expect(grantsOf(played, KARANDRAS1), card).toMatchObject([{ allowedTechNames: ['Pottery'] }])
+      expect(JSON.stringify(played.log.at(-1)), card).not.toContain('Communism')
     }
   })
 
@@ -124,6 +130,25 @@ describe('Exchange of Ideas', () => {
     // The other player sees the grant on their own Start of Turn tab, and nobody else does
     expect(toPlayerView(played, KARANDRAS1).you?.startOfTurn?.techGrants).toMatchObject([{ allowedTechNames: ['Pottery'] }])
     expect(toPlayerView(played, ITCHI).you?.startOfTurn?.techGrants).toEqual([])
+  })
+
+  it('shows only the listed techs the receiver has not revealed since, and no grant with none left', () => {
+    let scene = knows(knows(firstCivGame(), KARANDRAS1, 'Code of Laws'), KARANDRAS1, 'Masonry')
+    scene = knows(scene, CASH1981, 'Pottery')
+    const held = withCardInHand(scene, 'Exchange of Ideas', CASH1981)
+    const played = unwrap(play(held.state, held.itemId))
+    const listed = (state: GameState) => toPlayerView(state, CASH1981).you?.startOfTurn?.techGrants.map((grant) => grant.allowedTechNames)
+    expect(listed(played)).toEqual([['Code of Laws', 'Masonry']])
+    // A tech revealed without the grant (outside the Start of Turn, say) cannot use it any more, so it leaves the list
+    const reveal = (state: GameState, name: string): GameState => {
+      const chosen = unwrap(chooseTech(state, { playerId: CASH1981, techName: name }))
+      return { ...chosen, players: chosen.players.map((p) => (p.playerId === CASH1981 ? { ...p, techsChosen: p.techsChosen.map((tech) => (tech.name === name ? { ...tech, hidden: false } : tech)) } : p)) }
+    }
+    const one = reveal(played, 'Masonry')
+    expect(listed(one)).toEqual([['Code of Laws']])
+    // Held hidden, it stays on the list: leaving it out would tell everyone the player holds it
+    expect(listed(unwrap(chooseTech(one, { playerId: CASH1981, techName: 'Code of Laws' })))).toEqual([['Code of Laws']])
+    expect(listed(reveal(one, 'Code of Laws'))).toEqual([])
   })
 
   it('is spent by revealing the tech that fits, and only that one', () => {
@@ -162,30 +187,41 @@ describe('Exchange of Ideas', () => {
   })
 
   it('offers only level I techs', () => {
-    let state = knows(knows(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Mathematics')
+    let state = knows(knows(knows(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Mathematics'), KARANDRAS1, 'Code of Laws')
     const held = withCardInHand(state, 'Exchange of Ideas', CASH1981)
     const played = unwrap(play(held.state, held.itemId))
-    // Karandras1's only tech is level II: nothing for cash1981, but Pottery still goes the other way
-    expect(grantsOf(played)).toEqual([])
+    // Karandras1's level II tech is not offered to cash1981, only the level I one; Pottery goes the other way
+    expect(grantsOf(played)).toMatchObject([{ allowedTechNames: ['Code of Laws'] }])
     expect(grantsOf(played, KARANDRAS1)).toMatchObject([{ allowedTechNames: ['Pottery'] }])
+    // A level II tech is all Karandras1 has: nothing for cash1981, so nothing is learned by either
+    const only = withCardInHand(knows(knows(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Mathematics'), 'Exchange of Ideas', CASH1981)
+    expect(unwrapErr(play(only.state, only.itemId)).kind).toBe('ASSISTED_ACTION_REJECTED')
   })
 
   it('never offers a hidden tech, or names it in the log', () => {
+    // Karandras1 holds Code of Laws hidden and Masonry revealed: only Masonry can be offered
     let state = knows(firstCivGame(), CASH1981, 'Pottery')
-    state = knows(state, KARANDRAS1, 'Code of Laws', false)
+    state = knows(knows(state, KARANDRAS1, 'Code of Laws', false), KARANDRAS1, 'Masonry')
     const held = withCardInHand(state, 'Exchange of Ideas', CASH1981)
     const played = unwrap(play(held.state, held.itemId))
-    expect(grantsOf(played)).toEqual([])
+    expect(grantsOf(played)).toMatchObject([{ allowedTechNames: ['Masonry'] }])
     expect(JSON.stringify(played.log.at(-1))).not.toContain('Code of Laws')
     expect(JSON.stringify(grantsOf(played, KARANDRAS1))).not.toContain('Code of Laws')
+    expect(played.log.map((line) => line.publicLog).join('\n')).not.toContain('Code of Laws')
+    // With only the hidden tech there is nothing to learn: the exchange is refused, and the refusal does not name it
+    const alone = withCardInHand(knows(knows(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Code of Laws', false), 'Exchange of Ideas', CASH1981)
+    const refused = unwrapErr(play(alone.state, alone.itemId))
+    expect(refused.kind).toBe('ASSISTED_ACTION_REJECTED')
+    expect(JSON.stringify(refused)).not.toContain('Code of Laws')
   })
 
   it('leaves out a tech the receiver has revealed, but not one they hold hidden: the omission would give it away', () => {
-    let state = knows(knows(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Code of Laws')
+    // cash1981 has Pottery and Masonry to give; Karandras1 has Code of Laws to give
+    let state = knows(knows(knows(firstCivGame(), CASH1981, 'Pottery'), CASH1981, 'Masonry'), KARANDRAS1, 'Code of Laws')
     const revealedByBoth = knows(state, KARANDRAS1, 'Pottery')
     const held = withCardInHand(revealedByBoth, 'Exchange of Ideas', CASH1981)
     const played = unwrap(play(held.state, held.itemId))
-    expect(grantsOf(played, KARANDRAS1)).toEqual([])
+    expect(grantsOf(played, KARANDRAS1)).toMatchObject([{ allowedTechNames: ['Masonry'] }])
 
     // Hidden: the line, the grant and the card's status are as if Karandras1 had not chosen Pottery at all
     const hidden = withCardInHand(knows(state, KARANDRAS1, 'Pottery', false), 'Exchange of Ideas', CASH1981)
@@ -193,27 +229,78 @@ describe('Exchange of Ideas', () => {
     const withHidden = unwrap(play(hidden.state, hidden.itemId))
     const without = unwrap(play(plain.state, plain.itemId))
     expect(grantsOf(withHidden, KARANDRAS1).map((grant) => grant.allowedTechNames)).toEqual(grantsOf(without, KARANDRAS1).map((grant) => grant.allowedTechNames))
+    expect(grantsOf(withHidden, KARANDRAS1)).toMatchObject([{ allowedTechNames: ['Masonry', 'Pottery'] }])
     expect(withHidden.log.at(-1)?.publicLog.replace(/item number #\d+/, '')).toBe(without.log.at(-1)?.publicLog.replace(/item number #\d+/, ''))
   })
 
   it('shows the same card status whatever the receiver holds hidden', () => {
-    const base = withCardInHand(knows(firstCivGame(), CASH1981, 'Pottery'), 'Exchange of Ideas', CASH1981)
+    // Karandras1 has Code of Laws to give and cash1981 has Pottery
+    const base = withCardInHand(knows(knows(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Code of Laws'), 'Exchange of Ideas', CASH1981)
     const statusOf = (state: GameState) => playableCardsOf(state, findPlayer(state, CASH1981)!).find((candidate) => candidate.name === 'Exchange of Ideas')
-    // Everyone holds Pottery hidden: the card is still ready, since Pottery is offered to them
+    // Everyone else holds Pottery hidden: the card is still ready, since Pottery is offered to them
     let everyone = base.state
     for (const playerId of [KARANDRAS1, ITCHI, CHUL]) everyone = knows(everyone, playerId, 'Pottery', false)
     expect(statusOf(everyone)?.status).toBe('ready')
     expect(statusOf(base.state)?.status).toBe('ready')
+    expect(JSON.stringify(statusOf(everyone))).toBe(JSON.stringify(statusOf(base.state)))
   })
 
-  it('works one way when only one player has something to give', () => {
-    const held = withCardInHand(knows(firstCivGame(), KARANDRAS1, 'Code of Laws'), 'Exchange of Ideas', CASH1981)
-    const played = unwrap(play(held.state, held.itemId))
-    expect(grantsOf(played)).toMatchObject([{ allowedTechNames: ['Code of Laws'] }])
-    expect(grantsOf(played, KARANDRAS1)).toEqual([])
-    const undone = undoByVote(played, 'x1')
-    expect(undone.error).toBeUndefined()
-    expect(grantsOf(undone.state)).toEqual([])
+  describe('with a tech to give on one side only', () => {
+    const cardOf = (state: GameState) => playableCardsOf(state, findPlayer(state, CASH1981)!).find((candidate) => candidate.name === 'Exchange of Ideas')
+
+    it.each([
+      ['only cash1981 has a tech to give', (state: GameState) => knows(state, CASH1981, 'Pottery')],
+      ['only Karandras1 has a tech to give', (state: GameState) => knows(state, KARANDRAS1, 'Code of Laws')],
+    ])('is unavailable, and refused with nothing changed, when %s', (_title, setup) => {
+      const held = withCardInHand(setup(firstCivGame()), 'Exchange of Ideas', CASH1981)
+      const card = cardOf(held.state)
+      expect(card?.status).toBe('unavailable')
+      // The reason says the exchange runs both ways
+      expect(card?.reason).toContain('each way')
+      const before = JSON.stringify(held.state)
+      const refused = unwrapErr(play(held.state, held.itemId))
+      expect(refused.kind).toBe('ASSISTED_ACTION_REJECTED')
+      expect(JSON.stringify(refused)).toContain('each way')
+      expect(JSON.stringify(held.state)).toBe(before)
+      expect(grantsOf(held.state)).toEqual([])
+      expect(grantsOf(held.state, KARANDRAS1)).toEqual([])
+    })
+
+    it('refuses a partner who can only give or only take, even when another player could swap', () => {
+      // Itchi swaps with cash1981 (Pottery for Code of Laws); Karandras1 has Masonry to give but nothing to learn: Pottery is hers too
+      let state = knows(knows(firstCivGame(), CASH1981, 'Pottery'), ITCHI, 'Code of Laws')
+      state = knows(knows(state, KARANDRAS1, 'Masonry'), KARANDRAS1, 'Pottery')
+      const held = withCardInHand(state, 'Exchange of Ideas', CASH1981)
+      expect(cardOf(held.state)?.status).toBe('ready')
+      const before = JSON.stringify(held.state)
+      const refused = unwrapErr(play(held.state, held.itemId, [KARANDRAS1]))
+      expect(refused.kind).toBe('ASSISTED_ACTION_REJECTED')
+      expect(JSON.stringify(refused)).toContain('Karandras1 has no tech to learn from cash1981')
+      expect(JSON.stringify(refused)).toContain('both sides')
+      expect(JSON.stringify(held.state)).toBe(before)
+      // The partner who can swap works
+      const played = unwrap(play(held.state, held.itemId, [ITCHI]))
+      expect(grantsOf(played)).toMatchObject([{ allowedTechNames: ['Code of Laws'] }])
+      expect(grantsOf(played, ITCHI)).toMatchObject([{ allowedTechNames: ['Pottery'] }])
+    })
+
+    it('counts a tech the receiver holds hidden as offered, and says nothing about it when nothing can be exchanged', () => {
+      // Karandras1 holds Pottery hidden: Pottery is still offered to Karandras1, so the swap (Code of Laws for Pottery) works
+      const swap = withCardInHand(knows(knows(knows(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Code of Laws'), KARANDRAS1, 'Pottery', false), 'Exchange of Ideas', CASH1981)
+      expect(cardOf(swap.state)?.status).toBe('ready')
+      const played = unwrap(play(swap.state, swap.itemId))
+      expect(grantsOf(played, KARANDRAS1)).toMatchObject([{ allowedTechNames: ['Pottery'] }])
+      // Nothing to learn for cash1981 even though Karandras1 holds Pottery hidden: the card and its refusal read exactly as without it
+      const hidden = withCardInHand(knows(knows(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Pottery', false), 'Exchange of Ideas', CASH1981)
+      const plain = withCardInHand(knows(firstCivGame(), CASH1981, 'Pottery'), 'Exchange of Ideas', CASH1981)
+      expect(JSON.stringify(cardOf(hidden.state))).toBe(JSON.stringify(cardOf(plain.state)))
+      const refusedHidden = unwrapErr(play(hidden.state, hidden.itemId))
+      expect(JSON.stringify(refusedHidden)).toBe(JSON.stringify(unwrapErr(play(plain.state, plain.itemId))))
+      expect(JSON.stringify([cardOf(hidden.state), refusedHidden])).not.toContain('hidden')
+      // The reverse: Karandras1 holds Code of Laws hidden, cash1981 has nothing to learn, and the refusal does not name it
+      const theirs = withCardInHand(knows(knows(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Code of Laws', false), 'Exchange of Ideas', CASH1981)
+      expect(JSON.stringify([cardOf(theirs.state), unwrapErr(play(theirs.state, theirs.itemId))])).not.toContain('Code of Laws')
+    })
   })
 
   it('is not playable, and is refused, when neither player has anything to give', () => {
@@ -240,13 +327,16 @@ describe('Knowledge Shared and Think Tank', () => {
     ] as const) {
       // cash1981 has room for the tech: a level II one sits on two level I techs, a level III one on two level II techs
       const room = withFillers(withFillers(firstCivGame(), CASH1981, 1, 3), CASH1981, 2, tech === 'Banking' ? 2 : 0)
-      const held = withCardInHand(knows(room, KARANDRAS1, tech), card, CASH1981)
-      // A tech above the card's level leaves the card with nothing to give: it is refused
+      // cash1981 has Pottery for Karandras1 in return, so the exchange has a tech each way
+      const held = withCardInHand(knows(knows(room, KARANDRAS1, tech), CASH1981, 'Pottery'), card, CASH1981)
+      // A tech above the card's level leaves cash1981 with nothing to learn: the whole exchange is refused
       if (!offered) {
         expect(unwrapErr(play(held.state, held.itemId)).kind, `${card} ${tech}`).toBe('ASSISTED_ACTION_REJECTED')
         continue
       }
-      expect(grantsOf(unwrap(play(held.state, held.itemId))).length, `${card} ${tech}`).toBe(1)
+      const played = unwrap(play(held.state, held.itemId))
+      expect(grantsOf(played), `${card} ${tech}`).toMatchObject([{ allowedTechNames: [tech] }])
+      expect(grantsOf(played, KARANDRAS1), `${card} ${tech}`).toMatchObject([{ allowedTechNames: ['Pottery'] }])
     }
   })
 
@@ -258,9 +348,10 @@ describe('Knowledge Shared and Think Tank', () => {
 })
 
 describe('room on the tech pyramid', () => {
-  // Karandras1 gives Mathematics (level II) with Knowledge Shared; cash1981 has Pottery for Karandras1 in return
+  // Karandras1 gives Mathematics (level II) with Knowledge Shared, and Code of Laws (level I, always with room); cash1981 has Pottery
+  // for Karandras1 in return
   const scene = (receiverBelow: number, receiverLevel2 = 0, hiddenBelow = 0) => {
-    let state = knows(knows(firstCivGame(), KARANDRAS1, 'Mathematics'), CASH1981, 'Pottery')
+    let state = knows(knows(knows(firstCivGame(), KARANDRAS1, 'Mathematics'), KARANDRAS1, 'Code of Laws'), CASH1981, 'Pottery')
     state = withFillers(withFillers(state, CASH1981, 1, receiverBelow), CASH1981, 2, receiverLevel2)
     state = withFillers(state, CASH1981, 1, hiddenBelow, false)
     const held = withCardInHand(state, 'Knowledge Shared', CASH1981)
@@ -270,27 +361,28 @@ describe('room on the tech pyramid', () => {
   it('does not offer a level II tech when there are not two more level I techs than level II ones', () => {
     // cash1981 has Pottery (one level I): one tech below a level II tech is not enough, two are
     const none = scene(0)
-    expect(grantsOf(unwrap(play(none.state, none.itemId)))).toEqual([])
+    expect(grantsOf(unwrap(play(none.state, none.itemId)))).toMatchObject([{ allowedTechNames: ['Code of Laws'] }])
     const two = scene(1)
-    expect(grantsOf(unwrap(play(two.state, two.itemId)))).toMatchObject([{ allowedTechNames: ['Mathematics'] }])
+    expect(grantsOf(unwrap(play(two.state, two.itemId)))).toMatchObject([{ allowedTechNames: ['Code of Laws', 'Mathematics'] }])
   })
 
   it('follows the pyramid: three level I techs hold two level II techs, and no third', () => {
     // Pottery + 2 fillers = 3 level I. One level II filler leaves room for another, two do not
     const one = scene(2, 1)
-    expect(grantsOf(unwrap(play(one.state, one.itemId)))).toMatchObject([{ allowedTechNames: ['Mathematics'] }])
+    expect(grantsOf(unwrap(play(one.state, one.itemId)))).toMatchObject([{ allowedTechNames: ['Code of Laws', 'Mathematics'] }])
     const full = scene(2, 2)
-    expect(grantsOf(unwrap(play(full.state, full.itemId)))).toEqual([])
+    expect(grantsOf(unwrap(play(full.state, full.itemId)))).toMatchObject([{ allowedTechNames: ['Code of Laws'] }])
   })
 
   it('does not offer a level III tech without two level II techs below and no level III tech', () => {
-    let state = knows(withFillers(knows(firstCivGame(), KARANDRAS1, 'Banking'), CASH1981, 1, 4), CASH1981, 'Pottery')
+    // Karandras1 also gives Code of Laws, a level I tech, so there is always something for cash1981 to learn
+    let state = knows(withFillers(knows(knows(firstCivGame(), KARANDRAS1, 'Banking'), KARANDRAS1, 'Code of Laws'), CASH1981, 1, 4), CASH1981, 'Pottery')
     const noLevel2 = withCardInHand(withFillers(state, CASH1981, 2, 1), 'Think Tank', CASH1981)
-    expect(grantsOf(unwrap(play(noLevel2.state, noLevel2.itemId)))).toEqual([])
+    expect(grantsOf(unwrap(play(noLevel2.state, noLevel2.itemId)))).toMatchObject([{ allowedTechNames: ['Code of Laws'] }])
     const twoLevel2 = withCardInHand(withFillers(state, CASH1981, 2, 2), 'Think Tank', CASH1981)
-    expect(grantsOf(unwrap(play(twoLevel2.state, twoLevel2.itemId)))).toMatchObject([{ allowedTechNames: ['Banking'] }])
+    expect(grantsOf(unwrap(play(twoLevel2.state, twoLevel2.itemId)))).toMatchObject([{ allowedTechNames: ['Banking', 'Code of Laws'] }])
     const taken = withCardInHand(withFillers(withFillers(state, CASH1981, 2, 2), CASH1981, 3, 1), 'Think Tank', CASH1981)
-    expect(grantsOf(unwrap(play(taken.state, taken.itemId)))).toEqual([])
+    expect(grantsOf(unwrap(play(taken.state, taken.itemId)))).toMatchObject([{ allowedTechNames: ['Code of Laws'] }])
   })
 
   it('always offers a level I tech, whatever the level I row holds', () => {
@@ -302,12 +394,12 @@ describe('room on the tech pyramid', () => {
   it('counts only revealed techs, so a hidden one changes nothing that is offered', () => {
     // Hidden level I techs do not support the level II tech above them in what is offered: the list must not depend on them
     const hiddenOnly = scene(0, 0, 3)
-    expect(grantsOf(unwrap(play(hiddenOnly.state, hiddenOnly.itemId)))).toEqual([])
+    expect(grantsOf(unwrap(play(hiddenOnly.state, hiddenOnly.itemId))).map((grant) => grant.allowedTechNames)).toEqual([['Code of Laws']])
     // And they take nothing away: with room, the offer is the same whatever else is hidden
     const roomy = scene(1)
     const roomyHidden = scene(1, 0, 3)
     const offered = grantsOf(unwrap(play(roomy.state, roomy.itemId))).map((grant) => grant.allowedTechNames)
-    expect(offered).toEqual([['Mathematics']])
+    expect(offered).toEqual([['Code of Laws', 'Mathematics']])
     expect(grantsOf(unwrap(play(roomyHidden.state, roomyHidden.itemId))).map((grant) => grant.allowedTechNames)).toEqual(offered)
   })
 
