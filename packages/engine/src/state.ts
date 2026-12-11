@@ -1440,6 +1440,14 @@ export interface TechRevealEffect {
   readonly paid?: true
 }
 
+/** One player's last Discard of barbarian units (`barbarianDiscards`). */
+export interface BarbarianDiscard {
+  readonly playerId: string
+  readonly unitIds: readonly string[]
+  readonly turnNumber: number
+  readonly battleId: string | null
+}
+
 /** A battle a move started (`startedBattles`): the board entry of the move, the battle, and the ended battle it replaced. Server only. */
 export interface StartedBattle {
   readonly historyId: string
@@ -1680,10 +1688,12 @@ export interface GameState {
    */
   readonly startedBattles?: readonly StartedBattle[]
   /**
-   * The barbarian units the last Discard put on the discard pile, so the player who discarded them by mistake can take them back
-   * (`undoDiscardBarbarians`). Cleared by the next draw of barbarians. Server only: the view carries only whether the Undo is open.
+   * The barbarian units each player's last Discard put on the discard pile, so a player who discarded them by mistake can take
+   * them back (`undoDiscardBarbarians`): one record per player, with the turn and the battle (`null` for none) it was made in.
+   * The Undo closes when that player draws barbarians again, the turn or the battle changes, or a unit leaves the pile. Server
+   * only: the view carries only whether the Undo is open.
    */
-  readonly lastBarbarianDiscard?: { readonly playerId: string; readonly unitIds: readonly string[] }
+  readonly barbarianDiscards?: readonly BarbarianDiscard[]
   /** What the first reveal of a tech gave its player (Germans, Greeks), so taking the tech back takes it back. Server only, never projected. */
   readonly techRevealEffects?: readonly TechRevealEffect[]
   /** The conquests an army may have made with its last move (Romans, Chinese), one per player. Server only, never projected. */
@@ -2542,15 +2552,18 @@ function pendingRewardViews(player: Playerhand): readonly PendingRewardView[] {
 }
 
 /**
- * Why the viewer's last Discard of barbarian units cannot be taken back, or `undefined` when it can: it is theirs, they hold
- * no barbarians again, and every discarded unit is still on the discard pile (a reshuffle would have taken it).
+ * Why the viewer's last Discard of barbarian units cannot be taken back, or `undefined` when it can: they hold no barbarians
+ * again, the turn and the battle are those of the Discard, and every discarded unit is still on the discard pile.
  */
 export function barbarianDiscardUndoBlock(state: GameState, playerId: string): string | undefined {
-  const last = state.lastBarbarianDiscard
-  if (last === undefined || last.playerId !== playerId) return 'You have no discard of barbarian units to take back.'
+  const last = state.barbarianDiscards?.find((record) => record.playerId === playerId)
+  if (last === undefined) return 'You have no discard of barbarian units to take back.'
   const player = findPlayer(state, playerId)
   if (player === undefined) return 'You are not in this game.'
   if (player.barbarians.length > 0) return 'You hold barbarian units again: discard them before taking back the earlier ones.'
+  if (last.turnNumber !== turnStatus(state).currentTurn || last.battleId !== (state.battle?.id ?? null)) {
+    return 'The turn or the battle has moved on since you discarded the barbarian units, so they cannot be taken back.'
+  }
   if (last.unitIds.some((id) => !state.discardedItems.some((item) => item.id === id))) {
     return 'The discarded units are no longer all on the discard pile (a reshuffle took them), so they cannot be taken back.'
   }

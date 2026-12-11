@@ -11,7 +11,7 @@ import { chooseTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { assistedAvailability, performAssistedAction } from '../src/assisted.js'
-import { playableCardsOf } from '../src/assisted-cards.js'
+import { SUPPLY_DROP_CITY_ACTION, playableCardsOf } from '../src/assisted-cards.js'
 import { itemName } from '../src/item.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
@@ -98,8 +98,14 @@ describe('which cards can be played, and when', () => {
       unwrap(markPhasesDone(startOfTurn(), { playerId: CASH1981, turnNumber: 1, upToPhase: 'TRADE' })),
       'Supply Drop',
     ).state
-    expect(cardOf(cm, 'Supply Drop').automatic).toContain('one extra action')
-    expect(cardOf(cm, 'Supply Drop').automatic).toContain('not your capital')
+    // With no city besides the capital the extra action would be lost, and the text says so
+    expect(cardOf(cm, 'Supply Drop').automatic).toContain('you have no other city')
+    const twoCities = [{ x: 40, y: 700 }, { x: 400, y: 700 }].reduce(
+      (current, at) => unwrap(placePiece(current, { playerId: CASH1981, assetId: 'cities/redcity2', ...at, rotation: 0 })),
+      cm,
+    )
+    expect(toPlayerView(twoCities, CASH1981).you?.cityCount).toBe(2)
+    expect(cardOf(twoCities, 'Supply Drop').automatic).toBe(SUPPLY_DROP_CITY_ACTION)
   })
 
   it('does not make a Battle card ready with no battle on', () => {

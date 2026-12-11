@@ -117,7 +117,7 @@ import { deckWith } from './item-number.js'
 import type { Item } from './item.js'
 import { appendLog, itemNumberText, numberedItemName } from './log.js'
 import type { AssistedEffect, GameState, PendingReward, Playerhand, PlayerStats } from './state.js'
-import { withPlayer } from './state.js'
+import { cityCountOf, withPlayer } from './state.js'
 import type { CardSquare, PlayCardPayload } from './assisted-core.js'
 import type { TechGrant } from './state.js'
 import { startPlayerOf, turnStatus } from './turn.js'
@@ -214,12 +214,12 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
               : name === SUPPLY_DROP_NAME && now === 'SOT'
                 ? `gains ${SUPPLY_DROP_TRADE} trade`
                 : name === SUPPLY_DROP_NAME && now === 'CM'
-                  ? 'gives one of your cities that is not your capital one extra action this turn: its second action is taken without the question'
-                : mapMove === null
-                  ? (AUTOMATIC_EFFECTS.get(name) ?? null)
-              : mapMove.kind === 'one'
-                ? `moves one of your figures up to ${mapMove.allowance} squares to an empty square`
-                : `moves all figures of another player in a square up to ${mapMove.allowance} squares to an empty square`
+                  ? supplyDropCityActionText(cityCountOf(state, player.playerId))
+                  : mapMove === null
+                    ? (AUTOMATIC_EFFECTS.get(name) ?? null)
+                    : mapMove.kind === 'one'
+                      ? `moves one of your figures up to ${mapMove.allowance} squares to an empty square`
+                      : `moves all figures of another player in a square up to ${mapMove.allowance} squares to an empty square`
           : passiveText,
       mapMove,
       passive: passiveText !== undefined,
@@ -480,6 +480,18 @@ function harborChoicesOf(state: GameState, player: Playerhand): readonly HarborC
     }
   }
   return choices
+}
+
+/**
+ * Supply Drop's City Management half, said to the player before they confirm: one extra action for a city that is not the capital
+ * (`extraActionCredits`). With no city besides the capital the card gives nothing, and the text says so.
+ */
+export const SUPPLY_DROP_CITY_ACTION =
+  'gives one of your cities that is not your capital one extra action this turn: its second action is taken without the question'
+function supplyDropCityActionText(cities: number): string {
+  return cities >= 2
+    ? SUPPLY_DROP_CITY_ACTION
+    : 'gives an extra action only to a city that is not your capital, and you have no other city: the extra action would be lost'
 }
 
 /** Supply Drop's Start of Turn half: 7 trade. */

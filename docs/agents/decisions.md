@@ -256,7 +256,7 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 - Gifting is restricted to tradable cards; Great Persons and civilizations are not giftable. Owners may discard a Great
   Person from hand or revealed cards, with log wording matching what was already visible.
 - Standalone barbarian drawing is supported; initiation reuses the prepared hand or draws automatically.
-- Discard barbarians can be taken back ("Undo discard", `undoDiscardBarbarians`, human 2026-12-11): the player who discarded gets the same units back from the discard pile while they hold no new barbarians, no draw has happened since and no unit left the pile (a reshuffle). The record is server-only (`lastBarbarianDiscard`); the view carries only `canUndoBarbarianDiscard`. It is a log line, not a vote.
+- Discard barbarians can be taken back ("Undo discard", `undoDiscardBarbarians`, human 2026-12-11): the player who discarded gets the same units back from the discard pile while they hold no new barbarians, no draw of theirs has happened since, the turn and the battle are those of the Discard, and no unit left the pile (a reshuffle). One server-only record per player (`barbarianDiscards`); another player's draw or discard leaves it alone. The view carries only `canUndoBarbarianDiscard`. It is a log line, not a vote.
 
 **Undoing a civilization reveal.** The vote takes back what the reveal handed out, recorded server-side (opponents get the
 public line only):

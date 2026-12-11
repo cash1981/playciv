@@ -10,6 +10,8 @@ import { BattlePanel, type Run } from './GameView.js'
 vi.mock('../lib/api.js', () => ({
   api: {
     drawBarbarians: vi.fn(),
+    discardBarbarians: vi.fn(),
+    undoDiscardBarbarians: vi.fn(),
     drawBattlehand: vi.fn(),
     revealBattlehand: vi.fn(),
     endBattle: vi.fn(),
@@ -351,6 +353,46 @@ describe('BattlePanel independent barbarian draw', () => {
   })
 })
 
+
+describe('BattlePanel Undo discard of barbarians', () => {
+  afterEach(() => cleanup())
+  beforeEach(() => vi.clearAllMocks())
+
+  const idleView = { ...view, battle: null } as PlayerView
+  const undoable = { ...idleView, you: { ...idleView.you, canUndoBarbarianDiscard: true } } as PlayerView
+
+  it('is offered only while the Undo is open, and takes the barbarians back', () => {
+    const closed = render(<BattlePanel gameId="game" busy={false} run={run} view={idleView} />)
+    fireEvent.click(closed.getByText('Battle'))
+    expect(closed.queryByText('Undo discard')).toBeNull()
+    cleanup()
+    const { getByText } = render(<BattlePanel gameId="game" busy={false} run={run} view={undoable} />)
+    fireEvent.click(getByText('Battle'))
+    fireEvent.click(getByText('Undo discard'))
+    expect(api.undoDiscardBarbarians).toHaveBeenCalledWith('game')
+  })
+
+  it.each([
+    ['busy', undoable, true],
+    ['read-only (a replay)', undoable, false],
+  ] as const)('is disabled while %s', (reason, disabledView, busy) => {
+    const readOnly = reason.startsWith('read-only')
+    const { getByText } = render(<BattlePanel gameId="game" busy={busy} run={run} view={disabledView as unknown as PlayerView} readOnly={readOnly} />)
+    fireEvent.click(getByText('Battle'))
+    const button = getByText('Undo discard') as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    fireEvent.click(button)
+    expect(api.undoDiscardBarbarians).not.toHaveBeenCalled()
+  })
+
+  it('is offered during a battle too, where drawing new barbarians is blocked', () => {
+    const inBattle = { ...view, you: { ...view.you, canUndoBarbarianDiscard: true } } as PlayerView
+    const { getByText } = render(<BattlePanel gameId="game" busy={false} run={run} view={inBattle} />)
+    fireEvent.click(getByText('Battle'))
+    expect((getByText('Draw barbarians') as HTMLButtonElement).disabled).toBe(true)
+    expect((getByText('Undo discard') as HTMLButtonElement).disabled).toBe(false)
+  })
+})
 
 describe('BattlePanel read-only', () => {
   afterEach(() => cleanup())

@@ -46,7 +46,7 @@ import type { SheetName } from '../sheet-name.js'
 import { SHEET_LABEL, SHUFFLABLE_ITEMS, TECHS } from '../sheet-name.js'
 import type { GameState, Playerhand } from '../state.js'
 import { barbarianDiscardUndoBlock, findPlayer, withPlayer } from '../state.js'
-import { turnHolder } from '../turn.js'
+import { turnHolder, turnStatus } from '../turn.js'
 import { TOKEN_SHEET_NAMES, releaseLooseToken, releaseTokenOf } from '../zheng-he.js'
 
 type DrawResult = Result<GameState, EngineError>
@@ -643,9 +643,8 @@ export function drawBarbarians(state: GameState, playerId: string): DrawResult {
 
   const player = findPlayer(current, playerId)
   if (player === undefined) return err({ kind: 'PLAYER_NOT_FOUND', playerId })
-  // New units are in hand: the discard before them can no longer be taken back
-  const { lastBarbarianDiscard: _taken, ...fresh } = current
-  current = fresh
+  // New units are in hand: this player's discard before them can no longer be taken back (the others' stay)
+  current = withoutBarbarianDiscard(current, playerId)
 
   return ok(
     appendPrivatePublicLog(
@@ -734,7 +733,15 @@ export function discardBarbarians(state: GameState, playerId: string): DrawResul
   const next: GameState = {
     ...withPlayer(state, { ...player, barbarians: [] }),
     discardedItems: [...state.discardedItems, ...discarded],
-    lastBarbarianDiscard: { playerId: player.playerId, unitIds: discarded.map((unit) => unit.id) },
+    barbarianDiscards: [
+      ...(state.barbarianDiscards ?? []).filter((record) => record.playerId !== player.playerId),
+      {
+        playerId: player.playerId,
+        unitIds: discarded.map((unit) => unit.id),
+        turnNumber: turnStatus(state).currentTurn,
+        battleId: state.battle?.id ?? null,
+      },
+    ],
   }
 
   return ok(
@@ -745,6 +752,13 @@ export function discardBarbarians(state: GameState, playerId: string): DrawResul
       ` reveals ${revealed} as barbarians`,
     ),
   )
+}
+
+/** The state without the player's record of a Discard (the other players' records stay). */
+function withoutBarbarianDiscard(state: GameState, playerId: string): GameState {
+  const { barbarianDiscards, ...rest } = state
+  const others = (barbarianDiscards ?? []).filter((record) => record.playerId !== playerId)
+  return others.length === 0 ? rest : { ...rest, barbarianDiscards: others }
 }
 
 /**
@@ -758,14 +772,13 @@ export function undoDiscardBarbarians(state: GameState, playerId: string): DrawR
   const player = found.value
   const blocked = barbarianDiscardUndoBlock(state, playerId)
   if (blocked !== undefined) return err({ kind: 'BARBARIAN_DISCARD_NOT_UNDOABLE', reason: blocked })
-  const unitIds = state.lastBarbarianDiscard?.unitIds ?? []
+  const unitIds = state.barbarianDiscards?.find((record) => record.playerId === playerId)?.unitIds ?? []
   const taken = unitIds.flatMap((id) => {
     const unit = state.discardedItems.find((item) => item.id === id)
     return unit !== undefined && isUnit(unit) ? [{ ...unit, ownerId: playerId }] : []
   })
-  const { lastBarbarianDiscard: _undone, ...rest } = state
   const next: GameState = {
-    ...withPlayer(rest, { ...player, barbarians: taken }),
+    ...withPlayer(withoutBarbarianDiscard(state, playerId), { ...player, barbarians: taken }),
     discardedItems: state.discardedItems.filter((item) => !unitIds.includes(item.id)),
   }
   return ok(
