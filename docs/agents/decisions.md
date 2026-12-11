@@ -208,7 +208,9 @@ blocked. Printed texts are in `gamedata-faf-waw.json`.
   so. A blockaded wonder protects nobody.
 - **Counters** act on the latest event only, by an event of their own, and rewind to the saved state before it: Jousting
   Tourney and Primetime TV counter a culture cancellation; Twain counters another player's culture cancellation and cannot
-  itself be culture-countered. Every card played is spent exactly once, except Twain when King protects.
+  itself be culture-countered. Every card played is spent exactly once, except Twain when King protects. Bread and Circuses
+  counters a cancellation only when it cancelled a card its holder played (a culture event, or an earlier cancellation of
+  theirs), as it cancels a card only when the card is aimed at its holder (human 2026-12-11).
 - **King** is protection: he undoes a cancellation of his holder's city action, is revealed and keeps Twain in hand (human).
   A city action taken while he was faceup and unblockaded stays protected even if he later left the hand or was blockaded,
   since the rewind would bring him back.

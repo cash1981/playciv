@@ -48,7 +48,7 @@ function cityScene() {
 const devote = (state: GameState, cityId: string, id = 'target', repeat = false) =>
   unwrap(performAssistedAction(state, { playerId: A, action: 'devoteToTheArts', requestId: id, confirmedRepeat: repeat, payload: { cityPieceId: cityId } }))
 
-function cultureScene(targets: readonly string[] = [], twainOwner = B) {
+function cultureScene(targets: readonly string[] = [], twainOwner = B, breadOwner = B) {
   // Counterfeiters needs a coin token to take from its target
   let state = withSheetCoins(firstCivGame())
   const ids: Record<string, string> = {}
@@ -56,7 +56,7 @@ function cultureScene(targets: readonly string[] = [], twainOwner = B) {
     ['event', targets.length ? 'Counterfeiters' : 'Supply Drop', A],
     ['twain', 'Mark Twain', twainOwner], ['joust', 'Jousting Tourney', B],
     ['tv', 'Primetime TV', A], ['counter', 'Jousting Tourney', C],
-    ['bread', 'Bread and Circuses', B],
+    ['bread', 'Bread and Circuses', breadOwner],
   ] as const) {
     const given = withCardInHand(state, name, owner)
     state = given.state
@@ -308,6 +308,22 @@ describe('cancellation', () => {
     expect(counter(byTwain, current, A, ids['tv'] ?? '').ok).toBe(false)
     const byJoust = unwrap(cancel(current, baseline, ids['joust'] ?? ''))
     expect(counter(byJoust, current, B, ids['bread'] ?? '').ok).toBe(false)
+  })
+
+  it('lets Bread and Circuses counter a cancellation of a card its player played, and not one of someone else’s', () => {
+    // Jousting Tourney cancelled the Supply Drop that A played: A's Bread and Circuses may undo it
+    const { baseline, current, ids } = cultureScene([], B, A)
+    const first = unwrap(cancel(current, baseline, ids['joust'] ?? ''))
+    const second = unwrap(counter(first, current, A, ids['bread'] ?? ''))
+    expect(second.assistedActions[0]?.status).toBe('applied')
+    expect(second.log.at(-1)?.publicLog).toMatch(/with Bread and Circuses item number #\d+/)
+    // C's Jousting Tourney undid B's cancellation, which B's own card made: B's Bread and Circuses may undo that
+    const own = cultureScene()
+    const cancelled = unwrap(cancel(own.current, own.baseline, own.ids['joust'] ?? ''))
+    const countered = unwrap(counter(cancelled, own.current, C, own.ids['counter'] ?? ''))
+    expect(counter(countered, cancelled, B, own.ids['bread'] ?? '', 'counter', 'again').ok).toBe(true)
+    // B's own cancellation of A's Supply Drop is not aimed at B, so B's Bread and Circuses cannot undo it
+    expect(counter(cancelled, own.current, B, own.ids['bread'] ?? '').ok).toBe(false)
   })
 
   it.each([C, A])('lets Twain held by %s counter another player’s culture cancellation and preserves the continuation', (twainOwner) => {

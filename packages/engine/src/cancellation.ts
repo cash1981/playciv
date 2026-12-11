@@ -139,7 +139,8 @@ function canCancel(name: string, record: AssistedActionRecord, playerId: string,
 
 /**
  * Whether a reaction can undo the latest event. An event of a culture card is a culture event: Jousting Tourney,
- * Primetime TV, Civil Service and another player's Twain stop it. An event of a tech is a resource ability: Primetime
+ * Primetime TV, Civil Service and another player's Twain stop it, and Bread and Circuses when it cancelled a card the
+ * canceller played. An event of a tech is a resource ability: Primetime
  * TV, Mass Media and another player's Twain stop it; so do Jousting Tourney and Civil Service when a culture card paid its
  * Spy (the card is what is cancelled), and Bread and Circuses when that card was A Gift from Afar whose coin went to the
  * canceller. King only protects his holder's city action from a cancellation.
@@ -158,7 +159,19 @@ function canCounter(name: string, event: CancellationEvent, playerId: string, st
       (name === 'Bread and Circuses' && card && event.payment?.giftTo === playerId)
   }
   return event.card.kind.startsWith('culture') &&
-    (name === 'Jousting Tourney' || name === 'Primetime TV' || name === 'Civil Service' || twain)
+    (name === 'Jousting Tourney' || name === 'Primetime TV' || name === 'Civil Service' || twain ||
+      (name === 'Bread and Circuses' && cancelsCardOf(state, event, playerId)))
+}
+
+/**
+ * Whether the event cancelled a card the player played (human 2026-12-11): the cancellation was aimed at them, so Bread and
+ * Circuses may stop it as it may stop a card aimed at them. The card is a culture event, a resource ability or an earlier
+ * cancellation, whichever the event's target is.
+ */
+function cancelsCardOf(state: GameState, event: CancellationEvent, playerId: string): boolean {
+  const record = state.assistedActions.find((r) => r.logId === event.targetLogId)
+  if (record !== undefined) return record.playerId === playerId
+  return cancellationHistory(state).events.find((earlier) => earlier.logId === event.targetLogId)?.playerId === playerId
 }
 
 /** What a player reacts with: a card from the hand, or a tech paid with the Spy they chose. */
