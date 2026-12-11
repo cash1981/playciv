@@ -241,6 +241,10 @@ td .assisted-action {
   width: 8.5rem;
 }
 
+.action-card-thumb img.action-card-image-help {
+  cursor: pointer;
+}
+
 .action-card-thumb img {
   display: block;
   width: 100%;

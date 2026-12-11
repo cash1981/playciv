@@ -340,6 +340,10 @@ describe('cancelling an action that was paid with A Gift from Afar', () => {
     expectRewound(done, s)
     expect(discarded(done, bread)).toBe(true)
     expect(done.log.at(-1)?.publicLog).toContain('The coin Chul got was returned.')
+    // The cancel card is named with its item number, as a played card is
+    const number = player(s.current, D).items.find((item) => item.id === bread)?.itemNumber
+    expect(number).toBeDefined()
+    expect(done.log.at(-1)?.publicLog).toContain(`with Bread and Circuses item number #${number}`)
   })
 
   it.each([

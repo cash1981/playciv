@@ -187,7 +187,7 @@ describe('a resource ability can be cancelled', () => {
     expect(used(done, A, 'Horseback Riding')).toBe(true)
     expect(assistedAvailability(done, A, 'horsebackRiding').status).toBe('used')
     expect(discarded(done, twain.itemId)).toBe(true)
-    expect(done.log.at(-1)?.publicLog).toMatch(/^Karandras1 cancelled ".*Horseback Riding.*" with Mark Twain\. .*What the ability spent stays spent, and it counts as used this turn\.$/)
+    expect(done.log.at(-1)?.publicLog).toMatch(/^Karandras1 cancelled ".*Horseback Riding.*" with Mark Twain item number #\d+\. .*What the ability spent stays spent, and it counts as used this turn\.$/)
     expect(done.log.some((entry) => entry.publicLog.startsWith('Cancelled: cash1981 used Horseback Riding'))).toBe(true)
   })
 

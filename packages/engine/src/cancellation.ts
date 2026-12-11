@@ -408,6 +408,8 @@ export function applyCancellation(
     logId: eventLogId(input.requestId), targetLogId, priorRevision: state.rev,
   })
   const withSpy = (said: string): string => said === '' ? '' : ` (${said})`
+  // A card is named with its item number, as a played card is (the number is open information once the card is discarded); a tech has none
+  const reactionName = (reaction: Reaction): string => reaction.tech === undefined ? `${reaction.name} item number #${reaction.card.itemNumber}` : reaction.name
   // The coins A Gift from Afar gave went with the rewind and are not given again; the cards stay discarded
   const coinsReturned = (recipients: readonly string[]): string => recipients.length === 0 ? ''
     : ` The coin${recipients.length === 1 ? '' : 's'} ${joinList(recipients.map((id) => giftRecipientName(state, id)))} got ${recipients.length === 1 ? 'was' : 'were'} returned.`
@@ -437,8 +439,8 @@ export function applyCancellation(
     const latestName = reactionOf(latest).name
     const returned = protect || latest.payment?.kind !== 'card' || latest.payment.giftTo === undefined ? [] : [latest.payment.giftTo]
     return finish(eventLog(next, input.requestId, protect
-      ? `${actor.username} revealed ${reaction.value.name}: the cancellation is undone and ${latest.tech === undefined ? latestName : 'the Spy'} stays in hand.`
-      : `${actor.username} cancelled the cancellation (${text}) with ${reaction.value.name}${withSpy(said)}.${coinsReturned(returned)}`, input.playerId),
+      ? `${actor.username} revealed ${reactionName(reaction.value)}: the cancellation is undone and ${latest.tech === undefined ? latestName : 'the Spy'} stays in hand.`
+      : `${actor.username} cancelled the cancellation (${text}) with ${reactionName(reaction.value)}${withSpy(said)}.${coinsReturned(returned)}`, input.playerId),
     eventOf(reaction.value, protect ? 'protect' : 'counter', latest.logId), rewound.board.history.length)
   }
 
@@ -472,7 +474,7 @@ export function applyCancellation(
   // The unit cards the cancelled plays drew are back in their decks: renumbered first, so the holder cannot match a number to a later draw
   const renumbered = renumberReturnedUnits(paid.value.state, state.assistedActions.slice(baseline.assistedActions.length))
   const next = reshuffleChanged(renumbered, state)
-  return finish(eventLog(next, input.requestId, `${actor.username} cancelled "${text}" with ${reaction.value.name}${withSpy(paid.value.said)}. Everything played after it is undone; orders and notes are kept.${ability === undefined ? '' : ' What the ability spent stays spent, and it counts as used this turn.'}${coinsReturned(gifted)}`, input.playerId),
+  return finish(eventLog(next, input.requestId, `${actor.username} cancelled "${text}" with ${reactionName(reaction.value)}${withSpy(paid.value.said)}. Everything played after it is undone; orders and notes are kept.${ability === undefined ? '' : ' What the ability spent stays spent, and it counts as used this turn.'}${coinsReturned(gifted)}`, input.playerId),
     eventOf(reaction.value, 'cancel', record.logId), rewound.board.history.length)
 }
 

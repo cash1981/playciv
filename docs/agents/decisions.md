@@ -193,6 +193,7 @@ blocked. Printed texts are in `gamedata-faf-waw.json`.
   aimed at the holder); a city action by Twain and Writing; a culture card's event by Jousting Tourney, Primetime TV, Civil
   Service and another player's Twain; a tech's event (resource ability) by Primetime TV, Mass Media and another player's
   Twain. A counter spends the cancelled event's Spy again, so a countered tech event loses the Spy.
+- **Log wording** (human 2026-12-11): the line of a cancellation names a cancel *card* with its item number, "with Bread and Circuses item number #N", as a played card is named; a tech has no number. The picture of a card in "Cards you can play" opens the same text as its `?`.
 - **Resource abilities** (human): every recorded tech ability that spent a resource (`resourceAbilityOf`) can be cancelled
   by another player's Twain, Primetime TV or Mass Media; a free ability (healing, Bureaucracy) is not one. A cancelled
   ability keeps its cost, as a cancelled culture card stays discarded (Mass Media: "the resources spent to activate that

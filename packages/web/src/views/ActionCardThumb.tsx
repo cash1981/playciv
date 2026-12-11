@@ -8,6 +8,8 @@
  * invented here. A card without art renders nothing, and the row keeps its name.
  */
 
+import { useState } from 'react'
+
 import { itemName } from '@civ/engine'
 import type { Item } from '@civ/engine'
 
@@ -25,16 +27,25 @@ export function ActionCardThumb({
   /** The card's text, shown behind the `?` button. No button without it. */
   readonly help?: string | undefined
 }): React.JSX.Element | null {
+  const [open, setOpen] = useState(false)
   if (item === undefined) return null
   const url = itemImageUrl(item)
   if (url === null) return null
   const name = itemName(item)
+  const hasHelp = help !== undefined && help !== ''
   return (
     <span className={`action-card-thumb${item.kind === 'tech' ? ' landscape' : ''}`}>
-      <img src={url} alt={decorative ? '' : name} loading="lazy" />
-      {help !== undefined && help !== '' && (
+      {/* A click on the picture shows what the `?` shows; the `?` stays the keyboard and screen reader way in */}
+      <img
+        src={url}
+        alt={decorative ? '' : name}
+        loading="lazy"
+        className={hasHelp ? 'action-card-image-help' : undefined}
+        onClick={hasHelp ? () => setOpen(true) : undefined}
+      />
+      {hasHelp && (
         <span className="action-card-help">
-          <HelpHint label={name}>{help}</HelpHint>
+          <HelpHint label={name} open={open} onOpenChange={setOpen}>{help}</HelpHint>
         </span>
       )}
     </span>
