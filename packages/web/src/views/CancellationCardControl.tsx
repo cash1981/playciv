@@ -3,13 +3,6 @@ import type { PlayerView } from '../lib/api.js'
 import { revealPanel } from '../lib/reveal.js'
 import { HelpHint } from './HelpHint.js'
 
-const CANCEL_TEXT: Readonly<Record<string, string>> = {
-  'Bread and Circuses': 'Cancel a culture event targeting you, one of your figures, or a square or building in one of your cities',
-  'Jousting Tourney': 'Cancel any culture event',
-  'Primetime TV': 'Cancel any culture event or resource ability',
-  'Mark Twain': 'Cancel a city action, a culture event or a resource ability of another player',
-}
-
 interface Props {
   readonly view: PlayerView
   readonly busy: boolean
@@ -32,13 +25,8 @@ export function CancellationCardControl({ view, busy, readOnly, itemId, name }: 
         disabled={busy || readOnly || !eligible}
         title={eligible ? undefined : 'Nothing in the log can be cancelled with it right now.'}
         onClick={() => { startCancelPick({ itemId, name }); revealPanel('log') }}>Play</button>
-      <HelpHint label={name}>
-        {CANCEL_TEXT[name] ?? 'Cancel a culture event'}
-        ; everything played after it is undone, for every player. Wait for the others before you play on.{' '}
-        {eligible
-          ? 'Choose the log line to act on in the log.'
-          : 'Nothing in the log can be cancelled with it right now.'}
-      </HelpHint>
+      {/* Only the reason Play is off: what the card does is printed on the card (its ? on the thumbnail) */}
+      {!eligible && <HelpHint label={name}>Nothing in the log can be cancelled with it right now.</HelpHint>}
     </div>
   </div>
 }
