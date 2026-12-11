@@ -873,7 +873,7 @@ export function PlayCardControl({
           }}
         >
           <p>
-            {card.name} puts a disaster token on {disasterAsk.label}. The card is played and discarded.
+            {card.name} puts a {card.name === 'Barbarian Encampment' ? 'village' : 'disaster'} token on {disasterAsk.label}. The card is played and discarded.
           </p>
         </ChoiceDialog>
       )}

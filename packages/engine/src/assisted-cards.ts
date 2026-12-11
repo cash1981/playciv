@@ -39,6 +39,7 @@ import { putBackBlock } from './card-removal.js'
 import { DEFECTION_CARDS, DEFECTION_RULES, applyDefection, defectionSquaresOf, restoreDefection } from './culture-defection.js'
 import { SABOTAGE_CARDS, SABOTAGE_RULES, applySabotage, restoreSabotage, sabotageSquaresOf } from './culture-sabotage.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
+import { ENCAMPMENT_CARD, applyEncampment, encampmentSquaresOf } from './culture-encampment.js'
 import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
 import { unitedNationsHolders } from './united-nations.js'
@@ -240,7 +241,13 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         kind === 'culture' && COIN_DISCARD_CARDS.has(name)
           ? coinTargetsOf(state, state.players.filter((candidate) => candidate.playerId !== player.playerId))
           : null,
-      squares: kind === 'culture' && DISASTER_CARDS.has(name) ? disasterSquaresOf(state, name) : null,
+      // Drought, Deforestation and Flooding list the squares for a disaster token; Barbarian Encampment those for its village token
+      squares:
+        kind === 'culture' && DISASTER_CARDS.has(name)
+          ? disasterSquaresOf(state, name)
+          : kind === 'culture' && name === ENCAMPMENT_CARD
+            ? encampmentSquaresOf(state)
+            : null,
       defection:
         kind === 'culture' && DEFECTION_CARDS.has(name)
           ? { range: DEFECTION_RULES.get(name)?.range ?? null, kills: DEFECTION_RULES.get(name)?.kills ?? 1, greatPerson: DEFECTION_RULES.get(name)?.greatPerson ?? false, squares: defectionSquaresOf(state, player, name) }
@@ -501,6 +508,7 @@ interface Automated {
     | 'tesla'
     | 'coinDiscard'
     | 'disaster'
+    | 'encampment'
     | 'defection'
     | 'sabotage'
   >
@@ -1348,6 +1356,11 @@ function automate(
       if (!placed.ok) return err(placed.error)
       return ok({ state: placed.value.state, extra: { disaster: placed.value.effect }, said: placed.value.said })
     }
+    case ENCAMPMENT_CARD: {
+      const placed = applyEncampment(state, player.playerId, payload?.disasterSquare, at)
+      if (!placed.ok) return err(placed.error)
+      return ok({ state: placed.value.state, extra: { encampment: placed.value.effect }, said: placed.value.said })
+    }
     case 'Defection':
     case 'Mass Defection':
     case 'Wholesale Defection': {
@@ -1524,6 +1537,7 @@ export const playCard: AssistedActionDefinition = {
       WE_LOVE_HAMMERS.has(card.name) ||
       COIN_DISCARD_CARDS.has(card.name) ||
       DISASTER_CARDS.has(card.name) ||
+      card.name === ENCAMPMENT_CARD ||
       (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
       (SABOTAGE_CARDS.has(card.name) && payload.sabotage !== undefined) ||
       (FREE_UNIT_CARDS.has(card.name) && payload.units !== undefined) ||
@@ -1578,6 +1592,7 @@ export const playCard: AssistedActionDefinition = {
       state: countLinesIn(arab.state, [
         ...(automated.value?.extra.harbors ?? []).map((harbor) => harbor.historyId),
         automated.value?.extra.disaster?.historyId,
+        automated.value?.extra.encampment?.historyId,
         ...(automated.value?.extra.coinDiscard ?? []).map((taken) => taken.piece?.historyId),
         ...(automated.value?.extra.defection?.removed ?? []).map((taken) => taken.historyId),
         ...(automated.value?.extra.sabotage?.removed ?? []).map((taken) => taken.historyId),
@@ -1735,6 +1750,20 @@ export const playCard: AssistedActionDefinition = {
         return blockedBy(`The disaster token has left ${effect.disaster.square.label}. Move it back first.`)
       }
     }
+    if (effect.encampment !== undefined) {
+      const token = state.board.pieces.find((piece) => piece.id === effect.encampment?.pieceId)
+      if (token === undefined) {
+        return blockedBy(`The village token on ${effect.encampment.square.label} is no longer on the board, so ${effect.name} cannot be undone.`)
+      }
+      const cell = mapCellOf(state.board, token)
+      // A figure that collected the village moved it to its player area and drew its card: undo that collection first
+      if ((state.tokenCollections ?? []).some((collection) => collection.pieceId === token.id)) {
+        return blockedBy(`The village token on ${effect.encampment.square.label} was collected, so ${effect.name} cannot be undone. Undo the collection on the board first.`)
+      }
+      if (cell === null || cell.column !== effect.encampment.square.column || cell.row !== effect.encampment.square.row) {
+        return blockedBy(`The village token has left ${effect.encampment.square.label}. Move it back first.`)
+      }
+    }
     if (effect.freeUnits !== undefined) {
       const cards = freeUnitsUndoBlock(state, player, effect.name, effect.freeUnits)
       if (cards !== undefined) return blockedBy(cards)
@@ -1835,6 +1864,15 @@ export const playCard: AssistedActionDefinition = {
         ...(at === null || at === undefined ? {} : { at }),
       })
       if (!removed.ok) return blockedBy(`The disaster token on ${effect.disaster.square.label} could not be taken off the board.`)
+      current = removed.value
+    }
+    if (effect.encampment !== undefined) {
+      const removed = removePiece(current, {
+        playerId: player.playerId,
+        pieceId: effect.encampment.pieceId,
+        ...(at === null || at === undefined ? {} : { at }),
+      })
+      if (!removed.ok) return blockedBy(`The village token on ${effect.encampment.square.label} could not be taken off the board.`)
       current = removed.value
     }
     if (effect.defection !== undefined) {
@@ -2043,6 +2081,7 @@ export const playCard: AssistedActionDefinition = {
       (effect.coinDiscard === undefined ? '' : `, and the discarded coin${effect.coinDiscard.length === 1 ? ' was' : 's were'} given back`) +
       (effect.freeUnits === undefined ? '' : `, and the free ${effect.freeUnits.drew.length === 1 ? 'unit went' : 'units went'} back to ${effect.freeUnits.drew.length === 1 ? 'its deck' : 'their decks'}`) +
       (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`) +
+      (effect.encampment === undefined ? '' : `, and the village token was taken off ${effect.encampment.square.label}`) +
       (effect.defection?.removed === undefined || effect.defection.removed.length === 0
         ? ''
         : `, and ${effect.defection.removed.map((taken) => taken.piece.label).join(', ')} ${effect.defection.removed.length === 1 ? 'was' : 'were'} put back on the board`) +

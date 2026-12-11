@@ -244,6 +244,7 @@ export const AUTOMATIC_EFFECTS: ReadonlyMap<string, string> = new Map([
   ['Drought', 'places a desert disaster token on the map square you choose'],
   ['Deforestation', 'places a grassland disaster token on the forest square you choose'],
   ['Flooding', 'places a water disaster token on the map square you choose'],
+  ['Barbarian Encampment', 'places a village token on the empty land square you choose, outside the outskirts of every city'],
   ['Hannibal', 'moves any or all of your figures from one square to another square with your figures without exceeding your stacking limit'],
 ])
 

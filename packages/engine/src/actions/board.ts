@@ -1439,6 +1439,8 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if (effect.kind === 'playCard' && effect.coinDiscard?.some((taken) => taken.piece?.historyId === entry.id) === true) return true
     // A disaster token was placed as part of playing the card: only the vote takes it off, with the card
     if (effect.kind === 'playCard' && effect.disaster?.historyId === entry.id) return true
+    // A village token was placed as part of playing Barbarian Encampment: only the vote takes it off, with the card
+    if (effect.kind === 'playCard' && effect.encampment?.historyId === entry.id) return true
     // The figures a Defection killed leave the board with the card: only its vote undo, or a cancel, brings them back
     if (effect.kind === 'playCard' && effect.defection?.removed?.some((taken) => taken.historyId === entry.id) === true) return true
     // The buildings Sabotage, Catastrophe or Disaster destroyed leave the same way

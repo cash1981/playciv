@@ -417,6 +417,14 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     tokens never block. The token goes below the lowest piece on the square in `board.pieces` (the `place` change carries an
     `index`) so it survives that piece being killed (ruling 259), and above older disaster tokens. Undo removes exactly it.
     Ruling 240 (outskirts protection) is not checked.
+  - **Barbarian Encampment** (#352, `culture-encampment.ts`, human 2026-12-11): Start of Turn. Play highlights the legal squares
+    on the map (the disaster picker and its `disasterSquare` payload) and puts a `resources/village` piece on top of the chosen
+    one. Legal: a map square with known terrain that is not water (ruling 245), empty by `empty-square.ts` (a disaster or
+    resource token does not block; an earlier village, a relic or any city, building, figure or Great Person does) and outside
+    the centre and outskirts of every city, own or another player's (a metropolis counts both squares). **Mountains are
+    allowed**: the card text excludes none, so a village may stand where no figure can enter (it still counts as a village for
+    Roaming Horde). Undo vote and cancel take exactly that piece off; the undo is refused when the token was collected (undo the
+    collection on the board first), has left its square or is gone. The board Undo cannot take the placement back alone.
   - **Defection, Mass Defection and Wholesale Defection** (#352, #362; `culture-defection.ts`, human 2026-12-08, replacing the
     log-line picker): Play highlights on the map every square that holds a figure of another player in reach, the player clicks
     one, and a popup says what dies and asks to confirm (a stack lists its figures to tick). The board is read as it stands, so

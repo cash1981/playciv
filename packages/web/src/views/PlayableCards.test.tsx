@@ -1567,6 +1567,33 @@ describe('the disaster cards', () => {
   })
 })
 
+describe('Barbarian Encampment', () => {
+  const squares = [
+    { column: 1, row: 1, label: 'B2' },
+    { column: 2, row: 1, label: 'C2' },
+  ]
+  const encampment = card({ name: 'Barbarian Encampment', targets: { kind: 'none' }, prompt: '', squares })
+
+  it('picks the square on the map, says it puts a village token there, and sends it on Confirm', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const begin = vi.fn().mockResolvedValue({ column: 2, row: 1, label: 'C2' })
+    render(
+      <MapPickerContext.Provider value={{ begin, cancel: vi.fn() }}>
+        <PlayCardControl card={encampment} gameId="g1" view={viewWith([encampment])} busy={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+    fireEvent.click(playButton('Barbarian Encampment'))
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
+    expect(begin.mock.calls[0]?.[0]).toMatchObject({ title: 'the Barbarian Encampment token square', cells: squares })
+    const dialog = await screen.findByRole('dialog', { name: 'Place the Barbarian Encampment token on C2?' })
+    expect(within(dialog).getByText(/puts a village token on C2/)).toBeTruthy()
+    expect(within(dialog).queryByText(/disaster/)).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], disasterSquare: { column: 2, row: 1 } })
+  })
+})
+
 describe('Defection, Mass Defection and Wholesale Defection', () => {
   const figure = (id: string, label: string, ownerId = 'bob', kind: 'figure' | 'greatperson' = 'figure') => ({ id, label, kind, ownerId, ownerName: ownerId === 'bob' ? 'Bob' : 'Carol' })
   const lone = { column: 1, row: 6, label: 'B7', distance: 2, figures: [figure('army-1', 'Red army')] }

@@ -215,8 +215,8 @@ describe('playing a card', () => {
     })
   })
 
-  it('applies nothing to the target or to the player for a card that is only logged', () => {
-    const { state, itemId } = withCardInHand(startOfTurn(), 'Barbarian Encampment')
+  it('applies nothing to the target or to the player for a Great Person card whose effect is applied by the engine', () => {
+    const { state, itemId } = withCardInHand(startOfTurn(), 'Archimedes')
     const played = unwrap(play(state, 'req-1', itemId))
     expect(player(played, KARANDRAS1)).toEqual(player(state, KARANDRAS1))
     expect(player(played).stats).toEqual(player(state).stats)
@@ -234,9 +234,9 @@ describe('playing a card', () => {
   })
 
   it('names nobody for a card that names no player', () => {
-    const { state, itemId } = withCardInHand(startOfTurn(), 'Barbarian Encampment')
+    const { state, itemId } = withCardInHand(startOfTurn(), 'Archimedes')
     const played = unwrap(play(state, 'req-1', itemId))
-    expect(played.log.at(-1)?.publicLog).toBe('cash1981 played Barbarian Encampment item number #233 (start of turn)')
+    expect(played.log.at(-1)?.publicLog).toBe('cash1981 used Archimedes item number #341 (any time)')
   })
 
   it('plays a gift as a resource and names who gets the coin', () => {
@@ -340,8 +340,8 @@ describe('what is refused', () => {
   })
 
   it('refuses a player for a card that names none', () => {
-    const { state, itemId } = withCardInHand(startOfTurn(), 'Barbarian Encampment')
-    expect(refusal(play(state, 'req-1', itemId, { targets: [KARANDRAS1] }))).toBe('Barbarian Encampment names no player.')
+    const { state, itemId } = withCardInHand(startOfTurn(), 'Archimedes')
+    expect(refusal(play(state, 'req-1', itemId, { targets: [KARANDRAS1] }))).toBe('Archimedes names no player.')
   })
 
   it('refuses a missing or wrong resource, and a resource for a card that is not played as one', () => {
@@ -350,9 +350,9 @@ describe('what is refused', () => {
     expect(refusal(play(gift.state, 'req-2', gift.itemId, { resource: 'Uranium' }))).toBe(
       'Choose a resource: Iron, Wheat, Spy, Silk.',
     )
-    const drought = withCardInHand(startOfTurn(), 'Barbarian Encampment')
+    const drought = withCardInHand(startOfTurn(), 'Archimedes')
     expect(refusal(play(drought.state, 'req-3', drought.itemId, { resource: 'Iron' }))).toBe(
-      'Barbarian Encampment is not played as a resource.',
+      'Archimedes is not played as a resource.',
     )
   })
 
@@ -365,7 +365,7 @@ describe('what is refused', () => {
   it('refuses a request id that another player already used', () => {
     const { state, itemId } = withCardInHand(startOfTurn(), 'Counterfeiters')
     const played = unwrap(play(state, 'req-1', itemId, { targets: [KARANDRAS1] }))
-    const other = withCardInHand(played, 'Barbarian Encampment', KARANDRAS1)
+    const other = withCardInHand(played, 'Archimedes', KARANDRAS1)
     expect(refusal(play(other.state, 'req-1', other.itemId, { playerId: KARANDRAS1 }))).toBe(
       'This request id was already used.',
     )

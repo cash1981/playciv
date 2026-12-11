@@ -927,6 +927,12 @@ export type AssistedEffect =
         readonly historyId: string
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
       }
+      /** Barbarian Encampment: the village token put on the map, so an undo takes off exactly this one. */
+      readonly encampment?: {
+        readonly pieceId: string
+        readonly historyId: string
+        readonly square: { readonly column: number; readonly row: number; readonly label: string }
+      }
       /** Defection, Mass Defection, Wholesale Defection: the square that was struck and the figures killed there; they leave the board. */
       readonly defection?: {
         readonly ownerId: string
