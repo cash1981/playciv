@@ -1834,6 +1834,15 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
         >
           Discard
         </button>
+        {view.you?.canUndoBarbarianDiscard === true && (
+          <button
+            disabled={busy || noMutations}
+            title="Take back the barbarian units you discarded"
+            onClick={() => void run(() => api.undoDiscardBarbarians(gameId))}
+          >
+            Undo discard
+          </button>
+        )}
       </div>
       <ul className="card-grid small">
         {availableBarbarians.map((unit) => (

@@ -213,6 +213,8 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
               ? `gives one of your cities ${WE_LOVE_HAMMERS.get(name) ?? 0} extra hammers this turn`
               : name === SUPPLY_DROP_NAME && now === 'SOT'
                 ? `gains ${SUPPLY_DROP_TRADE} trade`
+                : name === SUPPLY_DROP_NAME && now === 'CM'
+                  ? 'gives one of your cities that is not your capital one extra action this turn: its second action is taken without the question'
                 : mapMove === null
                   ? (AUTOMATIC_EFFECTS.get(name) ?? null)
               : mapMove.kind === 'one'

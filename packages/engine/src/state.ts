@@ -1679,6 +1679,11 @@ export interface GameState {
    * only, never projected: `endedBefore` is the ended battle the new one replaced, with the real unit cards of its arena.
    */
   readonly startedBattles?: readonly StartedBattle[]
+  /**
+   * The barbarian units the last Discard put on the discard pile, so the player who discarded them by mistake can take them back
+   * (`undoDiscardBarbarians`). Cleared by the next draw of barbarians. Server only: the view carries only whether the Undo is open.
+   */
+  readonly lastBarbarianDiscard?: { readonly playerId: string; readonly unitIds: readonly string[] }
   /** What the first reveal of a tech gave its player (Germans, Greeks), so taking the tech back takes it back. Server only, never projected. */
   readonly techRevealEffects?: readonly TechRevealEffect[]
   /** The conquests an army may have made with its last move (Romans, Chinese), one per player. Server only, never projected. */
@@ -2287,6 +2292,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
   readonly setup: SetupView | null
   /** Effective stacking from the typed base, revealed techs, Russia and active Louis Pasteur. */
   readonly stackingLimit: number
+  /** Whether the viewer's last Discard of barbarian units can still be taken back. */
+  readonly canUndoBarbarianDiscard: boolean
   /**
    * The card choices waiting for the viewer, each with its candidate cards.
    * Only ever the viewer's own: an opponent or a spectator gets no such field,
@@ -2534,6 +2541,22 @@ function pendingRewardViews(player: Playerhand): readonly PendingRewardView[] {
   }))
 }
 
+/**
+ * Why the viewer's last Discard of barbarian units cannot be taken back, or `undefined` when it can: it is theirs, they hold
+ * no barbarians again, and every discarded unit is still on the discard pile (a reshuffle would have taken it).
+ */
+export function barbarianDiscardUndoBlock(state: GameState, playerId: string): string | undefined {
+  const last = state.lastBarbarianDiscard
+  if (last === undefined || last.playerId !== playerId) return 'You have no discard of barbarian units to take back.'
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return 'You are not in this game.'
+  if (player.barbarians.length > 0) return 'You hold barbarian units again: discard them before taking back the earlier ones.'
+  if (last.unitIds.some((id) => !state.discardedItems.some((item) => item.id === id))) {
+    return 'The discarded units are no longer all on the discard pile (a reshuffle took them), so they cannot be taken back.'
+  }
+  return undefined
+}
+
 export function toPlayerView(state: GameState, viewerId: string): PlayerView {
   const player = findPlayer(state, viewerId)
   const you: PlayerViewSelf | null =
@@ -2542,6 +2565,7 @@ export function toPlayerView(state: GameState, viewerId: string): PlayerView {
       : {
           ...withDerivedStats(state, player),
           stackingLimit: stackingLimitOf(state, player),
+          canUndoBarbarianDiscard: barbarianDiscardUndoBlock(state, viewerId) === undefined,
           cultureMarkerLevel: cultureMarkerLevelOf(state, viewerId),
           cityCount: cityCountOf(state, viewerId),
           socialPolicySlots: socialPolicySlots(state, player),

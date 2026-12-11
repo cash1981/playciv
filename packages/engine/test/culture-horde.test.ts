@@ -16,7 +16,7 @@ import {
   placeUnitInArena,
 } from '../src/actions/arena.js'
 import { placePiece, removePiece, setWonderOwner, undoLastBoardChange } from '../src/actions/board.js'
-import { discardBarbarians, draw, drawBarbarians, drawUnitsForBattle } from '../src/actions/draw.js'
+import { discardBarbarians, draw, drawBarbarians, drawUnitsForBattle, undoDiscardBarbarians } from '../src/actions/draw.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
@@ -646,6 +646,19 @@ describe('taking Roaming Horde back with an undo vote', () => {
     expect(refusedUndo(ended)).toContain('A battle against the barbarians has ended')
     const discarded = unwrap(discardBarbarians(played, BLUE))
     expect(refusedUndo(discarded)).toContain('no longer all in')
+  })
+
+  it('takes the barbarians back after a Discard by mistake in the battle, so the card can be undone again', () => {
+    const { played } = playedScene()
+    const hand = (state: GameState) => (state.players.find((p) => p.playerId === BLUE)?.barbarians ?? []).map((unit) => unit.id)
+    const discarded = unwrap(discardBarbarians(played, BLUE))
+    expect(hand(discarded)).toEqual([])
+    // The battle is on, so drawing new ones is refused: this is the only way back
+    const back = unwrap(undoDiscardBarbarians(discarded, BLUE))
+    expect(hand(back)).toEqual(hand(played))
+    expect(back.battle).toEqual(played.battle)
+    // The refusal "no longer all in" of the card's own Undo is gone: the barbarians are in the hand again
+    expect(() => refusedUndo(back)).toThrow('the undo should have been refused')
   })
 
   it('still succeeds after the target has withdrawn from the game', () => {

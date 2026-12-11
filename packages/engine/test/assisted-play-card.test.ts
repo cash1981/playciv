@@ -91,6 +91,17 @@ describe('which cards can be played, and when', () => {
     expect(cardOf(cm, 'Supply Drop').status).toBe('ready')
   })
 
+  it('says what Supply Drop does in each of its phases: trade at the Start of Turn, an extra action of a city that is not the capital in City Management', () => {
+    const { state } = withCardInHand(startOfTurn(), 'Supply Drop')
+    expect(cardOf(state, 'Supply Drop').automatic).toBe('gains 7 trade')
+    const cm = withCardInHand(
+      unwrap(markPhasesDone(startOfTurn(), { playerId: CASH1981, turnNumber: 1, upToPhase: 'TRADE' })),
+      'Supply Drop',
+    ).state
+    expect(cardOf(cm, 'Supply Drop').automatic).toContain('one extra action')
+    expect(cardOf(cm, 'Supply Drop').automatic).toContain('not your capital')
+  })
+
   it('does not make a Battle card ready with no battle on', () => {
     // Duty and Honor, Nationalism and Patriotism are the exception: they are played before the battle force is drawn
     // (`culture-unit-cards.test.ts`)

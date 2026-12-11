@@ -45,7 +45,7 @@ import { seedTileTokens } from './tile-tokens.js'
 import type { SheetName } from '../sheet-name.js'
 import { SHEET_LABEL, SHUFFLABLE_ITEMS, TECHS } from '../sheet-name.js'
 import type { GameState, Playerhand } from '../state.js'
-import { findPlayer, withPlayer } from '../state.js'
+import { barbarianDiscardUndoBlock, findPlayer, withPlayer } from '../state.js'
 import { turnHolder } from '../turn.js'
 import { TOKEN_SHEET_NAMES, releaseLooseToken, releaseTokenOf } from '../zheng-he.js'
 
@@ -643,6 +643,9 @@ export function drawBarbarians(state: GameState, playerId: string): DrawResult {
 
   const player = findPlayer(current, playerId)
   if (player === undefined) return err({ kind: 'PLAYER_NOT_FOUND', playerId })
+  // New units are in hand: the discard before them can no longer be taken back
+  const { lastBarbarianDiscard: _taken, ...fresh } = current
+  current = fresh
 
   return ok(
     appendPrivatePublicLog(
@@ -731,6 +734,7 @@ export function discardBarbarians(state: GameState, playerId: string): DrawResul
   const next: GameState = {
     ...withPlayer(state, { ...player, barbarians: [] }),
     discardedItems: [...state.discardedItems, ...discarded],
+    lastBarbarianDiscard: { playerId: player.playerId, unitIds: discarded.map((unit) => unit.id) },
   }
 
   return ok(
@@ -739,6 +743,37 @@ export function discardBarbarians(state: GameState, playerId: string): DrawResul
       player.username,
       player.playerId,
       ` reveals ${revealed} as barbarians`,
+    ),
+  )
+}
+
+/**
+ * Takes the barbarian units the player's last Discard put on the discard pile back into their hand, as they were: for a Discard
+ * pressed by mistake. Refused (`BARBARIAN_DISCARD_NOT_UNDOABLE`) when the player holds barbarians again, drew since, or a
+ * reshuffle took a unit off the pile; nothing changes then.
+ */
+export function undoDiscardBarbarians(state: GameState, playerId: string): DrawResult {
+  const found = requirePlayer(state, playerId)
+  if (!found.ok) return found
+  const player = found.value
+  const blocked = barbarianDiscardUndoBlock(state, playerId)
+  if (blocked !== undefined) return err({ kind: 'BARBARIAN_DISCARD_NOT_UNDOABLE', reason: blocked })
+  const unitIds = state.lastBarbarianDiscard?.unitIds ?? []
+  const taken = unitIds.flatMap((id) => {
+    const unit = state.discardedItems.find((item) => item.id === id)
+    return unit !== undefined && isUnit(unit) ? [{ ...unit, ownerId: playerId }] : []
+  })
+  const { lastBarbarianDiscard: _undone, ...rest } = state
+  const next: GameState = {
+    ...withPlayer(rest, { ...player, barbarians: taken }),
+    discardedItems: state.discardedItems.filter((item) => !unitIds.includes(item.id)),
+  }
+  return ok(
+    appendPublicLog(
+      next,
+      player.username,
+      player.playerId,
+      ` takes back the discard of ${taken.length} barbarian ${taken.length === 1 ? 'unit' : 'units'}`,
     ),
   )
 }

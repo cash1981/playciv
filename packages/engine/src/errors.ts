@@ -23,6 +23,8 @@ export type EngineError =
   | { readonly kind: 'NO_MORE_ITEMS'; readonly what: string }
   /** Java: 412 "Cannot draw more barbarians until they are discarded" */
   | { readonly kind: 'BARBARIANS_NOT_DISCARDED'; readonly playerId: string }
+  /** The barbarian units a player discarded cannot be taken back (anymore); `reason` is a sentence for the player. */
+  | { readonly kind: 'BARBARIAN_DISCARD_NOT_UNDOABLE'; readonly reason: string }
   /** Java: 404 "You have nothing to draw" */
   | { readonly kind: 'NOTHING_TO_LOOT'; readonly playerId: string }
   /** Java: 406 "Item is not lootable" */
@@ -226,6 +228,8 @@ export function describeError(error: EngineError): string {
       return `No more ${error.what} to draw`
     case 'BARBARIANS_NOT_DISCARDED':
       return 'Cannot draw more barbarians until they are discarded'
+    case 'BARBARIAN_DISCARD_NOT_UNDOABLE':
+      return error.reason
     case 'NOTHING_TO_LOOT':
       return 'You have nothing to draw'
     case 'ITEM_NOT_LOOTABLE':
