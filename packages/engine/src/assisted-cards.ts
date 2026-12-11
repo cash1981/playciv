@@ -1347,7 +1347,7 @@ function automate(
         hasFlight(target),
         communismLocksOf(state),
         brandenburgForbiddenFor(state, target.playerId),
-        { owner: target, stackingLimit: stackingLimitOf(state, target) },
+        { owner: target, stackingLimit: stackingLimitOf(state, target), moving: figuresAt(state.board, target, from).length },
       )
       if (!destinations.some((cell) => sameCell(cell, to))) {
         return err(`${squareLabel(to)} is not an empty square within ${rule.allowance} of ${squareLabel(from)}.`)

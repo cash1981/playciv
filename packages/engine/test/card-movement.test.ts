@@ -361,6 +361,38 @@ describe('group cards', () => {
   })
 })
 
+describe('a group card crossing its owner’s own figures', () => {
+  // Lost moves up to 3 squares; (4, 7) is three straight south of (4, 4), so the only way is through (4, 5) and (4, 6)
+  const scene = (stacking: number, groupSize: number) => {
+    const { state, itemId } = withCardInHand(cmTurn(), 'Lost')
+    const limited: GameState = {
+      ...state,
+      players: state.players.map((candidate) =>
+        candidate.playerId === KARANDRAS1 ? { ...candidate, stats: { ...candidate.stats, stacking } } : candidate,
+      ),
+    }
+    let withFigures = place(limited, 'figures/bluescout', 4, 5, KARANDRAS1)
+    for (let count = 0; count < groupSize; count += 1) withFigures = place(withFigures, 'figures/bluearmy', 4, 4, KARANDRAS1)
+    return { withFigures, itemId }
+  }
+
+  it('does not let the group pass a square where it would stand with another figure past the stacking limit', () => {
+    // Two figures and the scout on (4, 5) make three on a square with a limit of 2
+    const { withFigures, itemId } = scene(2, 2)
+    expect(figuresIn(withFigures, 4, 4)).toHaveLength(2)
+    const refused = unwrapErr(play(withFigures, itemId, 'Lost', { column: 4, row: 4 }, { column: 4, row: 7 }))
+    expect(refused.kind).toBe('ASSISTED_ACTION_REJECTED')
+  })
+
+  it('lets the group pass while the figures on the square and the group fit the limit', () => {
+    const roomy = scene(3, 2)
+    expect(figuresIn(unwrap(play(roomy.withFigures, roomy.itemId, 'Lost', { column: 4, row: 4 }, { column: 4, row: 7 })), 4, 7)).toHaveLength(2)
+    // A group of one passes the same square with a limit of 2
+    const single = scene(2, 1)
+    expect(figuresIn(unwrap(play(single.withFigures, single.itemId, 'Lost', { column: 4, row: 4 }, { column: 4, row: 7 })), 4, 7)).toHaveLength(1)
+  })
+})
+
 describe('crossing squares on the way (rules 50 and 52)', () => {
   const migrantsTurn = () => withCardInHand(movementTurn(), 'Migrants')
 

@@ -811,13 +811,16 @@ export function cardMoveDestinations(
   /**
    * Who moves, and their stacking limit. With it the path crosses squares as ordinary travel does: the
    * mover's own figures while there is room (rule 50), another player's only with Flight (rule 52). The
-   * destination must still be empty. Without it every figure square blocks the path.
+   * destination must still be empty. Without it every figure square blocks the path. `moving` is how many
+   * figures travel together (a group card moves every figure on the square, default 1): while they pass a
+   * square of the mover's own figures they stand there too, so the two together may not exceed the limit.
    */
-  crossing?: { readonly owner: FigureOwner; readonly stackingLimit: number },
+  crossing?: { readonly owner: FigureOwner; readonly stackingLimit: number; readonly moving?: number },
 ): readonly MovementDestination[] {
   if (!isMapCell(board, from.column, from.row)) return []
   const occupancy = crossing === undefined ? undefined : occupancyOf(board, crossing.owner)
   const limit = Math.max(1, crossing?.stackingLimit ?? 1)
+  const moving = Math.max(1, crossing?.moving ?? 1)
   const lockedKeys = new Set(lockedCells.map(keyOf))
   const forbiddenKeys = new Set(forbiddenCells.map(keyOf))
   const bridges = metropolisSquares(board)
@@ -859,7 +862,7 @@ export function cardMoveDestinations(
         if (occupied.has(keyOf(next))) continue
       } else {
         if (occupancy.foreign.has(keyOf(next)) && !flight) continue
-        if ((occupancy.own.get(keyOf(next)) ?? 0) >= limit) continue
+        if ((occupancy.own.get(keyOf(next)) ?? 0) + moving > limit) continue
       }
       if (isUnexploredCell(board, next)) continue
       if (isWaterForMovement(board, next, bridges) && !water.cross) continue

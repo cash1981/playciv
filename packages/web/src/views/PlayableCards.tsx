@@ -253,6 +253,11 @@ export function PlayCardControl({
     view.communismLocks.some((locked) => locked.column === cell.column && locked.row === cell.row)
   const groupHoldersAt = (from: { readonly column: number; readonly row: number }) =>
     others.filter((opponent) => figuresAt(view.board, opponent, from).length > 0)
+  // How many figures a group card moves together from the square: they all stand on a square of the owner's own they pass
+  const groupMovingAt = (from: { readonly column: number; readonly row: number }): number => {
+    const holder = groupHoldersAt(from)[0]
+    return holder === undefined ? 1 : figuresAt(view.board, holder, from).length
+  }
   const groupSourceCells = (() => {
     if (cardMove?.kind !== 'group') return []
     const cells = new Map<string, { column: number; row: number }>()
@@ -316,7 +321,11 @@ export function PlayCardControl({
               : brandenburgForbiddenCells(view.brandenburgZones, groupHoldersAt(from)[0]?.playerId ?? ''),
             cardMove.kind === 'one'
               ? { owner: viewer, stackingLimit: viewer.stackingLimit }
-              : { owner: groupHoldersAt(from)[0] ?? viewer, stackingLimit: groupHoldersAt(from)[0]?.stackingLimit ?? viewer.stackingLimit },
+              : {
+                owner: groupHoldersAt(from)[0] ?? viewer,
+                stackingLimit: groupHoldersAt(from)[0]?.stackingLimit ?? viewer.stackingLimit,
+                moving: groupMovingAt(from),
+              },
           )
   const moveDestinationCells = moveFrom === null ? [] : destinationCellsFor(moveFrom)
   // A culture event cannot name the owner of the United Nations against their will: the player confirms each owner agreed

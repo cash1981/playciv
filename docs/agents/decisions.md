@@ -847,7 +847,8 @@ resource token does not block.
   Disoriented (2), Lost (3) and Out of Position (4) move every figure of another player in a square (never water, as
   printed). Destinations must be empty. They cross like travel, other players' figures only with Flight (human), skip the
   scout restrictions on crossed squares, ignore and do not set the travel pool (rule 276), and cannot target figures locked
-  by Galileo or Steam Power (rules 255, 287, 330). Their City Management half switches social policies (see "Culture events that are applied").
+  by Galileo or Steam Power (rules 255, 287, 330). A group stands on every own square it passes, so all its figures plus
+  those already there must fit the stacking limit, or the squares beyond are not offered (human 2026-12-11). Their City Management half switches social policies (see "Culture events that are applied").
 - **Hannibal** (City Management): moves figures from one square to another holding one of the player's figures, within the
   stacking limit; the travel pool is untouched, and Galileo-locked figures are not offered.
 
