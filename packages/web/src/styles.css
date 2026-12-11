@@ -695,6 +695,17 @@ ul.list > li:last-child {
   margin-right: 0.75rem;
 }
 
+.policy-switch {
+  margin: 0;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--border, #8884);
+  border-radius: var(--radius);
+}
+
+.policy-switch-row {
+  margin: 0.25rem 0;
+}
+
 /* "Ask for undo" in the log: bold dark teal with white text (6.8:1, 7.8:1 on hover) in both themes, so it stands out from the line's text. */
 button.undo-ask {
   background: #0b6477;

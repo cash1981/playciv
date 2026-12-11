@@ -1912,3 +1912,118 @@ describe('Sabotage, Catastrophe and Disaster', () => {
     expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
   })
 })
+
+describe('Migrants, Colonists and Immigrants in City Management (the policy switch)', () => {
+  const held = [
+    { name: 'Rationalism', hidden: true, replacements: ['Patronage', 'Pacifism', 'Military Tradition'] },
+    { name: 'Natural Religion', hidden: false, replacements: ['Organized Religion', 'Pacifism', 'Military Tradition'] },
+    { name: 'Expansionsim', hidden: true, replacements: ['Urban Development'] },
+  ]
+  const switchCard = (max: number, extra: Partial<PlayableCard> = {}) =>
+    card({
+      name: max === 1 ? 'Migrants' : max === 2 ? 'Colonists' : 'Immigrants',
+      timings: ['CM', 'MOVEMENT'],
+      targets: { kind: 'none' },
+      prompt: '',
+      automatic: `switches up to ${max} of your social policies`,
+      policySwitch: { max, held },
+      ...extra,
+    })
+  const open = (played: PlayableCard) => {
+    renderControl(viewWith([played]), played)
+    fireEvent.click(playButton(played.name))
+    return screen.getByRole('dialog', { name: /switch social policies/ })
+  }
+  const okButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Switch' }) as HTMLButtonElement
+
+  it('opens a dialog with a row per held policy, nothing ticked, and OK disabled', () => {
+    const dialog = open(switchCard(2))
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(3)
+    expect(within(dialog).getAllByRole('checkbox').every((box) => !(box as HTMLInputElement).checked)).toBe(true)
+    expect(within(dialog).getByText('Switch up to 2 of your social policies.')).toBeTruthy()
+    expect(okButton(dialog).disabled).toBe(true)
+    // A replacement cannot be chosen for a policy that is not ticked
+    expect((within(dialog).getByRole('combobox', { name: /Rationalism becomes/ }) as HTMLSelectElement).disabled).toBe(true)
+  })
+
+  it('enables OK for one ticked policy and sends it with the default replacement', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const dialog = open(switchCard(2))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    expect(okButton(dialog).disabled).toBe(false)
+    fireEvent.click(okButton(dialog))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], policySwitches: [{ from: 'Rationalism', to: 'Patronage' }] })
+  })
+
+  it('sends the replacement chosen for each ticked policy', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const dialog = open(switchCard(2))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    fireEvent.change(within(dialog).getByRole('combobox', { name: /Rationalism becomes/ }), { target: { value: 'Military Tradition' } })
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Natural Religion/ }))
+    fireEvent.click(okButton(dialog))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({
+      itemId: 'c1',
+      targets: [],
+      policySwitches: [
+        { from: 'Rationalism', to: 'Military Tradition' },
+        { from: 'Natural Religion', to: 'Organized Religion' },
+      ],
+    })
+  })
+
+  it('stops at the most the card switches: the other rows cannot be ticked, and a tick can be taken back', () => {
+    const dialog = open(switchCard(1))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    expect((within(dialog).getByRole('checkbox', { name: /Switch Natural Religion/ }) as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    expect(okButton(dialog).disabled).toBe(true)
+    expect((within(dialog).getByRole('checkbox', { name: /Switch Natural Religion/ }) as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('refuses the same replacement for two policies', () => {
+    const dialog = open(switchCard(2))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Natural Religion/ }))
+    fireEvent.change(within(dialog).getByRole('combobox', { name: /Natural Religion becomes/ }), { target: { value: 'Pacifism' } })
+    fireEvent.change(within(dialog).getByRole('combobox', { name: /Rationalism becomes/ }), { target: { value: 'Pacifism' } })
+    expect(okButton(dialog).disabled).toBe(true)
+    expect(within(dialog).getByRole('alert').textContent).toContain('different policy')
+  })
+
+  it('sends nothing on Cancel and closes on Escape', () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const dialog = open(switchCard(1))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(playButton('Migrants'))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('moves focus into the dialog and wraps Tab and Shift+Tab inside it', () => {
+    const dialog = open(switchCard(1))
+    const first = within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ })
+    expect(document.activeElement).toBe(first)
+    fireEvent.click(first)
+    okButton(dialog).focus()
+    // OK is the last control: Tab goes round to the first one, and Shift+Tab from there goes back to OK
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(okButton(dialog))
+  })
+
+  it('opens no policy dialog for a play that is not the switch (the engine sends policySwitch only in City Management)', () => {
+    const moving = switchCard(1, { policySwitch: null })
+    renderControl(viewWith([moving]), moving)
+    fireEvent.click(playButton('Migrants'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('form', { name: 'Play Migrants' })).toBeTruthy()
+  })
+})

@@ -229,6 +229,13 @@ describe('playing a card through the actions route', () => {
     expect(parseActionArgs('playCard', { itemId: 'c1', targets: ['bob'], sabotage: { pieceIds: ['a', 'b'] } })).toMatchObject({
       sabotage: { pieceIds: ['a', 'b'] },
     })
+    for (const policySwitches of ['a', [], [{ from: 'Rationalism' }], [{ from: 'a', to: '' }], [{ from: 1, to: 'b' }], [{ from: 'a', to: 'b', extra: 1 }], [null], { from: 'a', to: 'b' }, ['a'], Array.from({ length: 4 }, () => ({ from: 'a', to: 'b' })), [{ from: 'x'.repeat(41), to: 'b' }]]) {
+      expect((await send({ itemId: t.itemId, targets: [], policySwitches })).status).toBe(400)
+    }
+    // One to three policy switches are passed on to the engine as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], policySwitches: [{ from: 'Rationalism', to: 'Patronage' }, { from: 'Pacifism', to: 'Urban Development' }] })).toMatchObject({
+      policySwitches: [{ from: 'Rationalism', to: 'Patronage' }, { from: 'Pacifism', to: 'Urban Development' }],
+    })
     // Unit decks for Duty and Honor, Nationalism and Patriotism are passed on as sent
     expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], units: ['INFANTRY', 'ARTILLERY'] })).toMatchObject({
       units: ['INFANTRY', 'ARTILLERY'],

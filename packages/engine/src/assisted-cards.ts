@@ -40,6 +40,7 @@ import { DEFECTION_CARDS, DEFECTION_RULES, applyDefection, defectionSquaresOf, r
 import { SABOTAGE_CARDS, SABOTAGE_RULES, applySabotage, restoreSabotage, sabotageSquaresOf } from './culture-sabotage.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
 import { ENCAMPMENT_CARD, applyEncampment, encampmentSquaresOf } from './culture-encampment.js'
+import { POLICY_SWITCH_CARDS, applyPolicySwitch, policySwitchBlock, policySwitchChoiceOf, policySwitchUndoBlock, policySwitchUndoText, undoPolicySwitch } from './culture-policy-switch.js'
 import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
 import { unitedNationsHolders } from './united-nations.js'
@@ -183,6 +184,8 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
           : now === 'CM'
             ? moveRule
             : null
+    // Migrants, Colonists and Immigrants are the policy switch in City Management and the move in Movement: one phase per play
+    const policySwitch = kind === 'culture' && now === 'CM' ? policySwitchChoiceOf(state, player, name) : null
     const base = {
       itemId: item.id,
       name,
@@ -200,6 +203,8 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
             ? (AUTOMATIC_EFFECTS.get(name) ?? null)
             : /^The Citizens are Revolting/.test(name)
               ? "changes another player's government to Anarchy"
+              : policySwitch !== null
+                ? `switches ${policySwitch.max === 1 ? 'one' : `up to ${policySwitch.max}`} of your social policies: flips ${policySwitch.max === 1 ? 'it' : 'each'} or swaps ${policySwitch.max === 1 ? 'it' : 'each'} for a card you do not use`
               : WE_LOVE_HAMMERS.has(name)
               ? `gives one of your cities ${WE_LOVE_HAMMERS.get(name) ?? 0} extra hammers this turn`
               : name === SUPPLY_DROP_NAME && now === 'SOT'
@@ -252,6 +257,7 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         kind === 'culture' && DEFECTION_CARDS.has(name)
           ? { range: DEFECTION_RULES.get(name)?.range ?? null, kills: DEFECTION_RULES.get(name)?.kills ?? 1, greatPerson: DEFECTION_RULES.get(name)?.greatPerson ?? false, squares: defectionSquaresOf(state, player, name) }
           : null,
+      policySwitch,
       sabotage:
         kind === 'culture' && SABOTAGE_CARDS.has(name)
           ? { range: SABOTAGE_RULES.get(name)?.range ?? null, destroys: SABOTAGE_RULES.get(name)?.destroys ?? 1, squares: sabotageSquaresOf(state, player, name) }
@@ -386,6 +392,11 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
+    // The policy switch needs a held policy to switch, and room to choose one again
+    if (timed.status === 'ready' && base.policySwitch !== null) {
+      const block = policySwitchBlock(state, player)
+      if (block !== undefined) return [{ ...base, status: 'unavailable', reason: block }]
+    }
     if (timed.status === 'ready' && base.coinTargets?.length === 0) {
       return [{ ...base, status: 'unavailable', reason: `No other player holds a coin token, so ${name} has nobody to make discard one.` }]
     }
@@ -511,6 +522,7 @@ interface Automated {
     | 'encampment'
     | 'defection'
     | 'sabotage'
+    | 'policySwitch'
   >
   /** The end of the public line: what the game did for the card. */
   readonly said: string
@@ -1243,6 +1255,12 @@ function automate(
     case 'Migrants':
     case 'Colonists':
     case 'Immigrants': {
+      // In City Management the card switches social policies; in Movement it moves a figure
+      if (currentPhaseOf(state, player.playerId) === 'CM') {
+        const switched = applyPolicySwitch(state, player, name, payload?.policySwitches)
+        if (!switched.ok) return err(switched.error)
+        return ok({ state: switched.value.state, extra: { policySwitch: switched.value.effect }, said: switched.value.said })
+      }
       const rule = cardMoveRuleOf(name)
       const from = payload?.from
       const to = payload?.to
@@ -1497,6 +1515,14 @@ export const playCard: AssistedActionDefinition = {
       return err(rejected('playCard', blocked('unavailable', `Choose the figure on the map that ${card.name} strikes.`)))
     }
 
+    // The switch is made in City Management with the policies chosen; a list sent to any other play would be ignored in silence
+    if (payload.policySwitches !== undefined && card.policySwitch == null) {
+      return err(rejected('playCard', blocked('unavailable', POLICY_SWITCH_CARDS.has(card.name) ? `${card.name} switches social policies only in City Management.` : `${card.name} does not switch social policies.`)))
+    }
+    if (card.policySwitch != null && payload.policySwitches === undefined) {
+      return err(rejected('playCard', blocked('unavailable', 'Choose the social policies to switch and what each becomes.')))
+    }
+
     // The resource a card is played as
     const resource = payload.resource ?? null
     if (card.resources.length > 0) {
@@ -1534,6 +1560,7 @@ export const playCard: AssistedActionDefinition = {
     const automated =
       card.kind === 'greatPerson' ||
       card.mapMove != null ||
+      card.policySwitch != null ||
       WE_LOVE_HAMMERS.has(card.name) ||
       COIN_DISCARD_CARDS.has(card.name) ||
       DISASTER_CARDS.has(card.name) ||
@@ -1767,6 +1794,10 @@ export const playCard: AssistedActionDefinition = {
     if (effect.freeUnits !== undefined) {
       const cards = freeUnitsUndoBlock(state, player, effect.name, effect.freeUnits)
       if (cards !== undefined) return blockedBy(cards)
+    }
+    if (effect.policySwitch !== undefined) {
+      const stuck = policySwitchUndoBlock(player, effect.name, effect.policySwitch)
+      if (stuck !== undefined) return blockedBy(stuck)
     }
     // Figures or buildings a card took off the board: another build or placement may have taken their place since
     const crowded = putBackBlock(state, [...(effect.defection?.removed ?? []), ...(effect.sabotage?.removed ?? [])])
@@ -2068,6 +2099,10 @@ export const playCard: AssistedActionDefinition = {
       current = undoFreeUnits(current, hand, effect.freeUnits)
       hand = playerOf(current, player.playerId) ?? hand
     }
+    if (effect.policySwitch !== undefined) {
+      current = undoPolicySwitch(current, hand, effect.policySwitch)
+      hand = playerOf(current, player.playerId) ?? hand
+    }
     if (effect.battleCard !== undefined) {
       current = undoBattleCard(current, effect.battleCard, record.id)
       hand = playerOf(current, player.playerId) ?? hand
@@ -2080,6 +2115,7 @@ export const playCard: AssistedActionDefinition = {
     const tableUndone =
       (effect.coinDiscard === undefined ? '' : `, and the discarded coin${effect.coinDiscard.length === 1 ? ' was' : 's were'} given back`) +
       (effect.freeUnits === undefined ? '' : `, and the free ${effect.freeUnits.drew.length === 1 ? 'unit went' : 'units went'} back to ${effect.freeUnits.drew.length === 1 ? 'its deck' : 'their decks'}`) +
+      (effect.policySwitch === undefined ? '' : `, and ${policySwitchUndoText(effect.policySwitch)}`) +
       (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`) +
       (effect.encampment === undefined ? '' : `, and the village token was taken off ${effect.encampment.square.label}`) +
       (effect.defection?.removed === undefined || effect.defection.removed.length === 0

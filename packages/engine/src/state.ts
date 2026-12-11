@@ -13,6 +13,7 @@ import { drawTokensOf } from './zheng-he.js'
 import { cancellationView } from './cancellation.js'
 import type { CancellationHistory, CancellationView } from './cancellation.js'
 import type { TeslaEffect } from './tesla.js'
+import type { PolicySwitchEffect } from './culture-policy-switch.js'
 import type { Rng } from './random.js'
 import type { Board, BoardArea, BoardPiece, PieceFace, PieceMovement } from './board.js'
 import { boardAreas } from './board.js'
@@ -898,6 +899,8 @@ export type AssistedEffect =
       readonly freeUnits?: {
         readonly drew: readonly { readonly itemId: string; readonly sheetName: SheetName }[]
       }
+      /** Migrants, Colonists, Immigrants in City Management: the policies switched and what the switch changed, so an undo can put them back. Never projected. */
+      readonly policySwitch?: PolicySwitchEffect
       /** A movement culture card: the source and destination, and each moved figure. */
       readonly cardMove?: {
         readonly card: string

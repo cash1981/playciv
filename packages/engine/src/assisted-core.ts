@@ -257,6 +257,8 @@ export interface PlayCardPayload {
   readonly defection?: { readonly column: number; readonly row: number; readonly pieceIds: readonly string[] }
   /** Sabotage, Catastrophe and Disaster: the buildings of other players to destroy, wherever they stand. */
   readonly sabotage?: { readonly pieceIds: readonly string[] }
+  /** Migrants, Colonists and Immigrants in City Management: each policy to switch and the policy it becomes (its reverse side or a card not in use). */
+  readonly policySwitches?: readonly { readonly from: string; readonly to: string }[]
   /** The map square whose figures move (Galileo and the movement culture cards). */
   readonly from?: CardSquare
   /** The empty square they move to. */

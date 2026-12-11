@@ -138,6 +138,8 @@ export function PlayCardControl({
   const [defectionAsk, setDefectionAsk] = useState<{ readonly square: DefectionSquare; readonly picked: readonly string[] } | null>(null)
   // Sabotage, Catastrophe, Disaster: the squares clicked on the map (Disaster may take a second) and the buildings ticked to be destroyed
   const [sabotageAsk, setSabotageAsk] = useState<{ readonly squares: readonly SabotageSquare[]; readonly picked: readonly string[] } | null>(null)
+  // Migrants, Colonists, Immigrants in City Management: the open dialog and, for each policy ticked, what it becomes
+  const [policyAsk, setPolicyAsk] = useState<Readonly<Record<string, string>> | null>(null)
   const mapPicker = useMapPicker()
   const formId = useId()
   if (view.you === null) return null
@@ -222,6 +224,23 @@ export function PlayCardControl({
   // Defection and its kin: the engine lists the squares in reach that hold figures of other players, shown on the map
   const defection = card.defection ?? null
   const defectionSquares = defection?.squares ?? null
+  // The policy switch: the engine lists what each held policy may become; a refresh can take a policy or a replacement away
+  const policySwitch = card.policySwitch ?? null
+  const policyPicks =
+    policySwitch === null || policyAsk === null
+      ? []
+      : policySwitch.held.flatMap((held) => {
+          const to = policyAsk[held.name]
+          return to !== undefined && held.replacements.includes(to) ? [{ from: held.name, to }] : []
+        })
+  const policyTicked = policySwitch === null || policyAsk === null ? [] : policySwitch.held.filter((held) => policyAsk[held.name] !== undefined)
+  const policyDuplicate = new Set(policyPicks.map((pick) => pick.to)).size !== policyPicks.length
+  const policyValid =
+    policySwitch !== null &&
+    policyTicked.length >= 1 &&
+    policyTicked.length <= policySwitch.max &&
+    policyPicks.length === policyTicked.length &&
+    !policyDuplicate
   // Sabotage and its kin: the engine lists the squares in reach that hold buildings of other players, shown on the map
   const sabotage = card.sabotage ?? null
   const sabotageSquares = sabotage?.squares ?? null
@@ -411,6 +430,27 @@ export function PlayCardControl({
         setAgreed([])
         setUnitCount(null)
         setUnitChoices([])
+        setOpen(false)
+      }
+    })
+  }
+
+  const sendPolicySwitch = (): void => {
+    if (!policyValid) return
+    const key = `${gameId}:${viewer.playerId}:playCard:${card.itemId}:policySwitch:${policyPicks.map((pick) => `${pick.from}>${pick.to}`).join('|')}`
+    void pressOnce(
+      key,
+      run,
+      (requestId) =>
+        api.actionWithArgs(gameId, 'playCard', requestId, view.rev, {
+          itemId: card.itemId,
+          targets: [],
+          policySwitches: policyPicks,
+        }),
+      view,
+    ).then((succeeded) => {
+      if (succeeded) {
+        setPolicyAsk(null)
         setOpen(false)
       }
     })
@@ -714,7 +754,10 @@ export function PlayCardControl({
           title={ready ? (needsMap ? `${card.name} is played on the map, which is not shown here.` : undefined) : card.reason}
           onClick={() => {
             if (open) closeForm()
-            else if (defectionSquares !== null && defectionSquares.length > 0 && mapPicker !== null) {
+            else if (policySwitch !== null) {
+              // The switch is chosen in a dialog: which policies, and what each becomes
+              setPolicyAsk({})
+            } else if (defectionSquares !== null && defectionSquares.length > 0 && mapPicker !== null) {
               // Defection goes straight to the map: the squares in reach are highlighted for the click
               void pickDefectionSquare()
             } else if (sabotageSquares !== null && sabotageSquares.length > 0 && mapPicker !== null) {
@@ -731,6 +774,64 @@ export function PlayCardControl({
         </button>
         {!ready && <HelpHint label={card.name}>{card.reason}</HelpHint>}
       </div>
+
+      {policyAsk !== null && policySwitch !== null && (
+        <ChoiceDialog
+          title={`Play ${card.name}: switch social policies`}
+          okLabel="Switch"
+          okDisabled={disabled || !ready || !policyValid}
+          onOk={sendPolicySwitch}
+          onCancel={() => setPolicyAsk(null)}
+        >
+          <fieldset className="policy-switch">
+            <legend>
+              {policySwitch.max === 1
+                ? 'Switch one of your social policies.'
+                : `Switch up to ${policySwitch.max} of your social policies.`}
+            </legend>
+            {policySwitch.held.map((held) => {
+              const ticked = policyAsk[held.name]
+              const shown = ticked !== undefined && held.replacements.includes(ticked) ? ticked : (held.replacements[0] ?? '')
+              return (
+                <div key={held.name} className="policy-switch-row">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={ticked !== undefined}
+                      disabled={disabled || (ticked === undefined && (held.replacements.length === 0 || policyTicked.length >= policySwitch.max))}
+                      onChange={() => {
+                        const { [held.name]: removed, ...rest } = policyAsk
+                        setPolicyAsk(removed === undefined ? { ...policyAsk, [held.name]: held.replacements[0] ?? '' } : rest)
+                      }}
+                    />{' '}
+                    Switch {held.name}
+                    {held.hidden ? ' (hidden)' : ''}
+                  </label>{' '}
+                  <label>
+                    {held.name} becomes{' '}
+                    <select
+                      value={shown}
+                      disabled={disabled || ticked === undefined}
+                      onChange={(event) => setPolicyAsk({ ...policyAsk, [held.name]: event.target.value })}
+                    >
+                      {held.replacements.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )
+            })}
+          </fieldset>
+          <p className="muted">
+            A policy is flipped to its reverse side, or swapped for a card you do not use. The new policies are revealed at once, and the switch is
+            public. The card is played and discarded.
+          </p>
+          {policyDuplicate && <p role="alert">Choose a different policy for each switch.</p>}
+        </ChoiceDialog>
+      )}
 
       {defectionAsk !== null && defection !== null && (() => {
         // The square as the engine lists it now: a refresh can have moved a figure away or brought another onto it

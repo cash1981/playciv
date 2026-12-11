@@ -331,6 +331,14 @@ export interface PlayableCard {
   readonly gustavus?: { readonly count: number; readonly sheets: readonly string[] } | null
   /** Duty and Honor, Nationalism and Patriotism: the most units the card builds and the unit decks to build from, null for every other card. */
   readonly freeUnits?: { readonly max: number; readonly sheets: readonly string[] } | null
+  /**
+   * Migrants, Colonists and Immigrants in City Management: the most policies the card switches and each held policy with what it can
+   * be switched to, null in any other phase and for every other card. Own view only: it names the viewer's hidden policies.
+   */
+  readonly policySwitch?: {
+    readonly max: number
+    readonly held: readonly { readonly name: string; readonly hidden: boolean; readonly replacements: readonly string[] }[]
+  } | null
   /** The techs Nikola Tesla can place one level lower now, null for every other card. Own view only. */
   readonly tesla?: readonly TeslaChoice[] | null
   /** The squares Jacques Cousteau can put a free Harbor on, null for every other card. */

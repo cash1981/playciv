@@ -417,6 +417,17 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     tokens never block. The token goes below the lowest piece on the square in `board.pieces` (the `place` change carries an
     `index`) so it survives that piece being killed (ruling 259), and above older disaster tokens. Undo removes exactly it.
     Ruling 240 (outskirts protection) is not checked.
+  - **Migrants, Colonists and Immigrants, City Management half** (#352, `culture-policy-switch.ts`, human 2026-12-11): a card is
+    played in one phase only, so in City Management it switches up to 1, 2 or 3 of the player's social policies and in Movement
+    it is the figure move. Play opens a dialog: tick the policies and choose each replacement (W&W p. 10: the reverse side, or a
+    card the player does not hold). The switch is one atomic action (ruling 290: no chaining inside the card), and "a card not
+    in use" is judged before the switch, so a policy cannot be swapped onto a card another switched policy is leaving, and two
+    replacements cannot share a card. It is public: the new policies come in revealed (Organized Religion starts at 1 coin, 0
+    under Anarchy; Natural Religion's +1 travel speed follows the policy) and one public line names old and new. The card is not
+    playable with no policy to switch, and not while the player holds more policies than cities (#378: choosing is blocked
+    until one is returned by hand, even for a count-neutral switch). Undo vote and cancel put the same items back at their
+    places with the coin and movement; the undo is refused when a new policy was switched away since, an old one (or its other
+    side) was adopted again, or the coin or movement no longer holds what the switch left.
   - **Barbarian Encampment** (#352, `culture-encampment.ts`, human 2026-12-11): Start of Turn. Play highlights the legal squares
     on the map (the disaster picker and its `disasterSquare` payload) and puts a `resources/village` piece on top of the chosen
     one. Legal: a map square with known terrain that is not water (ruling 245), empty by `empty-square.ts` (a disaster or
@@ -801,7 +812,7 @@ resource token does not block.
   Disoriented (2), Lost (3) and Out of Position (4) move every figure of another player in a square (never water, as
   printed). Destinations must be empty. They cross like travel, other players' figures only with Flight (human), skip the
   scout restrictions on crossed squares, ignore and do not set the travel pool (rule 276), and cannot target figures locked
-  by Galileo or Steam Power (rules 255, 287, 330). Their policy-switch ability stays manual.
+  by Galileo or Steam Power (rules 255, 287, 330). Their City Management half switches social policies (see "Culture events that are applied").
 - **Hannibal** (City Management): moves figures from one square to another holding one of the player's figures, within the
   stacking limit; the travel pool is untouched, and Galileo-locked figures are not offered.
 
