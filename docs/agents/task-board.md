@@ -9,15 +9,6 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 
 ## Live claims
 
-### culture-cards-352b
-
-- **Owner:** claude (Sonnet 5.5) for the human
-- **Branch:** `feat/culture-cards-352b`
-- **Brief:** `docs/agents/tasks/culture-cards-352b.md`
-- **Status:** in progress
-- **Claimed paths:** `packages/engine/src/`, `packages/engine/test/`, `packages/server/src/routes/`, `packages/web/src/views/`, `docs/agents/decisions.md`
-- **Notes:** the rest of #352 (Barbarian Encampment, policy switch, Roaming Horde, A Gift from Afar)
-
 ## Format
 
 ```markdown
