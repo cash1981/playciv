@@ -331,6 +331,17 @@ describe('cancelling an action that was paid with A Gift from Afar', () => {
     expect(trade(s.current, B)).toBeGreaterThan(trade(s.baseline, B))
   })
 
+  it('keeps the coin on the Sheet of a recipient who is also the target of the ability, and the vote takes it off once', () => {
+    const s = horseback(B)
+    // The ability wrote the target's trade; the coin the payment gave must not be lost with the copy it planned from
+    expect(coinsIn(s.current, B)).toBe(1)
+    expect(sheet(s.current, B)).toBe(sheet(s.baseline, B) + 1)
+    const undone = voted(s.current, 'target')
+    expect(coinsIn(undone, B)).toBe(0)
+    expect(sheet(undone, B)).toBe(sheet(s.baseline, B))
+    expect(trade(undone, B)).toBe(trade(s.baseline, B))
+  })
+
   it('Bread and Circuses of the recipient cancels the ability: trade taken back, card discarded, coin returned', () => {
     const s = horseback()
     const bread = s.ids['Bread and Circuses:' + D] ?? ''
@@ -389,6 +400,23 @@ describe('cancelling an action that was paid with A Gift from Afar', () => {
     const jousting = player(base2, B).items.find((item) => 'name' in item && item.name === 'Jousting Tourney')?.id ?? ''
     expect(refusal(run(cur2, base2, B, 'j2', { logId: cur2.assistedActions[0]?.logId ?? '', itemId: jousting })))
       .toContain('The printed card text does not permit this target.')
+  })
+
+  it('Bread and Circuses counters a Primetime TV that was aimed at the holder’s own ability, even one paid with a hut (human 2026-12-11)', () => {
+    const withBread = withCardInHand(withTech(firstCivGame(), 'Horseback Riding'), 'Bread and Circuses', A)
+    const withTv = withCardInHand(withBread.state, 'Primetime TV', B)
+    const withBreadC = withCardInHand(withTv.state, 'Bread and Circuses', C)
+    const silk = withHutInHand(withBreadC.state, 'Silk')
+    const baseline = unwrap(markPhasesDone(silk.state, { playerId: A, turnNumber: 1, upToPhase: 'SOT' }))
+    const current = unwrap(performAssistedAction(baseline, { playerId: A, action: 'horsebackRiding', requestId: 'target', payload: { targetId: D } }))
+    const logId = current.assistedActions[0]?.logId ?? ''
+    const done = unwrap(run(current, baseline, B, 'tv', { logId, itemId: withTv.itemId }))
+    expect(done.assistedActions.map((r) => r.status)).toEqual(['cancelled'])
+    // Another player's Bread and Circuses is still refused: the cancel was not aimed at them
+    expect(refusal(run(done, current, C, 'counter-c', { logId: 'cancellation:tv', itemId: withBreadC.itemId })))
+      .toContain('The printed card text does not permit this target.')
+    const back = unwrap(run(done, current, A, 'counter', { logId: 'cancellation:tv', itemId: withBread.itemId }))
+    expect(back.assistedActions.map((r) => r.status)).toEqual(['applied'])
   })
 
   it('two Gifts to two players: a cancel by one recipient returns both coins and keeps both cards discarded', () => {

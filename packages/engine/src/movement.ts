@@ -1002,25 +1002,38 @@ export function planCardRoute(
   const blocked = cardStartBlock(board, from, lockedCells)
   if (blocked !== undefined) return { ok: false, reason: blocked }
   const rules = cardRulesOf(board, water, flight, lockedCells, forbiddenCells, crossing)
-  const legRules: LegRules = {
-    canEnter: (cell) => rules.enterBlock(cell) === undefined,
-    canLeave: (cell) => rules.leaveBlock(cell) === undefined,
-  }
   const targets = [...via, to]
+  const targetKeys = targets.map(keyOf)
+  const manhattan = (a: Cell, b: Cell): number => Math.abs(a.column - b.column) + Math.abs(a.row - b.row)
+  // The whole route is searched, not one leg at a time: a shortest first leg can use up a square a later leg needs, while a
+  // longer first leg would leave it free (B2 to D2 through C3 with D3 blocked: B2-C2-C3 cannot go on, B2-B3-C3-C2-D2 can).
+  // Iterative deepening finds the shortest route; the allowance is at most 6 squares, so the search is small.
   const route: Cell[] = []
   const used = new Set<string>([keyOf(from)])
-  let at = from
-  for (const [index, target] of targets.entries()) {
-    const taken = new Set([...used, ...targets.slice(index + 1).map(keyOf)])
-    const leg = shortestLeg(legRules, at, target, taken, route.length, allowance)
-    if (leg === undefined) {
-      return { ok: false, reason: `There is no legal way to ${labelOf(target)} within ${allowance} squares${via.length > 0 ? ' through those waypoints' : ''}.` }
-    }
-    for (const cell of leg) {
+  const walk = (at: Cell, next: number, limit: number): boolean => {
+    if (next === targets.length) return true
+    const target = targets[next] as Cell
+    if (route.length + manhattan(at, target) > limit) return false
+    if (route.length > 0 && rules.leaveBlock(at) !== undefined) return false
+    for (const [dc, dr] of [[-1, 0], [1, 0], [0, 1], [0, -1]] as const) {
+      const cell: Cell = { column: at.column + dc, row: at.row + dr }
+      const key = keyOf(cell)
+      if (used.has(key) || rules.enterBlock(cell) !== undefined) continue
+      const at2 = targetKeys.indexOf(key)
+      // A waypoint is passed in order: stepping on a later one early would spoil the order
+      if (at2 > next) continue
       route.push(cell)
-      used.add(keyOf(cell))
+      used.add(key)
+      if (walk(cell, at2 === next ? next + 1 : next, limit)) return true
+      route.pop()
+      used.delete(key)
     }
-    at = target
+    return false
+  }
+  let found = false
+  for (let limit = manhattan(from, to); limit <= allowance && !found; limit += 1) found = walk(from, 0, limit)
+  if (!found) {
+    return { ok: false, reason: `There is no legal way to ${labelOf(to)} within ${allowance} squares${via.length > 0 ? ' through those waypoints' : ''}.` }
   }
   return checkCardRoute(board, from, allowance, water, flight, lockedCells, forbiddenCells, crossing, route)
 }

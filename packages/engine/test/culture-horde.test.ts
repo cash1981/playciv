@@ -640,6 +640,12 @@ describe('taking Roaming Horde back with an undo vote', () => {
     expect(refusedUndo(turned)).toContain('has begun')
   })
 
+  it('is refused once the target has drawn a battle force, since calling the fight off would leave those cards in their hand', () => {
+    const { played } = playedScene()
+    const drawn = withBattlehand(played, RED)
+    expect(refusedUndo(drawn)).toContain('has drawn or revealed a battle force')
+  })
+
   it('is refused once the battle has ended, and when a barbarian has left the hand', () => {
     const { played } = playedScene()
     const ended = unwrap(endBattleAction(played, { playerId: BLUE }))

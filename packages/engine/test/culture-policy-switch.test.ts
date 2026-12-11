@@ -412,6 +412,16 @@ describe('taking the switch back', () => {
     expect(undoRefusals(again).join(' ')).toContain('has adopted Rationalism since')
   })
 
+  it('refuses the undo when the government went to Anarchy after the switch, although the coin counter still reads zero', () => {
+    const { state, itemId } = scene({ policies: ['Organized Religion'], revealed: ['Organized Religion'] })
+    const typed = withPlayer(state, { ...player(state), stats: { ...player(state).stats, coinSources: { ...player(state).stats.coinSources, organizedReligion: 3 } } })
+    const done = unwrap(play(typed, itemId, [{ from: 'Organized Religion', to: 'Natural Religion' }]))
+    expect(player(done).stats.coinSources.organizedReligion).toBe(0)
+    const anarchy = withPlayer(done, { ...player(done), government: 'Anarchy' })
+    expect(undoRefusals(anarchy).join(' ')).toContain('Anarchy')
+    expect(undoRefusals(done)).toEqual([])
+  })
+
   it('refuses the undo when the Organized Religion coin or Movement was changed since', () => {
     const { state, itemId } = full()
     const done = unwrap(play(state, itemId, switches))

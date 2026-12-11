@@ -49,6 +49,11 @@ export interface PolicySwitchEffect {
   readonly added: readonly { readonly name: string; readonly itemNumber: number }[]
   /** The Organized Religion counter before and after, when the card touched that policy. */
   readonly coin?: { readonly before: number; readonly after: number }
+  /**
+   * Whether the player was in Anarchy when the card touched Organized Religion (or any policy with a coin): Anarchy turns the
+   * coin off, so the counter alone cannot tell that the government changed since. Absent when no such policy was touched.
+   */
+  readonly anarchy?: boolean
   /** Movement before and after, when Natural Religion's written bonus came off or went on. */
   readonly mvmt?: { readonly before: string; readonly after: string }
 }
@@ -218,6 +223,7 @@ export function applyPolicySwitch(
     removed,
     added,
     ...(coinChanged ? { coin: { before: religionCoinOf(player), after: religionCoinOf(after) } } : {}),
+    ...(touchesReligion ? { anarchy: player.government === 'Anarchy' } : {}),
     ...(player.stats.mvmt === after.stats.mvmt ? {} : { mvmt: { before: player.stats.mvmt, after: after.stats.mvmt } }),
   }
   const clean = withPlayer({ ...working, log: state.log, rng: state.rng }, after)
@@ -250,6 +256,9 @@ export function policySwitchUndoBlock(player: Playerhand, name: string, effect: 
     if (taken !== undefined) {
       return `${player.username} has adopted ${taken.name} since, so ${item.name} cannot be put back and ${name} cannot be undone.`
     }
+  }
+  if (effect.anarchy !== undefined && (player.government === 'Anarchy') !== effect.anarchy) {
+    return `${player.username}'s government has ${effect.anarchy ? 'left' : 'changed to'} Anarchy since ${name}, which turns the Organized Religion coin on or off, so ${name} cannot be undone.`
   }
   if (effect.coin !== undefined && religionCoinOf(player) !== effect.coin.after) {
     return `The Organized Religion coin counter has changed since ${name}, so ${name} cannot be undone. Set it back by hand first.`

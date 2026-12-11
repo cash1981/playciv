@@ -23,7 +23,7 @@ import { unwrap, unwrapErr } from '../src/result.js'
 import type { SheetName } from '../src/sheet-name.js'
 import { SHUFFLABLE_ITEMS, findSheetName } from '../src/sheet-name.js'
 import type { GameState } from '../src/state.js'
-import { findPlayer, toPlayerView } from '../src/state.js'
+import { barbarianDiscardUndoBlock, findPlayer, toPlayerView } from '../src/state.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
 
@@ -635,6 +635,39 @@ describe('barbarians', () => {
       const { state } = discarded()
       const inBattle = { ...state, battle: { id: 'another-battle' } } as unknown as GameState
       expect(unwrapErr(undoDiscardBarbarians(inBattle, CASH1981)).kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+    })
+
+    it('closes when a battle starts and ends in the same turn, although none is on at both moments', () => {
+      const { state } = discarded()
+      const afterBattle = { ...state, endedBattle: { battle: { id: 'a-battle-in-between' }, endedBy: KARANDRAS1 } } as unknown as GameState
+      expect(unwrapErr(undoDiscardBarbarians(afterBattle, CASH1981)).kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+      expect(barbarianDiscardUndoBlock(afterBattle, CASH1981)).toContain('moved on')
+    })
+
+    it('is refused when the same cards are on the pile under other item numbers (a reshuffle and a new discard)', () => {
+      const { state } = discarded()
+      const renumbered: GameState = { ...state, discardedItems: state.discardedItems.map((item) => (isUnit(item) ? { ...item, itemNumber: item.itemNumber + 1000 } : item)) }
+      expect(unwrapErr(undoDiscardBarbarians(renumbered, CASH1981)).kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+    })
+
+    it('gives a unit back as free to place when it left the arena before, and as in battle when it is still there', () => {
+      const { ids, state } = discarded()
+      const flagged: GameState = {
+        ...state,
+        discardedItems: state.discardedItems.map((item) => (ids.includes(item.id) && isUnit(item) ? { ...item, inBattle: true } : item)),
+      }
+      const free = unwrap(undoDiscardBarbarians(flagged, CASH1981))
+      expect(findPlayer(free, CASH1981)?.barbarians.every((unit) => !unit.inBattle)).toBe(true)
+      const first = state.discardedItems.find((item) => item.id === ids[0])
+      const inArena = {
+        ...flagged,
+        battle: { id: 'b', arena: [{ id: 'slot', unit: first }], departedUnits: [] },
+        barbarianDiscards: flagged.barbarianDiscards?.map((record) => ({ ...record, battleKey: 'on:b' })),
+      } as unknown as GameState
+      const held = unwrap(undoDiscardBarbarians(inArena, CASH1981))
+      const inBattle = findPlayer(held, CASH1981)?.barbarians.map((unit) => unit.inBattle)
+      expect(inBattle?.filter(Boolean)).toHaveLength(1)
+      expect(findPlayer(held, CASH1981)?.barbarians.find((unit) => unit.id === ids[0])?.inBattle).toBe(true)
     })
 
     it('keeps what it records out of every projection', () => {

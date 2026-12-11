@@ -95,6 +95,11 @@ const GROUP = 'Resource abilities'
 const BATTLE_REASON = 'Used during a battle you are fighting in.'
 const TRADE_REASON = 'Only available during your open Trade phase.'
 
+/** Whether the planned target of an ability is a player (the other player of Horseback Riding, Mysticism, Monarchy). */
+function isPlayerTarget(value: unknown): value is Playerhand {
+  return typeof value === 'object' && value !== null && 'playerId' in value && 'stats' in value && 'items' in value
+}
+
 export type Payload = Readonly<Record<string, unknown>>
 export type EffectKind = TechAbilityEffect['kind']
 export type EffectOf<K extends EffectKind> = Extract<TechAbilityEffect, { readonly kind: K }>
@@ -288,7 +293,10 @@ export function techAbility<K extends EffectKind, Plan>(spec: TechAbility<K, Pla
       if (!paid.ok) return err(rejected(spec.kind, paid.error))
 
       const paying = playerOf(paid.value.state, player.playerId) ?? player
-      const acted = spec.act(paid.value.state, paying, planned.value, paid.value.spent, context)
+      // A target that is a player is read again from the paid state: a Gift from Afar paid for the ability may have changed it (its coin
+      // counter), and an ability that writes its own copy back would undo that change
+      const target = isPlayerTarget(planned.value) ? (playerOf(paid.value.state, planned.value.playerId) ?? planned.value) : planned.value
+      const acted = spec.act(paid.value.state, paying, target as typeof planned.value, paid.value.spent, context)
       if (!acted.ok) return err(refuse('unavailable', acted.error))
 
       const after = playerOf(acted.value.state, player.playerId) ?? paying

@@ -45,7 +45,7 @@ import { seedTileTokens } from './tile-tokens.js'
 import type { SheetName } from '../sheet-name.js'
 import { SHEET_LABEL, SHUFFLABLE_ITEMS, TECHS } from '../sheet-name.js'
 import type { GameState, Playerhand } from '../state.js'
-import { barbarianDiscardUndoBlock, findPlayer, withPlayer } from '../state.js'
+import { barbarianBattleKey, barbarianDiscardUndoBlock, findPlayer, withPlayer } from '../state.js'
 import { turnHolder, turnStatus } from '../turn.js'
 import { TOKEN_SHEET_NAMES, releaseLooseToken, releaseTokenOf } from '../zheng-he.js'
 
@@ -737,9 +737,9 @@ export function discardBarbarians(state: GameState, playerId: string): DrawResul
       ...(state.barbarianDiscards ?? []).filter((record) => record.playerId !== player.playerId),
       {
         playerId: player.playerId,
-        unitIds: discarded.map((unit) => unit.id),
+        units: discarded.map((unit) => ({ id: unit.id, itemNumber: unit.itemNumber })),
         turnNumber: turnStatus(state).currentTurn,
-        battleId: state.battle?.id ?? null,
+        battleKey: barbarianBattleKey(state),
       },
     ],
   }
@@ -772,10 +772,12 @@ export function undoDiscardBarbarians(state: GameState, playerId: string): DrawR
   const player = found.value
   const blocked = barbarianDiscardUndoBlock(state, playerId)
   if (blocked !== undefined) return err({ kind: 'BARBARIAN_DISCARD_NOT_UNDOABLE', reason: blocked })
-  const unitIds = state.barbarianDiscards?.find((record) => record.playerId === playerId)?.unitIds ?? []
+  const unitIds = (state.barbarianDiscards?.find((record) => record.playerId === playerId)?.units ?? []).map((unit) => unit.id)
+  // A unit that was placed in the battle and went back to the hand with the discard: it is in the arena or has left it, as the battle says
+  const inArena = new Set([...(state.battle?.arena ?? []), ...(state.battle?.departedUnits ?? [])].map((slot) => slot.unit.id))
   const taken = unitIds.flatMap((id) => {
     const unit = state.discardedItems.find((item) => item.id === id)
-    return unit !== undefined && isUnit(unit) ? [{ ...unit, ownerId: playerId }] : []
+    return unit !== undefined && isUnit(unit) ? [{ ...unit, ownerId: playerId, inBattle: inArena.has(id) }] : []
   })
   const next: GameState = {
     ...withPlayer(withoutBarbarianDiscard(state, playerId), { ...player, barbarians: taken }),

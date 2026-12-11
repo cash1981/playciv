@@ -205,6 +205,20 @@ describe('A Gift from Afar as a resource', () => {
     expect(screen.queryByLabelText(/Who gets the coin token/)).toBeNull()
   })
 
+  it('prefers a Generous Gift to a Gift from Afar that comes first in the list, and takes Afar only when nothing else can pay', () => {
+    const afar = fromAfar('Wheat', [bob])
+    const generous = gift('Wheat')
+    expect(resourcePaymentSelection({ cost: ['Wheat'], options: [afar, generous] }).map((option) => option.choice.id)).toEqual(['gift'])
+    // Two to pay: the Generous Gift and a token cover it, Afar is left out
+    const wheat = token('Wheat')
+    expect(resourcePaymentSelection({ cost: ['Wheat', 'Wheat'], options: [afar, generous, wheat] }).map((option) => option.choice.id).sort())
+      .toEqual(['Wheat', 'gift'])
+    // Nothing else pays: Afar is taken, with the only other player preselected as before
+    expect(resourcePaymentSelection({ cost: ['Wheat'], options: [afar] }).map((option) => option.choice.id)).toEqual(['afar'])
+    // A choice the player made earlier stays
+    expect(resourcePaymentSelection({ cost: ['Wheat'], options: [afar, generous] }, [afar.choice]).map((option) => option.choice.id)).toEqual(['afar'])
+  })
+
   it('asks who gets the coin, with a placeholder, and keeps OK disabled until a recipient is chosen', () => {
     const afar = fromAfar('Wheat')
     const view = viewOf('pottery', { cost: ['Wheat'], options: [afar] })

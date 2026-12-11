@@ -55,11 +55,16 @@ export function resourcePaymentSelection(
     selected: readonly ResourcePaymentOption[],
     used: ReadonlySet<string>,
     curieUsed: boolean,
+    withGifts: boolean,
   ): readonly ResourcePaymentOption[] | undefined => {
     if (index === payment.cost.length) return selected
     const wanted = preferred[index]
     const options = optionsFor(payment, index)
       .filter((option) => fixed?.index !== index || paymentKey(option.choice) === fixed.key)
+      // A Gift from Afar gives a coin away: it is picked for the player only when it is chosen (kept from before or fixed) or when
+      // nothing else can pay, never because it comes first in the list
+      .filter((option) => withGifts || option.giftRecipients === undefined ||
+        (wanted !== undefined && paymentKey(option.choice) === paymentKey(wanted)) || (fixed?.index === index && paymentKey(option.choice) === fixed.key))
       .sort((a, b) => {
         const rank = (option: ResourcePaymentOption): number =>
           wanted !== undefined && paymentKey(option.choice) === paymentKey(wanted) ? -1 : option.choice.kind === 'card' ? 1 : 0
@@ -70,12 +75,13 @@ export function resourcePaymentSelection(
       if (used.has(source) || (curieUsed && option.usesCurie)) continue
       const giftTo = giftToFor(option, preferred)
       const chosen = giftTo === undefined ? option : { ...option, choice: { ...option.choice, giftTo } }
-      const next = find(index + 1, [...selected, chosen], new Set([...used, source]), curieUsed || option.usesCurie === true)
+      const next = find(index + 1, [...selected, chosen], new Set([...used, source]), curieUsed || option.usesCurie === true, withGifts)
       if (next !== undefined) return next
     }
     return undefined
   }
-  return find(0, [], new Set(), false) ?? []
+  // First a payment without an unselected Gift from Afar; with one only when no other payment is complete
+  return find(0, [], new Set(), false, false) ?? find(0, [], new Set(), false, true) ?? []
 }
 
 /** An already-confirmed payment must still exist verbatim; never silently replace it. */

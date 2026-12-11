@@ -87,6 +87,12 @@ export interface HordeEffect {
   readonly barbarianIds: readonly string[]
   /** The battle as the card opened it, so an undo can tell that nothing has happened in it since. */
   readonly opened: Battle
+  /**
+   * The battlehands of the controller and the target as the card opened the battle (`battlehandKey`): drawing or revealing a
+   * battle force afterwards closes the undo, since calling the fight off would leave those cards behind. Absent on a record
+   * made before this was kept.
+   */
+  readonly battlehands?: readonly { readonly playerId: string; readonly key: string }[]
   /** The battle that had just ended when the card was played (the card clears it, as any new battle does). */
   readonly endedBefore?: EndedBattle
 }
@@ -271,6 +277,7 @@ export function applyHorde(
       square: { column: choice.column, row: choice.row, label },
       kind: choice.kind,
       barbarianIds: holder.barbarians.map((unit) => unit.id),
+      battlehands: [player.playerId, owner.playerId].map((playerId) => ({ playerId, key: battlehandKey(next, playerId) })),
       opened: battle,
       ...(state.endedBattle == null ? {} : { endedBefore: state.endedBattle }),
     },
@@ -285,6 +292,12 @@ function armiesOf(state: GameState, owner: Playerhand, cell: Cell): readonly Boa
     const at = mapCellOf(state.board, piece)
     return at !== null && keyOf(at) === keyOf(cell)
   })
+}
+
+/** What a player's battlehand looks like for the undo check: the cards in it and whether each is hidden or already used. */
+function battlehandKey(state: GameState, playerId: string): string {
+  const hand = playerOf(state, playerId)?.battlehand ?? []
+  return hand.map((unit) => `${unit.id}:${unit.hidden ? 1 : 0}:${unit.used ? 1 : 0}:${unit.inBattle ? 1 : 0}`).join('|')
 }
 
 /** Whether nothing has happened in the battle since the card opened it: no unit placed or gone, no card, wound or heal, the same turn. */
@@ -316,6 +329,10 @@ export function hordeUndoBlock(state: GameState, player: Playerhand, effect: Hor
   }
   if (!untouched(battle, effect.opened)) {
     return 'A battle against the barbarians has begun, so Roaming Horde cannot be undone.'
+  }
+  const drawn = (effect.battlehands ?? []).find((entry) => battlehandKey(state, entry.playerId) !== entry.key)
+  if (drawn !== undefined) {
+    return `${playerOf(state, drawn.playerId)?.username ?? 'A player'} has drawn or revealed a battle force, so Roaming Horde cannot be undone.`
   }
   const held = player.barbarians.map((unit) => unit.id)
   if (held.length !== effect.barbarianIds.length || effect.barbarianIds.some((id) => !held.includes(id))) {

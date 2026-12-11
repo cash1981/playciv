@@ -164,9 +164,9 @@ function canCounter(name: string, event: CancellationEvent, playerId: string, st
 }
 
 /**
- * Whether the event cancelled a card the player played (human 2026-12-11): the cancellation was aimed at them, so Bread and
- * Circuses may stop it as it may stop a card aimed at them. The card is a culture event, a resource ability or an earlier
- * cancellation, whichever the event's target is.
+ * Whether the event cancelled something the player did (human 2026-12-11): the cancellation was aimed at them, so Bread and
+ * Circuses may stop it as it may stop a card aimed at them. What was cancelled is a culture event, a resource ability (Pottery
+ * paid with a hut counts: the cancel is aimed at its player) or an earlier cancellation, whichever the event's target is.
  */
 function cancelsCardOf(state: GameState, event: CancellationEvent, playerId: string): boolean {
   const record = state.assistedActions.find((r) => r.logId === event.targetLogId)

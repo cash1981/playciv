@@ -1156,6 +1156,45 @@ describe('movement culture cards', () => {
     })
   })
 
+  it('drops a group route when a live refresh puts another player’s figures on the source square', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const army = (id: string, placedBy: string): BoardPiece => {
+      const asset = findBoardAsset(placedBy === 'bob' ? 'figures/bluearmy' : 'figures/greenarmy')
+      if (asset === undefined) throw new Error('missing army')
+      return {
+        id, assetId: asset.id, path: asset.path, label: asset.label, category: 'figure', width: asset.width, height: asset.height, rotation: 0, placedBy,
+        x: Math.round(2 * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2), y: Math.round(mapTop(board) + 2 * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2),
+      }
+    }
+    const lost = card({
+      itemId: 'c-lost', name: 'Lost', description: 'City Management: Choose a square.', timings: ['CM'], targets: { kind: 'none' }, prompt: '',
+      automatic: 'moves all figures of another player in a square up to 3 squares to an empty square', mapMove: { kind: 'group', allowance: 3 },
+      status: 'ready', reason: 'Can be played in city management, which you are in.',
+    })
+    const opponent = (playerId: string, username: string, color: string) => ({ playerId, username, color, civilization: null, revealedTechs: [], stats: { stacking: 2 }, stackingLimit: 2 })
+    const viewWith = (owner: string) => ({
+      ...view,
+      board: { ...board, pieces: [army('army-1', owner), ...testTiles] },
+      opponents: [opponent('bob', 'Bob', 'Blue'), opponent('cy', 'Cy', 'Green')],
+    }) as unknown as PlayerView
+    const begin = vi.fn().mockResolvedValueOnce({ column: 2, row: 2, label: 'C3' }).mockResolvedValueOnce({ column: 2, row: 5, label: 'C6' })
+    const picker: MapPicker = { begin, cancel: vi.fn(), showRoute: vi.fn() }
+    const tree = (v: PlayerView) => (
+      <MapPickerContext.Provider value={picker}>
+        <PlayCardControl card={lost} gameId="g1" view={v} busy={false} run={run} />
+      </MapPickerContext.Provider>
+    )
+    const { rerender } = render(tree(viewWith('bob')))
+    fireEvent.click(playButton('Lost'))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+    await screen.findByRole('button', { name: /^Play Lost on this route$/ })
+    // Bob's group is replaced by Cy's on the same square
+    rerender(tree(viewWith('cy')))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Play Lost on this route$/ })).toBeNull())
+    expect(screen.getByText(/The figures on the source square have changed/)).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['Pasteur', false, true, 3],
     ['Russia', true, false, 3],

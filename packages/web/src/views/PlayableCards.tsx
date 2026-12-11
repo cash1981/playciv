@@ -128,6 +128,11 @@ interface CardRouteDraft {
   readonly via: readonly Cell[]
   /** The figure a one-figure card moves; `null` for a group card. */
   readonly figureId: string | null
+  /**
+   * The group a group card moves, as picked: whose figures stand on the source square (`groupKeyAt`). A live refresh that puts
+   * another group there makes the draft stale: the route was drawn for other figures. `null` for a one-figure card.
+   */
+  readonly group: string | null
 }
 
 /**
@@ -161,7 +166,7 @@ export function PlayCardControl({
   const [moveTo, setMoveTo] = useState<{ readonly column: number; readonly row: number } | null>(null)
   const [moveHint, setMoveHint] = useState<string | null>(null)
   // Migrants and its kin: the route from the source to the destination, steered through waypoints, drawn on the map
-  const [routeDraft, setRouteDraft] = useState<CardRouteDraft | null>(null)
+  const [storedRouteDraft, setRouteDraft] = useState<CardRouteDraft | null>(null)
   const [moveFigureId, setMoveFigureId] = useState<string | null>(null)
   const [hannibalSelected, setHannibalSelected] = useState<readonly string[]>([])
   // Counterfeiters, Depression, Bank Scandal: the counter each target loses a coin from, by player
@@ -295,6 +300,11 @@ export function PlayCardControl({
     const holder = groupHoldersAt(from)[0]
     return holder === undefined ? 1 : figuresAt(view.board, holder, from).length
   }
+  /** Whose figures stand on the square, and which: what a group card would move from it, to tell a changed group from the one picked. */
+  const groupKeyAt = (from: { readonly column: number; readonly row: number }): string =>
+    groupHoldersAt(from)
+      .map((holder) => `${holder.playerId}:${figuresAt(view.board, holder, from).map((piece) => piece.id).sort().join(',')}`)
+      .join(';')
   const groupSourceCells = (() => {
     if (cardMove?.kind !== 'group') return []
     const cells = new Map<string, { column: number; row: number }>()
@@ -370,6 +380,9 @@ export function PlayCardControl({
     const rules = cardRulesFor(from)
     return planCardRoute(view.board, from, cardMove.allowance, rules.water, rules.flight, rules.locks, rules.forbidden, rules.crossing, via, to)
   }
+  // A group draft whose group changed on the source square is dropped from sight: its route was drawn for other figures
+  const routeStale = storedRouteDraft !== null && storedRouteDraft.group !== null && storedRouteDraft.group !== groupKeyAt(storedRouteDraft.from)
+  const routeDraft = routeStale ? null : storedRouteDraft
   const routePlan = routeDraft === null ? null : planCardRouteFor(routeDraft.from, routeDraft.via, routeDraft.to)
   /** The squares a waypoint may go on: any square the route could still reach its destination through. */
   const waypointCells = (draft: CardRouteDraft, firstOnly = false): readonly PickableWaypoint[] => {
@@ -731,7 +744,7 @@ export function PlayCardControl({
     setMoveHint(null)
     if (cardMove?.kind === 'one' || cardMove?.kind === 'group') {
       // The player sees the route on the map, steers it through waypoints and plays it from the form: nothing is asked here
-      setRouteDraft({ from, to, via: [], figureId: cardMove.kind === 'one' ? figureId : null })
+      setRouteDraft({ from, to, via: [], figureId: cardMove.kind === 'one' ? figureId : null, group: cardMove.kind === 'group' ? groupKeyAt(from) : null })
       return
     }
     if (cardMove?.kind === 'hannibal') {
@@ -1323,6 +1336,11 @@ export function PlayCardControl({
                 <span>{moveTo === null ? 'No destination chosen' : squareLabel(moveTo)}</span>
               </div>
               {cardMove?.kind !== 'hannibal' && moveDestinationEmptyNote(moveDestinationCells.length)}
+              {routeStale && (
+                <p className="muted" role="status">
+                  The figures on the source square have changed since you picked it. Choose the source square again.
+                </p>
+              )}
               {routeDraft !== null && routePlan !== null && mapPicker !== null && (
                 <div className="play-card-route" role="group" aria-label="Route">
                   <CardRouteOverlay

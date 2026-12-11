@@ -1443,9 +1443,19 @@ export interface TechRevealEffect {
 /** One player's last Discard of barbarian units (`barbarianDiscards`). */
 export interface BarbarianDiscard {
   readonly playerId: string
-  readonly unitIds: readonly string[]
+  /** The cards, by id and the item number they had: a reshuffle renumbers a card, so a match on both is the same card. */
+  readonly units: readonly { readonly id: string; readonly itemNumber: number }[]
   readonly turnNumber: number
-  readonly battleId: string | null
+  /** Where the battle stood (`barbarianBattleKey`): the Undo closes when a battle starts or ends, even in the same turn. */
+  readonly battleKey: string
+}
+
+/**
+ * Which battle phase the game is in: the id of the battle on, or of the one that just ended, or none. A battle that starts or
+ * ends changes it, so it differs again even when no battle is on at both moments.
+ */
+export function barbarianBattleKey(state: GameState): string {
+  return state.battle !== null ? `on:${state.battle.id}` : `off:${state.endedBattle?.battle.id ?? 'none'}`
 }
 
 /** A battle a move started (`startedBattles`): the board entry of the move, the battle, and the ended battle it replaced. Server only. */
@@ -1689,7 +1699,7 @@ export interface GameState {
   readonly startedBattles?: readonly StartedBattle[]
   /**
    * The barbarian units each player's last Discard put on the discard pile, so a player who discarded them by mistake can take
-   * them back (`undoDiscardBarbarians`): one record per player, with the turn and the battle (`null` for none) it was made in.
+   * them back (`undoDiscardBarbarians`): one record per player, with the turn and the battle phase it was made in.
    * The Undo closes when that player draws barbarians again, the turn or the battle changes, or a unit leaves the pile. Server
    * only: the view carries only whether the Undo is open.
    */
@@ -2561,10 +2571,10 @@ export function barbarianDiscardUndoBlock(state: GameState, playerId: string): s
   const player = findPlayer(state, playerId)
   if (player === undefined) return 'You are not in this game.'
   if (player.barbarians.length > 0) return 'You hold barbarian units again: discard them before taking back the earlier ones.'
-  if (last.turnNumber !== turnStatus(state).currentTurn || last.battleId !== (state.battle?.id ?? null)) {
+  if (last.turnNumber !== turnStatus(state).currentTurn || last.battleKey !== barbarianBattleKey(state)) {
     return 'The turn or the battle has moved on since you discarded the barbarian units, so they cannot be taken back.'
   }
-  if (last.unitIds.some((id) => !state.discardedItems.some((item) => item.id === id))) {
+  if (last.units.some(({ id, itemNumber }) => !state.discardedItems.some((item) => item.id === id && item.itemNumber === itemNumber))) {
     return 'The discarded units are no longer all on the discard pile (a reshuffle took them), so they cannot be taken back.'
   }
   return undefined

@@ -748,6 +748,24 @@ describe('the route of a card move (issue #362)', () => {
       expect(via.ok && via.destination).toMatchObject({ column: 2, row: 4, distance: 4 })
     })
 
+    it('searches the whole route, so a waypoint that a shortest first leg would spoil is still reached', () => {
+      const { state } = migrants()
+      // The figure starts on B2, wants D2 through C3, and D3 is blocked by another player's army: B2-C2-C3 cannot go on to D2
+      // without C2 again, while B2-B3-C3-C2-D2 is legal and takes the whole allowance of 4
+      const base = place(place(state, 'figures/redarmy', 1, 1), 'figures/bluearmy', 3, 2, KARANDRAS1)
+      const board = base.board
+      const crossing = { owner: player(base), stackingLimit: 3 }
+      const planned = planCardRoute(board, sq(1, 1), 4, cardWaterRulesOf(player(base)), false, [], [], crossing, [sq(2, 2)], sq(3, 1))
+      expect(planned.ok).toBe(true)
+      if (!planned.ok) return
+      expect(planned.route).toHaveLength(4)
+      expect(planned.route).toContainEqual(sq(2, 2))
+      expect(planned.route.at(-1)).toEqual(sq(3, 1))
+      expect(planned.route).not.toContainEqual(sq(3, 2))
+      // Not a route when the allowance is one short
+      expect(planCardRoute(board, sq(1, 1), 3, cardWaterRulesOf(player(base)), false, [], [], crossing, [sq(2, 2)], sq(3, 1)).ok).toBe(false)
+    })
+
     it('keeps the squares still to be reached free, and refuses a waypoint the allowance cannot cover', () => {
       const { board, owner, water } = scene()
       const crossing = { owner, stackingLimit: 3 }
