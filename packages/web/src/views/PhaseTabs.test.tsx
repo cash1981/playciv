@@ -419,7 +419,7 @@ describe('a free tech arriving', () => {
   const withGrants = (count: number): PlayerView =>
     viewIn('TRADE', [], {
       startOfTurn: {
-        techGrants: Array.from({ length: count }, (_, index) => ({ id: `g${index}`, source: 'Atlantis', level: null })),
+        techGrants: Array.from({ length: count }, (_, index) => ({ id: `g${index}`, source: 'Atlantis', level: null, usableNow: true })),
       },
     })
 
@@ -432,21 +432,86 @@ describe('a free tech arriving', () => {
     ) }
   }
 
-  it('opens Research and takes the page to the tech tree when a grant arrives, and not for one that was already there', async () => {
+  it('opens the popup to choose the tech when a grant arrives, and not for one that was already there', async () => {
     const scroll = vi.fn()
     Element.prototype.scrollIntoView = scroll
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([])
     const { again } = renderGrants(withGrants(1))
+    expect(selected()).toBe('Trade (now)')
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    again(withGrants(2))
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Atlantis)' })).toBeTruthy()
+    // The page stays where it was: no jump to the tech tree
     expect(selected()).toBe('Trade (now)')
     expect(scroll).not.toHaveBeenCalled()
 
-    again(withGrants(2))
-    expect(selected()).toBe('Research')
-    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1))
-    // The same grants on a refresh do not scroll again, and using one up does not either
+    // Closing it keeps it closed on a refresh with the same grants, and using one up does not open it again
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     again(withGrants(2))
     again(withGrants(1))
     await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens the next popup when the first is closed if two free techs arrive together, and not for one that went away', async () => {
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([])
+    const grantsOf = (...ids: string[]): PlayerView =>
+      viewIn('TRADE', [], { startOfTurn: { techGrants: ids.map((id) => ({ id, source: `Source ${id}`, level: null, usableNow: true })) } })
+    const { again } = renderGrants(grantsOf('a'))
+    again(grantsOf('a', 'b', 'c'))
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Source b)' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Source c)' })).toBeTruthy()
+    // c is used up while its popup is open: the popup goes, and nothing is left waiting
+    again(grantsOf('a'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    again(grantsOf('a'))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // A free tech that comes back (an undo) is a new arrival and opens its popup once
+    again(grantsOf('a', 'c'))
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Source c)' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('keeps the next popup open when the learn that closed the first one has already refreshed the grants', async () => {
+    const pottery = {
+      id: 'tech-Pottery', name: 'Pottery', level: 1, hidden: false, itemNumber: 1, description: null, used: false, ownerId: 'me',
+      sheetName: 'LEVEL_1_TECH', kind: 'tech', type: null,
+    }
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([pottery] as never)
+    vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+    vi.spyOn(api, 'revealTech').mockResolvedValue({} as PlayerView)
+    const grantsOf = (...ids: string[]): PlayerView =>
+      viewIn('TRADE', [], { startOfTurn: { techGrants: ids.map((id) => ({ id, source: `Source ${id}`, level: null, usableNow: true })) } })
+    const rendered = render(<PhaseActionsPanel gameId="g1" view={grantsOf('a')} busy={false} readOnly={false} run={run} />)
+    // The page's run reloads the view (the spent grant is gone) before it returns, as GameView.run does
+    const reloading: Run = async (action) => {
+      await action()
+      rendered.rerender(<PhaseActionsPanel gameId="g1" view={grantsOf('a', 'c')} busy={false} readOnly={false} run={reloading} />)
+    }
+    rendered.rerender(<PhaseActionsPanel gameId="g1" view={grantsOf('a', 'b', 'c')} busy={false} readOnly={false} run={reloading} />)
+    await screen.findByRole('dialog', { name: 'Learn a free tech (Source b)' })
+    fireEvent.click(await screen.findByText('Pottery'))
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
+    // b is learned and gone: c is next, and stays open
+    expect(await screen.findByRole('dialog', { name: 'Learn a free tech (Source c)' })).toBeTruthy()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.getByRole('dialog', { name: 'Learn a free tech (Source c)' })).toBeTruthy()
+  })
+
+  it('does not open it for a free tech that cannot be used up now', async () => {
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([])
+    const { again } = renderGrants(withGrants(1))
+    again(
+      viewIn('TRADE', [], {
+        startOfTurn: { techGrants: [{ id: 'g0', source: 'Atlantis', level: null }, { id: 'cm', source: 'Education', level: null, phase: 'CM', usableNow: false }] },
+      }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('does not take the page there when the viewer returns from a replayed revision', async () => {

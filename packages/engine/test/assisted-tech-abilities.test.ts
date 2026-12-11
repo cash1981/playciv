@@ -467,7 +467,7 @@ describe('Education (Incense, Iron, Silk and Wheat, City Management: a free tech
     expect(FOUR.map((name) => hasHut(used, name))).toEqual([false, false, false, false])
     expect(player(used).techGrants).toEqual([{ id: 'req-1', source: 'Education', level: null, turnNumber: 1, phase: 'CM' }])
     expect(used.log.at(-1)?.publicLog).toMatch(new RegExp(`used Education: spent ${resourcePattern(used, 'Incense')}, ${resourcePattern(used, 'Iron')}, ${resourcePattern(used, 'Silk')} and ${resourcePattern(used, 'Wheat')}, and may learn a new tech of their choice for free`))
-    expect(toPlayerView(used, CASH1981).you?.startOfTurn?.techGrants).toEqual([{ id: 'req-1', source: 'Education', level: null, phase: 'CM' }])
+    expect(toPlayerView(used, CASH1981).you?.startOfTurn?.techGrants).toEqual([{ id: 'req-1', source: 'Education', level: null, phase: 'CM', usableNow: true }])
 
     // Choosing and revealing a tech now spends it
     const learned = unwrap(revealTech(unwrap(chooseTech(used, { playerId: CASH1981, techName: 'Currency' })), { playerId: CASH1981, techName: 'Currency' }))

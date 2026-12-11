@@ -43,6 +43,7 @@ export function ItemCard({
   onPointerCancel,
   role,
   tabIndex,
+  ariaChecked,
   className,
   id,
   onDragStart,
@@ -81,6 +82,8 @@ export function ItemCard({
   readonly onPointerCancel?: React.PointerEventHandler<HTMLLIElement>
   readonly role?: React.AriaRole
   readonly tabIndex?: number
+  /** For a card that is one radio among others (a card picked from a group). */
+  readonly ariaChecked?: boolean
   readonly className?: string
   /** A DOM id, for a link that scrolls to this card (the hand does). */
   readonly id?: string
@@ -111,6 +114,7 @@ export function ItemCard({
       onPointerCancel={onPointerCancel}
       role={role}
       tabIndex={tabIndex}
+      aria-checked={ariaChecked}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
     >

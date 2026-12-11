@@ -458,8 +458,41 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     card put the cards back in their decks (renumbered and shuffled twice); the vote is refused once a built unit has been revealed (as the
     Reveal of the battlehand does), is in the battlehand or an arena, or has left the hand. A cancel renumbers the drawn cards of every cancelled play
     that drew unit cards (`renumberReturnedUnits`: the three cards, Gustavus Adolphus, Orville Wright). The web always sends units; a play without them (API only) just logs the card.
+  - **Exchange of Ideas, Knowledge Shared and Think Tank** (#352; `culture-tech-exchange.ts`, human 2026-12-10: the other player
+    gets a free tech like Thomas Edison's): "Start of Turn: Choose another player. Learn a level I (I or II, III or less) tech of
+    your choice belonging to that player for free. That player then learns [...] one belonging to you for free." The play names the
+    player; each side gets a free tech grant (`TechGrant`, level `null`, `allowedTechNames`) limited to the other's **revealed**
+    techs of the allowed levels that the receiver has not revealed (a hidden tech is private, so never offered or named; Thomas Edison is
+    limited the same way). A tech the receiver holds hidden is still offered, since leaving it out would tell everyone, through the
+    log and the card's status, that they hold it; revealing it then spends the grant on a tech they had paid for. The lists are taken when the card is played, so a tech either side learns with its grant afterwards does not
+    enter the other list. A grant is spent by revealing a tech that fits in a Start of Turn of the same turn, so the other player
+    must still be in theirs. The card is playable when at least one side has something to give, and a side with nothing gets no
+    grant. An undo vote takes both grants away (the other player's is found by its id, so it is still found when a replacement took over the seat of a player who withdrew) and is refused while the other player has learned a tech with theirs; a cancel card
+    rewinds both with the baseline. The grant shows on the other player's own Start of Turn tab and in the public line.
+    Every free tech waiting in the Start of Turn tab has a **Choose a tech** button (`FreeTechPicker.tsx`, human 2026-12-10): a
+    popup shows the techs that fit as cards, as the Research tab does, with a `?` per card for what the tech does; the player picks
+    one and **Learn** chooses it and reveals it (a tech already held hidden is only revealed), and the reveal uses up the free tech.
+    This is for every free tech (Rationalism, Thomas Edison, the exchange cards), not only the exchange cards; the tech tree still works.
+    The button is disabled, with the reason, for a free tech that cannot be used up now (`usableNow` in the Start of Turn view: the player's open
+    phase is not the phase it is learned in, e.g. the exchange partner who has left Start of Turn, or Education before City Management),
+    since the tech would be taken for nothing.
+    A free tech that arrives and can be used now opens that popup by itself, wherever the page is (human 2026-12-10), instead of taking the
+    page to the tech tree as before; **Go to the tech tree** is still there.
+    The exchange cards judge a tech's level by the level printed on its card (`printedTechLevel`, from the game data), not by the item in the
+    tree: a civ's starting tech is listed there as level 1 whatever it is, so the Russians' Communism (level III) is offered by Think Tank only,
+    not by Exchange of Ideas or Knowledge Shared (human 2026-12-10).
+    **Room on the tech pyramid** (`tech-pyramid.ts`; rulebook p. 21, "The Tech Pyramid", human 2026-12-10): a level I tech always has room;
+    a level N tech goes above two level N-1 techs already in the pyramid, so it has room only while level N-1 has two more techs than level
+    N has (3 level I hold 2 level II, which hold 1 level III), and the rows hold 5, 4, 3, 2 and 1. A civ's starting tech sits in the bottom
+    row. The exchange cards leave out a tech the receiver has no room for, as they leave out one that is too high; for that list only the
+    receiver's revealed techs and blank occupants count, so a hidden tech never changes what is offered (a face-down card is in the pyramid
+    too, so the list can be stricter than the rule). Everywhere else placement stays bookkeeping: researching a tech in the Research tab, or
+    learning one in the free tech popup, asks "Add it anyway?" when there is no room and goes on after a yes (as the Draw button does out
+    of turn); the player's own view counts all their techs, hidden ones too. So the question can come for a tech an exchange card
+    offered (the player has a hidden tech in that row that the public list did not count), and for a tech Tesla will place one row lower
+    (the question is about the tech's own row); both are overridable and left as they are.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
-  `culture-sabotage`, `culture-unit-cards`.
+  `culture-sabotage`, `culture-unit-cards`, `tech-exchange`, `tech-pyramid`.
 - **Social policies** (none under Anarchy): Expansionism 1 trade per city plus 1 per city-state with the player's figure on
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's
   level and keeps one, and needs one advance first (human: the start space has no level); Rationalism spends 6 or 11 trade

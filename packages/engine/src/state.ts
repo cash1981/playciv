@@ -830,8 +830,10 @@ export type AssistedEffect =
       readonly drew?: { readonly itemId: string; readonly sheetName: SheetName }
       /** The start player marker the game moved for the card: who held it, and the board entry of the move. */
       readonly starter?: { readonly from: string; readonly historyId: string }
-      /** A free tech the card granted (Thomas Edison). */
+      /** The player's own free tech the card granted (Thomas Edison; Exchange of Ideas, Knowledge Shared, Think Tank). */
       readonly grantId?: string
+      /** The free tech the other player got from a tech exchange card (Exchange of Ideas, Knowledge Shared, Think Tank). `grantId` is the player's own. */
+      readonly exchange?: { readonly otherId: string; readonly grantId: string }
       /** The production discount the card armed (Michelangelo), so an undo can take it back. */
       readonly wonderDiscount?: number
       /** The extra hammers a culture card gave one city this turn (We Love the ... Day!). Derived into the city's production while the record stands. */
@@ -2233,6 +2235,8 @@ export interface StartOfTurnView {
     readonly allowedTechNames?: readonly string[]
     /** `CM` for a free tech learned in City Management (Education); absent for the Start of Turn. */
     readonly phase?: 'CM'
+    /** Whether revealing a tech now uses it up: the player's open phase is the phase it is learned in. */
+    readonly usableNow: boolean
   }[]
 }
 

@@ -29,6 +29,7 @@ import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { ChineseSavePrompt } from './ChineseSavePrompt.js'
 import { ConquestPrompt } from './ConquestPrompt.js'
 import { EndTurn } from './EndTurn.js'
+import { FreeTechPicker } from './FreeTechPicker.js'
 import type { Run } from './GameView.js'
 import { turnTitle } from './ChatOrdersPanel.js'
 import { goToPanel } from './PhaseSummary.js'
@@ -174,15 +175,23 @@ export function PhaseActionsPanel({
     }
   }, [toHand, waiting])
   // A free tech the viewer has just been given (Rationalism, the Teacher, Atlantis, the Statue of Liberty,
-  // Public Education) is chosen and revealed in the tech tree, so the page goes there when one arrives.
-  // A replayed revision has no Start of Turn view (null): that is no change in the number of grants.
-  const grants = view.you?.startOfTurn?.techGrants?.length ?? null
-  const seenGrants = useRef(grants)
+  // Public Education, the tech exchange cards) opens the popup to choose it, as if Choose a tech had been pressed,
+  // wherever the page is. One that cannot be used up now (its phase is not open) does not.
+  // A replayed revision has no Start of Turn view (null): that is no change in the grants.
+  const grants = view.you?.startOfTurn?.techGrants ?? null
+  const grantIds = grants?.map((grant) => grant.id).join('\n') ?? null
+  const seenGrants = useRef<ReadonlySet<string> | null>(grants === null ? null : new Set(grants.map((grant) => grant.id)))
+  // The free techs whose popup is waiting, in the order they arrived: the first is open, the next one opens when it closes
+  const [waitingGrants, setWaitingGrants] = useState<readonly string[]>([])
   useEffect(() => {
     if (grants === null) return
-    if (seenGrants.current !== null && grants > seenGrants.current) goToPanel('techs')
-    seenGrants.current = grants
-  }, [grants])
+    const seen = seenGrants.current
+    const arrived = seen === null ? [] : grants.filter((grant) => !seen.has(grant.id) && grant.usableNow !== false).map((grant) => grant.id)
+    // A free tech that is gone (used up) leaves the queue, so it cannot open a popup if the same id comes back
+    setWaitingGrants((queue) => [...queue.filter((id) => grants.some((grant) => grant.id === id)), ...arrived])
+    seenGrants.current = new Set(grants.map((grant) => grant.id))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the ids are the change; the array is a new one on every refresh
+  }, [grantIds])
 
   if (view.you === null || !hasActionsPanel(view)) return null
   // A collapsed panel must not hide the choice, so the title says it is waiting; a conquest offer and the Chinese save wait too
@@ -258,6 +267,20 @@ export function PhaseActionsPanel({
         <ConquestPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <ChineseSavePrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <SpanishFreeBuild gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
+        {(() => {
+          const arrived = grants?.find((grant) => grant.id === waitingGrants[0])
+          return arrived === undefined ? null : (
+            <FreeTechPicker
+              gameId={gameId}
+              view={view}
+              grant={arrived}
+              busy={busy || readOnly}
+              run={askOutOfTurn}
+              // By id, not "the first": a reload after the learn may already have dropped this grant and moved the queue on
+              onClose={() => setWaitingGrants((queue) => queue.filter((id) => id !== arrived.id))}
+            />
+          )
+        })()}
 
         <div className="phase-tabs" role="tablist" aria-label="Phases of the turn">
           {tabs.map((key) => {

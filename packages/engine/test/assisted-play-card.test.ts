@@ -216,8 +216,8 @@ describe('playing a card', () => {
   })
 
   it('applies nothing to the target or to the player for a card that is only logged', () => {
-    const { state, itemId } = withCardInHand(startOfTurn(), 'Exchange of Ideas')
-    const played = unwrap(play(state, 'req-1', itemId, { targets: [KARANDRAS1] }))
+    const { state, itemId } = withCardInHand(startOfTurn(), 'Barbarian Encampment')
+    const played = unwrap(play(state, 'req-1', itemId))
     expect(player(played, KARANDRAS1)).toEqual(player(state, KARANDRAS1))
     expect(player(played).stats).toEqual(player(state).stats)
     expect(played.board).toEqual(state.board)

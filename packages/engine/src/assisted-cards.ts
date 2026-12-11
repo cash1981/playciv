@@ -18,6 +18,7 @@ import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './ass
 import { cityActionsOf } from './city-actions.js'
 import { BATTLE_CARDS, applyBattleCard, battleCardBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
+import { TECH_EXCHANGE_CARDS, applyTechExchange, techExchangeHasPartner, techExchangeUndoBlock, undoTechExchange } from './culture-tech-exchange.js'
 import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsDecksBlock, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
 import { TESLA_NAME, applyTesla, teslaBlock, teslaChoicesOf, teslaUndoBlock, undoTesla } from './tesla.js'
 import { ZHENG_HE_NAME, lookUnderTokens, putBackTokens } from './zheng-he.js'
@@ -369,6 +370,15 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
     }
     const timed = playableIn(base.timings, now)
     // A card with nobody to hit or nowhere to go cannot be played: it would only discard itself
+    if (timed.status === 'ready' && TECH_EXCHANGE_CARDS.has(name) && kind === 'culture' && !techExchangeHasPartner(state, player, name)) {
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason: `No other player has a revealed tech of level ${TECH_EXCHANGE_CARDS.get(name) ?? 1} or lower that you have not revealed and have room for on your tech pyramid, and you have none to give that they have room for. Reveal techs first, or wait until a pyramid has room.`,
+        },
+      ]
+    }
     if (timed.status === 'ready' && base.coinTargets?.length === 0) {
       return [{ ...base, status: 'unavailable', reason: `No other player holds a coin token, so ${name} has nobody to make discard one.` }]
     }
@@ -469,6 +479,7 @@ interface Automated {
     | 'drew'
     | 'starter'
     | 'grantId'
+    | 'exchange'
     | 'wonderDiscount'
     | 'coin'
     | 'advance'
@@ -1016,6 +1027,18 @@ function automate(
         said: `, and may research one tech another player knows (${allowedTechNames.join(', ')}) for free`,
       })
     }
+    case 'Exchange of Ideas':
+    case 'Knowledge Shared':
+    case 'Think Tank': {
+      const exchanged = applyTechExchange(state, player, name, targets[0], requestId)
+      if (!exchanged.ok) return err(exchanged.error)
+      if (exchanged.value === null) return ok(null)
+      return ok({
+        state: exchanged.value.state,
+        extra: { ...(exchanged.value.grantId === null ? {} : { grantId: exchanged.value.grantId }), ...(exchanged.value.exchange === null ? {} : { exchange: exchanged.value.exchange }) },
+        said: exchanged.value.said,
+      })
+    }
     case 'Mother Teresa': {
       const target = targets[0]
       const source = payload?.coinSource
@@ -1504,6 +1527,7 @@ export const playCard: AssistedActionDefinition = {
       (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
       (SABOTAGE_CARDS.has(card.name) && payload.sabotage !== undefined) ||
       (FREE_UNIT_CARDS.has(card.name) && payload.units !== undefined) ||
+      TECH_EXCHANGE_CARDS.has(card.name) ||
       /^The Citizens are Revolting/.test(card.name) ||
       (card.name === SUPPLY_DROP_NAME && now === 'SOT')
         ? automate(moved, playerOf(moved, player.playerId) ?? player, card.name, context.at, payload, targets, context.requestId)
@@ -1676,6 +1700,8 @@ export const playCard: AssistedActionDefinition = {
     if (grant?.usedFor !== undefined) {
       return blockedBy(`The free tech from ${effect.name} was already used for ${grant.usedFor}. Remove that tech first.`)
     }
+    const exchangeBlock = effect.exchange === undefined ? undefined : techExchangeUndoBlock(state, effect.name, effect.exchange)
+    if (exchangeBlock !== undefined) return blockedBy(exchangeBlock)
     if (effect.wonderDiscount !== undefined && player.wonderDiscount < effect.wonderDiscount) {
       return blockedBy(`The ${effect.wonderDiscount}-production discount from ${effect.name} has already been used.`)
     }
@@ -1878,6 +1904,11 @@ export const playCard: AssistedActionDefinition = {
     }
     if (effect.grantId !== undefined) {
       hand = { ...hand, techGrants: hand.techGrants.filter((candidate) => candidate.id !== effect.grantId) }
+    }
+    if (effect.exchange !== undefined) {
+      // The other player's grant is on another hand: taken off there, and the player's own hand stays as it is
+      current = undoTechExchange(withPlayerHand(current, hand), effect.exchange)
+      hand = playerOf(current, player.playerId) ?? hand
     }
     if (effect.wonderDiscount !== undefined) {
       hand = { ...hand, wonderDiscount: Math.max(0, hand.wonderDiscount - effect.wonderDiscount) }

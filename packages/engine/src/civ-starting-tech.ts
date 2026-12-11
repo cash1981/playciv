@@ -19,6 +19,15 @@ TECH_SHEETS.forEach((sheet, i) => {
   }
 })
 
+/**
+ * The level the game data gives a tech, or `undefined` for a name that is in no level sheet. A civ's starting tech sits in the
+ * player's list with level 1 whatever its card says (Russians: Communism, a level III tech), so a rule about the level of a tech
+ * reads it here by name, not from the item.
+ */
+export function printedTechLevel(name: string): number | undefined {
+  return levelByName.get(name)
+}
+
 const SUFFIX = ['th', 'st', 'nd', 'rd'] as const
 
 /** "1st", "2nd", "3rd", "4th" ... */

@@ -24,7 +24,7 @@ interface Props {
   readonly children: ReactNode
 }
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]'
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"]):not([disabled])'
 
 /**
  * What Tab can land on, in order. A radio group is one tab stop (its checked radio, or the first when none is), so the
@@ -59,6 +59,8 @@ export function ChoiceDialog({ title, okLabel = 'OK', okDisabled = false, onOk, 
     const body = dialog?.querySelector('.choice-dialog-body') ?? null
     const first = dialog === null ? undefined : tabbable(dialog).find((element) => body?.contains(element) === true)
     ;(first ?? okRef.current)?.focus({ preventScroll: true })
+    // Nothing to focus yet (a body still loading, a disabled OK): the dialog itself takes focus, so Tab and Escape work from inside it
+    if (dialog !== null && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true })
 
     // Capture phase on the document: the dialog underneath listens in the bubble phase and never sees these keys
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -77,6 +79,10 @@ export function ChoiceDialog({ title, okLabel = 'OK', okDisabled = false, onOk, 
       if (!dialog.contains(active)) {
         event.preventDefault()
         firstFocusable.focus({ preventScroll: true })
+      } else if (active === dialog) {
+        // The dialog itself holds focus while nothing inside could take it: Tab goes to the first control, Shift+Tab to the last
+        event.preventDefault()
+        ;(event.shiftKey ? lastFocusable : firstFocusable).focus({ preventScroll: true })
       } else if (event.shiftKey && active === firstFocusable) {
         event.preventDefault()
         lastFocusable.focus({ preventScroll: true })
@@ -102,7 +108,7 @@ export function ChoiceDialog({ title, okLabel = 'OK', okDisabled = false, onOk, 
 
   return createPortal(
     <div className="reference-backdrop" role="presentation" onClick={(event) => { stop(event); onCancel() }}>
-      <section ref={dialogRef} className="reference choice-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={stop}>
+      <section ref={dialogRef} className="reference choice-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onClick={stop}>
         <h2 id={titleId}>{title}</h2>
         <div className="choice-dialog-body">{children}</div>
         <div className="choice-dialog-actions">

@@ -37,6 +37,7 @@ import type { PlayerTab } from './PlayerTabs.js'
 import { ReferenceCard } from './ReferenceCard.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 import { Tabs } from './Tabs.js'
+import { noRoomQuestion } from './techRoom.js'
 import { TECH_TEXT } from './techText.js'
 import './PlayerTabs.css'
 
@@ -296,6 +297,9 @@ export function TechPanel({
                 disabled={busy}
                 onClick={() => {
                   const techName = detailTech.name
+                  // A tech with no room on the pyramid is a warning, not a refusal: the player may go on
+                  const question = noRoomQuestion(view.you, detailTech)
+                  if (question !== undefined && !window.confirm(question)) return
                   setDetailTech(null)
                   setDetailCanResearch(false)
                   void run(() => api.chooseTech(gameId, techName))

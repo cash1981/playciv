@@ -74,6 +74,7 @@ import {
   figuresOnMap,
   governmentOptionsOf,
   investableCoinsOf,
+  openPhaseOf,
   openStartOfTurn,
   statsAfterGovernmentChange,
 } from './sot.js'
@@ -1263,6 +1264,7 @@ export function startOfTurnViewOf(state: GameState, player: Playerhand): StartOf
         id: grant.id,
         source: grant.source,
         level: grant.level,
+        usableNow: openPhaseOf(state, player.playerId) === (grant.phase ?? 'SOT'),
         ...(grant.allowedTechNames === undefined ? {} : { allowedTechNames: grant.allowedTechNames }),
         ...(grant.phase === undefined ? {} : { phase: grant.phase }),
       })),

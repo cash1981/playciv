@@ -2630,3 +2630,25 @@ ul.history > li {
 .invite-suggestions li:hover {
   background: var(--panel-2);
 }
+
+/* The popup for a free tech (FreeTechPicker.tsx): the picked card is outlined, and the help text opens under its card. */
+.free-tech-grid .card.selected {
+  outline: 2px solid var(--accent);
+}
+
+.free-tech-option {
+  min-width: 0;
+}
+
+.free-tech-help-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+
+.free-tech-help {
+  flex: 1 1 8rem;
+  overflow-wrap: anywhere;
+}
