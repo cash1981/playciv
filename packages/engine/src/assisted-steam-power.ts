@@ -6,7 +6,7 @@
  */
 
 import { moveFigureWithMovementUnchecked } from './actions/board.js'
-import { resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
+import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
 import {
   REPEAT_NOTE,
   blocked,
@@ -105,7 +105,7 @@ export const steamPower: AssistedActionDefinition = {
     }
 
     const spend = spendActionResource(state, player.playerId, 'Silk', context)
-    if (!spend.ok) return err(rejected('steamPower', blocked('needs-resource', 'You need a Silk token.')))
+    if (!spend.ok) return err(rejected('steamPower', blocked('needs-resource', paymentFailureText(state, player.playerId, context.payload?.payments, 'You need a Silk token.', ['Silk']))))
 
     const sameSquare = sameCell(from, to)
     const sourceX = from.column * state.board.squareSize

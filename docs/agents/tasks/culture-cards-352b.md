@@ -20,8 +20,11 @@ Automate the culture cards of issue #352 that are still only logged (human, 2026
    is hard). The opponent places their units first (the reverse of an ordinary barbarian fight). Code of Laws counts only for the
    opponent: if the target wins they gain the coin. Killed units are discarded as in an ordinary battle. The rest is as usual.
 4. **A Gift from Afar**: the coin token for the chosen player. Human: when the card is used as a resource the payer must choose
-   another player; the engine puts a coin in that player's area and raises their Coins panel by 1. Bread and Circuses cancelling
-   the gift undoes everything the gift did (question to the human before building: see Open questions).
+   another player; the engine puts a coin in that player's area and raises their Coins panel by 1. Ruling 249 concerns Bread and
+   Circuses only: it cannot cancel a Gift, A Generous Gift or A Princely Gift used as a resource (the card is not played against
+   anyone), except A Gift from Afar for the player who gets its coin. Jousting Tourney (and the other cancellers of a culture
+   event) can cancel any culture card. Cancelling an action paid with a Gift rewinds the action, the card stays discarded and
+   the coin is returned.
 
 ## Scope
 
@@ -52,4 +55,4 @@ Automate the culture cards of issue #352 that are still only logged (human, 2026
 
 ## Open questions
 
-- Gift from Afar: does a Bread and Circuses cancel take back only the coin, or also the payment? (asked when that card starts)
+- None open.

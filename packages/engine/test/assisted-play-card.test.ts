@@ -242,7 +242,7 @@ describe('playing a card', () => {
   it('plays a gift as a resource and names who gets the coin', () => {
     const { state, itemId } = withCardInHand(startOfTurn(), 'A Gift from Afar')
     const played = unwrap(play(state, 'req-1', itemId, { targets: [CHUL], resource: 'Iron' }))
-    expect(played.log.at(-1)?.publicLog).toBe('cash1981 played A Gift from Afar item number #174 (any time) as Iron, targeting Chul')
+    expect(played.log.at(-1)?.publicLog).toBe('cash1981 played A Gift from Afar item number #174 (any time) as Iron, targeting Chul, who gets a coin token')
   })
 
   it('discards a Great Person whose text says to discard it, and keeps one that does not faceup in the hand', () => {

@@ -59,7 +59,7 @@ import {
 import { DARWIN_NAME, darwinTradeOf, greatPersonActionIdOf, payKurosawa, takeBackKurosawa, useDarwin } from './assisted-arts.js'
 import { playCard } from './assisted-cards.js'
 import { putReplacedBack, removeReplaced, replacedText, replacingText, reservedUndoBlock } from './assisted-replace.js'
-import { findResourceToken, parseResourcePayments, resourceAvailability, resourcePaymentOptions, returnedText, returnResource, spendActionResource, spendResource } from './assisted-resources.js'
+import { findResourceToken, parseResourcePayments, paymentFailureText, resourceAvailability, resourcePaymentOptions, returnedText, returnResource, spendActionResource, spendResource } from './assisted-resources.js'
 import { CITY_ACTIONS, ROMANS } from './assisted-city.js'
 import { ABILITY_ACTIONS } from './assisted-abilities.js'
 import { SOT_ACTIONS } from './assisted-sot.js'
@@ -220,7 +220,7 @@ function resourceCultureCard(card: ResourceCultureCard): AssistedActionDefinitio
         return err(
           rejected(
             card.kind,
-            blocked('needs-resource', `You need an ${card.resource} token to use ${card.techName}.`),
+            blocked('needs-resource', paymentFailureText(state, player.playerId, context.payload?.payments, `You need an ${card.resource} token to use ${card.techName}.`, [card.resource])),
           ),
         )
       }

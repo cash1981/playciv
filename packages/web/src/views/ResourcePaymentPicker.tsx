@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { AvailableAction, ResourcePaymentChoice, ResourcePaymentOption } from '@civ/engine'
 
 export type ResourcePayment = NonNullable<AvailableAction['payment']>
@@ -22,7 +23,28 @@ function optionsFor(payment: ResourcePayment, index: number): readonly ResourceP
   })
 }
 
-/** Find a complete payment, preserving choices when possible, never reusing a token or card. */
+/**
+ * The recipient of a Gift from Afar's coin token is carried next to the payment, keyed by its source (the card), not
+ * inside `paymentKey`: choosing another recipient never changes which payment is selected. It is kept only while it is
+ * still one of the option's recipients; with exactly one other player in the game that player is preselected.
+ */
+function giftToFor(option: ResourcePaymentOption, preferred: readonly ResourcePaymentChoice[]): string | undefined {
+  const recipients = option.giftRecipients
+  if (recipients === undefined) return undefined
+  const kept = preferred.find((choice) => sourceKey(choice) === sourceKey(option.choice))?.giftTo
+  if (kept !== undefined && recipients.some((recipient) => recipient.playerId === kept)) return kept
+  return recipients.length === 1 ? recipients[0]?.playerId : undefined
+}
+
+/** True while a selected A Gift from Afar still has no recipient: the payment must not be sent yet. */
+export function paymentIncomplete(selected: readonly ResourcePaymentOption[]): boolean {
+  return selected.some((option) => option.giftRecipients !== undefined && (option.choice.giftTo === undefined || option.choice.giftTo === ''))
+}
+
+/**
+ * Find a complete payment, preserving choices when possible, never reusing a token or card. A selected Gift keeps the
+ * `giftTo` of the preferred choice for the same card (see {@link giftToFor}).
+ */
 export function resourcePaymentSelection(
   payment: ResourcePayment,
   preferred: readonly ResourcePaymentChoice[] = [],
@@ -46,7 +68,9 @@ export function resourcePaymentSelection(
     for (const option of options) {
       const source = sourceKey(option.choice)
       if (used.has(source) || (curieUsed && option.usesCurie)) continue
-      const next = find(index + 1, [...selected, option], new Set([...used, source]), curieUsed || option.usesCurie === true)
+      const giftTo = giftToFor(option, preferred)
+      const chosen = giftTo === undefined ? option : { ...option, choice: { ...option.choice, giftTo } }
+      const next = find(index + 1, [...selected, chosen], new Set([...used, source]), curieUsed || option.usesCurie === true)
       if (next !== undefined) return next
     }
     return undefined
@@ -72,6 +96,7 @@ interface Props {
 
 export function ResourcePaymentPicker({ payment, selected, onChange }: Props): React.JSX.Element {
   const choices = selected.map((option) => option.choice)
+  const gifts = selected.filter((option) => option.giftRecipients !== undefined).length
   return (
     <span className="assisted-any-pick" role="group" aria-label="Resource payments">
       {payment.cost.map((_, index) => {
@@ -79,9 +104,10 @@ export function ResourcePaymentPicker({ payment, selected, onChange }: Props): R
         const options = optionsFor(payment, index).filter((option) =>
           resourcePaymentSelection(payment, choices, { index, key: paymentKey(option.choice) }).length === payment.cost.length,
         )
+        const giftOption = current?.giftRecipients === undefined ? undefined : current
         return (
+          <Fragment key={index}>
           <select
-            key={index}
             aria-label={`Resource ${index + 1}`}
             value={current === undefined ? '' : paymentKey(current.choice)}
             onChange={(event) => onChange(
@@ -95,9 +121,29 @@ export function ResourcePaymentPicker({ payment, selected, onChange }: Props): R
               </option>
             ))}
           </select>
+          {giftOption?.giftRecipients !== undefined && (
+            <select
+              aria-label={`Who gets the coin token of A Gift from Afar${gifts > 1 ? ` (resource ${index + 1})` : ''}`}
+              value={giftOption.choice.giftTo ?? ''}
+              onChange={(event) => onChange(choices.map((choice, position) => {
+                if (position !== index) return choice
+                const { giftTo: _previous, ...rest } = choice
+                return event.target.value === '' ? rest : { ...rest, giftTo: event.target.value }
+              }))}
+            >
+              {giftOption.choice.giftTo === undefined && <option value="">Choose who gets the coin</option>}
+              {giftOption.giftRecipients.map((recipient) => (
+                <option key={recipient.playerId} value={recipient.playerId}>{recipient.username}</option>
+              ))}
+            </select>
+          )}
+          </Fragment>
         )
       })}
       <span className="muted">Choose tokens from your hand or player area, or a culture card to play and discard.</span>
+      {selected.length === payment.cost.length && paymentIncomplete(selected) && (
+        <span role="status" className="assisted-warning">Choose which player gets the coin token of A Gift from Afar before you pay with it.</span>
+      )}
       {selected.length !== payment.cost.length && (
         <span role="status" className="assisted-warning">A selected payment is no longer available, or you have too few usable resources. Choose the payments again.</span>
       )}

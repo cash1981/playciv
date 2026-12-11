@@ -359,22 +359,31 @@ describe('a culture card pays a resource when there is no token', () => {
     })
   })
 
-  it('A Gift from Afar pays but says its coin token goes to another player by hand, in the warning and the log; the others do not', () => {
-    const afar = card(movementTurn('Communism'), AFAR)
+  it('A Gift from Afar is never played by an automatic payment: the warning asks for its recipient, the others need none', () => {
+    const { state: afar, itemId } = withCardInHand(movementTurn('Communism'), AFAR)
     const warning = (state: GameState) => (assistedAvailability(state, CASH1981, 'communism') as { warning?: string }).warning
-    expect(warning(afar)).toContain('another player of your choice also gets a coin token: give it by hand')
-    const used = unwrap(press(afar, 'communism', { square: { column: 3, row: 3 } }))
-    expect(used.log.at(-1)?.publicLog).toMatch(/played A Gift from Afar item number #\d+ as Spy \(another player of your choice also gets a coin token: give it by hand\)/)
+    expect(assistedAvailability(afar, CASH1981, 'communism').status).toBe('ready')
+    expect(warning(afar)).toContain('choose who receives its coin token in the payment choice')
+    // No payment choice: refused, naming the recipient it needs, and nothing is spent
+    const refused = unwrapErr(press(afar, 'communism', { square: { column: 3, row: 3 } }))
+    expect(refused).toMatchObject({ kind: 'ASSISTED_ACTION_REJECTED', status: 'needs-resource' })
+    expect(JSON.stringify(refused)).toContain('who receives its coin token')
+    expect(inHand(afar, AFAR)).toBe(true)
+    // With the choice it is played, and the line names the recipient
+    const used = unwrap(press(afar, 'communism', { square: { column: 3, row: 3 }, payments: [{ resource: 'Spy', kind: 'card', id: itemId, giftTo: CHUL }] }))
+    expect(used.log.at(-1)?.publicLog).toMatch(/played A Gift from Afar item number #\d+ as Spy, giving Chul a coin token/)
     expect(inDiscard(used, AFAR)).toBe(true)
     for (const name of [GENEROUS, PRINCELY]) {
       const state = card(movementTurn('Communism'), name)
       expect(warning(state)).not.toContain('coin token')
       expect(unwrap(press(state, 'communism', { square: { column: 3, row: 3 } })).log.at(-1)?.publicLog).not.toContain('coin token')
     }
-    // Gunpowder says it too
+    // Gunpowder needs two cards here: the Gift is the second, so it is ready with the recipient warning, but never played on its own
     const gunpowder = card(card(cmTurn('Gunpowder'), AFAR), GENEROUS)
-    expect((assistedAvailability(gunpowder, CASH1981, 'gunpowder') as { warning?: string }).warning).toContain('give it by hand')
-    expect(unwrap(press(gunpowder, 'gunpowder', { resources: ['Iron', 'Wheat'] })).log.at(-1)?.publicLog).toContain('give it by hand')
+    const gunWarning = (assistedAvailability(gunpowder, CASH1981, 'gunpowder') as { warning?: string }).warning ?? ''
+    expect(gunWarning).toContain(AFAR)
+    expect(gunWarning).toContain('choose who receives its coin token in the payment choice')
+    expect(unwrapErr(press(gunpowder, 'gunpowder', { resources: ['Iron', 'Wheat'] })).kind).toBe('ASSISTED_ACTION_REJECTED')
   })
 
   it('the card with the fewest allowed resources is played first, so A Princely Gift is kept for last', () => {
@@ -492,16 +501,17 @@ describe('Gunpowder pays each of its two resources token first, else a card, nev
     expect(inDiscard(paid, GENEROUS)).toBe(true)
     expect(inHand(paid, PRINCELY)).toBe(true)
 
-    // No tokens, A Gift from Afar, A Generous Gift and A Princely Gift; Uranium and Iron named
+    // No tokens, A Gift from Afar, A Generous Gift and A Princely Gift; Uranium and Iron named. The Gift needs a recipient, so
+    // the automatic payment leaves it in the hand and plays the other two
     const bare = card(card(card(cmTurn('Gunpowder'), AFAR), GENEROUS), PRINCELY)
     const bareWarning = (assistedAvailability(bare, CASH1981, 'gunpowder') as { warning?: string }).warning ?? ''
     const playedBare = unwrap(gunpowder(bare, ['Uranium', 'Iron']))
-    for (const name of [AFAR, GENEROUS]) {
+    for (const name of [GENEROUS, PRINCELY]) {
       expect(bareWarning).toContain(name)
       expect(inDiscard(playedBare, name)).toBe(true)
     }
-    expect(bareWarning).not.toContain(PRINCELY)
-    expect(inHand(playedBare, PRINCELY)).toBe(true)
+    expect(bareWarning).not.toContain(AFAR)
+    expect(inHand(playedBare, AFAR)).toBe(true)
   })
 
   it('never plays one card for both resources, so a single card is not enough', () => {

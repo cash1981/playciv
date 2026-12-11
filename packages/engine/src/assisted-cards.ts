@@ -41,6 +41,7 @@ import { HORDE_CARD, HORDE_RANGE, applyHorde, hordeBlock, hordeNoTargetText, hor
 import { SABOTAGE_CARDS, SABOTAGE_RULES, applySabotage, restoreSabotage, sabotageSquaresOf } from './culture-sabotage.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
 import { ENCAMPMENT_CARD, applyEncampment, encampmentSquaresOf } from './culture-encampment.js'
+import { GIFT_CARD, giftRecipientName, giftUndoBlock, giveGiftCoin, takeGiftCoinBack } from './culture-gift.js'
 import { POLICY_SWITCH_CARDS, applyPolicySwitch, policySwitchBlock, policySwitchChoiceOf, policySwitchUndoBlock, policySwitchUndoText, undoPolicySwitch } from './culture-policy-switch.js'
 import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
@@ -1598,7 +1599,13 @@ export const playCard: AssistedActionDefinition = {
         ? automate(moved, playerOf(moved, player.playerId) ?? player, card.name, context.at, payload, targets, context.requestId)
         : ok<Automated | null>(null)
     if (!automated.ok) return err(rejected('playCard', blocked('unavailable', automated.error)))
-    const after = automated.value?.state ?? moved
+    // A Gift from Afar played as a resource gives its coin token to the player it names: the same helper as when it pays for an ability
+    const unGifted = automated.value?.state ?? moved
+    const gifted = card.name === GIFT_CARD && resource !== null
+      ? giveGiftCoin(unGifted, player.playerId, targets[0]?.playerId, context.at)
+      : null
+    if (gifted !== null && !gifted.ok) return err(rejected('playCard', blocked('unavailable', gifted.error)))
+    const after = gifted?.value.state ?? unGifted
 
     const verb = card.kind === 'culture' ? 'played' : card.discards ? 'played' : 'used'
     const aimed =
@@ -1614,6 +1621,7 @@ export const playCard: AssistedActionDefinition = {
       `${player.username} ${verb} ${card.name} ${itemNumberText(state.logSecret, player.username, item)} (${when})` +
       (resource === null ? '' : ` as ${resource}`) +
       aimed +
+      (gifted === null ? '' : ', who gets a coin token') +
       (card.discards && card.kind === 'greatPerson' ? ' and discarded it' : '') +
       (automated.value === null ? '' : automated.value.said)
     const logged = appendLog(after, {
@@ -1644,6 +1652,7 @@ export const playCard: AssistedActionDefinition = {
         ...(automated.value?.extra.harbors ?? []).map((harbor) => harbor.historyId),
         automated.value?.extra.disaster?.historyId,
         automated.value?.extra.encampment?.historyId,
+        gifted?.value.gift.historyId,
         ...(automated.value?.extra.coinDiscard ?? []).map((taken) => taken.piece?.historyId),
         ...(automated.value?.extra.defection?.removed ?? []).map((taken) => taken.historyId),
         ...(automated.value?.extra.sabotage?.removed ?? []).map((taken) => taken.historyId),
@@ -1655,6 +1664,7 @@ export const playCard: AssistedActionDefinition = {
         targets: targets.map((target) => target.playerId),
         resource,
         ...(arab.culture === 0 ? {} : { arabCulture: arab.culture }),
+        ...(gifted === null ? {} : { gift: gifted.value.gift }),
         name: card.name,
         ...automated.value?.extra,
       },
@@ -1801,6 +1811,10 @@ export const playCard: AssistedActionDefinition = {
         return blockedBy(`The disaster token has left ${effect.disaster.square.label}. Move it back first.`)
       }
     }
+    if (effect.gift !== undefined) {
+      const stuck = giftUndoBlock(state, effect.gift)
+      if (stuck !== undefined) return blockedBy(stuck)
+    }
     if (effect.encampment !== undefined) {
       const token = state.board.pieces.find((piece) => piece.id === effect.encampment?.pieceId)
       if (token === undefined) {
@@ -1924,6 +1938,11 @@ export const playCard: AssistedActionDefinition = {
       })
       if (!removed.ok) return blockedBy(`The disaster token on ${effect.disaster.square.label} could not be taken off the board.`)
       current = removed.value
+    }
+    if (effect.gift !== undefined) {
+      const taken = takeGiftCoinBack(current, player.playerId, effect.gift, at ?? null)
+      if (!taken.ok) return blockedBy(taken.error)
+      current = taken.value
     }
     if (effect.encampment !== undefined) {
       const removed = removePiece(current, {
@@ -2150,6 +2169,7 @@ export const playCard: AssistedActionDefinition = {
       (effect.policySwitch === undefined ? '' : `, and ${policySwitchUndoText(effect.policySwitch)}`) +
       (effect.horde === undefined ? '' : `, and the battle against the barbarians was called off: the barbarian units went back to their decks`) +
       (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`) +
+      (effect.gift === undefined ? '' : `, and the coin token it gave ${giftRecipientName(current, effect.gift.toId)} was taken back`) +
       (effect.encampment === undefined ? '' : `, and the village token was taken off ${effect.encampment.square.label}`) +
       (effect.defection?.removed === undefined || effect.defection.removed.length === 0
         ? ''

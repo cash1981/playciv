@@ -579,8 +579,21 @@ export type SpentResource =
       readonly arabCulture?: number
     }
   | { readonly kind: 'piece'; readonly resource: string; readonly piece: BoardPiece; readonly curieSubstitute?: string; readonly asResource?: string; readonly arabCulture?: number }
-  // A culture card played as the resource (A Gift from Afar, A Generous Gift, A Princely Gift), discarded like a played card
-  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number }
+  // A culture card played as the resource (A Gift from Afar, A Generous Gift, A Princely Gift), discarded like a played card.
+  // `gift`: A Gift from Afar also put a coin token in the chosen player's area; an undo takes exactly that coin back.
+  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number; readonly gift?: GiftCoin }
+
+/**
+ * The coin token A Gift from Afar gave: the player who received it, the `markers/coin1` piece put in that player's area
+ * and the board history entry that placed it (which also raised the recipient's Sheet counter by 1). An undo removes
+ * exactly this piece, and refuses when it has left the recipient's area. A cancellation rewinds the whole action, so
+ * the coin goes with it. Server side only, never in a view.
+ */
+export interface GiftCoin {
+  readonly toId: string
+  readonly pieceId: string
+  readonly historyId: string
+}
 
 /**
  * The Great Person marker a culture advance put in the player's area: which piece, where it
@@ -823,6 +836,8 @@ export type AssistedEffect =
       readonly resource: string | null
       /** The culture an Arab player was given for playing the card as `resource` (`awardArabCulture`), so an undo takes it back as far as it is still there. Absent for any other player. */
       readonly arabCulture?: number
+      /** A Gift from Afar played as a resource: the coin token it gave the chosen player, so an undo takes exactly that back. */
+      readonly gift?: GiftCoin
       /** The card's name as the line printed it. */
       readonly name: string
       /** What the game did for the card besides logging it: trade and culture gained, as actually added. Negative for what Albert Einstein spent. */

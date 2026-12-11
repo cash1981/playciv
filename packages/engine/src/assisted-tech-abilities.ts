@@ -40,6 +40,7 @@ import {
   itemPaymentIds,
   missingEachText,
   joinList,
+  paymentFailureText,
   resourceAvailability,
   returnedText,
   returnResources,
@@ -211,20 +212,20 @@ function pay(state: GameState, player: Playerhand, payment: Payment, payload: Pa
       : err(
           blocked(
             'needs-resource',
-            `You need ${/^[AEIOU]/.test(payment.resource) && payment.resource !== 'Uranium' ? 'an' : 'a'} ${payment.resource} token, or a culture card that can be played as one.`,
+            paymentFailureText(state, player.playerId, payments, `You need ${/^[AEIOU]/.test(payment.resource) && payment.resource !== 'Uranium' ? 'an' : 'a'} ${payment.resource} token, or a culture card that can be played as one.`, [payment.resource]),
           ),
         )
   }
   if (payment.kind === 'each') {
     const each = spendEachResource(state, player.playerId, payment.kinds, at, payments)
-    return each.ok ? ok(each.value) : err(blocked('needs-resource', missingEachText(each.error.missing)))
+    return each.ok ? ok(each.value) : err(blocked('needs-resource', paymentFailureText(state, player.playerId, payments, missingEachText(each.error.missing), payment.kinds)))
   }
   const names = namedResources(payload, payment.count)
   if (!names.ok) return err(blocked('unavailable', names.error))
   const paid = spendAnyResources(state, player.playerId, names.value, at, payments)
   if (!paid.ok) {
     return err(
-      blocked('needs-resource', `You cannot pay ${payment.count} resources: you hold too few resource tokens or culture cards that can be played as a resource.`),
+      blocked('needs-resource', paymentFailureText(state, player.playerId, payments, `You cannot pay ${payment.count} resources: you hold too few resource tokens or culture cards that can be played as a resource.`, Array.from({ length: payment.count }, () => null))),
     )
   }
   return ok(paid.value)

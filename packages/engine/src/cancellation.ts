@@ -6,8 +6,9 @@
  */
 import { cityActionOf, playerOf, resourceAbilityOf, techBlock, useTurnAction } from './assisted-core.js'
 import { currentTurnOf } from './assisted-tech-abilities.js'
-import { itemPaymentIds, spendResource } from './assisted-resources.js'
-import type { ResourcePaymentChoice } from './assisted-resources.js'
+import { itemPaymentIds, joinList, paymentFailureText, spendResource } from './assisted-resources.js'
+import type { ResourcePaymentChoice, SpendChoice } from './assisted-resources.js'
+import { GIFT_CARD, giftRecipientName, giftRecipientsOf } from './culture-gift.js'
 import { shuffleSheetTwice } from './assisted-culture.js'
 import { renumberReturnedUnits } from './culture-unit-cards.js'
 import { blockadedGreatPersonTypes, pieceColorOf } from './blockade.js'
@@ -105,15 +106,21 @@ export function availableReactionCard(state: GameState, playerId: string, itemId
  * What a reaction (a card or a tech, by name) may cancel among the recorded actions. Twain: another player's city
  * action, culture event or resource ability. Writing: another player's city action. A culture event is stopped by
  * Jousting Tourney, Primetime TV and Civil Service, and by Bread and Circuses when it is aimed at the canceller. A
- * resource ability (an ability of a tech that spent a resource) is stopped by Primetime TV and Mass Media.
+ * resource ability (an ability of a tech that spent a resource) is stopped by Primetime TV and Mass Media, and, when a
+ * culture card paid it (A Gift from Afar, A Generous Gift, A Princely Gift: the card is what is cancelled), by Jousting
+ * Tourney and Civil Service. Bread and Circuses stops an ability only when A Gift from Afar paid it and its coin went to
+ * the canceller (ruling 249: the coin is what is aimed at them); never for the other cards or another recipient.
  */
 function canCancel(name: string, record: AssistedActionRecord, playerId: string, state: GameState): boolean {
   if (name === KING_NAME) return false
-  const ability = resourceAbilityOf(record) !== undefined
+  const paid = resourceAbilityOf(record)
+  const ability = paid !== undefined
   if (name === 'Mass Media') return ability
   if (name === TWAIN_NAME) return record.playerId !== playerId
   if (name === 'Writing') return record.playerId !== playerId && cityActionOf(record) !== undefined
   if (name === 'Primetime TV' && ability) return true
+  if ((name === 'Jousting Tourney' || name === 'Civil Service') && paid?.some((spent) => spent.kind === 'card') === true) return true
+  if (name === 'Bread and Circuses' && paid?.some((spent) => spent.kind === 'card' && spent.gift?.toId === playerId) === true) return true
   if (record.effect.kind !== 'playCard' || !record.effect.item.kind.startsWith('culture')) return false
   if (name === 'Bread and Circuses') {
     if (record.effect.targets.includes(playerId)) return true
@@ -133,7 +140,9 @@ function canCancel(name: string, record: AssistedActionRecord, playerId: string,
 /**
  * Whether a reaction can undo the latest event. An event of a culture card is a culture event: Jousting Tourney,
  * Primetime TV, Civil Service and another player's Twain stop it. An event of a tech is a resource ability: Primetime
- * TV, Mass Media and another player's Twain stop it. King only protects his holder's city action from a cancellation.
+ * TV, Mass Media and another player's Twain stop it; so do Jousting Tourney and Civil Service when a culture card paid its
+ * Spy (the card is what is cancelled), and Bread and Circuses when that card was A Gift from Afar whose coin went to the
+ * canceller. King only protects his holder's city action from a cancellation.
  */
 function canCounter(name: string, event: CancellationEvent, playerId: string, state: GameState): boolean {
   if (name === KING_NAME) {
@@ -142,7 +151,12 @@ function canCounter(name: string, event: CancellationEvent, playerId: string, st
   }
   if (event.kind === 'protect') return false
   const twain = name === TWAIN_NAME && event.playerId !== playerId
-  if (event.tech !== undefined) return name === 'Primetime TV' || name === 'Mass Media' || twain
+  if (event.tech !== undefined) {
+    const card = event.payment?.kind === 'card'
+    return name === 'Primetime TV' || name === 'Mass Media' || twain ||
+      (card && (name === 'Jousting Tourney' || name === 'Civil Service')) ||
+      (name === 'Bread and Circuses' && card && event.payment?.giftTo === playerId)
+  }
   return event.card.kind.startsWith('culture') &&
     (name === 'Jousting Tourney' || name === 'Primetime TV' || name === 'Civil Service' || twain)
 }
@@ -164,7 +178,9 @@ function techPayment(state: GameState, playerId: string, payment: ResourcePaymen
   if (payment === undefined || payment.resource !== SPY) return err('Choose the Spy to pay with.')
   if (payment.kind === 'piece') return err('A Spy that is only a piece on the board cannot be used here. Use a Spy token in your hand or a culture card that can be played as one.')
   const held = playerOf(state, playerId)?.items.find((item) => item.id === payment.id)
-  if (held === undefined || !spendResource(state, playerId, SPY, undefined, false, payment).ok) return err('That Spy is not available.')
+  if (held === undefined || !spendResource(state, playerId, SPY, undefined, false, payment).ok) {
+    return err(paymentFailureText(state, playerId, [payment], 'That Spy is not available.'))
+  }
   return ok(held)
 }
 
@@ -188,6 +204,9 @@ function reactionFrom(state: GameState, baseline: GameState, playerId: string, c
     if (command.itemId !== undefined || !isTechCancel(command.tech)) return err('Name a card or one of Writing, Civil Service and Mass Media.')
     const refusal = techRefusal(state, playerId, command.tech) ?? techRefusal(baseline, playerId, command.tech)
     if (refusal !== undefined) return err(refusal)
+    // A Gift from Afar as the Spy gives a coin token to the player named in the payment
+    const gift = command.payment === undefined ? '' : paymentFailureText(state, playerId, [command.payment], '')
+    if (gift !== '') return err(gift)
     const now = techPayment(state, playerId, command.payment)
     const before = techPayment(baseline, playerId, command.payment)
     if (!now.ok || !before.ok) return err('That Spy must be in your hand, or a culture card that can be played as one, both before the original action and now.')
@@ -305,9 +324,13 @@ function reshuffleChanged(state: GameState, before: GameState): GameState {
  * Pays a reaction on the rewound game: a card goes to the discard pile; a tech spends its Spy through the shared
  * resource layer (a token off the board too) and is marked used for the turn.
  */
-function spendReaction(state: GameState, ownerId: string, reaction: Reaction): Result<{ readonly state: GameState; readonly said: string }, EngineError> {
+function spendReaction(
+  state: GameState, ownerId: string, reaction: Reaction, again = false,
+): Result<{ readonly state: GameState; readonly said: string }, EngineError> {
   if (reaction.tech === undefined) return ok({ state: pay(state, [reaction.card]), said: '' })
-  const spent = spendResource(state, ownerId, SPY, undefined, false, reaction.payment)
+  // The Spy of an event that stays in force is spent again after a rewind that took its Gift from Afar coin back: no coin again
+  const choice: SpendChoice | undefined = reaction.payment === undefined ? undefined : again ? { ...reaction.payment, skipGift: true } : reaction.payment
+  const spent = spendResource(state, ownerId, SPY, undefined, false, choice)
   const owner = playerOf(state, ownerId)
   if (!spent.ok || owner === undefined) return err(rejection(`${reaction.tech} could not be paid with that Spy after the rewind. Nothing was changed.`))
   const paying = playerOf(spent.value.state, ownerId) ?? owner
@@ -318,14 +341,18 @@ function spendReaction(state: GameState, ownerId: string, reaction: Reaction): R
 /**
  * A cancelled resource ability keeps what it cost: the rewind gave its resources back, so they are spent again (the
  * exact tokens or cards it paid), and the tech counts as used this turn, as a cancelled culture card stays discarded and a
- * cancelled city action stays the city's action of the turn. Only the effect is undone.
+ * cancelled city action stays the city's action of the turn. Only the effect is undone. A Gift from Afar that paid stays
+ * discarded, but its coin was taken back by the rewind and is not given again.
  */
 function keepAbilityCost(state: GameState, record: AssistedActionRecord, spent: readonly SpentResource[]): Result<GameState, EngineError> {
   let next = state
   for (const resource of spent) {
     // A Uranium spend made with Marie Curie's substitute is chosen as Uranium, as it was made
     const name = resource.curieSubstitute === undefined ? resource.resource : 'Uranium'
-    const choice: ResourcePaymentChoice = { resource: name, kind: resource.kind, id: resource.kind === 'piece' ? resource.piece.id : resource.itemId }
+    const choice: SpendChoice = {
+      resource: name, kind: resource.kind, id: resource.kind === 'piece' ? resource.piece.id : resource.itemId,
+      ...(resource.kind === 'card' ? { skipGift: true as const } : {}),
+    }
     const paid = spendResource(next, record.playerId, name, undefined, false, choice)
     if (!paid.ok) return err(rejection('The resources that ability spent cannot be kept spent after the rewind. Nothing was changed.'))
     next = paid.value.state
@@ -381,6 +408,9 @@ export function applyCancellation(
     logId: eventLogId(input.requestId), targetLogId, priorRevision: state.rev,
   })
   const withSpy = (said: string): string => said === '' ? '' : ` (${said})`
+  // The coins A Gift from Afar gave went with the rewind and are not given again; the cards stay discarded
+  const coinsReturned = (recipients: readonly string[]): string => recipients.length === 0 ? ''
+    : ` The coin${recipients.length === 1 ? '' : 's'} ${joinList(recipients.map((id) => giftRecipientName(state, id)))} got ${recipients.length === 1 ? 'was' : 'were'} returned.`
 
   if (latest !== undefined && logId === latest.logId) {
     if (baseline === undefined || !validEventBaseline(state, baseline, latest)) return reject('The exact game before that cancellation is unavailable. Nothing was changed.')
@@ -396,7 +426,7 @@ export function applyCancellation(
     let next = pay(rewound, [], protect ? new Set([reaction.value.card.id]) : undefined)
     let said = ''
     if (!protect) {
-      const first = spendReaction(next, latest.playerId, reactionOf(latest))
+      const first = spendReaction(next, latest.playerId, reactionOf(latest), true)
       if (!first.ok) return err(first.error)
       const second = spendReaction(first.value.state, input.playerId, reaction.value)
       if (!second.ok) return err(second.error)
@@ -405,9 +435,10 @@ export function applyCancellation(
     }
     const text = state.log.find((l) => l.id === latest.logId)?.publicLog ?? ''
     const latestName = reactionOf(latest).name
+    const returned = protect || latest.payment?.kind !== 'card' || latest.payment.giftTo === undefined ? [] : [latest.payment.giftTo]
     return finish(eventLog(next, input.requestId, protect
       ? `${actor.username} revealed ${reaction.value.name}: the cancellation is undone and ${latest.tech === undefined ? latestName : 'the Spy'} stays in hand.`
-      : `${actor.username} cancelled the cancellation (${text}) with ${reaction.value.name}${withSpy(said)}.`, input.playerId),
+      : `${actor.username} cancelled the cancellation (${text}) with ${reaction.value.name}${withSpy(said)}.${coinsReturned(returned)}`, input.playerId),
     eventOf(reaction.value, protect ? 'protect' : 'counter', latest.logId), rewound.board.history.length)
   }
 
@@ -430,6 +461,10 @@ export function applyCancellation(
   // The culture event that was cancelled is spent too; a cancelled city action is not a card
   const spentEvent = cityActionOf(record) === undefined && record.effect.kind === 'playCard' ? [record.effect.item] : []
   const ability = resourceAbilityOf(record)
+  const gifted = [
+    ...(ability ?? []).flatMap((spent) => spent.kind === 'card' && spent.gift !== undefined ? [spent.gift.toId] : []),
+    ...(record.effect.kind === 'playCard' && record.effect.gift !== undefined ? [record.effect.gift.toId] : []),
+  ]
   const kept = ability === undefined ? ok(pay(rewound, spentEvent)) : keepAbilityCost(pay(rewound, spentEvent), record, ability)
   if (!kept.ok) return err(kept.error)
   const paid = spendReaction(kept.value, input.playerId, reaction.value)
@@ -437,7 +472,7 @@ export function applyCancellation(
   // The unit cards the cancelled plays drew are back in their decks: renumbered first, so the holder cannot match a number to a later draw
   const renumbered = renumberReturnedUnits(paid.value.state, state.assistedActions.slice(baseline.assistedActions.length))
   const next = reshuffleChanged(renumbered, state)
-  return finish(eventLog(next, input.requestId, `${actor.username} cancelled "${text}" with ${reaction.value.name}${withSpy(paid.value.said)}. Everything played after it is undone; orders and notes are kept.${ability === undefined ? '' : ' What the ability spent stays spent, and it counts as used this turn.'}`, input.playerId),
+  return finish(eventLog(next, input.requestId, `${actor.username} cancelled "${text}" with ${reaction.value.name}${withSpy(paid.value.said)}. Everything played after it is undone; orders and notes are kept.${ability === undefined ? '' : ' What the ability spent stays spent, and it counts as used this turn.'}${coinsReturned(gifted)}`, input.playerId),
     eventOf(reaction.value, 'cancel', record.logId), rewound.board.history.length)
 }
 
@@ -472,7 +507,14 @@ export function cancellationView(state: GameState, viewerId: string) {
     // player's choice; `spies` are the ids of those that still can, so a pick that has gone stale is seen.
     techCancels: own === undefined ? [] : TECH_CANCELS.filter((tech) =>
       techRefusal(state, viewerId, tech) === undefined && itemPaymentIds(state, viewerId, SPY).length > 0)
-      .map((tech) => ({ tech, spies: itemPaymentIds(state, viewerId, SPY), targets: [...recordTargets(tech), ...counterTarget(tech)] })),
+      .map((tech) => ({
+        tech,
+        spies: itemPaymentIds(state, viewerId, SPY),
+        // The spies that are A Gift from Afar need a recipient, sent as `payment.giftTo`: one of `giftRecipients`
+        giftSpies: itemPaymentIds(state, viewerId, SPY).filter((id) => own?.items.some((item) => item.id === id && itemName(item) === GIFT_CARD) === true),
+        giftRecipients: giftRecipientsOf(state, viewerId),
+        targets: [...recordTargets(tech), ...counterTarget(tech)],
+      })),
   }
 }
 export type CancellationView = ReturnType<typeof cancellationView>

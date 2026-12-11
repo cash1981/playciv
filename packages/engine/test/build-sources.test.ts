@@ -509,7 +509,8 @@ describe('which Wheat pays a boost', () => {
     return { state: gift.state, hutId: hut.hutId, pieceId: token.piece.id, cardId: gift.itemId }
   }
   const optionsFor = (state: GameState) => cityOptions(state).hammerSources.boosts[0]?.payment.options.map((option) => option.choice.kind).sort()
-  const choice = (kind: 'hut' | 'piece' | 'card', id: string) => ({ resource: 'Wheat', kind, id })
+  // The Gift from Afar is only paid by a choice that names who receives its coin token
+  const choice = (kind: 'hut' | 'piece' | 'card', id: string) => ({ resource: 'Wheat', kind, id, ...(kind === 'card' ? { giftTo: B } : {}) })
 
   it('lists every Wheat that can pay, as the boost button does', () => {
     const { state } = threeWheats()

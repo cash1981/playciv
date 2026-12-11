@@ -20,13 +20,15 @@ function parseCommand(body: Record<string, unknown>): CancellationCommand | stri
   const payment = body['payment']
   if (typeof tech !== 'string' || tech.length === 0 || tech.length > 30 || body['itemId'] !== undefined) return 'tech must be a short text, and not be sent with itemId'
   if (typeof payment !== 'object' || payment === null || Array.isArray(payment)) return 'payment must name the Spy: resource, kind and id'
-  const { resource, kind, id, ...extra } = payment as Record<string, unknown>
+  // `giftTo`: the player who receives the coin token when A Gift from Afar is the Spy (a card only)
+  const { resource, kind, id, giftTo, ...extra } = payment as Record<string, unknown>
   if (
     Object.keys(extra).length > 0 || resource !== 'Spy' ||
     (kind !== 'hut' && kind !== 'village' && kind !== 'piece' && kind !== 'card') ||
-    typeof id !== 'string' || !PAYMENT_ID.test(id)
-  ) return 'payment needs resource Spy, a kind (hut, village, piece or card) and a valid id'
-  return { logId, tech, payment: { resource, kind, id } }
+    typeof id !== 'string' || !PAYMENT_ID.test(id) ||
+    (giftTo !== undefined && (kind !== 'card' || typeof giftTo !== 'string' || !PAYMENT_ID.test(giftTo)))
+  ) return 'payment needs resource Spy, a kind (hut, village, piece or card), a valid id and, for a card, an optional giftTo player id'
+  return { logId, tech, payment: { resource, kind, id, ...(typeof giftTo === 'string' ? { giftTo } : {}) } }
 }
 
 /**

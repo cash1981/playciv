@@ -318,7 +318,7 @@ rule.
   - A culture card counts as a resource (human): with no token, a hand card whose rule lists the resource (A Gift from Afar,
     A Generous Gift, A Princely Gift) is played as it and discarded, and the action warns which card it will play. The card
     allowing the fewest resources goes first, keeping A Princely Gift, the only Uranium card, for last. A pending reward
-    candidate never pays. A Gift from Afar's coin token for another player is given by hand.
+    candidate never pays. A Gift from Afar needs a recipient, see below.
   - Explicit payments (human): one shared selector offers only the viewer's own usable tokens, pieces and cards, and each
     physical payment counts once. Server and engine validate the complete payment and use exactly those choices; callers
     without explicit payments keep the automatic token-first order. Choices are private to the viewer.
@@ -428,6 +428,17 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     until one is returned by hand, even for a count-neutral switch). Undo vote and cancel put the same items back at their
     places with the coin and movement; the undo is refused when a new policy was switched away since, an old one (or its other
     side) was adopted again, or the coin or movement no longer holds what the switch left.
+  - **A Gift from Afar as a resource** (#352, `culture-gift.ts`, human 2026-12-11): the payer must choose another player of the
+    game (`giftTo` on the payment choice; the payment options list `giftRecipients`). The engine puts a `markers/coin1` in that
+    player's area, so the Coins panel rises by 1 through the usual coin-marker rule, and one public line names the card, the
+    resource and the recipient. Automatic payments never pick the card: an action that only a Gift can pay is ready with a
+    warning, and the payment choice must name the recipient. Played from the card list the target is the recipient. Undo vote
+    takes exactly that coin off, refused when it has left the recipient's area; a board Undo cannot take it alone.
+    - Cancelling (ruling 249): Bread and Circuses stays limited to a culture card aimed at the canceller, so it reaches an
+      action or tech event paid with a Gift only when the coin went to the canceller, never a Generous Gift, a Princely Gift
+      or a Gift given to another player. Jousting Tourney, Primetime TV and Civil Service stop any card played as a resource,
+      whoever got the coin. Every cancel or counter rewinds the whole action: the card stays discarded (the cost stays
+      spent), the coin or coins are returned and are never given again by a later re-spend.
   - **Roaming Horde** (#352, `culture-horde.ts` on the arena of `initiateBarbarianAttack`, human 2026-12-11): played from the map
     like Defection, in the player's own Movement phase only. A village is a `resources/village` token or a printed village icon
     of a faceup tile with no building, wonder or Great Person marker on its square (a figure there is fine, unofficial rulings summary). The

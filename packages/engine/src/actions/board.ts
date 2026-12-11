@@ -1501,6 +1501,9 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if ((effect.kind === 'relicGreatPerson' || effect.kind === 'philosophy' || effect.kind === 'setupGreatPerson') && change.kind === 'place' && effect.marker?.pieceId === change.piece.id) return true
     // Gunpowder pays several tokens, every other action one
     const spentTokens = 'spent' in effect && effect.spent !== null ? [effect.spent].flat() : []
+    // The coin token A Gift from Afar gave, as a payment or played on its own: only the vote on the action takes it back, with the card
+    if (change.kind === 'place' && spentTokens.some((token) => token.kind === 'card' && token.gift?.historyId === entry.id)) return true
+    if (effect.kind === 'playCard' && effect.gift?.historyId === entry.id) return true
     return (
       change.kind === 'remove' &&
       spentTokens.some((token) =>
