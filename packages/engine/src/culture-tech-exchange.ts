@@ -90,20 +90,18 @@ export function applyTechExchange(
   const grantFor = (id: string, source: string, names: readonly string[]): TechGrant => ({ id, source, level: null, turnNumber, allowedTechNames: names })
   let next = state
   const grantId = requestId
-  if (mine.length > 0) next = withPlayerHand(next, { ...(playerOf(next, player.playerId) ?? player), techGrants: [...player.techGrants, grantFor(grantId, name, mine)] })
+  next = withPlayerHand(next, { ...(playerOf(next, player.playerId) ?? player), techGrants: [...player.techGrants, grantFor(grantId, name, mine)] })
   const otherGrantId = `${requestId}:exchange`
-  if (theirs.length > 0) {
-    const other = playerOf(next, target.playerId) ?? target
-    next = withPlayerHand(next, { ...other, techGrants: [...other.techGrants, grantFor(otherGrantId, `${name}, played by ${player.username}`, theirs)] })
-  }
+  const other = playerOf(next, target.playerId) ?? target
+  next = withPlayerHand(next, { ...other, techGrants: [...other.techGrants, grantFor(otherGrantId, `${name}, played by ${player.username}`, theirs)] })
   return ok({
     state: next,
-    grantId: mine.length > 0 ? grantId : null,
-    exchange: theirs.length > 0 ? { otherId: target.playerId, grantId: otherGrantId } : null,
+    grantId,
+    exchange: { otherId: target.playerId, grantId: otherGrantId },
     said:
       `, exchanging techs with ${target.username}: ${player.username} may learn ${wordsOf(mine)} and ${target.username} may learn ${wordsOf(theirs)}, for free` +
       // The grant ends with the turn: a player who is past their Start of Turn cannot use theirs
-      (theirs.length > 0 && openPhaseOf(state, target.playerId) !== 'SOT' ? ` (${target.username} is not in the Start of Turn phase, so cannot learn it this turn)` : ''),
+      (openPhaseOf(state, target.playerId) !== 'SOT' ? ` (${target.username} is not in the Start of Turn phase, so cannot learn it this turn)` : ''),
   })
 }
 

@@ -321,7 +321,10 @@ describe('cancellation', () => {
     const own = cultureScene()
     const cancelled = unwrap(cancel(own.current, own.baseline, own.ids['joust'] ?? ''))
     const countered = unwrap(counter(cancelled, own.current, C, own.ids['counter'] ?? ''))
-    expect(counter(countered, cancelled, B, own.ids['bread'] ?? '', 'counter', 'again').ok).toBe(true)
+    const again = unwrap(counter(countered, cancelled, B, own.ids['bread'] ?? '', 'counter', 'again'))
+    // A counter's line names the card with its item number too
+    expect(again.log.at(-1)?.publicLog).toMatch(/cancelled the cancellation .* with Bread and Circuses item number #\d+/)
+    expect(countered.log.at(-1)?.publicLog).toMatch(/cancelled the cancellation .* with Jousting Tourney item number #\d+/)
     // B's own cancellation of A's Supply Drop is not aimed at B, so B's Bread and Circuses cannot undo it
     expect(counter(cancelled, own.current, B, own.ids['bread'] ?? '').ok).toBe(false)
   })
@@ -378,6 +381,7 @@ describe('cancellation', () => {
     expect(toPlayerView(first, C).cancellations?.responseCards).toEqual([])
     const done = unwrap(counter(first, current, A, king.itemId, 'cancel', 'king'))
     expect(done.cancellations?.events.map((e) => e.kind)).toEqual(['cancel', 'protect'])
+    expect(done.log.at(-1)?.publicLog).toMatch(/revealed Dr\. Martin Luther King item number #\d+:/)
     expect(player(done, B).items.some((i) => i.id === scene.twainId)).toBe(true)
     expect(done.discardedItems.some((i) => i.id === scene.twainId)).toBe(false)
     expect(done.items).toEqual(current.items)
