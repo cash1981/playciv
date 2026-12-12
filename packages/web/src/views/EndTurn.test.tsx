@@ -435,3 +435,29 @@ describe('Reopen in Your actions', () => {
     expect(unmarkDone).not.toHaveBeenCalled()
   })
 })
+
+describe('No research (#414)', () => {
+  const researchView = (extra: Record<string, unknown> = {}): PlayerView =>
+    viewIn(activeTurn(4, [alice('RESEARCH')]), {
+      you: { playerId: 'me', username: 'Alice', stats: { trade: 12 }, researchTurns: {}, techsChosen: [], availableActions: [], ...extra },
+    })
+
+  it('ends Research in one press and says how much trade is kept', async () => {
+    const markDone = vi.spyOn(api, 'markDone').mockResolvedValue({} as PlayerView)
+    const { NoResearch } = await import('./NoResearch.js')
+    render(<NoResearch gameId="game-1" view={researchView()} busy={false} readOnly={false} run={run} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'No research, keep 12 trade' }))
+
+    await waitFor(() => expect(markDone).toHaveBeenCalledWith('game-1', 'RESEARCH', 4, true))
+  })
+
+  it('is not offered once a tech is chosen this turn, or outside Research', async () => {
+    const { NoResearch } = await import('./NoResearch.js')
+    const chosen = render(<NoResearch gameId="game-1" view={researchView({ researchTurns: { Pottery: 4 } })} busy={false} readOnly={false} run={run} />)
+    expect(screen.queryByRole('button', { name: /No research/ })).toBeNull()
+    chosen.unmount()
+    render(<NoResearch gameId="game-1" view={viewIn(activeTurn(4, [alice('CM')]))} busy={false} readOnly={false} run={run} />)
+    expect(screen.queryByRole('button', { name: /No research/ })).toBeNull()
+  })
+})

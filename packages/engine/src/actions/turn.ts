@@ -159,6 +159,42 @@ export function markPhasesDone(state: GameState, input: MarkPhasesDoneInput): Ac
   return ok(startMissingTurns(sealed, player.playerId, input.at))
 }
 
+export interface MarkNoResearchInput {
+  readonly playerId: string
+  readonly turnNumber: number
+  readonly at?: string
+}
+
+/**
+ * "No research" (#414): the player says they research nothing this turn, which keeps their trade, and ends Research in
+ * the same step. It is the Research phase's own End turn with a public line saying why, so nobody has to guess whether
+ * a player skipped it. Refused once a tech is chosen in this turn's Research, and while an earlier phase is still open
+ * (it would end those too). Pressing it again changes nothing.
+ */
+export function markNoResearch(state: GameState, input: MarkNoResearchInput): ActionResult {
+  const access = requireAccess(state, input.playerId)
+  if (!access.ok) return access
+  const player = access.value
+
+  const turn = findOrCreateTurn(player, input.turnNumber)
+  if (turn.done.RESEARCH === true) return ok(state)
+  if (Object.values(player.researchTurns).includes(input.turnNumber)) {
+    return err({ kind: 'NO_RESEARCH_REFUSED', reason: 'You have already chosen a tech this turn. End turn instead, or remove it first.' })
+  }
+  if (TURN_PHASES.slice(0, -1).some((phase) => turn.done[phase] !== true)) {
+    return err({ kind: 'NO_RESEARCH_REFUSED', reason: 'End your earlier phases first.' })
+  }
+  const message = `Turn ${input.turnNumber} - ${player.username} chose no research and retains ${player.stats.trade} trade`
+  const logged = appendLog(state, {
+    username: player.username,
+    playerId: player.playerId,
+    logType: PHASE_LOG_TYPE.RESEARCH,
+    privateLog: message,
+    publicLog: message,
+  })
+  return markPhasesDone(logged, { playerId: input.playerId, turnNumber: input.turnNumber, upToPhase: 'RESEARCH', ...(input.at === undefined ? {} : { at: input.at }) })
+}
+
 export interface UnmarkPhaseDoneInput {
   readonly playerId: string
   readonly turnNumber: number

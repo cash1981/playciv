@@ -812,9 +812,10 @@ export const api = {
       markdown,
       ...(turnNumber === undefined ? {} : { turnNumber }),
     }),
-  markDone: (gameId: string, phase: TurnPhase, turnNumber?: number) =>
+  markDone: (gameId: string, phase: TurnPhase, turnNumber?: number, noResearch = false) =>
     post<PlayerView>(`/api/games/${gameId}/turns/done`, {
       phase,
+      ...(noResearch ? { noResearch: true } : {}),
       ...(turnNumber === undefined ? {} : { turnNumber }),
     }),
   unmarkDone: (gameId: string, phase: TurnPhase, turnNumber?: number, rev?: number) =>

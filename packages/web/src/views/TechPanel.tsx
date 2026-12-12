@@ -370,7 +370,7 @@ export function TechPanel({
                     disabled={busy}
                     onClick={() => void run(() => api.revealTech(gameId, tech.name))}
                   >
-                    Reveal
+                    Reveal now
                   </button>
                   <button
                     className="small"
@@ -381,6 +381,11 @@ export function TechPanel({
                   </button>
                 </li>
               ))}
+              {active.hiddenTechs.length > 0 && (
+                <li className="muted" style={{ display: 'block' }}>
+                  No need to reveal. Your choice stays hidden until every player has ended Research, then all techs are revealed at once. Use Reveal now only to show one earlier.
+                </li>
+              )}
               {active.hiddenTechs.length === 0 && (
                 <li className="muted">
                   {active.chosenCount === 0

@@ -1804,6 +1804,22 @@ describe('turn membership', () => {
   })
 })
 
+describe('No research (#414)', () => {
+  it('ends Research with a public line that says the trade is kept, and refuses it before the earlier phases are done', async () => {
+    const { gameId, starter } = await startedGame('Ingen forskning')
+    const post = (payload: object) =>
+      inject(app, { method: 'POST', url: `/api/games/${gameId}/turns/done`, headers: bearer(starter), payload })
+
+    expect((await post({ phase: 'RESEARCH', noResearch: true })).status).toBe(409)
+    expect((await post({ phase: 'CM', noResearch: true })).status).toBe(400)
+
+    expect((await post({ phase: 'MOVEMENT' })).status).toBe(200)
+    expect((await post({ phase: 'RESEARCH', noResearch: true })).status).toBe(200)
+    const log = await (await inject(app, { url: `/api/games/${gameId}/log/public`, headers: bearer(starter) })).json() as { message: string }[]
+    expect(log.some((entry) => /chose no research and retains \d+ trade/.test(entry.message))).toBe(true)
+  })
+})
+
 describe('log timestamps and order', () => {
   it('every log entry has a timestamp right after the game is created', async () => {
     const { gameId, starter } = await startedGame('Tidsstempel')
