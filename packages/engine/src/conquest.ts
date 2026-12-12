@@ -131,6 +131,8 @@ export function settleConquests(
   battle: { readonly attacker: Combatant; readonly defender: Combatant },
   winnerSide: BattleSideId | null,
 ): { readonly state: GameState; readonly conquest: EndedBattle['conquest'] } {
+  // The barbarians that attack (Roaming Horde) are nobody's village: the battle neither uses up the target's pending conquest nor offers one
+  if (battle.attacker.kind === 'barbarians') return { state, conquest: undefined }
   const fighting = new Set([battle.attacker, battle.defender].filter((side) => side.kind === 'player').map((side) => side.playerId))
   const used = (state.pendingConquests ?? []).filter((entry) => fighting.has(entry.playerId))
   if (used.length === 0) return { state, conquest: undefined }

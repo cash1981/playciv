@@ -189,6 +189,8 @@ export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNum
   const spain = typed.spain
   const typedBonus = typed.bonus
   let bonus = typedBonus
+  // A revealed Natural Religion under Anarchy: the typed bonus is that policy's (revealing writes it), so it is off with it
+  if (hasPolicy(player, 'Natural Religion') && inAnarchy(player)) bonus = 0
   if (naturalReligion) {
     if (typedBonus === 0) {
       if (isArmy(piece)) bonus = 1
@@ -267,20 +269,26 @@ const figureSquares = (board: Board): ReadonlySet<string> =>
 export interface Occupancy {
   readonly own: ReadonlyMap<string, number>
   readonly foreign: ReadonlySet<string>
+  /** The squares of anyone else's figures other than scouts: a move onto one is a contact that starts a battle, one onto only scouts is not. */
+  readonly foreignArmies: ReadonlySet<string>
 }
 
 export function occupancyOf(board: Board, owner: FigureOwner): Occupancy {
   const own = new Map<string, number>()
   const foreign = new Set<string>()
+  const foreignArmies = new Set<string>()
   for (const piece of board.pieces) {
     if (piece.category !== 'figure') continue
     const cell = mapCellOf(board, piece)
     if (cell === null) continue
     const key = keyOf(cell)
     if (figureBelongsTo(owner, piece)) own.set(key, (own.get(key) ?? 0) + 1)
-    else foreign.add(key)
+    else {
+      foreign.add(key)
+      if (!piece.assetId.endsWith('scout')) foreignArmies.add(key)
+    }
   }
-  return { own, foreign }
+  return { own, foreign, foreignArmies }
 }
 
 /** The resource markers a figure must stop on: it may not walk past a hut or village without Flight. */
@@ -449,7 +457,7 @@ function figureRulesOf(
         row: cell.row,
         label: `${columnLabel(cell.column)}${cell.row + 1}`,
         distance,
-        ...(occupancy.foreign.has(key) ? { contact: true } : {}),
+        ...(occupancy.foreignArmies.has(key) ? { contact: true } : {}),
         ...(occupancy.foreign.has(key) || mustStop.has(key) ? { ends: true } : {}),
       }
     },
@@ -579,9 +587,15 @@ export function planRoute(
   return checkRoute(board, player, piece, turnNumber, route, lockedCells, forbiddenCells)
 }
 
+/** What a leg search needs of the per-square rules, shared by travel and the movement culture cards. */
+interface LegRules {
+  readonly canEnter: (cell: Cell) => boolean
+  readonly canLeave: (cell: Cell) => boolean
+}
+
 /** Breadth-first path from `from` to `target` over squares not yet `used`, within the movement left after `travelled`. */
 function shortestLeg(
-  rules: FigureRules,
+  rules: LegRules,
   from: Cell,
   target: Cell,
   used: ReadonlySet<string>,
@@ -641,6 +655,7 @@ export function groupMovementOptions(
   const options = all as readonly FigureMovementOptions[]
   // The figures arrive one after another, so the whole group must fit under the stacking limit
   const room = groupRoom(board, player, pieces.length)
+  const remaining = Math.min(...options.map((entry) => entry.remaining))
   const destinations = (options[0] as FigureMovementOptions).destinations.flatMap((destination) => {
     if (!room(destination)) return []
     const matches = options.map((other) =>
@@ -648,6 +663,9 @@ export function groupMovementOptions(
     )
     if (matches.some((match) => match === undefined)) return []
     const distance = Math.max(...matches.map((match) => match?.distance ?? 0))
+    // One route serves everyone: a figure that must detour (an unaccompanied relic blocks a scout) can make it longer than
+    // the figure with the least movement left may walk
+    if (distance > remaining) return []
     // The group ends its move wherever any one of its figures would (a hut, a village, another player's figures)
     const ends = matches.some((match) => match?.ends === true)
     const contact = matches.some((match) => match?.contact === true)
@@ -659,7 +677,7 @@ export function groupMovementOptions(
   return {
     speed: Math.min(...options.map((entry) => entry.speed)),
     used: Math.max(...options.map((entry) => entry.used)),
-    remaining: Math.min(...options.map((entry) => entry.remaining)),
+    remaining,
     locked: options.some((entry) => entry.locked),
     ...(options.some((entry) => entry.squareLocked === true) ? { squareLocked: true } : {}),
     destinations: options.some((entry) => entry.locked || entry.squareLocked === true) ? [] : destinations,
@@ -782,6 +800,84 @@ export const canCultureMoveFigure = (piece: BoardPiece, turnNumber: number): boo
   !movedByGalileoThisTurn(piece, turnNumber)
 
 /**
+ * Who moves for a movement culture card, and their stacking limit. With it the path crosses squares as ordinary travel
+ * does: the mover's own figures while there is room (rule 50), another player's only with Flight (rule 52). The
+ * destination must still be empty. Without it every figure square blocks the path. `moving` is how many figures travel
+ * together (a group card moves every figure on the square, default 1): while they pass a square of the mover's own
+ * figures they stand there too, so the two together may not exceed the limit.
+ */
+export interface CardCrossing {
+  readonly owner: FigureOwner
+  readonly stackingLimit: number
+  readonly moving?: number
+}
+
+/**
+ * The per-square rules of a movement culture card, shared by the search for destinations and the check of a route.
+ * Each says why a square is refused, or `undefined` when it is fine.
+ */
+interface CardRules {
+  /** Why the move may not enter the square (not necessarily end there). */
+  readonly enterBlock: (cell: Cell) => string | undefined
+  /** Why a move that has already entered the square may not carry on from it. */
+  readonly leaveBlock: (cell: Cell) => string | undefined
+  /** Why the move may not end on the square. */
+  readonly endBlock: (cell: Cell) => string | undefined
+}
+
+function cardRulesOf(
+  board: Board,
+  water: WaterAllowed,
+  flight: boolean,
+  lockedCells: readonly Cell[],
+  forbiddenCells: readonly Cell[],
+  crossing: CardCrossing | undefined,
+): CardRules {
+  const occupancy = crossing === undefined ? undefined : occupancyOf(board, crossing.owner)
+  const limit = Math.max(1, crossing?.stackingLimit ?? 1)
+  const moving = Math.max(1, crossing?.moving ?? 1)
+  const lockedKeys = new Set(lockedCells.map(keyOf))
+  const forbiddenKeys = new Set(forbiddenCells.map(keyOf))
+  const bridges = metropolisSquares(board)
+  const occupied = figureSquares(board)
+  const mustStop = hutAndVillageSquares(board)
+
+  return {
+    enterBlock: (next) => {
+      const key = keyOf(next)
+      if (!isMapCell(board, next.column, next.row)) return `${labelOf(next)} is not on the map.`
+      if (occupancy === undefined) {
+        if (occupied.has(key)) return `${labelOf(next)} holds figures, which cannot be crossed.`
+      } else {
+        if (occupancy.foreign.has(key) && !flight) {
+          return `${labelOf(next)} holds another player's figures, which cannot be crossed without Flight.`
+        }
+        if ((occupancy.own.get(key) ?? 0) + moving > limit) {
+          return `${labelOf(next)} has no room for ${moving === 1 ? 'another figure' : `${moving} more figures`} under the stacking limit.`
+        }
+      }
+      if (isUnexploredCell(board, next)) return `${labelOf(next)} is not explored yet.`
+      if (isWaterForMovement(board, next, bridges) && !water.cross) return `${labelOf(next)} is water, which this move may not cross.`
+      return undefined
+    },
+    leaveBlock: (cell) => {
+      if (lockedKeys.has(keyOf(cell))) return `${labelOf(cell)} is locked by Communism: nothing may leave it this turn.`
+      // A hut or village ends the move unless Flight crosses it; the destination is never on it.
+      if (!flight && mustStop.has(keyOf(cell))) return `The move ends on ${labelOf(cell)} (a hut or village): it cannot carry on from there.`
+      return undefined
+    },
+    endBlock: (cell) => {
+      const key = keyOf(cell)
+      if (isWaterForMovement(board, cell, bridges) && !water.end) return `${labelOf(cell)} is water: the move may not end there.`
+      if (occupied.has(key) || !isEmptySquare(board, cell)) return `${labelOf(cell)} is not an empty square.`
+      if (forbiddenKeys.has(key)) return `${labelOf(cell)} is in the outskirts of a Brandenburg Gate: the figures may not end there.`
+      if (flight && mustStop.has(key)) return `${labelOf(cell)} is a hut or village: with Flight a move may cross it but not end there.`
+      return undefined
+    },
+  }
+}
+
+/**
  * Destinations for the movement culture cards. The destination must be empty
  * (rules 61 to 63); the path follows the same cardinal, figure-blocking and
  * hut/village rules as travel, with the card's own allowance. `water` is the
@@ -796,22 +892,11 @@ export function cardMoveDestinations(
   flight: boolean,
   lockedCells: readonly Cell[] = [],
   forbiddenCells: readonly Cell[] = [],
-  /**
-   * Who moves, and their stacking limit. With it the path crosses squares as ordinary travel does: the
-   * mover's own figures while there is room (rule 50), another player's only with Flight (rule 52). The
-   * destination must still be empty. Without it every figure square blocks the path.
-   */
-  crossing?: { readonly owner: FigureOwner; readonly stackingLimit: number },
+  crossing?: CardCrossing,
 ): readonly MovementDestination[] {
   if (!isMapCell(board, from.column, from.row)) return []
-  const occupancy = crossing === undefined ? undefined : occupancyOf(board, crossing.owner)
-  const limit = Math.max(1, crossing?.stackingLimit ?? 1)
-  const lockedKeys = new Set(lockedCells.map(keyOf))
-  const forbiddenKeys = new Set(forbiddenCells.map(keyOf))
-  const bridges = metropolisSquares(board)
-  if (lockedKeys.has(keyOf(from))) return []
-  const occupied = figureSquares(board)
-  const mustStop = hutAndVillageSquares(board)
+  if (lockedCells.some((cell) => keyOf(cell) === keyOf(from))) return []
+  const rules = cardRulesOf(board, water, flight, lockedCells, forbiddenCells, crossing)
   const distances = new Map<string, number>([[keyOf(from), 0]])
   const queue: Cell[] = [from]
   const destinations: MovementDestination[] = []
@@ -819,39 +904,13 @@ export function cardMoveDestinations(
   while (queue.length > 0) {
     const cell = queue.shift() as Cell
     const distance = distances.get(keyOf(cell)) ?? 0
-    if (distance > 0) {
-      const mayEndHere = isWaterForMovement(board, cell, bridges) ? water.end : true
-      if (
-        mayEndHere &&
-        !occupied.has(keyOf(cell)) &&
-        !forbiddenKeys.has(keyOf(cell)) &&
-        !(flight && mustStop.has(keyOf(cell))) &&
-        isEmptySquare(board, cell)
-      ) {
-        destinations.push({
-          column: cell.column,
-          row: cell.row,
-          label: `${columnLabel(cell.column)}${cell.row + 1}`,
-          distance,
-        })
-      }
+    if (distance > 0 && rules.endBlock(cell) === undefined) {
+      destinations.push({ column: cell.column, row: cell.row, label: labelOf(cell), distance })
     }
     if (distance >= allowance) continue
-    if (distance > 0 && lockedKeys.has(keyOf(cell))) continue
-    // A hut or village ends the move unless Flight crosses it; the destination is never on it.
-    if (distance > 0 && !flight && mustStop.has(keyOf(cell))) continue
-    for (const [dc, dr] of [[0, -1], [-1, 0], [1, 0], [0, 1]] as const) {
-      const next = { column: cell.column + dc, row: cell.row + dr }
-      if (!isMapCell(board, next.column, next.row)) continue
-      if (occupancy === undefined) {
-        if (occupied.has(keyOf(next))) continue
-      } else {
-        if (occupancy.foreign.has(keyOf(next)) && !flight) continue
-        if ((occupancy.own.get(keyOf(next)) ?? 0) >= limit) continue
-      }
-      if (isUnexploredCell(board, next)) continue
-      if (isWaterForMovement(board, next, bridges) && !water.cross) continue
-      if (distances.has(keyOf(next))) continue
+    if (distance > 0 && rules.leaveBlock(cell) !== undefined) continue
+    for (const next of neighboursOf(cell)) {
+      if (distances.has(keyOf(next)) || rules.enterBlock(next) !== undefined) continue
       distances.set(keyOf(next), distance + 1)
       queue.push(next)
     }
@@ -859,6 +918,124 @@ export function cardMoveDestinations(
 
   destinations.sort((a, b) => a.distance - b.distance || a.row - b.row || a.column - b.column)
   return destinations
+}
+
+/** Why a card move may not start from `from`, or `undefined` when it may. */
+function cardStartBlock(board: Board, from: Cell, lockedCells: readonly Cell[]): string | undefined {
+  if (!isMapCell(board, from.column, from.row)) return `${labelOf(from)} is not on the map.`
+  if (lockedCells.some((cell) => keyOf(cell) === keyOf(from))) {
+    return `${labelOf(from)} is locked by Communism: nothing may leave it this turn.`
+  }
+  return undefined
+}
+
+/**
+ * Checks an explicit route for a movement culture card: the squares entered one cardinal step at a time from `from`,
+ * ending on the destination. Every square is held to the rules `cardMoveDestinations` searches with, no square repeats,
+ * and the route's own length, not the shortest distance, must fit the card's allowance.
+ */
+export function checkCardRoute(
+  board: Board,
+  from: Cell,
+  allowance: number,
+  water: WaterAllowed,
+  flight: boolean,
+  lockedCells: readonly Cell[],
+  forbiddenCells: readonly Cell[],
+  crossing: CardCrossing | undefined,
+  route: readonly Cell[],
+): RouteResult {
+  const blocked = cardStartBlock(board, from, lockedCells)
+  if (blocked !== undefined) return { ok: false, reason: blocked }
+  if (route.length === 0) return { ok: false, reason: 'A route needs at least one square.' }
+  if (route.length > allowance) {
+    return { ok: false, reason: `That route takes ${route.length} squares, but the card moves at most ${allowance}.` }
+  }
+  const rules = cardRulesOf(board, water, flight, lockedCells, forbiddenCells, crossing)
+  const seen = new Set<string>([keyOf(from)])
+  let previous = from
+  for (const [index, cell] of route.entries()) {
+    if (
+      !Number.isInteger(cell.column) ||
+      !Number.isInteger(cell.row) ||
+      Math.abs(cell.column - previous.column) + Math.abs(cell.row - previous.row) !== 1
+    ) {
+      return { ok: false, reason: `${labelOf(cell)} is not next to ${labelOf(previous)}: a route moves one square north, west, south or east at a time.` }
+    }
+    if (seen.has(keyOf(cell))) return { ok: false, reason: `The route passes ${labelOf(cell)} twice.` }
+    const enter = rules.enterBlock(cell)
+    if (enter !== undefined) return { ok: false, reason: enter }
+    if (index > 0) {
+      const leave = rules.leaveBlock(previous)
+      if (leave !== undefined) return { ok: false, reason: leave }
+    }
+    seen.add(keyOf(cell))
+    previous = cell
+  }
+  const end = rules.endBlock(previous)
+  if (end !== undefined) return { ok: false, reason: end }
+  return {
+    ok: true,
+    route: route.map(({ column, row }) => ({ column, row })),
+    destination: { column: previous.column, row: previous.row, label: labelOf(previous), distance: route.length },
+  }
+}
+
+/**
+ * The shortest legal route for a movement culture card to `to` through each of `via` in order, for the preview the
+ * player confirms. Planned like `planRoute`: each leg is the shortest path that keeps the whole route free of repeated
+ * squares and keeps the squares still to be reached free; a waypoint that forces a detour is allowed while the card's
+ * allowance covers it.
+ */
+export function planCardRoute(
+  board: Board,
+  from: Cell,
+  allowance: number,
+  water: WaterAllowed,
+  flight: boolean,
+  lockedCells: readonly Cell[],
+  forbiddenCells: readonly Cell[],
+  crossing: CardCrossing | undefined,
+  via: readonly Cell[],
+  to: Cell,
+): RouteResult {
+  const blocked = cardStartBlock(board, from, lockedCells)
+  if (blocked !== undefined) return { ok: false, reason: blocked }
+  const rules = cardRulesOf(board, water, flight, lockedCells, forbiddenCells, crossing)
+  const targets = [...via, to]
+  const targetKeys = targets.map(keyOf)
+  const manhattan = (a: Cell, b: Cell): number => Math.abs(a.column - b.column) + Math.abs(a.row - b.row)
+  // The whole route is searched, not one leg at a time: a shortest first leg can use up a square a later leg needs, while a
+  // longer first leg would leave it free (B2 to D2 through C3 with D3 blocked: B2-C2-C3 cannot go on, B2-B3-C3-C2-D2 can).
+  // Iterative deepening finds the shortest route; the allowance is at most 6 squares, so the search is small.
+  const route: Cell[] = []
+  const used = new Set<string>([keyOf(from)])
+  const walk = (at: Cell, next: number, limit: number): boolean => {
+    if (next === targets.length) return true
+    const target = targets[next] as Cell
+    if (route.length + manhattan(at, target) > limit) return false
+    if (route.length > 0 && rules.leaveBlock(at) !== undefined) return false
+    for (const [dc, dr] of [[-1, 0], [1, 0], [0, 1], [0, -1]] as const) {
+      const cell: Cell = { column: at.column + dc, row: at.row + dr }
+      const key = keyOf(cell)
+      if (used.has(key) || rules.enterBlock(cell) !== undefined) continue
+      const at2 = targetKeys.indexOf(key)
+      // A waypoint is passed in order: stepping on a later one early would spoil the order
+      if (at2 > next) continue
+      route.push(cell)
+      used.add(key)
+      if (walk(cell, at2 === next ? next + 1 : next, limit)) return true
+      route.pop()
+      used.delete(key)
+    }
+    return false
+  }
+  let found = false
+  for (let limit = manhattan(from, to); limit <= allowance && !found; limit += 1) found = walk(from, 0, limit)
+  if (!found) {
+    return { ok: false, reason: `There is no legal way to ${labelOf(to)} within ${allowance} squares${via.length > 0 ? ' through those waypoints' : ''}.` }
+  }
+  return checkCardRoute(board, from, allowance, water, flight, lockedCells, forbiddenCells, crossing, route)
 }
 
 /** The ordinary water rule for the one-figure movement cards. */

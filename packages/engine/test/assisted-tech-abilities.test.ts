@@ -419,10 +419,19 @@ describe('Philosophy (Any 3, City Management: a random great person)', () => {
   })
 
   it('paid with cards alone, the vote undo leaves no board entry the board Undo could use to bring the marker back alone', () => {
-    const cards = ['A Generous Gift', 'A Princely Gift', 'A Gift from Afar']
-    const state = cards.reduce((held, name) => withCardInHand(held, name).state, cmTurn('Philosophy'))
-    const used = unwrap(press(state, 'philosophy', { resources: ['Iron', 'Wheat', 'Silk'] }))
-    expect(used.board.pieces.length).toBe(state.board.pieces.length + 1)
+    const generous = withCardInHand(cmTurn('Philosophy'), 'A Generous Gift')
+    const princely = withCardInHand(generous.state, 'A Princely Gift')
+    const gift = withCardInHand(princely.state, 'A Gift from Afar')
+    const state = gift.state
+    // The Gift from Afar is only paid by an explicit choice, with the player who receives its coin token
+    const payments = [
+      { resource: 'Iron', kind: 'card', id: generous.itemId },
+      { resource: 'Wheat', kind: 'card', id: princely.itemId },
+      { resource: 'Silk', kind: 'card', id: gift.itemId, giftTo: CHUL },
+    ]
+    const used = unwrap(press(state, 'philosophy', { resources: ['Iron', 'Wheat', 'Silk'], payments }))
+    // The marker and the coin token of the Gift
+    expect(used.board.pieces.length).toBe(state.board.pieces.length + 2)
     const undone = voted(used, 'req-1')
     expect(undone.board.pieces.length).toBe(state.board.pieces.length)
     // The marker's removal is the last board entry, and Undo must not walk back past it to put the marker on again
@@ -467,7 +476,7 @@ describe('Education (Incense, Iron, Silk and Wheat, City Management: a free tech
     expect(FOUR.map((name) => hasHut(used, name))).toEqual([false, false, false, false])
     expect(player(used).techGrants).toEqual([{ id: 'req-1', source: 'Education', level: null, turnNumber: 1, phase: 'CM' }])
     expect(used.log.at(-1)?.publicLog).toMatch(new RegExp(`used Education: spent ${resourcePattern(used, 'Incense')}, ${resourcePattern(used, 'Iron')}, ${resourcePattern(used, 'Silk')} and ${resourcePattern(used, 'Wheat')}, and may learn a new tech of their choice for free`))
-    expect(toPlayerView(used, CASH1981).you?.startOfTurn?.techGrants).toEqual([{ id: 'req-1', source: 'Education', level: null, phase: 'CM' }])
+    expect(toPlayerView(used, CASH1981).you?.startOfTurn?.techGrants).toEqual([{ id: 'req-1', source: 'Education', level: null, phase: 'CM', usableNow: true }])
 
     // Choosing and revealing a tech now spends it
     const learned = unwrap(revealTech(unwrap(chooseTech(used, { playerId: CASH1981, techName: 'Currency' })), { playerId: CASH1981, techName: 'Currency' }))
@@ -514,16 +523,27 @@ describe('Education (Incense, Iron, Silk and Wheat, City Management: a free tech
   })
 
   it('pays each kind that has no token with a culture card that can be played as it, several cards at once, each card once, and warns first naming every card', () => {
-    const state = cardsHeld(huts(cmTurn('Education'), 'Incense', 'Wheat'), 'A Gift from Afar', 'A Generous Gift')
+    const incense = withHutInHand(cmTurn('Education'), 'Incense')
+    const wheat = withHutInHand(incense.state, 'Wheat')
+    const afar = withCardInHand(wheat.state, 'A Gift from Afar')
+    const generous = withCardInHand(afar.state, 'A Generous Gift')
+    const state = generous.state
     const availability = assistedAvailability(state, CASH1981, 'education')
     expect(availability).toMatchObject({ status: 'ready', warning: expect.stringContaining('A Gift from Afar') })
     expect(availability).toMatchObject({ warning: expect.stringContaining('A Generous Gift') })
-    // The Gift from Afar's coin token goes to another player by hand, and the warning says so
-    expect(availability).toMatchObject({ warning: expect.stringContaining('give it by hand') })
-    const used = unwrap(press(state, 'education'))
+    // The Gift from Afar's coin token needs a recipient, which only the payment choice can name, and the warning says so
+    expect(availability).toMatchObject({ warning: expect.stringContaining('choose who receives its coin token in the payment choice') })
+    // The automatic payment never plays the Gift, so one card alone cannot cover Iron and Silk
+    expect(refused(press(state, 'education'))).toBe('ASSISTED_ACTION_REJECTED')
+    const payments = [
+      { resource: 'Incense', kind: 'hut', id: incense.hutId },
+      { resource: 'Iron', kind: 'card', id: afar.itemId, giftTo: CHUL },
+      { resource: 'Silk', kind: 'card', id: generous.itemId },
+      { resource: 'Wheat', kind: 'hut', id: wheat.hutId },
+    ]
+    const used = unwrap(press(state, 'education', { payments }))
     const line = used.log.at(-1)?.publicLog ?? ''
-    expect(line).toMatch(new RegExp(`spent ${resourcePattern(state, 'Incense')} and ${resourcePattern(state, 'Wheat')} and played A Gift from Afar item number #\\d+ as Iron \\(another player of your choice also gets a coin token: give it by hand\\) and played A Generous Gift item number #\\d+ as Silk`))
-    expect(line).toContain('give it by hand')
+    expect(line).toMatch(new RegExp(`spent ${resourcePattern(state, 'Incense')} and ${resourcePattern(state, 'Wheat')} and played A Gift from Afar item number #\\d+ as Iron, giving Chul a coin token and played A Generous Gift item number #\\d+ as Silk`))
     expect(inHand(used, 'A Gift from Afar') || inHand(used, 'A Generous Gift')).toBe(false)
     expect(used.discardedItems.filter((item) => 'name' in item && (item.name === 'A Gift from Afar' || item.name === 'A Generous Gift'))).toHaveLength(2)
     // Undo puts both cards back in the hand and the tokens too
@@ -538,10 +558,22 @@ describe('Education (Incense, Iron, Silk and Wheat, City Management: a free tech
     expect(assistedAvailability(one, CASH1981, 'education').status).toBe('needs-resource')
     expect(refused(press(one, 'education'))).toBe('ASSISTED_ACTION_REJECTED')
     expect(inHand(one, 'A Princely Gift')).toBe(true)
-    // Three cards cover Iron, Silk and Wheat with only the Incense token
-    const three = cardsHeld(huts(cmTurn('Education'), 'Incense'), 'A Gift from Afar', 'A Generous Gift', 'A Princely Gift')
+    // Three cards cover Iron, Silk and Wheat with only the Incense token; the Gift from Afar is chosen with its recipient
+    const incense = withHutInHand(cmTurn('Education'), 'Incense')
+    const afar = withCardInHand(incense.state, 'A Gift from Afar')
+    const generous = withCardInHand(afar.state, 'A Generous Gift')
+    const princely = withCardInHand(generous.state, 'A Princely Gift')
+    const three = princely.state
     expect(assistedAvailability(three, CASH1981, 'education').status).toBe('ready')
-    expect(player(unwrap(press(three, 'education'))).items.filter((item) => 'name' in item && item.name.startsWith('A ') && item.name.includes('Gift'))).toHaveLength(0)
+    // Without a choice the Gift is left out, so two cards cannot cover three kinds
+    expect(refused(press(three, 'education'))).toBe('ASSISTED_ACTION_REJECTED')
+    const payments = [
+      { resource: 'Incense', kind: 'hut', id: incense.hutId },
+      { resource: 'Iron', kind: 'card', id: afar.itemId, giftTo: ITCHI },
+      { resource: 'Silk', kind: 'card', id: generous.itemId },
+      { resource: 'Wheat', kind: 'card', id: princely.itemId },
+    ]
+    expect(player(unwrap(press(three, 'education', { payments }))).items.filter((item) => 'name' in item && item.name.startsWith('A ') && item.name.includes('Gift'))).toHaveLength(0)
   })
 
   it('an undo by vote returns the tokens and takes the grant while it is unused; refused once a tech was learned with it', () => {

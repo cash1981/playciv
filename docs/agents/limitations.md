@@ -13,6 +13,13 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   trade counts printed trade icons only (no techs, policies or governments). The American great person needs a revealed
   policy before the draw. Setup checks a capital square with the founding rules, which cannot refuse on a fresh start tile. A player passes the turn only with End turn on the Setup tab (the Order tab's End turn is held back
   while a step is missing); before any pass the holder is the start player.
+- **Build with cards and boosts (#352):** Engineering's second build cannot be funded through the picker: it offers no cards
+  or boosts, and a card sent with the first build is accepted only when that build needs it. The plain Play button on a We Love
+  card, or a boost button, still adds hammers for the second build. The ways to pay offer up to 12 options per item, so a rarely
+  useful set can be cut off. Cancelling one embedded card rewinds the other cards of the same build too. A Great Person's
+  hammers and Leonardo's Workshop are counted only through a hand-set production.
+- **Disaster cards (#352):** Drought, Deforestation and Flooding do not check ruling 240 (protection of a square in a city's
+  outskirts from disasters).
 - **Social policy cap:** a lost city does not force a policy back: the panel prompts and blocks choosing until the player
   removes one. The cap counts city pieces on the map, so a city placed by hand counts.
 - **Japanese research discount:** research spends no trade in the engine, so the discount of 3 is shown (tech tree, Tesla's
@@ -127,12 +134,36 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   another figure to start from it. A group's Undo also takes back a token or relic collected in the same move, which a Redo
   does not give again (as for one figure). The cost of a group exploration (1 movement for each figure) is the human's decision,
   not the rulebook's.
+- **Defection cards:**
+  - Defection, Mass Defection and Wholesale Defection take a Great Person's token off the board but leave the owner's Great
+    Person card to be handled by hand. A Great Person's owner is the one whose city has it in its outskirts (else who placed
+    it); one without an owner cannot be struck from the map, so these cards cannot hit it. What a figure did before it was struck (a
+    token drawn, a battle) is not rewound.
+- **Sabotage, Catastrophe and Disaster:** a building with no owner (no city has it in its outskirts and nobody placed it, or whose owner has
+  withdrawn) cannot be picked from the map and does not count as in reach, so these cards cannot hit it. What a building did before it was destroyed is not rewound, and a city whose building
+  was destroyed is not told (its production estimate follows the board). Wonders are not buildings and are not offered.
+- **Duty and Honor, Nationalism and Patriotism:** "before drawing your battle force" is not enforced, so the card can be played after the
+  force was drawn (the new units then wait in the hand for the next draw). With a unit deck empty the card cannot build from it,
+  and there is no hand play in the web; the card must be played with the decks that have cards.
+- **Tech exchange cards:** the other player's free tech is a grant for this turn's Start of Turn: a player who has left theirs
+  cannot use it (it ends with the turn), and the players agree by hand to play the card in time. Only revealed techs are offered;
+  a hidden tech is never named, so a player who wants to give one reveals it first.
+- **Free-unit cards and Gustavus Adolphus undo:** a draw that had to reshuffle a unit discard pile into an empty deck is not reversed by an
+  undo, so those discards stay in the deck.
+- **Culture event cards (#352):**
+  - Roaming Horde: the card player's barbarians are discarded by hand ("Discard barbarians") and the battle result is taken by
+    hand; a conquest pending from an earlier move is not used up by a Horde battle. Its undo does not reverse a reshuffle of the
+    barbarian discard pile. Undoing Barbarian Encampment is not refused because of a Horde that used its village.
+  - A Gift from Afar given as a resource: its undo checks that the coin marker is still in the recipient's area, not that the
+    recipient's Coins counter still holds it (Mother Teresa moves counters, not markers). No United Nations consent is asked when
+    the recipient holds that card, and Mass Media's shield does not cover a card paid as a resource. A boost paid with a Gift
+    goes back to the hand when its build is cancelled, with the other costs of that build.
+- **Battle started by a move:** the board Undo of an army's move onto another player's figures calls the battle off only while
+  nothing has happened in it; after that End battle (with nothing killed) closes it. With armies of two other players on the
+  square no battle is started. An enemy scout alone on a village or relic square is no obstacle (`contested()` counts armies and
+  Great Persons only): the army fights for the village or takes the token, and the scout is removed by hand (the movement options mark only a
+  square with armies or Great Persons as a contact, `Occupancy.foreignArmies`; a scout-only square still ends the move).
 - **Movement routes:**
-  - Defection, Mass Defection and Wholesale Defection are not automated against a route. Open questions for the human: where
-    an interruption cuts the move (before or on the square entered), what happens with several reactions or a cancelled one,
-    whether the route is revealed to reacting players, and how a hidden card in the reacting hand stays private.
-  - A route cannot be cut at a chosen square. A move without a recorded route (before routes existed, or via the API without
-    `route`) cannot be reconstructed.
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.
   - The route bar sits at the end of the page for keyboard users (Escape cancels); a rejected Move clears the preview.

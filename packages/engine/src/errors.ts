@@ -23,6 +23,8 @@ export type EngineError =
   | { readonly kind: 'NO_MORE_ITEMS'; readonly what: string }
   /** Java: 412 "Cannot draw more barbarians until they are discarded" */
   | { readonly kind: 'BARBARIANS_NOT_DISCARDED'; readonly playerId: string }
+  /** The barbarian units a player discarded cannot be taken back (anymore); `reason` is a sentence for the player. */
+  | { readonly kind: 'BARBARIAN_DISCARD_NOT_UNDOABLE'; readonly reason: string }
   /** Java: 404 "You have nothing to draw" */
   | { readonly kind: 'NOTHING_TO_LOOT'; readonly playerId: string }
   /** Java: 406 "Item is not lootable" */
@@ -67,6 +69,8 @@ export type EngineError =
   | { readonly kind: 'SETUP_REFUSED'; readonly step: string; readonly reason: string }
   /** Start of Turn cannot be marked done until the player has finished setup; `reason` names what is missing (issue #374) */
   | { readonly kind: 'SETUP_INCOMPLETE'; readonly reason: string }
+  /** Start of Turn cannot be marked done while a figure stands on the centre of a city founded this turn; `reason` names it. */
+  | { readonly kind: 'FIGURES_NOT_PLACED'; readonly reason: string }
   /** Java: 400 "Cannot join the game. Its full!" */
   | { readonly kind: 'GAME_IS_FULL'; readonly numOfPlayers: number }
   /** A private game (issue #348): only the invited players may join */
@@ -106,6 +110,13 @@ export type EngineError =
    * Only the undo vote on that action's log line may put it back.
    */
   | { readonly kind: 'BOARD_UNDO_ASSISTED' }
+  /** The change belongs to a phase its player has ended since, so Undo can no longer take it back (#406). */
+  | { readonly kind: 'BOARD_UNDO_PHASE_ENDED' }
+  /**
+   * The Undo would write to the game log (a card or tile drawn, a token collected, a group move), so the player is
+   * asked to confirm first: the line stays and a line saying it was taken back is added (#406).
+   */
+  | { readonly kind: 'BOARD_UNDO_LOGGED' }
   /** The card drawn from a hut or village token is no longer in the player's hand, so collecting it cannot be undone (issue #364). */
   | { readonly kind: 'BOARD_UNDO_TOKEN_CARD_GONE' }
   | { readonly kind: 'BOARD_UNDO_TOKEN_CULTURE_SPENT' }
@@ -217,6 +228,8 @@ export function describeError(error: EngineError): string {
       return `No more ${error.what} to draw`
     case 'BARBARIANS_NOT_DISCARDED':
       return 'Cannot draw more barbarians until they are discarded'
+    case 'BARBARIAN_DISCARD_NOT_UNDOABLE':
+      return error.reason
     case 'NOTHING_TO_LOOT':
       return 'You have nothing to draw'
     case 'ITEM_NOT_LOOTABLE':
@@ -254,6 +267,8 @@ export function describeError(error: EngineError): string {
     case 'SETUP_REFUSED':
       return error.reason
     case 'SETUP_INCOMPLETE':
+      return error.reason
+    case 'FIGURES_NOT_PLACED':
       return error.reason
     case 'GAME_IS_FULL':
       return 'Cannot join the game. Its full!'
@@ -297,6 +312,10 @@ export function describeError(error: EngineError): string {
       return 'The last board change was made by someone else'
     case 'BOARD_UNDO_ASSISTED':
       return 'The last board change was made by an assisted action. Ask for an undo vote on its log line instead'
+    case 'BOARD_UNDO_PHASE_ENDED':
+      return 'That change was made in a phase you have ended, so it can no longer be undone'
+    case 'BOARD_UNDO_LOGGED':
+      return 'Undoing this will be written in the game log: the log keeps what you did and says you took it back'
     case 'BOARD_UNDO_TOKEN_CARD_GONE':
       return 'The card drawn from that token has left the hand, so collecting it cannot be undone'
     case 'BOARD_UNDO_TOKEN_CULTURE_SPENT':

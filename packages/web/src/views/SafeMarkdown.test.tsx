@@ -3,7 +3,7 @@
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { SafeMarkdown, safeUrl } from './SafeMarkdown.js'
+import { SafeMarkdown, safeUrl, withoutBreakTags } from './SafeMarkdown.js'
 
 afterEach(cleanup)
 
@@ -65,5 +65,22 @@ describe('SafeMarkdown', () => {
     expect(safeUrl('https://example.com')).toBe('https://example.com')
     expect(safeUrl('/relative')).toBe('')
     expect(safeUrl('JaVaScRiPt:alert(1)')).toBe('')
+  })
+
+  // Milkdown stores an empty line as the text `<br />`; react-markdown would print it
+  it('does not show the <br /> the editor stores for an empty line', () => {
+    const container = html('FFS there is a bug\n\n<br />\n\nSecond line')
+    expect(container.textContent).not.toContain('<br')
+    expect(container.textContent).toContain('Second line')
+  })
+
+  it('turns a line with only a break into an empty paragraph and an inline one into a line break', () => {
+    expect(withoutBreakTags('a\n<br />\nb')).toBe('a\n&nbsp;\nb')
+    expect(withoutBreakTags('a<br>b')).toBe('a  \nb')
+    expect(withoutBreakTags('a<BR/>b<br />c')).toBe('a  \nb  \nc')
+  })
+
+  it('leaves fenced code alone', () => {
+    expect(withoutBreakTags('```\n<br />\n```')).toBe('```\n<br />\n```')
   })
 })

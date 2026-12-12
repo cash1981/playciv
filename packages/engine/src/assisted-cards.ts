@@ -18,21 +18,35 @@ import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './ass
 import { cityActionsOf } from './city-actions.js'
 import { BATTLE_CARDS, applyBattleCard, battleCardBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
+import { TECH_EXCHANGE_CARDS, applyTechExchange, techExchangeHasPartner, techExchangeUndoBlock, undoTechExchange } from './culture-tech-exchange.js'
+import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsDecksBlock, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
 import { TESLA_NAME, applyTesla, teslaBlock, teslaChoicesOf, teslaUndoBlock, undoTesla } from './tesla.js'
 import { ZHENG_HE_NAME, lookUnderTokens, putBackTokens } from './zheng-he.js'
 import {
   EXTRA_ACTION_CARD_NAMES,
+  SUPPLY_DROP_NAME,
   waitingCardIds,
   cityActionsTakenThisTurn,
   earlierCityActions,
   extraCityActionFor,
   lovelaceCreditWasUsed,
 } from './assisted-core.js'
-import { capitalOf, investableCoinsOf, isImmuneToAnarchy } from './sot.js'
-import { coinSourcesOf, findCoinSource, totalCoins, withCoinSource } from './coins.js'
+import { capitalOf, investableCoinsOf, isImmuneToAnarchy, statsAfterGovernmentChange } from './sot.js'
+import { coinSourcesOf, findCoinSource, socialPolicyCoinSource, totalCoins, withCoinSource } from './coins.js'
+import { COIN_DISCARD_CARDS, applyCoinDiscard, coinTargetsOf, restoreCoinDiscard } from './culture-coins.js'
+import { buildingNameOf } from './building-data.js'
+import { putBackBlock } from './card-removal.js'
+import { DEFECTION_CARDS, DEFECTION_RULES, applyDefection, defectionSquaresOf, restoreDefection } from './culture-defection.js'
+import { HORDE_CARD, HORDE_RANGE, applyHorde, hordeBlock, hordeNoTargetText, hordeSquaresOf, hordeUndoBlock, undoHorde } from './culture-horde.js'
+import { SABOTAGE_CARDS, SABOTAGE_RULES, applySabotage, restoreSabotage, sabotageSquaresOf } from './culture-sabotage.js'
+import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
+import { ENCAMPMENT_CARD, applyEncampment, encampmentSquaresOf } from './culture-encampment.js'
+import { GIFT_CARD, giftRecipientName, giftUndoBlock, giveGiftCoin, takeGiftCoinBack } from './culture-gift.js'
+import { POLICY_SWITCH_CARDS, applyPolicySwitch, policySwitchBlock, policySwitchChoiceOf, policySwitchUndoBlock, policySwitchUndoText, undoPolicySwitch } from './culture-policy-switch.js'
+import { WE_LOVE_HAMMERS } from './hammer-data.js'
 import { createPlayerTurn } from './turn.js'
 import { unitedNationsHolders } from './united-nations.js'
-import { moveFigureWithMovementUnchecked, placeStartMarker, placeUnchecked, removePiece } from './actions/board.js'
+import { moveFigureWithMovementUnchecked, placeStartMarker, placeUnchecked, removePiece, tagBoardGroup, travelSentence } from './actions/board.js'
 import { unbuiltArmies } from './assisted-abilities.js'
 import { awardArabCulture, takeBackArabCulture } from './assisted-resources.js'
 import {
@@ -65,10 +79,12 @@ import { communismLocksOf } from './communism.js'
 import type { BoardPiece, PieceMovement } from './board.js'
 import {
   canCultureMoveFigure,
-  cardMoveDestinations,
   cardWaterRulesOf,
+  checkCardRoute,
   figuresAt,
+  planCardRoute,
 } from './movement.js'
+import type { CardCrossing, WaterAllowed } from './movement.js'
 import { blockadedGreatPersonTypes } from './blockade.js'
 import { buildingsInCitiesOf, revealedTechNamesOfOthers, stackingLimitOf } from './great-person-effects.js'
 import {
@@ -101,8 +117,8 @@ import { deckWith } from './item-number.js'
 import type { Item } from './item.js'
 import { appendLog, itemNumberText, numberedItemName } from './log.js'
 import type { AssistedEffect, GameState, PendingReward, Playerhand, PlayerStats } from './state.js'
-import { withPlayer } from './state.js'
-import type { PlayCardPayload } from './assisted-core.js'
+import { cityCountOf, withPlayer } from './state.js'
+import type { CardSquare, PlayCardPayload } from './assisted-core.js'
 import type { TechGrant } from './state.js'
 import { startPlayerOf, turnStatus } from './turn.js'
 import type { TurnPhase } from './turn.js'
@@ -172,6 +188,8 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
           : now === 'CM'
             ? moveRule
             : null
+    // Migrants, Colonists and Immigrants are the policy switch in City Management and the move in Movement: one phase per play
+    const policySwitch = kind === 'culture' && now === 'CM' ? policySwitchChoiceOf(state, player, name) : null
     const base = {
       itemId: item.id,
       name,
@@ -187,11 +205,21 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         passiveText === undefined
           ? kind === 'greatPerson'
             ? (AUTOMATIC_EFFECTS.get(name) ?? null)
-            : mapMove === null
-              ? null
-              : mapMove.kind === 'one'
-                ? `moves one of your figures up to ${mapMove.allowance} squares to an empty square`
-                : `moves all figures of another player in a square up to ${mapMove.allowance} squares to an empty square`
+            : /^The Citizens are Revolting/.test(name)
+              ? "changes another player's government to Anarchy"
+              : policySwitch !== null
+                ? `switches ${policySwitch.max === 1 ? 'one' : `up to ${policySwitch.max}`} of your social policies: flips ${policySwitch.max === 1 ? 'it' : 'each'} or swaps ${policySwitch.max === 1 ? 'it' : 'each'} for a card you do not use`
+              : WE_LOVE_HAMMERS.has(name)
+              ? `gives one of your cities ${WE_LOVE_HAMMERS.get(name) ?? 0} extra hammers this turn`
+              : name === SUPPLY_DROP_NAME && now === 'SOT'
+                ? `gains ${SUPPLY_DROP_TRADE} trade`
+                : name === SUPPLY_DROP_NAME && now === 'CM'
+                  ? supplyDropCityActionText(cityCountOf(state, player.playerId))
+                  : mapMove === null
+                    ? (AUTOMATIC_EFFECTS.get(name) ?? null)
+                    : mapMove.kind === 'one'
+                      ? `moves one of your figures up to ${mapMove.allowance} squares to an empty square`
+                      : `moves all figures of another player in a square up to ${mapMove.allowance} squares to an empty square`
           : passiveText,
       mapMove,
       passive: passiveText !== undefined,
@@ -212,11 +240,34 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
             }
           : null,
       harbors: name === 'Jacques Cousteau' ? harborChoicesOf(state, player) : null,
+      cities: WE_LOVE_HAMMERS.has(name) ? ownCityChoicesOf(state, player) : null,
       gustavus: name === 'Gustavus Adolphus' ? gustavusChoiceOf(player) : null,
+      freeUnits: FREE_UNIT_CARDS.has(name) ? freeUnitsChoiceOf(state, player, name) : null,
       tesla: name === TESLA_NAME ? teslaChoicesOf(state, player) : null,
       cultureHand:
         name === FRIDA
           ? cultureCardsOf(player).map((card) => ({ itemId: card.id, name: itemName(card) }))
+          : null,
+      coinTargets:
+        kind === 'culture' && COIN_DISCARD_CARDS.has(name)
+          ? coinTargetsOf(state, state.players.filter((candidate) => candidate.playerId !== player.playerId))
+          : null,
+      // Drought, Deforestation and Flooding list the squares for a disaster token; Barbarian Encampment those for its village token
+      squares:
+        kind === 'culture' && DISASTER_CARDS.has(name)
+          ? disasterSquaresOf(state, name)
+          : kind === 'culture' && name === ENCAMPMENT_CARD
+            ? encampmentSquaresOf(state)
+            : null,
+      defection:
+        kind === 'culture' && DEFECTION_CARDS.has(name)
+          ? { range: DEFECTION_RULES.get(name)?.range ?? null, kills: DEFECTION_RULES.get(name)?.kills ?? 1, greatPerson: DEFECTION_RULES.get(name)?.greatPerson ?? false, squares: defectionSquaresOf(state, player, name) }
+          : null,
+      policySwitch,
+      horde: kind === 'culture' && name === HORDE_CARD ? { range: HORDE_RANGE, squares: hordeSquaresOf(state, player) } : null,
+      sabotage:
+        kind === 'culture' && SABOTAGE_CARDS.has(name)
+          ? { range: SABOTAGE_RULES.get(name)?.range ?? null, destroys: SABOTAGE_RULES.get(name)?.destroys ?? 1, squares: sabotageSquaresOf(state, player, name) }
           : null,
       substituteResources:
         name === 'Marie Curie'
@@ -305,6 +356,19 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
       const block = teslaBlock(state, player)
       if (block !== undefined) return [{ ...base, status: 'unavailable', reason: block }]
     }
+    // Duty and Honor, Nationalism and Patriotism build units in a battle that has started: ready for a combatant of it, in any
+    // phase of the turn
+    if (FREE_UNIT_CARDS.has(name) && kind === 'culture') {
+      const block = freeUnitsBlock(state, player)
+      const empty = freeUnitsDecksBlock(state, player)
+      return [
+        block !== undefined
+          ? { ...base, status: 'wrong-phase' as const, reason: block }
+          : empty !== undefined
+            ? { ...base, status: 'unavailable' as const, reason: empty }
+            : { ...base, status: 'ready' as const, reason: 'Can be played in the battle you are fighting.' },
+      ]
+    }
     // A card played in a battle is ready for a combatant while one is on, in any phase of the turn
     if (BATTLE_CARDS.has(name) && base.timings.includes('BATTLE')) {
       // Gustavus works before the battle starts, on the units drawn for it, so no battle need be on
@@ -324,7 +388,63 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
           : { ...base, status: 'wrong-phase' as const, reason: block },
       ]
     }
-    return [{ ...base, ...playableIn(base.timings, now) }]
+    const timed = playableIn(base.timings, now)
+    // A card with nobody to hit or nowhere to go cannot be played: it would only discard itself
+    if (timed.status === 'ready' && TECH_EXCHANGE_CARDS.has(name) && kind === 'culture' && !techExchangeHasPartner(state, player, name)) {
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason: `The exchange gives a tech each way, and no other player can swap level ${TECH_EXCHANGE_CARDS.get(name) ?? 1} or lower techs with you: each needs a revealed tech the other has not revealed and has room for on their tech pyramid. Reveal techs first, or wait until someone has.`,
+        },
+      ]
+    }
+    // The policy switch needs a held policy to switch, and room to choose one again
+    if (timed.status === 'ready' && base.policySwitch !== null) {
+      const block = policySwitchBlock(state, player)
+      if (block !== undefined) return [{ ...base, status: 'unavailable', reason: block }]
+    }
+    if (timed.status === 'ready' && base.coinTargets?.length === 0) {
+      return [{ ...base, status: 'unavailable', reason: `No other player holds a coin token, so ${name} has nobody to make discard one.` }]
+    }
+    // Sabotage, Catastrophe and Disaster are played on a building in reach: with none there is nothing to play it on
+    if (timed.status === 'ready' && base.sabotage != null && base.sabotage.squares.length === 0) {
+      const range = base.sabotage.range
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason:
+            range === null
+              ? `No building of another player is on the map, so ${name} has nothing to destroy.`
+              : `No building of another player is within ${range} squares (no diagonals) of your figures or cities, so ${name} has nothing to destroy. Get a figure or city closer first.`,
+        },
+      ]
+    }
+    // Roaming Horde is played on an army or city near a village, with no battle on and no barbarians held
+    if (timed.status === 'ready' && base.horde != null) {
+      const block = hordeBlock(state, player)
+      if (block !== undefined) return [{ ...base, status: 'unavailable', reason: block }]
+      if (base.horde.squares.length === 0) return [{ ...base, status: 'unavailable', reason: hordeNoTargetText(state) }]
+    }
+    // Defection, Mass Defection and Wholesale Defection are played on figures in reach, so with none they cannot be played
+    if (timed.status === 'ready' && base.defection != null && base.defection.squares.length === 0) {
+      const range = base.defection.range
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason:
+            range === null
+              ? `No figure of another player is on the map, so ${name} has nothing to strike.`
+              : `No figure of another player is within ${range} squares (no diagonals) of your figures or cities, so ${name} has nothing to strike. Get a figure or city closer first.`,
+        },
+      ]
+    }
+    if (timed.status === 'ready' && base.squares?.length === 0) {
+      return [{ ...base, status: 'unavailable', reason: `No square on the map can take the ${name} token now.` }]
+    }
+    return [{ ...base, ...timed }]
   })
 }
 
@@ -362,6 +482,33 @@ function harborChoicesOf(state: GameState, player: Playerhand): readonly HarborC
   return choices
 }
 
+/**
+ * Supply Drop's City Management half, said to the player before they confirm: one extra action for a city that is not the capital
+ * (`extraActionCredits`). With no city besides the capital the card gives nothing, and the text says so.
+ */
+export const SUPPLY_DROP_CITY_ACTION =
+  'gives one of your cities that is not your capital one extra action this turn: its second action is taken without the question'
+function supplyDropCityActionText(cities: number): string {
+  return cities >= 2
+    ? SUPPLY_DROP_CITY_ACTION
+    : 'gives an extra action only to a city that is not your capital, and you have no other city: the extra action would be lost'
+}
+
+/** Supply Drop's Start of Turn half: 7 trade. */
+const SUPPLY_DROP_TRADE = 7
+
+/** Whether the player has Organized Religion revealed: the policy whose coin Anarchy switches off. */
+const hasRevealedReligion = (player: Playerhand): boolean =>
+  player.socialPolicies.some((policy) => !policy.hidden && socialPolicyCoinSource(policy.name) === 'organizedReligion')
+
+function ownCityChoicesOf(state: GameState, player: Playerhand): readonly { readonly cityPieceId: string; readonly cityLabel: string }[] {
+  if (player.color === null) return []
+  return cityFootprintsOf(state, player.color.toLowerCase()).map((footprint) => ({
+    cityPieceId: footprint.piece.id,
+    cityLabel: cityLabelOf(state.board, footprint.piece),
+  }))
+}
+
 const joinNames = (names: readonly string[]): string =>
   names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`
 
@@ -375,11 +522,14 @@ interface Automated {
     | 'drew'
     | 'starter'
     | 'grantId'
+    | 'exchange'
     | 'wonderDiscount'
     | 'coin'
     | 'advance'
     | 'freeAdvances'
     | 'harbors'
+    | 'hammers'
+    | 'anarchy'
     | 'frida'
     | 'curieSubstitute'
     | 'usedAction'
@@ -390,7 +540,15 @@ interface Automated {
     | 'zhengHe'
     | 'battleCard'
     | 'gustavus'
+    | 'freeUnits'
     | 'tesla'
+    | 'coinDiscard'
+    | 'disaster'
+    | 'encampment'
+    | 'defection'
+    | 'sabotage'
+    | 'horde'
+    | 'policySwitch'
   >
   /** The end of the public line: what the game did for the card. */
   readonly said: string
@@ -427,7 +585,43 @@ function moveOwners(state: GameState, moves: readonly { readonly pieceId: string
   return [...new Set(colours)]
 }
 
-/** Moves a set of figures together for a culture card, keeping their offsets within the square. */
+/** What a card needs to find or check the way of a figure or a group on the map: the rules the move is held to. */
+interface CardWay {
+  readonly state: GameState
+  readonly from: CardSquare
+  readonly to: CardSquare
+  readonly allowance: number
+  readonly water: WaterAllowed
+  readonly flight: boolean
+  readonly forbidden: readonly CardSquare[]
+  readonly crossing: CardCrossing
+}
+
+/**
+ * The route a movement culture card takes: the player's own when `chosen` is given (every square checked, and it must end
+ * on `to`), else the shortest legal one. A sentence for the player when there is none.
+ */
+function cardRouteOf(way: CardWay, chosen: readonly CardSquare[] | undefined): readonly CardSquare[] | string {
+  const locks = communismLocksOf(way.state)
+  const { state, from, to, allowance, water, flight, forbidden, crossing } = way
+  if (chosen === undefined) {
+    const planned = planCardRoute(state.board, from, allowance, water, flight, locks, forbidden, crossing, [], to)
+    return planned.ok
+      ? planned.route
+      : `${squareLabel(to)} is not an empty square within ${allowance} of ${squareLabel(from)}.`
+  }
+  const checked = checkCardRoute(state.board, from, allowance, water, flight, locks, forbidden, crossing, chosen)
+  if (!checked.ok) return checked.reason
+  if (checked.destination.column !== to.column || checked.destination.row !== to.row) {
+    return `The route ends on ${checked.destination.label}, not on ${squareLabel(to)}.`
+  }
+  return checked.route
+}
+
+/**
+ * Moves a set of figures together for a culture card, keeping their offsets within the square. A card that moves
+ * along a route (every movement card but Hannibal and Galileo) records it with each figure's move, as travel does.
+ */
 function moveFiguresForCard(
   state: GameState,
   playerId: string,
@@ -436,6 +630,7 @@ function moveFiguresForCard(
   from: { readonly column: number; readonly row: number },
   to: { readonly column: number; readonly row: number },
   at: string | undefined,
+  route?: readonly CardSquare[],
 ): CardMoveResult | string {
   const sourceX = from.column * state.board.squareSize
   const sourceY = mapTop(state.board) + from.row * state.board.squareSize
@@ -459,7 +654,11 @@ function moveFiguresForCard(
       y,
       movementFrom: figure.movement ?? null,
       movementTo: figure.movement ?? null,
-      description: `moved ${figure.label} from ${squareLabel(from)} to ${squareLabel(to)} with ${cardName}`,
+      ...(route === undefined ? {} : { route }),
+      description:
+        route === undefined
+          ? `moved ${figure.label} from ${squareLabel(from)} to ${squareLabel(to)} with ${cardName}`
+          : `${cardTravelSentence(figure.label, from, to, route)} with ${cardName}`,
       ...(at === undefined ? {} : { at }),
     })
     if (next === undefined) return 'The figures could not be moved.'
@@ -476,6 +675,10 @@ function moveFiguresForCard(
   }
   return { state: current, moves }
 }
+
+/** "moved Army B2 → C2 → C3 (2 squares)": the words of ordinary travel for a card's move along `route`. */
+const cardTravelSentence = (label: string, from: CardSquare, to: CardSquare, route: readonly CardSquare[]): string =>
+  travelSentence(label, squareLabel(from), { column: to.column, row: to.row, label: squareLabel(to), distance: route.length }, route)
 
 const sameCell = (
   a: { readonly column: number; readonly row: number },
@@ -528,6 +731,43 @@ function automate(
       said,
     })
   switch (name) {
+    case 'We Love the Despot Day!':
+    case 'We Love the Queen Day!':
+    case 'We Love the President Day!': {
+      const amount = WE_LOVE_HAMMERS.get(name) ?? 0
+      const city = ownCityChoicesOf(state, player).find((choice) => choice.cityPieceId === payload?.hammerCityId)
+      if (city === undefined) return err('Choose one of your cities to produce the extra hammers.')
+      return ok({
+        state,
+        extra: { hammers: { cityPieceId: city.cityPieceId, cityLabel: city.cityLabel, amount } },
+        said: `, so ${city.cityLabel} produces ${amount} extra hammers this turn`,
+      })
+    }
+    case 'The Citizens are Revolting!':
+    case 'The Citizens are Revolting II!': {
+      const target = targets[0]
+      if (target === undefined) return err('Choose another player.')
+      if (target.government === 'Anarchy') return err(`${target.username} is already in Anarchy.`)
+      // The government card is replaced: its abilities and the social policies stop from the next phase, what the player already did this turn stands
+      const stats = statsAfterGovernmentChange(target, 'Anarchy')
+      return ok({
+        state: withPlayerHand(state, { ...target, government: 'Anarchy', stats }),
+        extra: {
+          anarchy: {
+            targetId: target.playerId,
+            from: target.government,
+            democracyCoin: target.stats.coinSources.democracyGovernment,
+            religionCoin: target.stats.coinSources.organizedReligion,
+            religionPolicy: hasRevealedReligion(target),
+          },
+        },
+        said: `, so ${target.username}'s government changes from ${target.government} to Anarchy`,
+      })
+    }
+    case 'Supply Drop': {
+      const trade = Math.max(0, Math.min(tradeCeilingOf(player.civilization?.name), player.stats.trade + SUPPLY_DROP_TRADE) - player.stats.trade)
+      return gained(trade, 0, `, gaining ${trade} (${player.stats.trade + trade}) trade`)
+    }
     case 'Marco Polo': {
       const trade = Math.max(0, Math.min(tradeCeilingOf(player.civilization?.name), player.stats.trade + 27) - player.stats.trade)
       return gained(trade, 0, `, gaining ${trade} (${player.stats.trade + trade}) trade`)
@@ -878,6 +1118,18 @@ function automate(
         said: `, and may research one tech another player knows (${allowedTechNames.join(', ')}) for free`,
       })
     }
+    case 'Exchange of Ideas':
+    case 'Knowledge Shared':
+    case 'Think Tank': {
+      const exchanged = applyTechExchange(state, player, name, targets[0], requestId)
+      if (!exchanged.ok) return err(exchanged.error)
+      if (exchanged.value === null) return ok(null)
+      return ok({
+        state: exchanged.value.state,
+        extra: { ...(exchanged.value.grantId === null ? {} : { grantId: exchanged.value.grantId }), ...(exchanged.value.exchange === null ? {} : { exchange: exchanged.value.exchange }) },
+        said: exchanged.value.said,
+      })
+    }
     case 'Mother Teresa': {
       const target = targets[0]
       const source = payload?.coinSource
@@ -1074,6 +1326,12 @@ function automate(
     case 'Migrants':
     case 'Colonists':
     case 'Immigrants': {
+      // In City Management the card switches social policies; in Movement it moves a figure
+      if (currentPhaseOf(state, player.playerId) === 'CM') {
+        const switched = applyPolicySwitch(state, player, name, payload?.policySwitches)
+        if (!switched.ok) return err(switched.error)
+        return ok({ state: switched.value.state, extra: { policySwitch: switched.value.effect }, said: switched.value.said })
+      }
       const rule = cardMoveRuleOf(name)
       const from = payload?.from
       const to = payload?.to
@@ -1093,25 +1351,26 @@ function automate(
             : undefined
           : choices.find((candidate) => candidate.id === figureId)
       if (figure === undefined) return err('Choose one of your figures in the source square.')
-      const destinations = cardMoveDestinations(
-        state.board,
-        from,
-        rule.allowance,
-        cardWaterRulesOf(player),
-        hasFlight(player),
-        communismLocksOf(state),
-        brandenburgForbiddenFor(state, player.playerId),
-        { owner: player, stackingLimit: stackingLimitOf(state, player) },
+      const route = cardRouteOf(
+        {
+          state,
+          from,
+          to,
+          allowance: rule.allowance,
+          water: cardWaterRulesOf(player),
+          flight: hasFlight(player),
+          forbidden: brandenburgForbiddenFor(state, player.playerId),
+          crossing: { owner: player, stackingLimit: stackingLimitOf(state, player) },
+        },
+        payload?.route,
       )
-      if (!destinations.some((cell) => sameCell(cell, to))) {
-        return err(`${squareLabel(to)} is not an empty square within ${rule.allowance} of ${squareLabel(from)}.`)
-      }
-      const moved = moveFiguresForCard(state, player.playerId, name, [figure], from, to, at)
+      if (typeof route === 'string') return err(route)
+      const moved = moveFiguresForCard(state, player.playerId, name, [figure], from, to, at, route)
       if (typeof moved === 'string') return err(moved)
       return ok({
         state: moved.state,
         extra: { cardMove: { card: name, kind: 'one', owners: moveOwners(state, moved.moves), from, to, moves: moved.moves } },
-        said: `, moved ${figure.label} from ${squareLabel(from)} to ${squareLabel(to)}`,
+        said: `, ${cardTravelSentence(figure.label, from, to, route)}`,
       })
     }
     case 'Disoriented':
@@ -1142,30 +1401,90 @@ function automate(
       if (!cardMoveSources(state.board, target, turnNumber, 'group').some((cell) => sameCell(cell, from))) {
         return err(`No movable figures of ${target.username} stand on ${squareLabel(from)}.`)
       }
-      const destinations = cardMoveDestinations(
-        state.board,
-        from,
-        rule.allowance,
-        { cross: false, end: false },
-        hasFlight(target),
-        communismLocksOf(state),
-        brandenburgForbiddenFor(state, target.playerId),
-        { owner: target, stackingLimit: stackingLimitOf(state, target) },
-      )
-      if (!destinations.some((cell) => sameCell(cell, to))) {
-        return err(`${squareLabel(to)} is not an empty square within ${rule.allowance} of ${squareLabel(from)}.`)
-      }
       const figures = figuresAt(state.board, target, from)
-      const moved = moveFiguresForCard(state, player.playerId, name, figures, from, to, at)
+      const route = cardRouteOf(
+        {
+          state,
+          from,
+          to,
+          allowance: rule.allowance,
+          water: { cross: false, end: false },
+          flight: hasFlight(target),
+          forbidden: brandenburgForbiddenFor(state, target.playerId),
+          crossing: { owner: target, stackingLimit: stackingLimitOf(state, target), moving: figures.length },
+        },
+        payload?.route,
+      )
+      if (typeof route === 'string') return err(route)
+      // The figures walk together: every one of them is recorded on the same route
+      const moved = moveFiguresForCard(state, player.playerId, name, figures, from, to, at, route)
       if (typeof moved === 'string') return err(moved)
       return ok({
-        state: moved.state,
+        // One group in the board history, so the replay shows the figures walking together, however many there are
+        state: tagBoardGroup(moved.state, state.board.history.length),
         extra: { cardMove: { card: name, kind: 'group', owners: moveOwners(state, moved.moves), from, to, moves: moved.moves } },
         said:
-          `, moved ${figures.length} ${figures.length === 1 ? 'figure' : 'figures'} of ` +
-          `${target.username} from ${squareLabel(from)} to ${squareLabel(to)}` +
+          `, ${cardTravelSentence(`${figures.length} ${figures.length === 1 ? 'figure' : 'figures'} of ${target.username}`, from, to, route)}` +
           (unAgreed ? `, with the agreement of ${target.username} (United Nations)` : ''),
       })
+    }
+    case 'Counterfeiters':
+    case 'Depression':
+    case 'Bank Scandal': {
+      const applied = applyCoinDiscard(
+        state,
+        name,
+        targets.map((target) => playerOf(state, target.playerId) ?? target),
+        payload?.coinPicks,
+        { playerId: player.playerId, ...(at === undefined ? {} : { at }) },
+      )
+      if (!applied.ok) return err(applied.error)
+      return ok({ state: applied.value.state, extra: { coinDiscard: applied.value.discarded }, said: applied.value.said })
+    }
+    case 'Drought':
+    case 'Deforestation':
+    case 'Flooding': {
+      const placed = applyDisaster(state, player.playerId, name, payload?.disasterSquare, at)
+      if (!placed.ok) return err(placed.error)
+      return ok({ state: placed.value.state, extra: { disaster: placed.value.effect }, said: placed.value.said })
+    }
+    case ENCAMPMENT_CARD: {
+      const placed = applyEncampment(state, player.playerId, payload?.disasterSquare, at)
+      if (!placed.ok) return err(placed.error)
+      return ok({ state: placed.value.state, extra: { encampment: placed.value.effect }, said: placed.value.said })
+    }
+    case 'Defection':
+    case 'Mass Defection':
+    case 'Wholesale Defection': {
+      const struck = applyDefection(state, player, name, payload?.defection, targets, at)
+      if (!struck.ok) return err(struck.error)
+      // Without a chosen move the card is only logged, as before
+      return struck.value === null ? ok(null) : ok({ state: struck.value.state, extra: { defection: struck.value.effect }, said: struck.value.said })
+    }
+    case 'Duty and Honor':
+    case 'Nationalism':
+    case 'Patriotism': {
+      const built = applyFreeUnits(state, player, name, payload?.units)
+      if (!built.ok) return err(built.error)
+      return ok({
+        state: built.value.state,
+        extra: { freeUnits: built.value.effect },
+        said: built.value.said,
+        privateLines: built.value.privateLines,
+      })
+    }
+    case HORDE_CARD: {
+      const attacked = applyHorde(state, player, payload?.horde, targets)
+      if (!attacked.ok) return err(attacked.error)
+      return ok({ state: attacked.value.state, extra: { horde: attacked.value.effect }, said: attacked.value.said })
+    }
+    case 'Sabotage':
+    case 'Catastrophe':
+    case 'Disaster': {
+      const destroyed = applySabotage(state, player, name, payload?.sabotage, targets, at)
+      if (!destroyed.ok) return err(destroyed.error)
+      // Without a chosen building the card is only logged, as before
+      return destroyed.value === null ? ok(null) : ok({ state: destroyed.value.state, extra: { sabotage: destroyed.value.effect }, said: destroyed.value.said })
     }
     case 'Marie Curie': {
       const substitute = payload?.substitute
@@ -1222,7 +1541,10 @@ export const playCard: AssistedActionDefinition = {
     if (named.some((target) => target === undefined) || new Set(payload.targets).size !== payload.targets.length) {
       return err(rejected('playCard', blocked('unavailable', 'Choose other players of this game, each once.')))
     }
-    const targets = named.filter((target): target is Playerhand => target !== undefined)
+    // Roaming Horde names nobody in the payload: the owner of the army or city picked on the map is its target, so Bread and
+    // Circuses and the United Nations treat the card as aimed at them
+    const hordeOwner = card.name === HORDE_CARD && payload.horde !== undefined ? others.find((candidate) => candidate.playerId === payload.horde?.ownerId) : undefined
+    const targets = hordeOwner !== undefined ? [hordeOwner] : named.filter((target): target is Playerhand => target !== undefined)
     if (card.targets.kind === 'none' && payload.targets.length > 0) {
       return err(rejected('playCard', blocked('unavailable', `${card.name} names no player.`)))
     }
@@ -1267,6 +1589,28 @@ export const playCard: AssistedActionDefinition = {
       return err(rejected('playCard', blocked('unavailable', `Choose a resource to spend instead of Uranium: ${card.substituteResources.join(', ')}.`)))
     }
 
+    // These cards are played on the map: a play with no building or figure chosen would only log the card and take nothing off
+    if (SABOTAGE_CARDS.has(card.name) && payload.sabotage === undefined) {
+      return err(rejected('playCard', blocked('unavailable', `Choose the building on the map that ${card.name} destroys.`)))
+    }
+    if (card.name === HORDE_CARD && payload.horde === undefined) {
+      return err(rejected('playCard', blocked('unavailable', 'Choose the army or city on the map that Roaming Horde attacks.')))
+    }
+    if (payload.horde !== undefined && card.name !== HORDE_CARD) {
+      return err(rejected('playCard', blocked('unavailable', `${card.name} does not attack a target on the map.`)))
+    }
+    if (DEFECTION_CARDS.has(card.name) && payload.defection === undefined) {
+      return err(rejected('playCard', blocked('unavailable', `Choose the figure on the map that ${card.name} strikes.`)))
+    }
+
+    // The switch is made in City Management with the policies chosen; a list sent to any other play would be ignored in silence
+    if (payload.policySwitches !== undefined && card.policySwitch == null) {
+      return err(rejected('playCard', blocked('unavailable', POLICY_SWITCH_CARDS.has(card.name) ? `${card.name} switches social policies only in City Management.` : `${card.name} does not switch social policies.`)))
+    }
+    if (card.policySwitch != null && payload.policySwitches === undefined) {
+      return err(rejected('playCard', blocked('unavailable', 'Choose the social policies to switch and what each becomes.')))
+    }
+
     // The resource a card is played as
     const resource = payload.resource ?? null
     if (card.resources.length > 0) {
@@ -1286,7 +1630,7 @@ export const playCard: AssistedActionDefinition = {
       ? CARD_TIMING_TEXT.ANY
       : card.name === 'Gustavus Adolphus' && state.battle === null
         ? 'before a battle'
-      : BATTLE_CARDS.has(card.name)
+      : BATTLE_CARDS.has(card.name) || FREE_UNIT_CARDS.has(card.name)
         ? CARD_TIMING_TEXT.BATTLE
         : CARD_TIMING_TEXT[now ?? 'SOT']
 
@@ -1302,11 +1646,30 @@ export const playCard: AssistedActionDefinition = {
         })
 
     const automated =
-      card.kind === 'greatPerson' || card.mapMove != null
+      card.kind === 'greatPerson' ||
+      card.mapMove != null ||
+      card.policySwitch != null ||
+      WE_LOVE_HAMMERS.has(card.name) ||
+      COIN_DISCARD_CARDS.has(card.name) ||
+      DISASTER_CARDS.has(card.name) ||
+      card.name === ENCAMPMENT_CARD ||
+      (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
+      (SABOTAGE_CARDS.has(card.name) && payload.sabotage !== undefined) ||
+      (card.name === HORDE_CARD && payload.horde !== undefined) ||
+      (FREE_UNIT_CARDS.has(card.name) && payload.units !== undefined) ||
+      TECH_EXCHANGE_CARDS.has(card.name) ||
+      /^The Citizens are Revolting/.test(card.name) ||
+      (card.name === SUPPLY_DROP_NAME && now === 'SOT')
         ? automate(moved, playerOf(moved, player.playerId) ?? player, card.name, context.at, payload, targets, context.requestId)
         : ok<Automated | null>(null)
     if (!automated.ok) return err(rejected('playCard', blocked('unavailable', automated.error)))
-    const after = automated.value?.state ?? moved
+    // A Gift from Afar played as a resource gives its coin token to the player it names: the same helper as when it pays for an ability
+    const unGifted = automated.value?.state ?? moved
+    const gifted = card.name === GIFT_CARD && resource !== null
+      ? giveGiftCoin(unGifted, player.playerId, targets[0]?.playerId, context.at)
+      : null
+    if (gifted !== null && !gifted.ok) return err(rejected('playCard', blocked('unavailable', gifted.error)))
+    const after = gifted?.value.state ?? unGifted
 
     const verb = card.kind === 'culture' ? 'played' : card.discards ? 'played' : 'used'
     const aimed =
@@ -1322,6 +1685,7 @@ export const playCard: AssistedActionDefinition = {
       `${player.username} ${verb} ${card.name} ${itemNumberText(state.logSecret, player.username, item)} (${when})` +
       (resource === null ? '' : ` as ${resource}`) +
       aimed +
+      (gifted === null ? '' : ', who gets a coin token') +
       (card.discards && card.kind === 'greatPerson' ? ' and discarded it' : '') +
       (automated.value === null ? '' : automated.value.said)
     const logged = appendLog(after, {
@@ -1348,7 +1712,15 @@ export const playCard: AssistedActionDefinition = {
     // culture is not given twice. The amount is kept for the undo.
     const arab = resource === null ? { state: withPrivate, culture: 0 } : awardArabCulture(withPrivate, player.playerId, resource)
     return ok({
-      state: countLinesIn(arab.state, (automated.value?.extra.harbors ?? []).map((harbor) => harbor.historyId)),
+      state: countLinesIn(arab.state, [
+        ...(automated.value?.extra.harbors ?? []).map((harbor) => harbor.historyId),
+        automated.value?.extra.disaster?.historyId,
+        automated.value?.extra.encampment?.historyId,
+        gifted?.value.gift.historyId,
+        ...(automated.value?.extra.coinDiscard ?? []).map((taken) => taken.piece?.historyId),
+        ...(automated.value?.extra.defection?.removed ?? []).map((taken) => taken.historyId),
+        ...(automated.value?.extra.sabotage?.removed ?? []).map((taken) => taken.historyId),
+      ]),
       effect: {
         kind: 'playCard',
         item,
@@ -1356,6 +1728,7 @@ export const playCard: AssistedActionDefinition = {
         targets: targets.map((target) => target.playerId),
         resource,
         ...(arab.culture === 0 ? {} : { arabCulture: arab.culture }),
+        ...(gifted === null ? {} : { gift: gifted.value.gift }),
         name: card.name,
         ...automated.value?.extra,
       },
@@ -1467,6 +1840,8 @@ export const playCard: AssistedActionDefinition = {
     if (grant?.usedFor !== undefined) {
       return blockedBy(`The free tech from ${effect.name} was already used for ${grant.usedFor}. Remove that tech first.`)
     }
+    const exchangeBlock = effect.exchange === undefined ? undefined : techExchangeUndoBlock(state, effect.name, effect.exchange)
+    if (exchangeBlock !== undefined) return blockedBy(exchangeBlock)
     if (effect.wonderDiscount !== undefined && player.wonderDiscount < effect.wonderDiscount) {
       return blockedBy(`The ${effect.wonderDiscount}-production discount from ${effect.name} has already been used.`)
     }
@@ -1489,6 +1864,52 @@ export const playCard: AssistedActionDefinition = {
     })
     if (movedHarbor !== undefined) {
       return blockedBy(`The Harbor has left ${movedHarbor.square.label}. Move it back first.`)
+    }
+    if (effect.disaster !== undefined) {
+      const token = state.board.pieces.find((piece) => piece.id === effect.disaster?.pieceId)
+      if (token === undefined) {
+        return blockedBy(`The disaster token on ${effect.disaster.square.label} is no longer on the board, so ${effect.name} cannot be undone.`)
+      }
+      const cell = mapCellOf(state.board, token)
+      if (cell === null || cell.column !== effect.disaster.square.column || cell.row !== effect.disaster.square.row) {
+        return blockedBy(`The disaster token has left ${effect.disaster.square.label}. Move it back first.`)
+      }
+    }
+    if (effect.gift !== undefined) {
+      const stuck = giftUndoBlock(state, effect.gift)
+      if (stuck !== undefined) return blockedBy(stuck)
+    }
+    if (effect.encampment !== undefined) {
+      const token = state.board.pieces.find((piece) => piece.id === effect.encampment?.pieceId)
+      if (token === undefined) {
+        return blockedBy(`The village token on ${effect.encampment.square.label} is no longer on the board, so ${effect.name} cannot be undone.`)
+      }
+      const cell = mapCellOf(state.board, token)
+      // A figure that collected the village moved it to its player area and drew its card: undo that collection first
+      if ((state.tokenCollections ?? []).some((collection) => collection.pieceId === token.id)) {
+        return blockedBy(`The village token on ${effect.encampment.square.label} was collected, so ${effect.name} cannot be undone. Undo the collection on the board first.`)
+      }
+      if (cell === null || cell.column !== effect.encampment.square.column || cell.row !== effect.encampment.square.row) {
+        return blockedBy(`The village token has left ${effect.encampment.square.label}. Move it back first.`)
+      }
+    }
+    if (effect.freeUnits !== undefined) {
+      const cards = freeUnitsUndoBlock(state, player, effect.name, effect.freeUnits)
+      if (cards !== undefined) return blockedBy(cards)
+    }
+    if (effect.policySwitch !== undefined) {
+      const stuck = policySwitchUndoBlock(player, effect.name, effect.policySwitch)
+      if (stuck !== undefined) return blockedBy(stuck)
+    }
+    if (effect.horde !== undefined) {
+      const stuck = hordeUndoBlock(state, player, effect.horde)
+      if (stuck !== undefined) return blockedBy(stuck)
+    }
+    // Figures or buildings a card took off the board: another build or placement may have taken their place since
+    const crowded = putBackBlock(state, [...(effect.defection?.removed ?? []), ...(effect.sabotage?.removed ?? [])])
+    if (crowded !== undefined) return blockedBy(crowded)
+    if (effect.coinDiscard?.some((entry) => playerOf(state, entry.targetId) === undefined) === true) {
+      return blockedBy('A player who discarded a coin is no longer in the game, so the coin cannot be given back.')
     }
     if (effect.curieSubstitute !== undefined && player.curieSubstitute !== effect.curieSubstitute) {
       return blockedBy(`The Uranium substitution from ${effect.name} has already been used or replaced.`)
@@ -1535,6 +1956,11 @@ export const playCard: AssistedActionDefinition = {
       return blockedBy(`${coinTarget?.username ?? 'The other player'} no longer has the coin ${effect.name} gave them.`)
     }
 
+    const anarchyTarget = effect.anarchy === undefined ? undefined : playerOf(state, effect.anarchy.targetId)
+    if (effect.anarchy !== undefined && anarchyTarget?.government !== 'Anarchy') {
+      return blockedBy(`${anarchyTarget?.username ?? 'The other player'} is no longer in Anarchy, so ${effect.name} cannot be undone. Set the government back by hand first.`)
+    }
+
     if (effect.garcia !== undefined && effect.gain !== undefined && player.stats.culture < effect.gain.culture) {
       return blockedBy(`Only ${player.stats.culture} culture is left, so the ${effect.gain.culture} culture from ${effect.name} cannot be taken back. It has been spent, or the counter was changed by hand.`)
     }
@@ -1567,6 +1993,40 @@ export const playCard: AssistedActionDefinition = {
       })
       if (!removed.ok) return blockedBy(`The Harbor on ${harbor.square.label} could not be taken off the board.`)
       current = removed.value
+    }
+    if (effect.disaster !== undefined) {
+      const removed = removePiece(current, {
+        playerId: player.playerId,
+        pieceId: effect.disaster.pieceId,
+        ...(at === null || at === undefined ? {} : { at }),
+      })
+      if (!removed.ok) return blockedBy(`The disaster token on ${effect.disaster.square.label} could not be taken off the board.`)
+      current = removed.value
+    }
+    if (effect.gift !== undefined) {
+      const taken = takeGiftCoinBack(current, player.playerId, effect.gift, at ?? null)
+      if (!taken.ok) return blockedBy(taken.error)
+      current = taken.value
+    }
+    if (effect.encampment !== undefined) {
+      const removed = removePiece(current, {
+        playerId: player.playerId,
+        pieceId: effect.encampment.pieceId,
+        ...(at === null || at === undefined ? {} : { at }),
+      })
+      if (!removed.ok) return blockedBy(`The village token on ${effect.encampment.square.label} could not be taken off the board.`)
+      current = removed.value
+    }
+    if (effect.defection !== undefined) {
+      current = restoreDefection(current, effect.defection, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
+    }
+    if (effect.sabotage !== undefined) {
+      current = restoreSabotage(current, effect.sabotage, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
+    }
+    if (effect.coinDiscard !== undefined) {
+      const given = restoreCoinDiscard(current, effect.coinDiscard, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
+      if (!given.ok) return blockedBy(given.error)
+      current = given.value
     }
     if (effect.advance !== undefined) {
       const reversed = reverseAdvanceEffect(current, player, record, effect.advance, at)
@@ -1625,6 +2085,11 @@ export const playCard: AssistedActionDefinition = {
     if (effect.grantId !== undefined) {
       hand = { ...hand, techGrants: hand.techGrants.filter((candidate) => candidate.id !== effect.grantId) }
     }
+    if (effect.exchange !== undefined) {
+      // The other player's grant is on another hand: taken off there, and the player's own hand stays as it is
+      current = undoTechExchange(withPlayerHand(current, hand), effect.exchange)
+      hand = playerOf(current, player.playerId) ?? hand
+    }
     if (effect.wonderDiscount !== undefined) {
       hand = { ...hand, wonderDiscount: Math.max(0, hand.wonderDiscount - effect.wonderDiscount) }
     }
@@ -1671,6 +2136,27 @@ export const playCard: AssistedActionDefinition = {
         if (next === undefined) return blockedBy(`${effect.name} cannot be undone: a figure could not be moved back.`)
         current = next
       }
+      hand = playerOf(current, player.playerId) ?? hand
+    }
+    if (effect.anarchy !== undefined && anarchyTarget !== undefined) {
+      const victim = playerOf(current, effect.anarchy.targetId) ?? anarchyTarget
+      const restored = statsAfterGovernmentChange(victim, effect.anarchy.from)
+      current = withPlayer(current, {
+        ...victim,
+        government: effect.anarchy.from,
+        stats: {
+          ...restored,
+          // The Organized Religion coin comes back only when the policy is as it was at the attack: one revealed or
+          // removed under Anarchy has its own counter, worked out from the policy as it stands
+          coinSources: withCoinSource(
+            hasRevealedReligion(victim) === effect.anarchy.religionPolicy
+              ? withCoinSource(restored.coinSources, 'organizedReligion', effect.anarchy.religionCoin)
+              : restored.coinSources,
+            'democracyGovernment',
+            effect.anarchy.democracyCoin,
+          ),
+        },
+      })
       hand = playerOf(current, player.playerId) ?? hand
     }
     if (effect.coin !== undefined && coinTarget !== undefined) {
@@ -1720,6 +2206,18 @@ export const playCard: AssistedActionDefinition = {
       current = undone.value
       hand = playerOf(current, player.playerId) ?? hand
     }
+    if (effect.freeUnits !== undefined) {
+      current = undoFreeUnits(current, hand, effect.freeUnits)
+      hand = playerOf(current, player.playerId) ?? hand
+    }
+    if (effect.policySwitch !== undefined) {
+      current = undoPolicySwitch(current, hand, effect.policySwitch)
+      hand = playerOf(current, player.playerId) ?? hand
+    }
+    if (effect.horde !== undefined) {
+      current = undoHorde(current, hand, effect.horde)
+      hand = playerOf(current, player.playerId) ?? hand
+    }
     if (effect.battleCard !== undefined) {
       current = undoBattleCard(current, effect.battleCard, record.id)
       hand = playerOf(current, player.playerId) ?? hand
@@ -1729,6 +2227,20 @@ export const playCard: AssistedActionDefinition = {
     const kurosawa = takeBackKurosawa(current, effect.kurosawa ?? [])
     current = kurosawa.state
 
+    const tableUndone =
+      (effect.coinDiscard === undefined ? '' : `, and the discarded coin${effect.coinDiscard.length === 1 ? ' was' : 's were'} given back`) +
+      (effect.freeUnits === undefined ? '' : `, and the free ${effect.freeUnits.drew.length === 1 ? 'unit went' : 'units went'} back to ${effect.freeUnits.drew.length === 1 ? 'its deck' : 'their decks'}`) +
+      (effect.policySwitch === undefined ? '' : `, and ${policySwitchUndoText(effect.policySwitch)}`) +
+      (effect.horde === undefined ? '' : `, and the battle against the barbarians was called off: the barbarian units went back to their decks`) +
+      (effect.disaster === undefined ? '' : `, and the disaster token was taken off ${effect.disaster.square.label}`) +
+      (effect.gift === undefined ? '' : `, and the coin token it gave ${giftRecipientName(current, effect.gift.toId)} was taken back`) +
+      (effect.encampment === undefined ? '' : `, and the village token was taken off ${effect.encampment.square.label}`) +
+      (effect.defection?.removed === undefined || effect.defection.removed.length === 0
+        ? ''
+        : `, and ${effect.defection.removed.map((taken) => taken.piece.label).join(', ')} ${effect.defection.removed.length === 1 ? 'was' : 'were'} put back on the board`) +
+      (effect.sabotage?.removed === undefined || effect.sabotage.removed.length === 0
+        ? ''
+        : `, and ${effect.sabotage.removed.map((taken) => buildingNameOf(taken.piece.assetId) ?? taken.piece.label).join(', ')} ${effect.sabotage.removed.length === 1 ? 'was' : 'were'} built again`)
     const freeTurnUse = (state: GameState): GameState => {
       let freed = state
       if (effect.coin !== undefined) {
@@ -1753,7 +2265,7 @@ export const playCard: AssistedActionDefinition = {
         ...withPlayerHand(current, { ...hand, items: [...hand.items, effect.item] }),
         discardedItems: current.discardedItems.filter((candidate) => candidate.id !== effect.item.id),
       }))
-      return ok({ state: back, text: `${player.username}'s ${effect.name} was undone: the card is back in their hand${gainUndoneText(statsBeforeGain, hand)}${kurosawa.said}` })
+      return ok({ state: back, text: `${player.username}'s ${effect.name} was undone: the card is back in their hand${gainUndoneText(statsBeforeGain, hand)}${kurosawa.said}${tableUndone}` })
     }
     const back = withoutArabCulture(freeTurnUse(
       withPlayerHand(current, {
@@ -1763,6 +2275,6 @@ export const playCard: AssistedActionDefinition = {
         ),
       }),
     ))
-    return ok({ state: back, text: `${player.username}'s use of ${effect.name} was undone: ${effect.item.hidden ? 'the card is facedown again' : 'the card stays faceup'}${gainUndoneText(statsBeforeGain, hand)}` })
+    return ok({ state: back, text: `${player.username}'s use of ${effect.name} was undone: ${effect.item.hidden ? 'the card is facedown again' : 'the card stays faceup'}${gainUndoneText(statsBeforeGain, hand)}${tableUndone}` })
   },
 }

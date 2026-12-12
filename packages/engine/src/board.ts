@@ -393,8 +393,11 @@ export const faceOf = (piece: BoardPiece): PieceFace => ({
  * every time a piece is brought to the front.
  */
 export type BoardChange =
-  /** `onTop` is false for map tiles, which slide underneath everything else. */
-  | { readonly kind: 'place'; readonly piece: BoardPiece; readonly onTop: boolean }
+  /**
+   * `onTop` is false for map tiles, which slide underneath everything else. `index` is set when the piece
+   * was put at a place in the stack of its own, under a piece already there (a disaster token under a figure).
+   */
+  | { readonly kind: 'place'; readonly piece: BoardPiece; readonly onTop: boolean; readonly index?: number }
   | { readonly kind: 'remove'; readonly piece: BoardPiece; readonly index: number }
   | {
       readonly kind: 'move'
@@ -481,6 +484,8 @@ export interface BoardHistoryEntry {
   /** Ready to show in a list: "cash1981 moved Red army from E4 to H8". */
   readonly description: string
   readonly change: BoardChange
+  /** The Sheet coins this change added or took (a coin marker in a player's area, `coin-marker.ts`), for the board Undo and Redo. */
+  readonly sheet?: readonly { readonly playerId: string; readonly delta: number }[]
   /**
    * How many game-log entries existed once this change was made. Stepping back
    * through history uses it to trim the log to what was known at the time.
@@ -491,6 +496,16 @@ export interface BoardHistoryEntry {
    * them all back, one Redo brings them all back.
    */
   readonly group?: string
+  /** On the entry that laid a drawn map tile: the id of the tile card, so an Undo returns that card (and only a drawn tile's). */
+  readonly drawnCard?: string
+  /**
+   * The public log lines a simple change wrote (a hand-made board change, a plain move), each with its id and text (#406).
+   * Undoing it inside the phase it was made in deletes exactly these lines, and a Redo writes them again. Absent on a
+   * change that drew or got something from the system, whose Undo keeps its lines and says so in the log instead.
+   */
+  readonly announced?: readonly { readonly id: string; readonly line: string; readonly system?: true }[]
+  /** Set on every entry a player made before ending a phase: their Undo cannot take it back any more (#406). */
+  readonly phaseEnded?: true
 }
 
 /**
@@ -1336,6 +1351,7 @@ export function applyChange(
 ): readonly BoardPiece[] {
   switch (change.kind) {
     case 'place':
+      if (change.index !== undefined) return insertAt(pieces, change.index, change.piece)
       return change.onTop ? [...pieces, change.piece] : [change.piece, ...pieces]
     case 'remove':
       return withoutPiece(pieces, change.piece.id)

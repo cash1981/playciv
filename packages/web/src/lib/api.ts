@@ -16,6 +16,8 @@ import type {
   BoardHistoryEntry,
   BoardPiece,
   BuildChoice,
+  BuildPayOption,
+  HammerSources,
   BuildItem,
   BuildPayload,
   BuildSquare,
@@ -65,6 +67,8 @@ export type {
   BoardHistoryEntry,
   BoardPiece,
   BuildChoice,
+  BuildPayOption,
+  HammerSources,
   BuildItem,
   BuildPayload,
   BuildSquare,
@@ -371,6 +375,9 @@ export interface GameRevisionView extends GameRevisionSummary {
   readonly publicLog: readonly LogEntryDto[]
   readonly privateLog: readonly LogEntryDto[]
 }
+
+/** What an action given to `run` returns when the player backed out of its question: nothing is reloaded and nothing is reported. */
+export const ACTION_CANCELLED = Symbol('action cancelled')
 
 /** An error from the server, with the engine's error code intact. */
 export class ApiError extends Error {
@@ -688,6 +695,8 @@ export const api = {
     post<PlayerView>(`/api/games/${gameId}/battle/barbarians`, { rev }),
   discardBarbarians: (gameId: string) =>
     post<PlayerView>(`/api/games/${gameId}/battle/barbarians/discard`),
+  undoDiscardBarbarians: (gameId: string) =>
+    post<PlayerView>(`/api/games/${gameId}/battle/barbarians/discard/undo`),
 
   // Battle arena (issue #63)
   initiateBattle: (gameId: string, opponentId: string, rev: number) =>
@@ -908,6 +917,8 @@ export const api = {
       ...(payload.target === undefined ? {} : { target: payload.target }),
       ...(payload.rush === undefined ? {} : { rush: payload.rush }),
       ...(payload.free === undefined ? {} : { free: payload.free }),
+      ...(payload.playCards === undefined || payload.playCards.length === 0 ? {} : { playCards: payload.playCards }),
+      ...(payload.boosts === undefined || payload.boosts.length === 0 ? {} : { boosts: payload.boosts }),
     }),
   /** Put the Building Program marker on one of the viewer's cities (assisted city action). */
   startBuildingProgram: (gameId: string, requestId: string, rev: number, cityPieceId: string, confirmedRepeat?: boolean) =>
@@ -1070,7 +1081,9 @@ export const api = {
     post<PlayerView>(`/api/games/${gameId}/board/pieces/${pieceId}/back`),
   removePiece: (gameId: string, pieceId: string) =>
     post<PlayerView>(`/api/games/${gameId}/board/pieces/${pieceId}/remove`),
-  undoBoard: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/board/undo`),
+  /** `confirm` agrees that an Undo which writes to the game log (a draw, a token) is made anyway (#406). */
+  undoBoard: (gameId: string, confirm = false) =>
+    post<PlayerView>(`/api/games/${gameId}/board/undo`, confirm ? { confirm: true } : undefined),
   redoBoard: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/board/redo`),
 
   /** The timeline: the current turn, or the turn before `before` (a message id). */

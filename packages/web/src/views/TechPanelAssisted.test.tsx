@@ -697,6 +697,30 @@ describe('the tech resource abilities in the tech dialog (issue #327, slice 2)',
         cleanup()
       }
     })
+
+    it('Writing paid with A Gift from Afar as the Spy asks who gets the coin and puts it in the cancel pick', async () => {
+      const gift = { choice: { resource: 'Spy', kind: 'card' as const, id: 'gift-card' }, label: 'A Gift from Afar (as Spy)',
+        giftRecipients: [{ playerId: 'p2', username: 'Karandras1' }, { playerId: 'p3', username: 'Itchi' }] }
+      const base = abilityView('Writing', 'writing')
+      const view = { ...base, you: { ...base.you!, availableActions: [{ ...base.you!.availableActions![0]!, payment: { cost: ['Spy'], options: [gift] } }] } } as PlayerView
+      const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue(view)
+      renderPanel(view)
+      fireEvent.click(await screen.findByText('Writing'))
+      fireEvent.click(screen.getByRole('button', { name: /^Use Writing/ }))
+      // Several recipients: none is chosen for the player, and OK waits
+      const recipient = screen.getByLabelText('Who gets the coin token of A Gift from Afar') as HTMLSelectElement
+      expect(recipient.value).toBe('')
+      expect(within(recipient).getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose who gets the coin', 'Karandras1', 'Itchi'])
+      expect(okButton().disabled).toBe(true)
+      ok()
+      expect(getCancelPick()).toBeNull()
+      fireEvent.change(recipient, { target: { value: 'p3' } })
+      expect(okButton().disabled).toBe(false)
+      ok()
+      expect(send).not.toHaveBeenCalled()
+      expect(getCancelPick()).toEqual({ name: 'Writing', tech: 'Writing', payment: { ...gift.choice, giftTo: 'p3' } })
+      stopCancelPick()
+    })
   })
 
   describe('Mysticism', () => {

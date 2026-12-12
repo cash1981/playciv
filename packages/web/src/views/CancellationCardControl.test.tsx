@@ -40,13 +40,9 @@ describe('cancellation card control', () => {
     expect(screen.getByText(/Nothing in the log can be cancelled with it right now/)).toBeTruthy()
   })
 
-  it('has the ? after Play, and the help, not the card, says to choose the log line', () => {
+  it('has no ? after Play when it can be played: the card itself says what it does', () => {
     render(<CancellationCardControl view={view([{ logId: 'log', text: 'Alice devoted a city', blocked: null }])} busy={false} itemId="twain" name="Mark Twain" />)
     const buttons = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))
-    expect(buttons).toEqual(['Play Mark Twain', 'Help: Mark Twain'])
-    expect(screen.queryByText(/Choose the log line to act on in the log/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Help: Mark Twain' }))
-    expect(screen.getByText(/Cancel a city action, a culture event or a resource ability of another player/)).toBeTruthy()
-    expect(screen.getByText(/Choose the log line to act on in the log\./)).toBeTruthy()
+    expect(buttons).toEqual(['Play Mark Twain'])
   })
 })

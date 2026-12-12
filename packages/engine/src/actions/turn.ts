@@ -12,6 +12,7 @@ import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { GameState, LogType, Playerhand } from '../state.js'
 import { findPlayer, hasUserAccess, withPlayer } from '../state.js'
+import { figuresToPlaceGateOf } from '../build-reposition.js'
 import { finishSetup, setupGateOf } from '../setup.js'
 import { collectTradeForTurn, undoTradeCollection } from '../trade-collection.js'
 import type { PlayerTurn, TurnPhase } from '../turn.js'
@@ -118,6 +119,9 @@ export function markPhasesDone(state: GameState, input: MarkPhasesDoneInput): Ac
   if (newlyDone.includes('SOT')) {
     const reason = setupGateOf(state, first)
     if (reason !== undefined) return err({ kind: 'SETUP_INCOMPLETE', reason })
+    // A figure still on the centre of a city founded this turn has to be put in the outskirts first
+    const unplaced = figuresToPlaceGateOf(state, first)
+    if (unplaced !== undefined) return err({ kind: 'FIGURES_NOT_PLACED', reason: unplaced })
     opened = finishSetup(state, input.playerId, input.at)
   }
   const player = findPlayer(opened, input.playerId) ?? first
@@ -142,7 +146,17 @@ export function markPhasesDone(state: GameState, input: MarkPhasesDoneInput): Ac
     privateLog: message,
     publicLog: message,
   })
-  return ok(startMissingTurns(marked, player.playerId, input.at))
+  // Ending a phase seals what the player has done so far (#406): their Undo cannot take it back, and nothing undone
+  // before it can be redone into the finished phase
+  const sealed: GameState = {
+    ...marked,
+    board: {
+      ...marked.board,
+      history: marked.board.history.map((entry) => (entry.playerId === player.playerId && entry.phaseEnded !== true ? { ...entry, phaseEnded: true as const } : entry)),
+      redo: [],
+    },
+  }
+  return ok(startMissingTurns(sealed, player.playerId, input.at))
 }
 
 export interface UnmarkPhaseDoneInput {

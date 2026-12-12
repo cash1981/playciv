@@ -15,6 +15,9 @@
 
 import type { TurnPhase } from './turn.js'
 import type { TeslaChoice } from './tesla.js'
+import type { DefectionSquare } from './culture-defection.js'
+import type { SabotageSquare } from './culture-sabotage.js'
+import type { HordeSquare } from './culture-horde.js'
 
 /** `ANY` is "Any Time"; `BATTLE` is played during a battle, which is no phase of the turn. */
 export type CardTiming = TurnPhase | 'BATTLE' | 'ANY'
@@ -137,7 +140,8 @@ const PLAY_RULES: ReadonlyMap<string, CardPlayRule> = new Map<string, CardPlayRu
   ['Lost', none],
   ['Mass Defection', optional('Whose figures are killed?')],
   ['Nationalism', none],
-  ['Roaming Horde', optional('Whose army or city is attacked?')],
+  // The target is chosen on the map: the record names its owner (for Bread and Circuses and the United Nations), the player names nobody
+  ['Roaming Horde', none],
   ['The Citizens are Revolting II!', one('Whose government changes to anarchy?')],
   ['We Love the Queen Day!', none],
   // Level III
@@ -206,9 +210,15 @@ export const AUTOMATIC_EFFECTS: ReadonlyMap<string, string> = new Map([
   ['Marco Polo', 'gains 27 trade, up to the ceiling of 27'],
   ['St. Francis of Assisi', 'gains 3 culture for every army you have not built'],
   ['Orville Wright', 'draws an aircraft unit card into your hand'],
+  ['Duty and Honor', 'draws one unlocked unit card of the type you choose into your hand'],
+  ['Nationalism', 'draws up to 2 unlocked unit cards of the types you choose into your hand'],
+  ['Patriotism', 'draws up to 3 unlocked unit cards of the types you choose into your hand'],
   ['Khalid ibn al-Walid', 'moves the start player marker to your area, so the next turn passes clockwise from you'],
   ['Michelangelo', 'takes 5 production off your next wonder'],
   ['Thomas Edison', 'grants a free research of a tech another player has revealed'],
+  ['Exchange of Ideas', 'gives you a free level I tech the chosen player has revealed, and gives them one of yours (a revealed tech each; they must be in their Start of Turn to learn it)'],
+  ['Knowledge Shared', 'gives you a free level I or II tech the chosen player has revealed, and gives them one of yours (a revealed tech each; they must be in their Start of Turn to learn it)'],
+  ['Think Tank', 'gives you a free tech of level III or lower the chosen player has revealed, and gives them one of yours (a revealed tech each; they must be in their Start of Turn to learn it)'],
   ['Frank Lloyd Wright', 'gains trade and culture equal to the buildings in your cities'],
   ['Andrew Carnegie', 'earns one free culture advance for every 3 coins you have, made one space at a time with the Advance buttons'],
   ['Jacques Cousteau', 'builds up to 3 Harbors in your cities for free, on the squares you choose'],
@@ -230,6 +240,14 @@ export const AUTOMATIC_EFFECTS: ReadonlyMap<string, string> = new Map([
   ['Georgy Zhukov', 'is revealed and stays faceup: each time one of your units is killed after this, you deal 1 wound to an enemy unit of your choice'],
   ['Gustavus Adolphus', 'discards the units you have drawn for a battle and not placed, and draws the same number of new units of the types you choose'],
   ['Nikola Tesla', 'places a tech you have just added to your pyramid one level lower, as you choose; it still costs the trade of its own level'],
+  ['Counterfeiters', 'makes the player you choose discard a coin token, from the counter you choose'],
+  ['Depression', 'makes each player you choose who holds a coin token discard one, from the counter you choose'],
+  ['Bank Scandal', 'makes every other player who holds a coin token discard one, from the counter you choose'],
+  ['Drought', 'places a desert disaster token on the map square you choose'],
+  ['Deforestation', 'places a grassland disaster token on the forest square you choose'],
+  ['Flooding', 'places a water disaster token on the map square you choose'],
+  ['Roaming Horde', 'attacks the army or city you choose on the map with rank II barbarians: you draw and play the 3 barbarian units, the opponent places first except against a walled city'],
+  ['Barbarian Encampment', 'places a village token on the empty land square you choose, outside the outskirts of every city'],
   ['Hannibal', 'moves any or all of your figures from one square to another square with your figures without exceeding your stacking limit'],
 ])
 
@@ -314,12 +332,58 @@ export interface PlayableCard {
   readonly conversion?: { readonly trade: number; readonly culture: number } | null
   /** Gustavus Adolphus: how many units are drawn for a battle and the unit decks that can be built from, null for every other card. */
   readonly gustavus?: { readonly count: number; readonly sheets: readonly string[] } | null
+  /** Duty and Honor, Nationalism and Patriotism: the most units the card builds and the unit decks to build from, null for every other card. */
+  readonly freeUnits?: { readonly max: number; readonly sheets: readonly string[] } | null
+  /**
+   * Migrants, Colonists and Immigrants in City Management: the most policies the card switches and each held policy with what it can
+   * be switched to, null in any other phase and for every other card. Own view only: it names the viewer's hidden policies.
+   */
+  readonly policySwitch?: {
+    readonly max: number
+    readonly held: readonly { readonly name: string; readonly hidden: boolean; readonly replacements: readonly string[] }[]
+  } | null
   /** The techs Nikola Tesla can place one level lower now, null for every other card. Own view only. */
   readonly tesla?: readonly TeslaChoice[] | null
   /** The squares Jacques Cousteau can put a free Harbor on, null for every other card. */
   readonly harbors?: readonly HarborChoice[] | null
+  /** The cities that can produce the extra hammers of We Love the ... Day!, null for every other card. */
+  readonly cities?: readonly { readonly cityPieceId: string; readonly cityLabel: string }[] | null
   /** The culture cards in the viewer's own hand that Frida Kahlo may discard, null for every other card. Own view only. */
   readonly cultureHand?: readonly { readonly itemId: string; readonly name: string }[] | null
+  /**
+   * Counterfeiters, Depression and Bank Scandal: every other player who holds a coin token, with the counters that
+   * hold them (public status board data), null for every other card. The player of the card picks one counter for each.
+   */
+  readonly coinTargets?: readonly {
+    readonly playerId: string
+    readonly username: string
+    readonly counters: readonly { readonly key: string; readonly label: string; readonly coins: number }[]
+  }[] | null
+  /** Drought, Deforestation and Flooding: the map squares the token may go on now, null for every other card. */
+  readonly squares?: readonly { readonly column: number; readonly row: number; readonly label: string }[] | null
+  /** Defection, Mass Defection and Wholesale Defection: the squares in reach that hold figures of other players, null for every other card. */
+  readonly defection?: {
+    readonly range: number | null
+    readonly kills: number
+    /** Whether a Great Person may be killed instead of figures. */
+    readonly greatPerson: boolean
+    readonly squares: readonly DefectionSquare[]
+  } | null
+  /** Sabotage, Catastrophe and Disaster: the squares in reach that hold buildings of other players, null for every other card. */
+  readonly sabotage?: {
+    readonly range: number | null
+    /** The most buildings it destroys. */
+    readonly destroys: number
+    readonly squares: readonly SabotageSquare[]
+  } | null
+  /**
+   * Roaming Horde: the squares holding an army or city of another player within `range` squares of a village token or revealed
+   * village icon, null for every other card. Own view only; everything in it is on the public board.
+   */
+  readonly horde?: {
+    readonly range: number
+    readonly squares: readonly HordeSquare[]
+  } | null
   /** Resources the card can substitute for Uranium (Marie Curie), empty for every other card. */
   readonly substituteResources: readonly string[]
   readonly status: PlayableCardStatus

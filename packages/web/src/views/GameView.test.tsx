@@ -1288,6 +1288,27 @@ describe('HandItem: playing the card from the hand', () => {
     expect(screen.queryByRole('button', { name: 'Play Counterfeiters' })).toBeNull()
   })
 
+  it('offers no Reveal for a culture card that can be played, and keeps it for one that cannot', () => {
+    const hidden: Item = { ...card, hidden: true }
+    const { unmount } = render(
+      <HandItem item={hidden} gameId="g" busy={false} run={run} opponents={[]} view={view} playable={playable} />,
+    )
+    expect(screen.getByRole('button', { name: 'Play Counterfeiters' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Reveal' })).toBeNull()
+    // The other controls stay
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy()
+    unmount()
+    // No Play for the card (the engine does not list it): Reveal stays
+    render(<HandItem item={hidden} gameId="g" busy={false} run={run} opponents={[]} />)
+    expect(screen.getByRole('button', { name: 'Reveal' })).toBeTruthy()
+  })
+
+  it('keeps Reveal for a hidden card that is not a culture card, even with a Play button', () => {
+    const resource: Item = { ...card, hidden: true, sheetName: 'GREAT_PERSON', kind: 'greatperson', name: 'Sun Tzu', type: 'General' }
+    render(<HandItem item={resource} gameId="g" busy={false} run={run} opponents={[]} view={view} playable={playable} />)
+    expect(screen.getByRole('button', { name: 'Reveal' })).toBeTruthy()
+  })
+
   it('plays the card with the revision of the view', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
     render(<HandItem item={card} gameId="g" busy={false} run={run} opponents={[]} view={view} playable={playable} />)
@@ -1988,6 +2009,7 @@ describe('the Build flow in the game page', () => {
     label: 'Library',
     cost: 6,
     tradeToPay: 0,
+    payOptions: [{ id: 'none', cards: [], boosts: [], hammers: 0, tradeToPay: 0 }],
     squares: [
       { column: 3, row: 4, label: 'D5' },
       { column: 4, row: 4, label: 'E5' },
@@ -2016,6 +2038,7 @@ describe('the Build flow in the game page', () => {
       production: 4,
       productionSource: 'estimate',
       caravan: false,
+      hammerSources: { cards: [], boosts: [], wheat: 0 },
       choices: [library],
       unavailable: [],
     },
@@ -2050,6 +2073,7 @@ describe('the Build flow in the game page', () => {
       label: 'Infantry unit',
       cost: 4,
       tradeToPay: 0,
+      payOptions: [{ id: 'none', cards: [], boosts: [], hammers: 0, tradeToPay: 0 }],
       squares: [],
     }
     const withUnit = [{ ...buildOptions[0], choices: [library, infantry] }]

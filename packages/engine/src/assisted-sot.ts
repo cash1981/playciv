@@ -74,6 +74,7 @@ import {
   figuresOnMap,
   governmentOptionsOf,
   investableCoinsOf,
+  openPhaseOf,
   openStartOfTurn,
   statsAfterGovernmentChange,
 } from './sot.js'
@@ -774,6 +775,18 @@ const governmentPayloadOf = (payload: AssistedPayload | undefined): GovernmentPa
 
 const SWITCH_KEY = 'government:switch'
 
+/** Anarchy put on the player this turn by a Citizens are Revolting card, which lasts until their next turn's change (human, #352). */
+const anarchyFromCardThisTurn = (state: GameState, player: Playerhand): boolean =>
+  player.government === 'Anarchy' &&
+  state.assistedActions.some(
+    (record) =>
+      record.status === 'applied' &&
+      record.turnNumber === turnStatus(state).currentTurn &&
+      record.effect.kind === 'playCard' &&
+      record.effect.anarchy?.targetId === player.playerId,
+  )
+const ANARCHY_CARD_REASON = 'A Citizens are Revolting card put you in Anarchy this turn. You can change government in your next Start of Turn.'
+
 const switchGovernment: AssistedActionDefinition = {
   kind: 'switchGovernment',
   techName: null,
@@ -789,6 +802,7 @@ const switchGovernment: AssistedActionDefinition = {
     if (player === undefined) return blocked('unavailable', 'You are not a player in this game.')
     const open = startOfTurnGate(state, player, { usageKey: SWITCH_KEY, label: 'Changing government', strict: true })
     if ('blocked' in open) return open.blocked
+    if (anarchyFromCardThisTurn(state, player)) return blocked('unavailable', ANARCHY_CARD_REASON)
     const options = governmentOptionsOf(state, player)
     if (options.length === 0 && !canEnterAnarchy(state, player)) {
       return blocked('unavailable', 'You know no other government to change to.')
@@ -802,6 +816,7 @@ const switchGovernment: AssistedActionDefinition = {
     if (payload === undefined) return fail('Choose the government.')
     const open = startOfTurnGate(state, player, { usageKey: SWITCH_KEY, label: 'Changing government', strict: true })
     if ('blocked' in open) return err(rejected('switchGovernment', open.blocked))
+    if (anarchyFromCardThisTurn(state, player)) return fail(ANARCHY_CARD_REASON)
     const target = payload.government
     if (target === player.government) return fail(`Your government is ${target} already.`)
 
@@ -1168,6 +1183,7 @@ export function startOfTurnViewOf(state: GameState, player: Playerhand): StartOf
     reason: availability.reason,
   })
   const turn = turnStatus(state).currentTurn
+  const revealedNames = new Set(player.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name))
   const colour = player.color?.toLowerCase()
   const cities =
     colour === undefined
@@ -1245,11 +1261,16 @@ export function startOfTurnViewOf(state: GameState, player: Playerhand): StartOf
     scouts: scoutViewsOf(state, player),
     techGrants: player.techGrants
       .filter((grant) => grant.turnNumber === turn && grant.usedFor === undefined)
-      .map((grant) => ({
+      // A list of techs fixed when the card was played (the tech exchange cards) shrinks with what the player has revealed since;
+      // a grant with nothing left to learn is not shown. A tech held hidden stays on the list, so the list tells nothing about it.
+      .map((grant) => ({ grant, names: grant.allowedTechNames?.filter((name) => !revealedNames.has(name)) }))
+      .filter(({ names }) => names === undefined || names.length > 0)
+      .map(({ grant, names }) => ({
         id: grant.id,
         source: grant.source,
         level: grant.level,
-        ...(grant.allowedTechNames === undefined ? {} : { allowedTechNames: grant.allowedTechNames }),
+        usableNow: openPhaseOf(state, player.playerId) === (grant.phase ?? 'SOT'),
+        ...(names === undefined ? {} : { allowedTechNames: names }),
         ...(grant.phase === undefined ? {} : { phase: grant.phase }),
       })),
   }

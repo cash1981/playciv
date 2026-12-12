@@ -12,7 +12,7 @@ import { mapTop } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
-import { inject } from './helpers.js'
+import { dropStartMarker, inject } from './helpers.js'
 
 let app: App
 let repo: JsonFileRepository
@@ -61,6 +61,8 @@ async function startedGame(
     payload: {},
   })
 
+  // These tests start from an empty board; the marker has its own test in chat-orders-turns.test.ts
+  await dropStartMarker(repo, gameId)
   const state = await repo.findGame(gameId)
   const starterName = state?.players.find((player) => player.yourTurn)?.username
   const starter = starterName === `${name}-a` ? creator : other
@@ -140,6 +142,36 @@ describe('player areas', () => {
       expect((await refused.json() as { error: string }).error).toBe('BOARD_ASSET_CIV_ONLY')
     },
   )
+})
+
+describe('hand-made changes in the public log (#406)', () => {
+  it('logs placing, turning and removing a piece, and says so when the placing is undone', async () => {
+    const { gameId, starter, starterName } = await startedGame('ManualLog')
+    const state = await repo.findGame(gameId)
+    if (state === undefined) throw new Error('The game should be stored')
+    const civ = state.players.find((player) => player.username === starterName)?.civilization?.name
+    const who = civ === undefined ? starterName : `${starterName} - ${civ}`
+    const placed = await place(gameId, starter, 'resources/hut', 200, mapTop(state.board) + 300)
+    expect(placed.status).toBe(200)
+    const view = await placed.json() as { board: { pieces: { id: string; label: string }[] }; log: { publicLog: string }[] }
+    const piece = view.board.pieces[0]
+    if (piece === undefined) throw new Error('The placed piece should be on the board')
+    expect(view.log.at(-1)?.publicLog).toBe(`${who} placed ${piece.label} at C4`)
+
+    const turned = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/rotate`, headers: bearer(starter), payload: {} })
+    expect(((await turned.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${who} turned ${piece.label} to 90 degrees`)
+
+    // Undo inside the phase leaves no trace: the line is deleted, with no confirmation needed (#406)
+    const logBefore = (await repo.findGame(gameId))?.log.length ?? 0
+    const taken = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter) })
+    expect(taken.status).toBe(200)
+    expect((await repo.findGame(gameId))?.log).toHaveLength(logBefore - 1)
+    const again = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/redo`, headers: bearer(starter) })
+    expect(again.status).toBe(200)
+
+    const removed = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/remove`, headers: bearer(starter), payload: {} })
+    expect(((await removed.json()) as { log: { publicLog: string }[] }).log.at(-1)?.publicLog).toBe(`${who} removed ${piece.label} from C4`)
+  })
 })
 
 describe('history over HTTP', () => {
@@ -342,8 +374,11 @@ describe('history over HTTP', () => {
     const grouped = view.board.history.length
     expect(grouped).toBeGreaterThanOrEqual(2)
 
-    // One Undo takes the whole group back
-    const undone = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter) })
+    // One Undo takes the whole group back. It writes to the log, so it is first refused until it is confirmed (#406)
+    const asked = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter) })
+    expect(asked.status).toBe(409)
+    expect((await asked.json() as { error: string }).error).toBe('BOARD_UNDO_LOGGED')
+    const undone = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter), payload: { confirm: true } })
     expect(undone.status).toBe(200)
     const after = await undone.json() as { board: { history: unknown[]; pieces: { id: string; x: number }[] } }
     expect(after.board.history.length).toBe(grouped - 2)
@@ -415,6 +450,19 @@ describe('history over HTTP', () => {
     expect(jump.status).toBe(400)
     expect((await jump.json() as { error: string }).error).toBe('FIGURE_MOVE_ILLEGAL')
 
+    // The free move endpoint refuses a figure that changes map square (it travels by Movement), but not a shift inside its square
+    const freeMove = (x: number, y: number) =>
+      inject(app, {
+        method: 'POST',
+        url: `/api/games/${gameId}/board/pieces/${piece.id}/move`,
+        headers: bearer(starter),
+        payload: { x, y, snap: false },
+      })
+    const away = await freeMove(square * 2 + 20, top + square + 20)
+    expect(away.status).toBe(400)
+    expect((await away.json() as { error: string }).error).toBe('FIGURE_MOVE_ILLEGAL')
+    expect((await freeMove(square + 30, top + square + 20)).status).toBe(200)
+
     const route = [{ column: 1, row: 2 }, { column: 2, row: 2 }]
     const moved = await travel({ column: 2, row: 2, route })
     expect(moved.status).toBe(200)
@@ -458,10 +506,15 @@ describe('history over HTTP', () => {
     const saved = await repo.findGame(gameId)
     expect(saved?.tokenCollections).toHaveLength(1)
 
+    // The draw is taken back in the log, so Undo asks first (#406)
+    const asked = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter) })
+    expect(asked.status).toBe(409)
+    expect((await repo.findGame(gameId))?.tokenCollections).toHaveLength(1)
     const undone = await inject(app, {
       method: 'POST',
       url: `/api/games/${gameId}/board/undo`,
       headers: bearer(starter),
+      payload: { confirm: true },
     })
     expect(undone.status).toBe(200)
     expect((await repo.findGame(gameId))?.tokenCollections ?? []).toHaveLength(0)

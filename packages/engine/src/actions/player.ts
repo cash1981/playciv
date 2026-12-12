@@ -1006,13 +1006,16 @@ export function removeSocialPolicy(
   // Issue #158: Organised Religion holds a coin, and a social policy can be
   // swapped away; the counter goes with it.
   const source = socialPolicyCoinSource(policy.name)
+  // A revealed Natural Religion wrote its army bonus into Movement (`2+1`): it goes with the policy
+  const writtenBonus = policy.name === 'Natural Religion' && !policy.hidden ? /^(\d+)\+1$/.exec(player.stats.mvmt) : null
+  const stats = writtenBonus === null ? player.stats : { ...player.stats, mvmt: writtenBonus[1] as string }
   const next = withPlayer(state, {
     ...player,
     socialPolicies: player.socialPolicies.filter((candidate) => candidate.name !== policy.name),
     stats:
       source === undefined
-        ? player.stats
-        : { ...player.stats, coinSources: withCoinSource(player.stats.coinSources, source, 0) },
+        ? stats
+        : { ...stats, coinSources: withCoinSource(player.stats.coinSources, source, 0) },
   })
 
   return ok(appendItemLog(next, 'REMOVED_SOCIAL_POLICY', player.username, player.playerId, policy))
@@ -1039,6 +1042,14 @@ export function revealSocialPolicy(
   // Anarchy, where social policies have no effect. As for techs, only the first
   // reveal counts.
   const source = policy.hidden ? socialPolicyCoinSource(policy.name) : undefined
+  // Natural Religion: +1 travel speed for the army, written as the typed bonus (`2` becomes `2+1`; see `travelSpeedOf`,
+  // which gives a scout that point back). Only the first reveal, not under Anarchy, and a bonus the player typed is left alone.
+  const naturalReligion =
+    policy.hidden && policy.name === 'Natural Religion' && player.government !== 'Anarchy' && !player.stats.mvmt.includes('+')
+  const withStats = {
+    ...player.stats,
+    ...(naturalReligion ? { mvmt: `${player.stats.mvmt}+1` } : {}),
+  }
   const next = withPlayer(state, {
     ...player,
     socialPolicies: player.socialPolicies.map((candidate) =>
@@ -1046,9 +1057,9 @@ export function revealSocialPolicy(
     ),
     stats:
       source === undefined
-        ? player.stats
+        ? withStats
         : {
-            ...player.stats,
+            ...withStats,
             coinSources: withCoinSource(
               player.stats.coinSources,
               source,
@@ -1057,7 +1068,12 @@ export function revealSocialPolicy(
           },
   })
 
-  return ok(appendItemLog(next, 'REVEAL', player.username, player.playerId, revealed))
+  const logged = appendItemLog(next, 'REVEAL', player.username, player.playerId, revealed)
+  return ok(
+    naturalReligion
+      ? appendPublicLog(logged, player.username, player.playerId, `gets +1 travel speed for the army from Natural Religion (movement ${withStats.mvmt})`)
+      : logged,
+  )
 }
 
 // ---------------------------------------------------------------------------

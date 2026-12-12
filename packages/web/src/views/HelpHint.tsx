@@ -14,10 +14,18 @@ interface Props {
   /** What the help is about: the dialog title and the button's accessible name. */
   readonly label: string
   readonly children: ReactNode
+  /** Set both to let something else (a card's picture) open the same dialog. */
+  readonly open?: boolean
+  readonly onOpenChange?: (open: boolean) => void
 }
 
-export function HelpHint({ label, children }: Props): React.JSX.Element {
-  const [open, setOpen] = useState(false)
+export function HelpHint({ label, children, open: controlledOpen, onOpenChange }: Props): React.JSX.Element {
+  const [ownOpen, setOwnOpen] = useState(false)
+  const open = controlledOpen ?? ownOpen
+  const setOpen = (next: boolean): void => {
+    setOwnOpen(next)
+    onOpenChange?.(next)
+  }
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const titleId = useId()
 

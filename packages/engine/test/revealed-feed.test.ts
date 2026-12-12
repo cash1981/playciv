@@ -20,7 +20,7 @@ import { unwrap } from '../src/result.js'
 import type { GameState } from '../src/state.js'
 import { findPlayer } from '../src/state.js'
 
-import { chivalryTurn, withCardInHand, withHutInHand } from './assisted-fixture.js'
+import { chivalryTurn, withCardInHand, withHutInHand, withSheetCoins } from './assisted-fixture.js'
 import { advanceTurn, AT } from './culture-advance-fixture.js'
 import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
 
@@ -226,14 +226,14 @@ describe('revealedFeed', () => {
           : entry,
       ),
     }
-    const { state: withCard, itemId } = withCardInHand(state, 'Barbarian Encampment')
+    const { state: withCard, itemId } = withCardInHand(withSheetCoins(state), 'Counterfeiters')
     const played = unwrap(
       performAssistedAction(withCard, {
         playerId: CASH1981,
         action: 'playCard',
-        requestId: 'req-encampment',
+        requestId: 'req-card',
         at: AT,
-        payload: { itemId, targets: [] },
+        payload: { itemId, targets: [KARANDRAS1] },
       }),
     )
 

@@ -8,7 +8,7 @@
 import type { App } from '../src/app.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { SQUARE_SIZE, chooseTech, mapTop, placePiece, revealTech, slotOrigin, unwrap } from '@civ/engine'
+import { SQUARE_SIZE, areaAt, boardAreas, chooseTech, mapTop, placePiece, revealTech, slotOrigin, unwrap } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
@@ -207,6 +207,56 @@ describe('cancellation over HTTP', () => {
     // The same request again answers the same and saves nothing
     expect((await cancelWith(t.other, t, { logId, tech: 'Writing', payment: spy, rev, requestId: 'writing' })).status).toBe(200)
     expect((await repo.findGame(t.gameId))?.rev).toBe(after?.rev)
+  })
+
+  it('cancels with Writing and A Gift from Afar as the Spy: giftTo is forwarded, the coin is given, and a bad giftTo is refused', async () => {
+    const t = await table('WritingGift')
+    let state = await repo.findGame(t.gameId)
+    if (state === undefined) throw new Error('game missing')
+    const gift = state.items.find((item) => item.kind.startsWith('culture') && 'name' in item && item.name === 'A Gift from Afar')
+    if (gift === undefined) throw new Error('no A Gift from Afar in the fixture')
+    state = unwrap(revealTech(unwrap(chooseTech(state, { playerId: t.otherId, techName: 'Writing' })), { playerId: t.otherId, techName: 'Writing' }))
+    state = {
+      ...state,
+      items: state.items.filter((item) => item.id !== gift.id),
+      players: state.players.map((player) => player.playerId === t.otherId
+        ? { ...player, items: [...player.items, { ...gift, hidden: true, ownerId: t.otherId }] } : player),
+    }
+    await repo.saveGame(state)
+    expect((await post(t.other, `/api/games/${t.gameId}/note`, { note: 'ready' })).status).toBe(200)
+    expect((await startProgram(t, 'sp-1')).status).toBe(200)
+    const logId = await logIdOf(t, 'sp-1')
+    const rev = (await view(t.gameId, t.other)).rev
+    const card = { resource: 'Spy', kind: 'card', id: gift.id }
+
+    // giftTo is for a card only, a plain id, and the Gift needs it
+    expect((await cancelWith(t.other, t, { logId, tech: 'Writing', payment: { ...card, giftTo: 'bad id!' }, rev, requestId: 'bad-1' })).status).toBe(400)
+    expect((await cancelWith(t.other, t, { logId, tech: 'Writing', payment: { ...card, kind: 'hut', giftTo: t.starterId }, rev, requestId: 'bad-2' })).status).toBe(400)
+    expect((await cancelWith(t.other, t, { logId, tech: 'Writing', payment: { ...card, skipGift: true }, rev, requestId: 'bad-3' })).status).toBe(400)
+    const missing = await cancelWith(t.other, t, { logId, tech: 'Writing', payment: card, rev, requestId: 'bad-4' })
+    expect(missing.status).toBe(400)
+    expect(JSON.stringify(await missing.json())).toContain('who receives the coin token of A Gift from Afar')
+    expect((await cancelWith(t.other, t, { logId, tech: 'Writing', payment: { ...card, giftTo: t.otherId }, rev, requestId: 'bad-5' })).status).toBe(400)
+
+    const payment = { ...card, giftTo: t.starterId }
+    const sheetBefore = (await repo.findGame(t.gameId))?.players.find((p) => p.playerId === t.starterId)?.stats.coinSources.sheet ?? 0
+    const response = await cancelWith(t.other, t, { logId, tech: 'Writing', payment, rev, requestId: 'writing' })
+    const answer = response.status === 200 ? '' : JSON.stringify(await response.json())
+    expect([response.status, answer]).toEqual([200, ''])
+    const after = await repo.findGame(t.gameId)
+    expect(after?.assistedActions.map((record) => record.status)).toEqual(['cancelled'])
+    expect(after?.discardedItems.some((item) => item.id === gift.id)).toBe(true)
+    expect(after?.cancellations?.events).toMatchObject([{ kind: 'cancel', tech: 'Writing', payment }])
+    // The coin of the Gift is in the area of the player it was given to
+    // The rewind took the Building Program away; the coin of the Spy was given after it, to the starter
+    const coins = after?.board.pieces.filter((piece) => piece.assetId === 'markers/coin1') ?? []
+    expect(coins).toHaveLength(1)
+    const coin = coins[0]
+    const owner = coin === undefined || after === undefined ? undefined
+      : areaAt(boardAreas(after.board, after.players), coin.x + coin.width / 2, coin.y + coin.height / 2)?.playerId
+    expect(owner).toBe(t.starterId)
+    expect(after?.players.find((p) => p.playerId === t.starterId)?.stats.coinSources.sheet).toBe(sheetBefore + 1)
+    expect(after?.log.at(-1)?.publicLog).toContain('giving')
   })
 
   it("cancels a resource ability with Twain: Pottery's coin is gone, its resources stay spent and the tech is used up", async () => {

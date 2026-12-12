@@ -90,11 +90,14 @@ export function statusFor(error: EngineError): number {
     case 'SETUP_REFUSED':
       return 400
     case 'SETUP_INCOMPLETE':
+    case 'FIGURES_NOT_PLACED':
     case 'CIV_REVEAL_SETUP_STARTED':
       return 409
     case 'ASSISTED_ACTION_ALREADY_UNDONE':
     case 'ASSISTED_UNDO_BLOCKED':
     case 'BOARD_UNDO_ASSISTED':
+    case 'BOARD_UNDO_PHASE_ENDED':
+    case 'BOARD_UNDO_LOGGED':
     case 'BOARD_UNDO_TOKEN_CARD_GONE':
     case 'BOARD_UNDO_TOKEN_CULTURE_SPENT':
     case 'BOARD_UNDO_SPANISH_BUILDING_USED':
@@ -117,6 +120,7 @@ export function statusFor(error: EngineError): number {
       return 304
     // Java: 412 Precondition Failed
     case 'BARBARIANS_NOT_DISCARDED':
+    case 'BARBARIAN_DISCARD_NOT_UNDOABLE':
     case 'UNDO_NOT_INITIATED':
       return 412
     // Java: 410 Gone — the deck is empty and cannot be refilled

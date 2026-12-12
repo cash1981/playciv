@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { movePiece, placePiece, redoLastBoardChange, setWonderOwner, undoLastBoardChange } from '../src/actions/board.js'
+import { announceManualBoardChange, movePiece, placePiece, redoLastBoardChange, setWonderOwner, undoLastBoardChange } from '../src/actions/board.js'
 import { mapCellOf } from '../src/blockade.js'
 import { SQUARE_SIZE, areaAt, boardAreas, findBoardAsset, mapTop, playerAreas, slotOrigin } from '../src/board.js'
 import type { BoardPiece } from '../src/board.js'
@@ -73,6 +73,17 @@ const moveTo = (state: GameState, piece: BoardPiece, column: number, row: number
   unwrap(movePiece(state, { playerId, pieceId: piece.id, x: xOf(piece.assetId, column), y: yOf(state, piece.assetId, row) }))
 
 describe('a Great Person placed on a building', () => {
+  it('says the building it replaced in its own public line (#406)', () => {
+    const before = put(scene(), 'buildings/temple', 0, 2)
+    const after = put(before, 'great people/artist', 0, 2)
+    const logged = announceManualBoardChange(before, after, CASH1981, undefined)
+    const lines = logged.log.slice(before.log.length).map((line) => line.publicLog)
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toContain('placed Artist')
+    expect(lines[1]).toContain('removed Temple from')
+  })
+
+
   it('replaces it when it is dropped from the palette: the building is gone and the history says why', () => {
     const state = put(put(scene(), 'buildings/temple', 0, 2), 'great people/artist', 0, 2)
     expect(piecesOf(state, 'buildings/temple')).toEqual([])

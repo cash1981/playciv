@@ -134,6 +134,9 @@ function scrollToPanel(key: string, open: boolean): void {
   panel.focus.focus({ preventScroll: true })
 }
 
+/** Asks the board to select a piece (the figure a new city waits for), whatever was selected before. */
+export const SELECT_PIECE_EVENT = 'playciv:select-piece'
+
 export function goToPanel(key: string, open = false): void {
   if (key === 'techs') {
     // The Tech content can only be shown inside Your actions, so open that first.

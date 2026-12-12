@@ -12,6 +12,7 @@ import { SQUARE_SIZE, cultureCellCenter, findBoardAsset, leaderAssetId, mapCellO
 import type { CivItem } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
+import { parseActionArgs } from '../src/routes/assisted-args.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
 import { inject } from './helpers.js'
 
@@ -79,7 +80,8 @@ async function table(cardName: string) {
     players: state.players.map((player) =>
       player.playerId === starterId
         ? { ...player, items: [...player.items, { ...card, hidden: true, ownerId: starterId }] }
-        : player,
+        // One coin on the Sheet of the others: Counterfeiters has nothing to take without it
+        : { ...player, stats: { ...player.stats, coinSources: { ...player.stats.coinSources, sheet: 1 } } },
     ),
   })
   return { gameId, starter, other, starterId, otherId, itemId: card.id }
@@ -113,7 +115,7 @@ describe('playing a card through the actions route', () => {
     const after = await response.json<View>()
     expect(after.you?.playableCards).toEqual([])
     expect(after.assistedActions[0]).toMatchObject({ id: 'req-1', kind: 'playCard', label: 'Counterfeiters', status: 'applied' })
-    expect(after.assistedActions[0]?.text).toMatch(/^card-[ab]-\d+ played Counterfeiters item number #\d+ \(start of turn\), targeting card-[ab]-\d+$/)
+    expect(after.assistedActions[0]?.text).toMatch(/^card-[ab]-\d+ played Counterfeiters item number #\d+ \(start of turn\), targeting card-[ab]-\d+, so card-[ab]-\d+ discards a coin from Sheet \(0 left\)$/)
 
     // The other player sees the public line and the discarded card, never an effect
     const theirs = await view(t.gameId, t.other)
@@ -179,6 +181,19 @@ describe('playing a card through the actions route', () => {
     expect((await send({ itemId: t.itemId, targets: [], to: { column: 0, row: 0, extra: 1 } })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [], from: { column: 0, row: 0 }, to: 'A1' })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [], figureId: 'bad id!' })).status).toBe(400)
+    // A movement card's route: one to 12 squares, each a whole column and row, nothing else
+    const step = { column: 1, row: 1 }
+    for (const route of ['A1', {}, [], [step, 'B2'], [step, null], [step, [1, 2]], [{ column: 1 }], [{ column: -1, row: 0 }], [{ column: 0, row: 0.5 }], [{ ...step, extra: 1 }], [{ column: '1', row: 1 }], Array.from({ length: 13 }, () => step)]) {
+      expect((await send({ itemId: t.itemId, targets: [], route })).status).toBe(400)
+    }
+    // The route is passed on to the engine as sent, in order
+    expect(
+      parseActionArgs('playCard', { itemId: 'c1', targets: [], from: { column: 2, row: 2 }, to: { column: 3, row: 3 }, route: [{ column: 3, row: 2 }, { column: 3, row: 3 }] }),
+    ).toMatchObject({ route: [{ column: 3, row: 2 }, { column: 3, row: 3 }] })
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], route: Array.from({ length: 12 }, () => step) })).toMatchObject({
+      route: Array.from({ length: 12 }, () => step),
+    })
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [] })).not.toHaveProperty('route')
     for (const convert of [
       'trade',
       { from: 'gold', amount: 1 },
@@ -207,6 +222,44 @@ describe('playing a card through the actions route', () => {
     for (const units of ['INFANTRY', [1], [''], [null], Array.from({ length: 13 }, () => 'INFANTRY'), { 0: 'INFANTRY' }]) {
       expect((await send({ itemId: t.itemId, targets: [], units })).status).toBe(400)
     }
+    for (const coinPicks of ['sheet', [null], [{ targetId: 'x' }], [{ targetId: 'bad id!', source: 'sheet' }], [{ targetId: 'x', source: '' }], [{ targetId: 'x', source: 'sheet', extra: 1 }], [1, 2, 3, 4, 5].map(() => ({ targetId: 'x', source: 'sheet' }))]) {
+      expect((await send({ itemId: t.itemId, targets: [], coinPicks })).status).toBe(400)
+    }
+    for (const disasterSquare of ['C1', { column: 0 }, { column: -1, row: 0 }, { column: 0, row: 0.5 }, { column: 0, row: 0, extra: 1 }]) {
+      expect((await send({ itemId: t.itemId, targets: [], disasterSquare })).status).toBe(400)
+    }
+    for (const defection of ['a', { column: 0, row: 0 }, { column: 0, row: 0, pieceIds: [] }, { column: 0, row: 0, pieceIds: ['bad id!'] }, { column: 0, row: 0, pieceIds: ['a', 'b', 'c'] }, { column: -1, row: 0, pieceIds: ['a'] }, { column: 0, row: 0, pieceIds: ['a'], extra: 1 }, { logId: 'x', column: 0, row: 0 }, [1]]) {
+      expect((await send({ itemId: t.itemId, targets: [], defection })).status).toBe(400)
+    }
+    // A square with one or two figures is passed on to the engine as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: ['bob'], defection: { column: 3, row: 2, pieceIds: ['a', 'b'] } })).toMatchObject({
+      defection: { column: 3, row: 2, pieceIds: ['a', 'b'] },
+    })
+    for (const sabotage of ['a', {}, { pieceIds: [] }, { pieceIds: ['bad id!'] }, { pieceIds: ['a', 'b', 'c'] }, { pieceIds: ['a'], column: 0 }, [1]]) {
+      expect((await send({ itemId: t.itemId, targets: [], sabotage })).status).toBe(400)
+    }
+    // One or two buildings are passed on to the engine as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: ['bob'], sabotage: { pieceIds: ['a', 'b'] } })).toMatchObject({
+      sabotage: { pieceIds: ['a', 'b'] },
+    })
+    for (const horde of ['a', {}, { column: 0, row: 0 }, { column: 0, row: 0, ownerId: 'bob' }, { column: 0, row: 0, ownerId: 'bob', kind: 'scout' }, { column: 0, row: 0, ownerId: 'bad id!', kind: 'army' }, { column: -1, row: 0, ownerId: 'bob', kind: 'army' }, { column: 0, row: 0.5, ownerId: 'bob', kind: 'army' }, { column: 1000, row: 0, ownerId: 'bob', kind: 'city' }, { column: 0, row: 0, ownerId: 'bob', kind: 'army', extra: 1 }, { column: 0, row: 0, ownerId: 1, kind: 'army' }, [1]]) {
+      expect((await send({ itemId: t.itemId, targets: [], horde })).status).toBe(400)
+    }
+    // The square, the owner and the kind are passed on to the engine as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], horde: { column: 3, row: 2, ownerId: 'bob', kind: 'city' } })).toMatchObject({
+      horde: { column: 3, row: 2, ownerId: 'bob', kind: 'city' },
+    })
+    for (const policySwitches of ['a', [], [{ from: 'Rationalism' }], [{ from: 'a', to: '' }], [{ from: 1, to: 'b' }], [{ from: 'a', to: 'b', extra: 1 }], [null], { from: 'a', to: 'b' }, ['a'], Array.from({ length: 4 }, () => ({ from: 'a', to: 'b' })), [{ from: 'x'.repeat(41), to: 'b' }]]) {
+      expect((await send({ itemId: t.itemId, targets: [], policySwitches })).status).toBe(400)
+    }
+    // One to three policy switches are passed on to the engine as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], policySwitches: [{ from: 'Rationalism', to: 'Patronage' }, { from: 'Pacifism', to: 'Urban Development' }] })).toMatchObject({
+      policySwitches: [{ from: 'Rationalism', to: 'Patronage' }, { from: 'Pacifism', to: 'Urban Development' }],
+    })
+    // Unit decks for Duty and Honor, Nationalism and Patriotism are passed on as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], units: ['INFANTRY', 'ARTILLERY'] })).toMatchObject({
+      units: ['INFANTRY', 'ARTILLERY'],
+    })
     expect((await send({ itemId: t.itemId, targets: [], extra: 1 })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [] }, { family: 'x' })).status).toBe(400)
     // A field of the body that no action reads is refused too, not ignored
@@ -393,6 +446,38 @@ describe('playing a card through the actions route', () => {
     })
     expect(fractional.status).toBe(400)
     expect(await fractional.json()).toMatchObject({ message: 'from needs whole column and row numbers' })
+  })
+
+  it('carries the coin picks of Counterfeiters through the route, and takes the coin from the counter picked', async () => {
+    const t = await table('Counterfeiters')
+    const saved = await repo.findGame(t.gameId)
+    if (saved === undefined) throw new Error('missing game')
+    await repo.saveGame({
+      ...saved,
+      players: saved.players.map((player) =>
+        player.playerId === t.otherId
+          ? { ...player, stats: { ...player.stats, coinSources: { ...player.stats.coinSources, sheet: 2, pottery: 1 } } }
+          : player,
+      ),
+    })
+    const rev = (await view(t.gameId, t.starter)).rev
+    const listed = (await view(t.gameId, t.starter)).you?.playableCards.find((card) => card.itemId === t.itemId) as unknown as {
+      coinTargets: { playerId: string; counters: { key: string; coins: number }[] }[]
+    }
+    expect(listed.coinTargets).toMatchObject([{ playerId: t.otherId, counters: [{ key: 'sheet', coins: 2 }, { key: 'pottery', coins: 1 }] }])
+    // The counters are the status board's, which every player sees; nothing of the hand goes with them to the other player
+    expect(JSON.stringify(await view(t.gameId, t.other))).not.toContain('"coinTargets"')
+
+    const unchosen = await post(t.starter, actions(t.gameId), {
+      action: 'playCard', requestId: 'req-1', rev, args: { itemId: t.itemId, targets: [t.otherId] },
+    })
+    expect(unchosen.status).toBeGreaterThanOrEqual(400)
+    const response = await post(t.starter, actions(t.gameId), {
+      action: 'playCard', requestId: 'req-2', rev, args: { itemId: t.itemId, targets: [t.otherId], coinPicks: [{ targetId: t.otherId, source: 'pottery' }] },
+    })
+    expect(response.status).toBe(200)
+    const stored = await repo.findGame(t.gameId)
+    expect(stored?.players.find((player) => player.playerId === t.otherId)?.stats.coinSources).toMatchObject({ sheet: 2, pottery: 0 })
   })
 
   it('refuses args for an action that takes none', async () => {

@@ -13,6 +13,7 @@ import { playerSideOf } from './battle-cards.js'
 import { drawCandidates, shuffleSheetTwice } from './assisted-culture.js'
 import { playerOf, withPlayerHand } from './assisted-core.js'
 import { isUnit, itemName } from './item.js'
+import { deckWith } from './item-number.js'
 import type { Item, UnitItem } from './item.js'
 import { err, ok } from './result.js'
 import type { Result } from './result.js'
@@ -33,7 +34,7 @@ const typeName = (unit: UnitItem): string => `${unit.kind.charAt(0).toUpperCase(
 export const discardedName = (unit: UnitItem): string => `${itemName(unit)} item number #${unit.itemNumber}`
 
 /** A unit that was built, for the public log: the type and the item number, not the strength: "Infantry item number #61". */
-const builtName = (unit: UnitItem): string => `${typeName(unit)} item number #${unit.itemNumber}`
+export const builtName = (unit: UnitItem): string => `${typeName(unit)} item number #${unit.itemNumber}`
 
 /** The unit decks the player may build from: aircraft only once Flight is known. */
 export function gustavusSheetsOf(player: Playerhand): readonly SheetName[] {
@@ -161,13 +162,8 @@ export function undoGustavus(
     }),
     discardedItems: state.discardedItems.filter((item) => !restoreIds.has(item.id)),
   }
-  current = {
-    ...current,
-    items: [
-      ...current.items,
-      ...drewCards.flatMap((card) => (card === undefined ? [] : [{ ...card, hidden: true, ownerId: null }])),
-    ],
-  }
+  // Back in the deck with new item numbers, so a number the public log gave a built unit is not its number in the deck
+  current = { ...current, ...deckWith(current, drewCards.flatMap((card) => (card === undefined ? [] : [card]))) }
   for (const sheetName of new Set(effect.drew.map((drew) => drew.sheetName))) {
     current = shuffleSheetTwice(current, sheetName)
   }

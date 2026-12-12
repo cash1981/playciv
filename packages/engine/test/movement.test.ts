@@ -772,7 +772,7 @@ describe('routes (issue #362)', () => {
     expect(movementOf(figure(rest), 1)).toMatchObject({ used: 4, locked: true })
   })
 
-  it('says in the public log which squares the figure went through, and takes the line back with an Undo', () => {
+  it('says in the public log which squares the figure went through, and deletes the line with an Undo and writes it again with a Redo', () => {
     const state = place(game(), 'figures/redarmy', 1, 1)
     const moved = unwrap(travel(state, [cell(2, 1), cell(2, 2)]))
     const line = moved.log.at(-1)
@@ -782,9 +782,10 @@ describe('routes (issue #362)', () => {
     expect(moved.board.history.at(-1)?.logLength).toBe(moved.log.length)
 
     const undone = unwrap(undoLastBoardChange(moved, CASH1981))
-    expect(undone.log.at(-1)?.publicLog).toBe('cash1981 took back the move of Red army: it is on B2 again')
+    // A plain move leaves no trace once it is taken back inside the phase (#406)
+    expect(undone.log).toHaveLength(moved.log.length - 1)
     const redone = unwrap(redoLastBoardChange(undone, CASH1981))
-    expect(redone.log.at(-1)?.publicLog).toBe('cash1981 moved Red army to C3 again, after the Undo')
+    expect(redone.log.at(-1)?.publicLog).toBe('cash1981 moved Red army B2 → C2 → C3 (2 squares)')
     expect(redone.board.history.at(-1)?.logLength).toBe(redone.log.length)
   })
 
@@ -929,6 +930,23 @@ describe('figures arriving on a stack and moving as a group', () => {
     expect(Math.floor(centreOf(arrived)[0] / SQUARE_SIZE)).toBe(1)
   })
 
+  it('refuses a free move of a figure to another map square, but not arranging it inside its square or leaving the map', () => {
+    const base = withSpeed(place(place(game(), 'figures/redarmy', 1, 1), 'figures/bluearmy', 3, 3, KARANDRAS1), '4')
+    const mine = figures(base).find((piece) => piece.assetId === 'figures/redarmy') as BoardPiece
+    const theirs = figures(base).find((piece) => piece.assetId === 'figures/bluearmy') as BoardPiece
+    // A different square is refused, for the player's own figure and for another player's, whatever the phase
+    for (const piece of [mine, theirs]) {
+      const refused = unwrapErr(movePiece(base, { playerId: CASH1981, pieceId: piece.id, x: piece.x + SQUARE_SIZE, y: piece.y, snap: false }))
+      expect(refused.kind).toBe('FIGURE_MOVE_ILLEGAL')
+    }
+    // A shift inside its own square is fine, and so is lifting it off the map
+    const shifted = unwrap(movePiece(base, { playerId: CASH1981, pieceId: mine.id, x: mine.x + 8, y: mine.y, snap: false }))
+    expect(centreOf(shifted.board.pieces.find((piece) => piece.id === mine.id) as BoardPiece)[0]).toBeGreaterThan(centreOf(mine)[0])
+    unwrap(movePiece(base, { playerId: CASH1981, pieceId: mine.id, x: 0, y: 0, snap: false }))
+    // Movement still works
+    unwrap(travelFigure(base, { playerId: CASH1981, pieceId: mine.id, column: 2, row: 1 }))
+  })
+
   it('moves a stack together along one route, charges each figure and writes one public line', () => {
     const base = withSpeed(place(place(game(), 'figures/redarmy', 1, 1), 'figures/redscout', 1, 1), '4')
     const [a, b] = figures(base) as [BoardPiece, BoardPiece]
@@ -978,6 +996,11 @@ describe('figures arriving on a stack and moving as a group', () => {
     const options = groupMovementOptions(enemy.board, stacker(enemy), [x, y], 1)
     expect(options?.destinations.find((destination) => destination.column === 2 && destination.row === 1)).toMatchObject({ contact: true, ends: true })
     expect(groupMovementOptions(place(base, 'figures/bluearmy', 2, 1, KARANDRAS1).board, stacker(base), [a, b], 1)?.destinations.some((destination) => destination.column === 2 && destination.row === 1)).toBe(false)
+    // Only an enemy scout on the square: the move still ends there, but it is no contact (no battle follows)
+    const scoutOnly = place(armies, 'figures/bluescout', 2, 1, KARANDRAS1)
+    const aloneDestination = groupMovementOptions(scoutOnly.board, stacker(scoutOnly), [x, y], 1)?.destinations.find((destination) => destination.column === 2 && destination.row === 1)
+    expect(aloneDestination).toMatchObject({ ends: true })
+    expect(aloneDestination?.contact).toBeUndefined()
     const moved = unwrap(travelGroup(enemy, { playerId: CASH1981, pieceIds: [x.id, y.id], column: 2, row: 1, route: [cell(2, 1)] }))
     for (const piece of figures(moved).filter((candidate) => candidate.assetId.startsWith('figures/red'))) {
       expect(movementOf(piece, 1)).toMatchObject({ locked: true })
@@ -1043,6 +1066,24 @@ describe('figures arriving on a stack and moving as a group', () => {
     expect(new Set(moved.board.history.slice(hut.board.history.length).map((entry) => entry.group)).size).toBe(1)
   })
 
+  it('does not offer a group a square one figure only reaches by a detour longer than another may walk', () => {
+    // An unaccompanied relic on C2 bars the scout but not the army: the army walks B2 → C2 → D2 (2), the scout needs a detour (4)
+    const base = withSpeed(place(place(place(game(), 'figures/redarmy', 1, 1), 'figures/redscout', 1, 1), 'relics/atlantis', 2, 1), '4')
+    const [army, scout] = figures(base).filter((piece) => piece.assetId.startsWith('figures/red')) as [BoardPiece, BoardPiece]
+    const armyUsed: GameState = {
+      ...base,
+      board: {
+        ...base.board,
+        pieces: base.board.pieces.map((piece) => (piece.id === army.id ? { ...piece, movement: { turn: 1, used: 2, locked: false, reason: 'travel' as const } } : piece)),
+      },
+    }
+    const members = [armyUsed.board.pieces.find((piece) => piece.id === army.id) as BoardPiece, scout]
+    const options = groupMovementOptions(armyUsed.board, stacker(armyUsed), members, 1)
+    expect(options?.remaining).toBe(2)
+    expect(options?.destinations.every((destination) => destination.distance <= (options?.remaining ?? 0))).toBe(true)
+    expect(options?.destinations.some((destination) => destination.column === 3 && destination.row === 1)).toBe(false)
+  })
+
   it('offers a group the least movement any of its figures has left', () => {
     const base = withSpeed(place(place(game(), 'figures/redarmy', 1, 1), 'figures/redscout', 1, 1), '4')
     const [a, b] = figures(base) as [BoardPiece, BoardPiece]
@@ -1062,14 +1103,16 @@ describe('figures arriving on a stack and moving as a group', () => {
     expect(figures(tired).find((piece) => piece.id === a.id)?.movement).toBeUndefined()
   })
 
-  it('writes the group line before what the move itself logs, and adds the battle note', () => {
+  it('writes the group line before what the move itself logs, and adds the battle note and starts the battle', () => {
     const armies = place(place(withSpeed(game(), '4'), 'figures/redarmy', 1, 1), 'figures/redarmy', 1, 1)
     const [x, y] = figures(armies) as [BoardPiece, BoardPiece]
     const enemy = place(armies, 'figures/bluearmy', 2, 1, KARANDRAS1)
     const moved = unwrap(travelGroup(enemy, { playerId: CASH1981, pieceIds: [x.id, y.id], column: 2, row: 1, route: [cell(2, 1)] }))
-    expect(moved.log.at(-1)?.publicLog).toBe(
-      "cash1981 moved Red army and Red army together B2 → C2 (1 square), onto another player's figures: settle the battle and loot by hand",
+    // The group line is written first; the battle the move starts follows it
+    expect(moved.log.at(-2)?.publicLog).toBe(
+      "cash1981 moved Red army and Red army together B2 → C2 (1 square), onto another player's figures: settle any loot by hand",
     )
+    expect(moved.log.at(-1)?.publicLog).toContain('has initiated a battle against')
     expect(moved.board.history.at(-1)?.logLength).toBe(moved.log.length)
   })
 

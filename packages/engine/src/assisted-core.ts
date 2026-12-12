@@ -247,10 +247,30 @@ export interface PlayCardPayload {
   readonly tech?: string
   /** Marie Curie: the resource to spend instead of Uranium on the next resource ability. */
   readonly substitute?: string
+  /** We Love the Despot, Queen and President Day: the city piece that produces the extra hammers. Not `cityPieceId`: other payloads are told apart by that key. */
+  readonly hammerCityId?: string
+  /** Counterfeiters, Depression and Bank Scandal: for each target with coin tokens on more than one counter, the counter that loses a coin. */
+  readonly coinPicks?: readonly { readonly targetId: string; readonly source: string }[]
+  /** Drought, Deforestation and Flooding: the map square for the disaster token. */
+  readonly disasterSquare?: CardSquare
+  /** Defection, Mass Defection and Wholesale Defection: the map square to strike and the figures in it to kill. */
+  readonly defection?: { readonly column: number; readonly row: number; readonly pieceIds: readonly string[] }
+  /** Roaming Horde: the map square, the owner and the kind (army or city) that the barbarians attack. */
+  readonly horde?: { readonly column: number; readonly row: number; readonly ownerId: string; readonly kind: 'army' | 'city' }
+  /** Sabotage, Catastrophe and Disaster: the buildings of other players to destroy, wherever they stand. */
+  readonly sabotage?: { readonly pieceIds: readonly string[] }
+  /** Migrants, Colonists and Immigrants in City Management: each policy to switch and the policy it becomes (its reverse side or a card not in use). */
+  readonly policySwitches?: readonly { readonly from: string; readonly to: string }[]
   /** The map square whose figures move (Galileo and the movement culture cards). */
   readonly from?: CardSquare
   /** The empty square they move to. */
   readonly to?: CardSquare
+  /**
+   * Migrants, Colonists, Immigrants, Disoriented, Lost and Out of Position: the squares the figures enter, in order,
+   * excluding `from` and ending on `to`, one cardinal step at a time. Each is checked like a square of ordinary travel
+   * and the route's own length must fit the card. Absent: the shortest legal route is used.
+   */
+  readonly route?: readonly CardSquare[]
   /** A one-figure movement card: the chosen figure when the source square holds several. */
   readonly figureId?: string
   /** Hannibal: any or all of the figures in the source square. */
@@ -886,6 +906,10 @@ export function earlierCityActions(
   confirmed: boolean,
   action: string,
 ): { readonly refusal: BlockedAvailability | undefined; readonly note: string } {
+  // Anarchy: the capital can take no action (the government card, also one a Citizens are Revolting card put there)
+  if (player.government === 'Anarchy' && capitalOf(state, player)?.id === city.cityPieceId) {
+    return { refusal: blocked('unavailable', `${city.label} is your capital and you are in Anarchy: it cannot take any action.`), note: '' }
+  }
   const taken = cityActionsTakenThisTurn(state, player, city.cityPieceId)
   if (taken.length === 0) return { refusal: undefined, note: '' }
   const extra = extraCityActionFor(state, player, city.cityPieceId, action)

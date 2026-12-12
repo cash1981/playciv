@@ -43,10 +43,14 @@ export interface CityDefence {
 
 const isMetropolis = (city: BoardPiece): boolean => city.assetId.includes('metropolis')
 export const isCapital = (city: BoardPiece): boolean => isMetropolis(city) || city.assetId.includes('capital')
-const isWalled = (city: BoardPiece): boolean => city.assetId.includes('walled')
+export const isWalled = (city: BoardPiece): boolean => city.assetId.includes('walled')
 
 /** The defender's city an attacking army stands on, if the battle is for one. */
 function defendedCityOf(state: GameState, battle: Battle): BoardPiece | undefined {
+  // A battle the barbarians attack a city in (Roaming Horde) names the city: no army of theirs stands on it
+  if (battle.defendedCityId !== undefined) {
+    return state.board.pieces.find((piece) => piece.id === battle.defendedCityId && piece.category === 'city')
+  }
   if (battle.attacker.kind !== 'player' || battle.defender.kind !== 'player') return undefined
   const attacker = findPlayer(state, battle.attacker.playerId)
   const defenderColour = findPlayer(state, battle.defender.playerId)?.color?.toLowerCase()
@@ -64,7 +68,8 @@ function defendedCityOf(state: GameState, battle: Battle): BoardPiece | undefine
 
 /**
  * The defended city's bonus for the battle, or `null` when the battle is not for
- * one of the defender's cities (barbarians on either side included).
+ * one of the defender's cities. The barbarians never have an army on a city, so only a battle that names its city
+ * (`Battle.defendedCityId`, Roaming Horde) has one with barbarians on a side.
  */
 export function cityDefenceOf(state: GameState, battle: Battle): CityDefence | null {
   const city = defendedCityOf(state, battle)

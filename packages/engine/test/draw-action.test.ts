@@ -11,8 +11,9 @@ import { describe, expect, it } from 'vitest'
 
 import { draw, drawUnitsForBattle, revealAndDiscardBattlehand } from '../src/actions/draw.js'
 import { discardItem } from '../src/actions/player.js'
-import { drawBarbarians, discardBarbarians, drawWonder, drawWonderToBoard, loot } from '../src/actions/draw.js'
+import { drawBarbarians, discardBarbarians, drawWonder, drawWonderToBoard, loot, undoDiscardBarbarians } from '../src/actions/draw.js'
 import { revealedFeed } from '../src/actions/game.js'
+import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { playerAreas, wondersArea } from '../src/board.js'
 import type { Item, ItemKind } from '../src/item.js'
@@ -22,7 +23,7 @@ import { unwrap, unwrapErr } from '../src/result.js'
 import type { SheetName } from '../src/sheet-name.js'
 import { SHUFFLABLE_ITEMS, findSheetName } from '../src/sheet-name.js'
 import type { GameState } from '../src/state.js'
-import { findPlayer, toPlayerView } from '../src/state.js'
+import { barbarianDiscardUndoBlock, findPlayer, toPlayerView } from '../src/state.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
 
@@ -561,6 +562,120 @@ describe('barbarians', () => {
     const state = unwrap(drawBarbarians(firstCivGame(), CASH1981))
     const error = unwrapErr(drawBarbarians(state, CASH1981))
     expect(error).toEqual({ kind: 'BARBARIANS_NOT_DISCARDED', playerId: CASH1981 })
+  })
+
+  describe('taking back a Discard pressed by mistake', () => {
+    const discarded = () => {
+      const drawn = unwrap(drawBarbarians(firstCivGame(), CASH1981))
+      const ids = (findPlayer(drawn, CASH1981)?.barbarians ?? []).map((unit) => unit.id)
+      return { drawn, ids, state: unwrap(discardBarbarians(drawn, CASH1981)) }
+    }
+
+    it('gives the same units back, off the discard pile, and logs it', () => {
+      const { drawn, ids, state } = discarded()
+      expect(toPlayerView(state, CASH1981).you?.canUndoBarbarianDiscard).toBe(true)
+      const undone = unwrap(undoDiscardBarbarians(state, CASH1981))
+      expect(findPlayer(undone, CASH1981)?.barbarians.map((unit) => unit.id)).toEqual(ids)
+      expect(findPlayer(undone, CASH1981)?.barbarians.every((unit) => unit.ownerId === CASH1981)).toBe(true)
+      expect(undone.discardedItems).toHaveLength(drawn.discardedItems.length)
+      expect(undone.discardedItems.some((item) => ids.includes(item.id))).toBe(false)
+      expect(undone.log.at(-1)?.publicLog).toContain('takes back the discard of 3 barbarian units')
+      // Taken back once: the Undo is closed again, and Discard works as before
+      expect(toPlayerView(undone, CASH1981).you?.canUndoBarbarianDiscard).toBe(false)
+      expect(unwrapErr(undoDiscardBarbarians(undone, CASH1981)).kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+      expect(findPlayer(unwrap(discardBarbarians(undone, CASH1981)), CASH1981)?.barbarians).toHaveLength(0)
+    })
+
+    it('is only the discarding player’s, and not offered before any Discard', () => {
+      const { state } = discarded()
+      expect(unwrapErr(undoDiscardBarbarians(state, KARANDRAS1)).kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+      expect(toPlayerView(state, KARANDRAS1).you?.canUndoBarbarianDiscard).toBe(false)
+      expect(toPlayerView(firstCivGame(), CASH1981).you?.canUndoBarbarianDiscard).toBe(false)
+    })
+
+    it('is closed by a new draw: the later units are not mixed with the earlier ones', () => {
+      const { state } = discarded()
+      const redrawn = unwrap(drawBarbarians(state, CASH1981))
+      expect(toPlayerView(redrawn, CASH1981).you?.canUndoBarbarianDiscard).toBe(false)
+      expect(unwrapErr(undoDiscardBarbarians(redrawn, CASH1981)).kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+    })
+
+    it('is refused when a unit left the discard pile, and nothing changes', () => {
+      const { ids, state } = discarded()
+      const gone: GameState = { ...state, discardedItems: state.discardedItems.filter((item) => item.id !== ids[0]) }
+      const error = unwrapErr(undoDiscardBarbarians(gone, CASH1981))
+      expect(error.kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+      expect(findPlayer(gone, CASH1981)?.barbarians).toHaveLength(0)
+    })
+
+    it('is each player’s own: another player’s draw or discard does not close it', () => {
+      const { ids, state } = discarded()
+      const other = unwrap(drawBarbarians(state, KARANDRAS1))
+      expect(toPlayerView(other, CASH1981).you?.canUndoBarbarianDiscard).toBe(true)
+      const otherDiscarded = unwrap(discardBarbarians(other, KARANDRAS1))
+      expect(toPlayerView(otherDiscarded, CASH1981).you?.canUndoBarbarianDiscard).toBe(true)
+      expect(toPlayerView(otherDiscarded, KARANDRAS1).you?.canUndoBarbarianDiscard).toBe(true)
+      const back = unwrap(undoDiscardBarbarians(otherDiscarded, CASH1981))
+      expect(findPlayer(back, CASH1981)?.barbarians.map((unit) => unit.id)).toEqual(ids)
+      // The other player's own Undo is still open
+      expect(toPlayerView(back, KARANDRAS1).you?.canUndoBarbarianDiscard).toBe(true)
+    })
+
+    it('closes when the turn moves on', () => {
+      const { state } = discarded()
+      let next = state
+      for (const player of state.players) next = unwrap(markPhasesDone(next, { playerId: player.playerId, turnNumber: 1, upToPhase: 'RESEARCH' }))
+      const error = unwrapErr(undoDiscardBarbarians(next, CASH1981))
+      expect(error.kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+      expect(JSON.stringify(error)).toContain('moved on')
+      expect(toPlayerView(next, CASH1981).you?.canUndoBarbarianDiscard).toBe(false)
+    })
+
+    it('closes when the battle it was discarded in is another one (or none)', () => {
+      const { state } = discarded()
+      const inBattle = { ...state, battle: { id: 'another-battle' } } as unknown as GameState
+      expect(unwrapErr(undoDiscardBarbarians(inBattle, CASH1981)).kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+    })
+
+    it('closes when a battle starts and ends in the same turn, although none is on at both moments', () => {
+      const { state } = discarded()
+      const afterBattle = { ...state, endedBattle: { battle: { id: 'a-battle-in-between' }, endedBy: KARANDRAS1 } } as unknown as GameState
+      expect(unwrapErr(undoDiscardBarbarians(afterBattle, CASH1981)).kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+      expect(barbarianDiscardUndoBlock(afterBattle, CASH1981)).toContain('moved on')
+    })
+
+    it('is refused when the same cards are on the pile under other item numbers (a reshuffle and a new discard)', () => {
+      const { state } = discarded()
+      const renumbered: GameState = { ...state, discardedItems: state.discardedItems.map((item) => (isUnit(item) ? { ...item, itemNumber: item.itemNumber + 1000 } : item)) }
+      expect(unwrapErr(undoDiscardBarbarians(renumbered, CASH1981)).kind).toBe('BARBARIAN_DISCARD_NOT_UNDOABLE')
+    })
+
+    it('gives a unit back as free to place when it left the arena before, and as in battle when it is still there', () => {
+      const { ids, state } = discarded()
+      const flagged: GameState = {
+        ...state,
+        discardedItems: state.discardedItems.map((item) => (ids.includes(item.id) && isUnit(item) ? { ...item, inBattle: true } : item)),
+      }
+      const free = unwrap(undoDiscardBarbarians(flagged, CASH1981))
+      expect(findPlayer(free, CASH1981)?.barbarians.every((unit) => !unit.inBattle)).toBe(true)
+      const first = state.discardedItems.find((item) => item.id === ids[0])
+      const inArena = {
+        ...flagged,
+        battle: { id: 'b', arena: [{ id: 'slot', unit: first }], departedUnits: [] },
+        barbarianDiscards: flagged.barbarianDiscards?.map((record) => ({ ...record, battleKey: 'on:b' })),
+      } as unknown as GameState
+      const held = unwrap(undoDiscardBarbarians(inArena, CASH1981))
+      const inBattle = findPlayer(held, CASH1981)?.barbarians.map((unit) => unit.inBattle)
+      expect(inBattle?.filter(Boolean)).toHaveLength(1)
+      expect(findPlayer(held, CASH1981)?.barbarians.find((unit) => unit.id === ids[0])?.inBattle).toBe(true)
+    })
+
+    it('keeps what it records out of every projection', () => {
+      const { state } = discarded()
+      for (const viewer of [CASH1981, KARANDRAS1]) {
+        expect(JSON.stringify(toPlayerView(state, viewer))).not.toContain('barbarianDiscards')
+      }
+    })
   })
 })
 

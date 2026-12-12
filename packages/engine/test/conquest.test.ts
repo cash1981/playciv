@@ -27,6 +27,7 @@ import { battleSummaries, battleWinner, findPlayer, toPlayerView } from '../src/
 
 import { AT, me, put, sotTurn, withAmerica } from './sot-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1 } from './fixture.js'
+import { moveByHand } from './free-move.js'
 
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
 const C2 = { column: 2, row: 1 }
@@ -270,15 +271,17 @@ describe('a won battle makes an offer', () => {
     // The army left the village square before the battle ended
     const moved = march(villageScene())
     const army = pieceOf(moved, 'figures/redarmy')
-    const away = unwrap(movePiece(moved, { playerId: CASH1981, pieceId: army.id, x: army.x, y: army.y + SQUARE_SIZE, snap: false }))
+    const away = unwrap(moveByHand(moved, { playerId: CASH1981, pieceId: army.id, x: army.x, y: army.y + SQUARE_SIZE, snap: false }))
     expect(offersOf(won(away, 'barbarians'))).toEqual([])
   })
 
   it('makes no offer when the battle is not against the matching side', () => {
     // A village is won over the barbarians, not over a player; a city over its owner, not over the barbarians or a third player
     expect(offersOf(won(march(villageScene()), KARANDRAS1))).toEqual([])
-    expect(offersOf(won(march(cityScene()), 'barbarians', 5))).toEqual([])
-    expect(offersOf(won(march(cityScene()), ITCHI, 5))).toEqual([])
+    // (the move onto the city's defenders has started a battle against their owner: drop it to fight the other side instead)
+    const unfought = (state: GameState): GameState => ({ ...march(state), battle: null })
+    expect(offersOf(won(unfought(cityScene()), 'barbarians', 5))).toEqual([])
+    expect(offersOf(won(unfought(cityScene()), ITCHI, 5))).toEqual([])
   })
 
   it('makes no offer to a player who did not make the move, and uses up the pending conquest of every combatant', () => {
@@ -628,7 +631,7 @@ describe('fighting for a village', () => {
     expect(both.battle).not.toBeNull()
   })
 
-  it('is just a move without a village, while a battle is active, or with another player’s figures on the square', () => {
+  it('is just a move without a village or while a battle is active, and meets another player’s figures with a battle against them', () => {
     const start = (state: GameState, column = C2.column, row = C2.row) =>
       unwrap(travelFigureCollecting(state, { playerId: CASH1981, pieceId: pieceOf(state, 'figures/redarmy').id, column, row, fightVillage: true }))
     // An empty square
@@ -642,11 +645,18 @@ describe('fighting for a village', () => {
     const during = start(busy)
     expect(during.battle?.attacker.playerId).toBe(KARANDRAS1)
     expect(armyCell(during)).toEqual(C2)
-    // A blue army on the village: the move ends in contact, which the players settle by hand
+    // A blue army on the village: the move ends in contact, which starts a battle against its owner, not for the village
     const contested = start(put(scene, KARANDRAS1, 'figures/bluearmy', C2.column, C2.row))
-    expect(contested.battle).toBeNull()
+    expect(contested.battle).toMatchObject({ attacker: { playerId: CASH1981 }, defender: { kind: 'player', playerId: KARANDRAS1 } })
     expect(contested.pendingConquests?.map((entry) => entry.kind) ?? []).toEqual(['village'])
     expect(villageTokens(contested)).toHaveLength(1)
+  })
+
+  it('fights for the village when only an enemy scout stands on it: the scout is no battle, and the barbarians are fought', () => {
+    const scene = put(villageScene(), KARANDRAS1, 'figures/bluescout', C2.column, C2.row)
+    const fighting = fightMarch(scene)
+    expect(fighting.battle).toMatchObject({ attacker: { playerId: CASH1981 }, defender: { kind: 'barbarians' } })
+    expect(armyCell(fighting)).toEqual(C2)
   })
 
   it('offers the village to every civ after a won battle, and gains nothing before the answer', () => {

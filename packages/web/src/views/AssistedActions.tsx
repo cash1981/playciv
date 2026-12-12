@@ -44,6 +44,7 @@ import { startCancelPick } from '../lib/cancelPick.js'
 import { revealPanel } from '../lib/reveal.js'
 import type { PlayerView } from '../lib/api.js'
 import type { BuildFlow } from './buildFlow.js'
+import { AUTO_OPEN_ATTRIBUTE } from './useAgricultureAutoOpen.js'
 import { ChoiceDialog } from './ChoiceDialog.js'
 import { endTurnState } from './EndTurn.js'
 import { HelpHint } from './HelpHint.js'
@@ -51,7 +52,7 @@ import { useMapPicker } from './mapPick.js'
 import { ActionCardThumb } from './ActionCardThumb.js'
 import { TECH_TEXT } from './techText.js'
 import { ItemCard } from './ItemCard.js'
-import { paymentStillAvailable, ResourcePaymentPicker, resourcePaymentSelection } from './ResourcePaymentPicker.js'
+import { paymentIncomplete, paymentStillAvailable, ResourcePaymentPicker, resourcePaymentSelection } from './ResourcePaymentPicker.js'
 import { goToHandItem, goToPanel } from './PhaseSummary.js'
 import type { Run } from './GameView.js'
 import './AssistedActions.css'
@@ -740,7 +741,7 @@ export function AssistedActionButton({
     payment === undefined ? args : { ...args, payments }
   const payable = payment === undefined
     ? pick?.kind !== 'resources' && pick?.kind !== 'gunpowder'
-    : selectedPayments.length === payment.cost.length
+    : selectedPayments.length === payment.cost.length && !paymentIncomplete(selectedPayments)
 
   const pressCommunism = async (chosenPayments?: readonly ResourcePaymentChoice[]): Promise<void> => {
     if (mapPicker === null) return
@@ -1118,6 +1119,7 @@ export function AssistedActionButton({
         disabled={busy || readOnly || !pressable || ((action === 'communism' || action === 'steamPower' || action === 'agriculture') && mapPicker === null)}
         title={shownReason}
         onClick={press}
+        {...(action === 'agriculture' ? { [AUTO_OPEN_ATTRIBUTE]: action } : {})}
       >
         {children ?? state.buttonText ?? BUTTON_TEXT[action] ?? `Use ${state.label}`}
       </button>

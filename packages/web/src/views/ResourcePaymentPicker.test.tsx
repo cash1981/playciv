@@ -7,7 +7,7 @@ import type { AssistedActionKind, PlayerView, ResourcePaymentOption } from '@civ
 
 import { api } from '../lib/api.js'
 import { AssistedActionButton, resetPendingRequestIds } from './AssistedActions.js'
-import { paymentKey, resourcePaymentSelection } from './ResourcePaymentPicker.js'
+import { paymentIncomplete, paymentKey, resourcePaymentSelection } from './ResourcePaymentPicker.js'
 import type { ResourcePayment } from './ResourcePaymentPicker.js'
 
 afterEach(() => {
@@ -182,5 +182,99 @@ describe('shared resource-payment choices', () => {
     const second = { ...uranium, choice: { ...uranium.choice, id: 'second-wheat' } }
     expect(resourcePaymentSelection({ cost: ['Uranium', 'Uranium'], options: [uranium, second] })).toEqual([])
     expect(resourcePaymentSelection({ cost: [null, null], options: [wheat, uranium] })).toEqual([])
+  })
+})
+
+describe('A Gift from Afar as a resource', () => {
+  const bob = { playerId: 'p2', username: 'Bob' }
+  const cy = { playerId: 'p3', username: 'Cy' }
+  const fromAfar = (resource: string, recipients = [bob, cy]): ResourcePaymentOption => ({
+    choice: { resource, id: 'afar', kind: 'card' },
+    label: `A Gift from Afar (as ${resource})`,
+    giftRecipients: recipients,
+  })
+  const recipientSelect = (): HTMLSelectElement => screen.getByLabelText('Who gets the coin token of A Gift from Afar') as HTMLSelectElement
+
+  it('never selects a Gift by default while another payment exists, and shows no recipient select for it', () => {
+    const wheat = token('Wheat')
+    const payment = { cost: ['Wheat'], options: [fromAfar('Wheat'), wheat] }
+    expect(resourcePaymentSelection(payment).map((option) => option.choice.id)).toEqual(['Wheat'])
+    const view = viewOf('pottery', payment)
+    render(button(view))
+    fireEvent.click(screen.getByRole('button', { name: 'Use pottery' }))
+    expect(screen.queryByLabelText(/Who gets the coin token/)).toBeNull()
+  })
+
+  it('prefers a Generous Gift to a Gift from Afar that comes first in the list, and takes Afar only when nothing else can pay', () => {
+    const afar = fromAfar('Wheat', [bob])
+    const generous = gift('Wheat')
+    expect(resourcePaymentSelection({ cost: ['Wheat'], options: [afar, generous] }).map((option) => option.choice.id)).toEqual(['gift'])
+    // Two to pay: the Generous Gift and a token cover it, Afar is left out
+    const wheat = token('Wheat')
+    expect(resourcePaymentSelection({ cost: ['Wheat', 'Wheat'], options: [afar, generous, wheat] }).map((option) => option.choice.id).sort())
+      .toEqual(['Wheat', 'gift'])
+    // Nothing else pays: Afar is taken, with the only other player preselected as before
+    expect(resourcePaymentSelection({ cost: ['Wheat'], options: [afar] }).map((option) => option.choice.id)).toEqual(['afar'])
+    // A choice the player made earlier stays
+    expect(resourcePaymentSelection({ cost: ['Wheat'], options: [afar, generous] }, [afar.choice]).map((option) => option.choice.id)).toEqual(['afar'])
+  })
+
+  it('asks who gets the coin, with a placeholder, and keeps OK disabled until a recipient is chosen', () => {
+    const afar = fromAfar('Wheat')
+    const view = viewOf('pottery', { cost: ['Wheat'], options: [afar] })
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue(view)
+    render(button(view))
+    fireEvent.click(screen.getByRole('button', { name: 'Use pottery' }))
+
+    expect(recipientSelect().value).toBe('')
+    expect(within(recipientSelect()).getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose who gets the coin', 'Bob', 'Cy'])
+    const ok = screen.getByRole('button', { name: 'OK' }) as HTMLButtonElement
+    expect(ok.disabled).toBe(true)
+    fireEvent.click(ok)
+    expect(send).not.toHaveBeenCalled()
+
+    fireEvent.change(recipientSelect(), { target: { value: 'p3' } })
+    expect(recipientSelect().value).toBe('p3')
+    expect(ok.disabled).toBe(false)
+    fireEvent.click(ok)
+    expect(send.mock.calls[0]?.[4]).toEqual({ resources: ['Wheat'], payments: [{ ...afar.choice, giftTo: 'p3' }] })
+  })
+
+  it('preselects the only other player, and carries the recipient when the resource select is changed', () => {
+    const wheat = token('Wheat')
+    const afar = fromAfar('Wheat', [bob])
+    const view = viewOf('pottery', { cost: ['Wheat', 'Wheat'], options: [wheat, afar, token('Wheat', 'piece-2', 'piece')] })
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue(view)
+    render(button(view))
+    fireEvent.click(screen.getByRole('button', { name: 'Use pottery' }))
+    choose(2, afar)
+    expect(recipientSelect().value).toBe('p2')
+    choose(1, token('Wheat', 'piece-2', 'piece'))
+    expect(recipientSelect().value).toBe('p2')
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(send.mock.calls[0]?.[4]).toEqual({ resources: ['Wheat', 'Wheat'], payments: [token('Wheat', 'piece-2', 'piece').choice, { ...afar.choice, giftTo: 'p2' }] })
+  })
+
+  it('keeps the chosen recipient when the Gift moves to another slot, and drops one that is no longer a recipient', () => {
+    const wheat = token('Wheat')
+    const payment = { cost: [null, null], options: [wheat, fromAfar('Iron')] }
+    const afar = fromAfar('Iron')
+    const chosen = [{ ...afar.choice, giftTo: 'p3' }, wheat.choice]
+    const moved = resourcePaymentSelection(payment, chosen, { index: 1, key: paymentKey(afar.choice) })
+    expect(moved.map((option) => option.choice)).toEqual([wheat.choice, { ...afar.choice, giftTo: 'p3' }])
+    const gone = resourcePaymentSelection({ cost: [null], options: [fromAfar('Iron', [bob])] }, [{ ...afar.choice, giftTo: 'p3' }])
+    expect(gone[0]?.choice.giftTo).toBe('p2')
+    const stale = resourcePaymentSelection({ cost: [null], options: [fromAfar('Iron', [bob, cy])] }, [{ ...afar.choice, giftTo: 'p9' }])
+    expect(stale[0]?.choice.giftTo).toBeUndefined()
+    expect(paymentKey({ ...afar.choice, giftTo: 'p3' })).toBe(paymentKey(afar.choice))
+  })
+
+  it('paymentIncomplete is true only for a selected Gift without a recipient', () => {
+    const wheat = token('Wheat')
+    expect(paymentIncomplete([wheat])).toBe(false)
+    expect(paymentIncomplete([fromAfar('Wheat')])).toBe(true)
+    expect(paymentIncomplete([{ ...fromAfar('Wheat'), choice: { ...fromAfar('Wheat').choice, giftTo: '' } }])).toBe(true)
+    expect(paymentIncomplete([{ ...fromAfar('Wheat'), choice: { ...fromAfar('Wheat').choice, giftTo: 'p2' } }])).toBe(false)
+    expect(paymentIncomplete([])).toBe(false)
   })
 })

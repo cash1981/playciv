@@ -10,9 +10,10 @@
  *
  * Every change is recorded in `board.history`, which makes two things possible:
  * undoing your own last change (with a matching redo), and stepping through the
- * whole game to see what the others did while you were away. The game log is
- * not written to from here — a turn is made of many small adjustments and the
- * log would drown.
+ * whole game to see what the others did while you were away. The reducers do not
+ * write the game log themselves — a turn is made of many small adjustments and the
+ * log would drown. The board routes say the meaningful hand-made changes in it
+ * through `announceManualBoardChange`.
  */
 
 import { spanishCreditsOf, spanishGrantAt, withoutSpanishGrant } from '../spanish-credit.js'
@@ -49,17 +50,22 @@ import {
   whiteFigureCivilization,
 } from '../board.js'
 import { cityFootprintsOf, mapCellOf } from '../blockade.js'
+import { replaySheet, replaySheetApplied, sheetChangesOf, withSheetChanges } from '../coin-marker.js'
+import type { SheetChange } from '../coin-marker.js'
 import type { Cell } from '../blockade.js'
-import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, disbandOfferAt } from '../disband.js'
+import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, disbandOfferAt, figureKindOf } from '../disband.js'
 import type { DisbandOffer } from '../disband.js'
 import type { EngineError } from '../errors.js'
 import { MAX_PRODUCTION_OVERRIDE } from '../limits.js'
 import { appendLog } from '../log.js'
-import { nextId } from '../random.js'
+import { deckWith } from '../item-number.js'
+import { nextId, shuffle } from '../random.js'
 import { claimsRelic } from '../relic-claims.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
-import type { GameState, Playerhand } from '../state.js'
+import type { Item } from '../item.js'
+import type { EndedBattle, GameState, Playerhand, StartedBattle } from '../state.js'
+import { initiateBattle } from './arena.js'
 import { findPlayer, hasUserAccess } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
@@ -108,6 +114,8 @@ interface Recorded {
   readonly pieces: readonly BoardPiece[]
   readonly change: BoardChange
   readonly description: string
+  /** False when the caller keeps the Sheet counter itself (the culture cards that take a coin with its marker). */
+  readonly syncSheet?: boolean
 }
 
 /**
@@ -124,9 +132,11 @@ function record(
   const player = findPlayer(state, input.playerId)
   const actor = input.playerId === BOARD_SYSTEM_ACTOR ? 'System' : player?.username
   const [id, rng] = nextId(state.rng)
+  // A coin marker put into a player's area, or taken out of it, changes that player's Sheet counter
+  const sheet = withSheetChanges(state, recorded.syncSheet === false ? [] : sheetChangesOf(state, recorded.change))
 
   return {
-    ...state,
+    ...sheet.state,
     rng,
     board: {
       ...state.board,
@@ -140,6 +150,7 @@ function record(
           username: actor ?? 'unknown',
           description: `${actor ?? 'Someone'} ${recorded.description}`,
           change: recorded.change,
+          ...(sheet.applied.length === 0 ? {} : { sheet: sheet.applied }),
           logLength: state.log.length,
         },
       ],
@@ -170,7 +181,7 @@ export function travelSentence(
       : [from, ...route.map(squareName)].join(' → ')
   return (
     `moved ${label} ${path} (${squares})` +
-    (destination.contact === true ? ', onto another player\'s figures: settle the battle and loot by hand' : '')
+    (destination.contact === true ? ', onto another player\'s figures: settle any loot by hand' : '')
   )
 }
 
@@ -194,21 +205,116 @@ export function tagBoardGroup(state: GameState, fromLength: number): GameState {
  * Adds a public log line for the board change just recorded, made in the name of `actorId`. The line is counted
  * into that history entry's `logLength`, so stepping back through the history keeps it with the move.
  */
-export function announceBoardChange(state: GameState, actorId: string, text: string, at: string | undefined): GameState {
+export function announceBoardChange(
+  state: GameState,
+  actorId: string,
+  text: string,
+  at: string | undefined,
+  options: {
+    /** Names the actor with the civilization too ("Ola - Aztecs"), as the lines for hand-made changes do (#406). */
+    readonly withCivilization?: boolean
+    /** A simple change: an Undo inside the phase deletes this line instead of adding a "took back" line, and a Redo writes it again (#406). */
+    readonly simple?: boolean
+  } = {},
+): GameState {
   const actor = findPlayer(state, actorId)
   const last = state.board.history.at(-1)
   if (actor === undefined || last === undefined) return state
+  const line = `${options.withCivilization === true ? actorLabel(actor) : actor.username} ${text}`
   const logged = appendLog(state, {
     username: actor.username,
     playerId: actor.playerId,
-    publicLog: `${actor.username} ${text}`,
+    publicLog: line,
     createdAt: at ?? null,
   })
+  const written = logged.log.at(-1)
   return {
     ...logged,
     board: {
       ...logged.board,
-      history: [...logged.board.history.slice(0, -1), { ...last, logLength: logged.log.length }],
+      history: [
+        ...logged.board.history.slice(0, -1),
+        {
+          ...last,
+          logLength: logged.log.length,
+          ...(options.simple === true && written !== undefined ? { announced: [{ id: written.id, line }] } : {}),
+        },
+      ],
+    },
+  }
+}
+
+/** The player as the log names them for hand-made changes: "Ola - Aztecs", or just the name before a civilization is chosen. */
+function actorLabel(actor: Playerhand): string {
+  const civilization = actor.civilization?.name
+  return civilization === undefined ? actor.username : `${actor.username} - ${civilization}`
+}
+
+/** The words of a history entry without the player's name in front: "moved Red army from E4 to H8". */
+function sentenceOf(entry: BoardHistoryEntry): string {
+  return entry.description.startsWith(`${entry.username} `) ? entry.description.slice(entry.username.length + 1) : entry.description
+}
+
+/**
+ * Says in the public log what a player did by hand on the board (issue #406): a piece put down, moved between places,
+ * turned, taken off, or a wonder's owner or a city's production changed. `before` is the state the change was made on,
+ * `after` the result. Does nothing when no history entry was added, and for small adjustments that leave a piece where
+ * it was (a nudge or re-drop on the same square, in the same area or on the same culture space). The lines are counted
+ * into the new history entries, so stepping back through the history keeps them with the change.
+ */
+export function announceManualBoardChange(
+  before: GameState,
+  after: GameState,
+  actorId: string,
+  at: string | undefined,
+  /** The whole public line, when it should not read "<name> <what the history says>". */
+  publicLog?: string,
+): GameState {
+  const entry = after.board.history[before.board.history.length]
+  const actor = findPlayer(after, actorId)
+  if (entry === undefined || actor === undefined || after.board.history.length <= before.board.history.length) return after
+  const change = entry.change
+  if (change.kind === 'move') {
+    const piece = findPiece(before.board, change.pieceId)
+    if (piece === undefined) return after
+    const areas = areasFor(before)
+    const place = (point: { readonly x: number; readonly y: number }): string => locationOf(before.board, areas, { ...piece, ...point })
+    if (place(change.from) === place(change.to)) return after
+  } else if (change.kind !== 'place' && change.kind !== 'remove' && change.kind !== 'rotate' && change.kind !== 'owner' && change.kind !== 'productionOverride') {
+    return after
+  }
+  // The first entry is what the player did. A piece the change took away or moved besides (a Great Person put on a
+  // building or wonder removes it) is said in a line of its own, so no destruction goes unlogged; the hut and village
+  // tokens a tile brings are not. Each line belongs to its entry, so each Undo step deletes exactly its own.
+  const first = before.board.history.length
+  // The line the reducer itself wrote when the start player marker changed hands belongs to the first entry, so an Undo takes them too
+  const system = after.log
+    .slice(before.log.length)
+    .filter((written) => written.username === 'System' && written.publicLog.endsWith(' is now the start player'))
+    .map((written) => ({ id: written.id, line: written.publicLog, system: true as const }))
+  const lines = new Map<number, string>([[first, publicLog ?? `${actorLabel(actor)} ${sentenceOf(entry)}`]])
+  after.board.history.forEach((candidate, index) => {
+    if (index > first && (candidate.change.kind === 'remove' || candidate.change.kind === 'move')) {
+      lines.set(index, `${actorLabel(actor)} ${sentenceOf(candidate)}`)
+    }
+  })
+  let logged = after
+  const written = new Map<number, { readonly id: string; readonly line: string }>()
+  for (const [index, line] of lines) {
+    logged = appendLog(logged, { username: actor.username, playerId: actor.playerId, publicLog: line, createdAt: at ?? null })
+    const id = logged.log.at(-1)?.id
+    if (id !== undefined) written.set(index, { id, line })
+  }
+  return {
+    ...logged,
+    board: {
+      ...logged.board,
+      history: logged.board.history.map((candidate, index) => {
+        if (index < first) return candidate
+        const mine = written.get(index)
+        const all = mine === undefined ? undefined : index === first ? [...system, mine] : [mine]
+        return { ...candidate, logLength: logged.log.length, ...(all === undefined ? {} : { announced: all }) }
+      }),
     },
   }
 }
@@ -297,6 +403,8 @@ export function placeUnchecked(
     readonly placedBy?: string | null
     /** The map tile a hut or village was put on (issue #364): `BoardPiece.tileId`. */
     readonly tileId?: string
+    /** Puts the piece at this place of the stack instead of on top, so it lies under the pieces from there on (a disaster token under a figure). */
+    readonly index?: number
   },
 ): GameState | undefined {
   const asset = findBoardAsset(input.assetId)
@@ -345,12 +453,18 @@ export function placeUnchecked(
 
   // Map tiles go under everything else, or they would cover the pieces on them
   const onTop = asset.category !== 'tile' && asset.category !== 'civtile'
-  const pieces = onTop ? [...state.board.pieces, piece] : [piece, ...state.board.pieces]
+  const slot = input.index
+  const pieces =
+    slot !== undefined
+      ? [...state.board.pieces.slice(0, slot), piece, ...state.board.pieces.slice(slot)]
+      : onTop
+        ? [...state.board.pieces, piece]
+        : [piece, ...state.board.pieces]
 
   return record(input, {
     state: withId,
     pieces,
-    change: { kind: 'place', piece, onTop },
+    change: { kind: 'place', piece, onTop, ...(slot === undefined ? {} : { index: slot }) },
     description: `placed ${piece.label} at ${locationOf(state.board, areas, piece)}`,
   })
 }
@@ -389,6 +503,19 @@ export function movePiece(state: GameState, input: MovePieceInput): ActionResult
   const moved = movePieceUnchecked(state, input)
   if (moved === undefined) {
     return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId })
+  }
+  // A figure on the map never changes square by a free move, in any phase and for anyone: it travels by the Movement rules
+  // (`travelFigure`, `travelGroup`). Arranging inside its own square, and moving to or from a player area, stay free.
+  if (before?.category === 'figure') {
+    const fromCell = mapCellOf(state.board, before)
+    const after = moved.board.pieces.find((piece) => piece.id === input.pieceId)
+    const toCell = after === undefined ? null : mapCellOf(moved.board, after)
+    if (fromCell !== null && toCell !== null && (fromCell.column !== toCell.column || fromCell.row !== toCell.row)) {
+      return err({
+        kind: 'FIGURE_MOVE_ILLEGAL',
+        reason: 'A figure on the map moves with Movement (tap a destination, then Move). Dragging only arranges it inside its own square.',
+      })
+    }
   }
   // Only a marker that arrives on a square replaces what is there: a nudge or a re-drop on its own square leaves it alone
   const from = before === undefined ? null : mapCellOf(state.board, before)
@@ -678,6 +805,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
           input.playerId,
           travelSentence(piece.label, locationOf(state.board, areas, piece), destination, route),
           input.at,
+          { simple: true },
         )
   if (offer === undefined) return ok(announced)
   const disbanded = disbandUnchecked(announced, input, piece.id, destination, offer)
@@ -1124,6 +1252,45 @@ export function removePiece(state: GameState, input: PieceInput): ActionResult {
 }
 
 /**
+ * Removes a piece for a card that keeps the Sheet counter itself (Counterfeiters, Depression, Bank Scandal take the coin
+ * and its marker together): a normal history entry, but a coin marker leaving a player's area does not take a second coin
+ * off the Sheet. `undefined` when the piece is gone.
+ */
+export function removePieceKeepingSheet(
+  state: GameState,
+  input: { readonly playerId: string; readonly pieceId: string; readonly at?: string },
+): { readonly state: GameState; readonly index: number; readonly historyId: string } | undefined {
+  const index = state.board.pieces.findIndex((piece) => piece.id === input.pieceId)
+  const piece = state.board.pieces[index]
+  if (piece === undefined) return undefined
+  const removed = record(input, {
+    state,
+    pieces: state.board.pieces.filter((other) => other.id !== piece.id),
+    change: { kind: 'remove', piece, index },
+    description: `removed ${piece.label} from ${locationOf(state.board, areasFor(state), piece)}`,
+    syncSheet: false,
+  })
+  const historyId = removed.board.history.at(-1)?.id
+  return historyId === undefined ? undefined : { state: removed, index, historyId }
+}
+
+/** Puts a piece that `removePieceKeepingSheet` took off back, the same piece at its old place in the stack and on its old square, again without touching the Sheet. */
+export function putPieceBackKeepingSheet(
+  state: GameState,
+  input: { readonly playerId: string; readonly piece: BoardPiece; readonly index: number; readonly at?: string },
+): GameState {
+  if (state.board.pieces.some((other) => other.id === input.piece.id)) return state
+  const slot = Math.min(Math.max(input.index, 0), state.board.pieces.length)
+  return record(input, {
+    state,
+    pieces: [...state.board.pieces.slice(0, slot), input.piece, ...state.board.pieces.slice(slot)],
+    change: { kind: 'place', piece: input.piece, onTop: true, index: slot },
+    description: `put back ${input.piece.label} at ${locationOf(state.board, areasFor(state), input.piece)}`,
+    syncSheet: false,
+  })
+}
+
+/**
  * Removes a piece on the engine's own account, as an ordinary history entry
  * credited to {@link BOARD_SYSTEM_ACTOR}. `undefined` when the piece is gone.
  */
@@ -1268,6 +1435,16 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if (effect.kind === 'playCard' && effect.cardMove?.moves.some((move) => move.historyId === entry.id) === true) {
       return true
     }
+    // A coin marker taken with the coin by Counterfeiters, Depression or Bank Scandal: only the vote gives both back
+    if (effect.kind === 'playCard' && effect.coinDiscard?.some((taken) => taken.piece?.historyId === entry.id) === true) return true
+    // A disaster token was placed as part of playing the card: only the vote takes it off, with the card
+    if (effect.kind === 'playCard' && effect.disaster?.historyId === entry.id) return true
+    // A village token was placed as part of playing Barbarian Encampment: only the vote takes it off, with the card
+    if (effect.kind === 'playCard' && effect.encampment?.historyId === entry.id) return true
+    // The figures a Defection killed leave the board with the card: only its vote undo, or a cancel, brings them back
+    if (effect.kind === 'playCard' && effect.defection?.removed?.some((taken) => taken.historyId === entry.id) === true) return true
+    // The buildings Sabotage, Catastrophe or Disaster destroyed leave the same way
+    if (effect.kind === 'playCard' && effect.sabotage?.removed?.some((taken) => taken.historyId === entry.id) === true) return true
     // Cousteau's Harbors were built as part of playing the card: the board Undo must not take one alone
     if (effect.kind === 'playCard' && effect.harbors?.some((harbor) => harbor.historyId === entry.id) === true) {
       return true
@@ -1307,6 +1484,8 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     // A city took the scout off the map, put the city (and the destroyed city-state) on it: all one action
     if (effect.kind === 'foundCity') {
       if ([effect.figureHistoryId, effect.historyId, effect.cityState?.historyId, ...(effect.huts ?? []).map((hut) => hut.historyId)].includes(entry.id)) return true
+      // A figure that stood on the square was put in the new city's outskirts: that belongs to the city too
+      if (effect.placed?.some((move) => move.historyIds.includes(entry.id)) === true) return true
     }
     // The token a Feudalism harvest put in the player's area, and the coin a wonder was given
     if (effect.kind === 'feudalismHarvest' || effect.kind === 'sotCoin') {
@@ -1322,6 +1501,9 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if ((effect.kind === 'relicGreatPerson' || effect.kind === 'philosophy' || effect.kind === 'setupGreatPerson') && change.kind === 'place' && effect.marker?.pieceId === change.piece.id) return true
     // Gunpowder pays several tokens, every other action one
     const spentTokens = 'spent' in effect && effect.spent !== null ? [effect.spent].flat() : []
+    // The coin token A Gift from Afar gave, as a payment or played on its own: only the vote on the action takes it back, with the card
+    if (change.kind === 'place' && spentTokens.some((token) => token.kind === 'card' && token.gift?.historyId === entry.id)) return true
+    if (effect.kind === 'playCard' && effect.gift?.historyId === entry.id) return true
     return (
       change.kind === 'remove' &&
       spentTokens.some((token) =>
@@ -1345,6 +1527,84 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
  * bring it straight back.
  */
 function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
+  const undone = undoBoardEntry(state, playerId)
+  const last = state.board.history.at(-1)
+  const started = last === undefined ? undefined : state.startedBattles?.find((candidate) => candidate.historyId === last.id)
+  if (!undone.ok || last === undefined || started === undefined) return undone
+  const ended = endStartedBattle(undone.value, started, last.logLength)
+  // A battle called off is remembered, so a Redo of the move starts it again; one that has begun stays on and is forgotten
+  const calledOff = state.battle !== null && ended.battle === null
+  const others = (state.startedBattles ?? []).filter((candidate) => candidate !== started)
+  return ok({ ...ended, startedBattles: calledOff ? [...others, { ...started, calledOff: true as const }] : others })
+}
+
+/**
+ * The one other player whose armies stand on the square an army is on, or `undefined`: scouts never count (they are taken without
+ * a battle), figures that are nobody's are no opponent, and a square with armies of more than one other player is left to the
+ * players. A battle follows when this names a player (`contactBattleOpponent`, and the Redo of a move whose battle was called off).
+ */
+export function armyContactOpponent(state: GameState, moverId: string, playerId: string): string | undefined {
+  const mover = state.board.pieces.find((piece) => piece.id === moverId)
+  const at = mover === undefined ? null : mapCellOf(state.board, mover)
+  if (mover === undefined || at === null || figureKindOf(mover) !== 'army') return undefined
+  const owners = new Set<string>()
+  for (const piece of state.board.pieces) {
+    if (piece.category !== 'figure' || piece.id === mover.id || figureKindOf(piece) === 'scout') continue
+    const cell = mapCellOf(state.board, piece)
+    if (cell === null || cell.column !== at.column || cell.row !== at.row) continue
+    const owner = state.players.find((candidate) => figureBelongsTo(candidate, piece))
+    if (owner !== undefined && owner.playerId !== playerId) owners.add(owner.playerId)
+  }
+  return owners.size === 1 ? [...owners][0] : undefined
+}
+
+/**
+ * Records the battle a move started (server only, `startedBattles`) and counts the log through the battle's line on the move's
+ * board entry, so the board Undo of the move can end the battle again (`undoOneBoardChange`) and a Redo start it again.
+ */
+export function tagStartedBattle(state: GameState, endedBefore: EndedBattle | null, moverId: string): GameState {
+  const last = state.board.history.at(-1)
+  const battle = state.battle
+  if (last === undefined || battle === null || battle.attacker.kind !== 'player' || battle.defender.kind !== 'player') return state
+  const entry = { ...last, logLength: state.log.length }
+  return {
+    ...state,
+    board: { ...state.board, history: [...state.board.history.slice(0, -1), entry] },
+    // Only one battle is on at a time, so the record of an earlier one can never be used again
+    startedBattles: [{ historyId: last.id, battleId: battle.id, endedBefore, attackerId: battle.attacker.playerId, opponentId: battle.defender.playerId, moverId }],
+  }
+}
+
+/**
+ * The Undo of a move that started a battle takes the battle back too, while it is the same battle and nothing has happened in
+ * it: an empty arena, no unit gone from it, no battle card, wound, heal or pass, and no assisted action (a free-unit card, say)
+ * logged since the move. The ended battle it replaced can then be undone again. A battle that has begun stays on.
+ */
+function endStartedBattle(state: GameState, started: StartedBattle, logLength: number): GameState {
+  const battle = state.battle
+  if (battle === null || battle.id !== started.battleId) return state
+  const begun =
+    battle.arena.length > 0 ||
+    battle.departedUnits.length > 0 ||
+    (battle.cardBonuses ?? []).length > 0 ||
+    (battle.sunTzu ?? []).length > 0 ||
+    (battle.zhukov ?? []).length > 0 ||
+    (battle.techWounds ?? []).length > 0 ||
+    (battle.heals ?? []).length > 0 ||
+    state.log.slice(logLength).some((entry) => entry.assistedActionId !== undefined)
+  if (begun) return state
+  const attacker = battle.attacker.kind === 'player' ? findPlayer(state, battle.attacker.playerId) : undefined
+  const ended: GameState = { ...state, battle: null, endedBattle: started.endedBefore }
+  return attacker === undefined
+    ? ended
+    : appendLog(ended, {
+        username: attacker.username,
+        playerId: attacker.playerId,
+        publicLog: `${attacker.username} took the move back; the battle it started is called off`,
+      })
+}
+
+function undoBoardEntry(state: GameState, playerId: string): ActionResult {
   const denied = requireAccess(state, playerId)
   if (denied !== undefined) return err(denied)
 
@@ -1353,6 +1613,8 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
     return err({ kind: 'NOTHING_TO_UNDO_ON_BOARD' })
   }
   if (last.playerId !== playerId) return err({ kind: 'BOARD_UNDO_NOT_YOURS' })
+  // What was done in a phase the player has since ended stays (#406)
+  if (last.phaseEnded === true) return err({ kind: 'BOARD_UNDO_PHASE_ENDED' })
   if (isAssistedBoardChange(state, last)) return err({ kind: 'BOARD_UNDO_ASSISTED' })
 
   // A token a figure collected (issue #364): the card goes back with it. It is not offered for a redo,
@@ -1364,12 +1626,16 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
     const returned = returnCollectedCard(state, collection)
     if (returned === undefined) return err({ kind: 'BOARD_UNDO_TOKEN_CARD_GONE' })
     return ok(
-      withBoard(returned, {
-        ...returned.board,
-        pieces: revertChange(returned.board.pieces, last.change),
-        history: returned.board.history.slice(0, -1),
-        redo: [],
-      }),
+      replaySheet(
+        withBoard(returned, {
+          ...returned.board,
+          pieces: revertChange(returned.board.pieces, last.change),
+          history: returned.board.history.slice(0, -1),
+          redo: [],
+        }),
+        last.sheet,
+        -1,
+      ),
     )
   }
 
@@ -1378,12 +1644,15 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
   const grant = spanishGrantAt(state, last.id)
   if (grant !== undefined) {
     if (spanishCreditsOf(state, grant.playerId) <= 0) return err({ kind: 'BOARD_UNDO_SPANISH_BUILDING_USED' })
-    const taken = withBoard(withoutSpanishGrant(state, last.id), {
+    // The tile's card goes back into the tile deck too, as for any other drawn tile
+    const withoutCredit = withoutSpanishGrant(state, last.id)
+    const cardBack = last.change.kind === 'place' ? returnDrawnTile(withoutCredit, last) : undefined
+    const taken = replaySheet(withBoard(cardBack ?? withoutCredit, {
       ...state.board,
       pieces: revertChange(state.board.pieces, last.change),
       history: state.board.history.slice(0, -1),
       redo: [],
-    })
+    }), last.sheet, -1)
     const holder = findPlayer(taken, grant.playerId)
     if (holder === undefined) return ok(taken)
     // Only the owner sees the total, as the line that gave the credit
@@ -1396,13 +1665,51 @@ function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
     )
   }
 
-  const undone = withBoard(state, {
-    ...state.board,
-    pieces: revertChange(state.board.pieces, last.change),
-    history: state.board.history.slice(0, -1),
-    redo: [...state.board.redo, last],
+  // A drawn exploration tile: its card goes back into the tile deck, which is shuffled; a Redo draws that card again
+  const returned = last.change.kind === 'place' ? returnDrawnTile(state, last) : undefined
+  // What the Undo really gave back goes on the Redo stack with the entry, so a Redo takes again exactly that
+  const undone = replaySheetApplied(returned ?? state, last.sheet, -1)
+  const result = withBoard(undone.state, {
+    ...undone.state.board,
+    pieces: revertChange(undone.state.board.pieces, last.change),
+    history: undone.state.board.history.slice(0, -1),
+    redo: [...undone.state.board.redo, withSheet(last, undone.applied)],
   })
-  return ok(announceTravelUndone(state, undone, last))
+  // A simple change leaves no trace: its lines are deleted. Anything else says in the log that it was taken back (#406)
+  return ok(last.announced === undefined ? announceTravelUndone(state, result, last) : withoutLines(result, last.announced))
+}
+
+/** The game log without the given lines. */
+function withoutLines(state: GameState, lines: readonly { readonly id: string }[]): GameState {
+  const ids = new Set(lines.map((line) => line.id))
+  return { ...state, log: state.log.filter((entry) => !ids.has(entry.id)) }
+}
+
+/** Writes the lines of a change that is redone, in the name of its maker, and counts them into its history entry. */
+function withLinesAgain(state: GameState, entry: BoardHistoryEntry): GameState {
+  const actor = findPlayer(state, entry.playerId)
+  const index = state.board.history.length - 1
+  if (actor === undefined || entry.announced === undefined || index < 0) return state
+  let logged = state
+  const written: { readonly id: string; readonly line: string; readonly system?: true }[] = []
+  for (const item of entry.announced) {
+    // Written again as it was: under the maker's name, or System's for a line the engine wrote, at the time of the change
+    logged = appendLog(
+      logged,
+      item.system === true
+        ? { username: 'System', publicLog: item.line, createdAt: entry.at }
+        : { username: actor.username, playerId: actor.playerId, publicLog: item.line, createdAt: entry.at },
+    )
+    const id = logged.log.at(-1)?.id
+    if (id !== undefined) written.push({ id, line: item.line, ...(item.system === true ? { system: true as const } : {}) })
+  }
+  return {
+    ...logged,
+    board: {
+      ...logged.board,
+      history: logged.board.history.map((candidate, at) => (at === index ? { ...candidate, logLength: logged.log.length, announced: written } : candidate)),
+    },
+  }
 }
 
 /** The figure and the squares of a recorded travel move, or `undefined` for any other board change (a shift inside a square included). */
@@ -1425,12 +1732,19 @@ function travelOf(
 function announceTravelUndone(before: GameState, after: GameState, entry: BoardHistoryEntry): GameState {
   const travel = travelOf(before, entry)
   const actor = findPlayer(after, entry.playerId)
-  if (travel === undefined || actor === undefined) return after
+  if (actor === undefined) return after
+  if (travel === undefined) return after
   return appendLog(after, {
     username: actor.username,
     playerId: actor.playerId,
     publicLog: `${actor.username} took back the move of ${travel.piece.label}: it is on ${travel.from} again`,
   })
+}
+
+/** The entry with its Sheet change replaced by what was really applied (none left out). */
+function withSheet(entry: BoardHistoryEntry, applied: readonly SheetChange[]): BoardHistoryEntry {
+  const { sheet: _old, ...rest } = entry
+  return applied.length === 0 ? rest : { ...rest, sheet: applied }
 }
 
 /**
@@ -1448,30 +1762,123 @@ function redoOneBoardChange(state: GameState, playerId: string): ActionResult {
   const last = state.board.redo.at(-1)
   if (last === undefined) return err({ kind: 'NOTHING_TO_REDO_ON_BOARD' })
 
-  const redone = withBoard(state, {
-    ...state.board,
-    pieces: applyChange(state.board.pieces, last.change),
+  const redone = replaySheetApplied(takeTileCardAgain(state, last), last.sheet, 1)
+  const result = withBoard(redone.state, {
+    ...redone.state.board,
+    pieces: applyChange(redone.state.board.pieces, last.change),
     // Re-appended at the tail of history, so its logLength is refreshed to
     // now rather than kept from when it first happened — a non-board action
     // (a card draw, say) may have grown the log while it sat on the redo
     // stack, and a stale, smaller value here would break the invariant that
     // logLength never decreases along history, which replay relies on.
-    history: [...state.board.history, { ...last, logLength: state.log.length }],
-    redo: state.board.redo.slice(0, -1),
+    history: [...redone.state.board.history, { ...withSheet(last, redone.applied), logLength: state.log.length }],
+    redo: redone.state.board.redo.slice(0, -1),
   })
+  // A simple change gets its lines back, as if it had just been made
+  if (last.announced !== undefined) return ok(withLinesAgain(result, last))
   const travel = travelOf(state, last)
   return ok(
     travel === undefined
-      ? redone
-      : announceBoardChange(redone, last.playerId, `moved ${travel.piece.label} to ${travel.to} again, after the Undo`, undefined),
+      ? result
+      : announceBoardChange(result, last.playerId, `moved ${travel.piece.label} to ${travel.to} again, after the Undo`, undefined),
   )
+}
+
+/**
+ * A Redo that lays a drawn tile again takes the card an Undo returned out of the tile deck and onto the discard pile, as the
+ * draw did, and lets that draw's line be voted back again. Only an entry tagged with its card (`drawnCard`) does this, so a tile
+ * laid by hand is redone without touching the decks. Only the latest superseded line of the card comes back; earlier draws stay superseded.
+ */
+function takeTileCardAgain(state: GameState, entry: BoardHistoryEntry): GameState {
+  const card = state.items.find((item) => item.id === entry.drawnCard)
+  if (card === undefined) return state
+  const lineIndex = state.log.reduce((found, line, index) => (line.item?.id === card.id && line.logType === 'ITEM' && line.superseded === true ? index : found), -1)
+  if (lineIndex < 0) return state
+  const discarded: Item = { ...card, ownerId: entry.playerId, hidden: true }
+  return {
+    ...state,
+    items: state.items.filter((item) => item.id !== card.id),
+    discardedItems: [...state.discardedItems, discarded],
+    log: state.log.map((line, index) => {
+      if (index !== lineIndex) return line
+      const { superseded: _superseded, ...rest } = line
+      return rest
+    }),
+  }
+}
+
+/** Two shuffles of the tile cards only, among the places they hold in the deck, so every other card stays where it is. */
+function shuffleTileDeckTwice(state: GameState): GameState {
+  const slots: number[] = []
+  const cards: Item[] = []
+  state.items.forEach((item, index) => {
+    if (item.sheetName === 'TILES') {
+      slots.push(index)
+      cards.push(item)
+    }
+  })
+  const [once, afterFirst] = shuffle(cards, state.rng)
+  const [twice, rng] = shuffle(once, afterFirst)
+  const items = [...state.items]
+  slots.forEach((slot, position) => {
+    const card = twice[position]
+    if (card !== undefined) items[slot] = card
+  })
+  return { ...state, items, rng }
+}
+
+/**
+ * Taking back a map tile that a draw laid: its card leaves the discard pile and goes back into the tile deck,
+ * and only the tile deck is shuffled. The draw's own line can no longer be voted back, as the card is not in the pile.
+ * `undefined` for a tile that no draw laid (one laid by hand), which undoes as before.
+ */
+function returnDrawnTile(state: GameState, entry: BoardHistoryEntry): GameState | undefined {
+  const card = state.discardedItems.find((item) => item.id === entry.drawnCard)
+  if (card === undefined) return undefined
+  const owner = findPlayer(state, card.ownerId ?? '')
+  const returned: GameState = {
+    ...state,
+    discardedItems: state.discardedItems.filter((item) => item.id !== card.id),
+    ...deckWith(state, [card]),
+    log: state.log.map((entry) => (entry.item?.id === card.id && entry.logType === 'ITEM' ? { ...entry, undo: null, superseded: true } : entry)),
+  }
+  const shuffled = shuffleTileDeckTwice(returned)
+  return owner === undefined
+    ? shuffled
+    : appendLog(shuffled, {
+        username: owner.username,
+        playerId: owner.playerId,
+        publicLog: `${owner.username} took the map tile back; its card is in the tile deck again. The tile deck is reshuffled`,
+      })
 }
 
 /**
  * Takes back the board's last change, and with it the rest of its group when it belongs to a group move (see
  * `tagBoardGroup`). All or nothing: a step that is refused refuses the whole Undo.
  */
-export function undoLastBoardChange(state: GameState, playerId: string): ActionResult {
+export function undoLastBoardChange(
+  state: GameState,
+  playerId: string,
+  options: {
+    /**
+     * Refuse with `BOARD_UNDO_LOGGED` when the Undo would write to the game log (a draw, a collected token, a group
+     * move), so the caller can warn the player and ask again without it (#406).
+     */
+    readonly requireConfirmation?: boolean
+  } = {},
+): ActionResult {
+  const done = undoWholeGroup(state, playerId)
+  if (options.requireConfirmation === true && done.ok && writesToLog(state, done.value)) return err({ kind: 'BOARD_UNDO_LOGGED' })
+  return done
+}
+
+/** Whether an Undo left a trace in the game log: a line added or an old one changed. Deleting lines is not one. */
+function writesToLog(before: GameState, after: GameState): boolean {
+  if (after.log.length > before.log.length) return true
+  return after.log.length === before.log.length && after.log.some((entry, index) => entry !== before.log[index])
+}
+
+function undoWholeGroup(state: GameState, playerId: string): ActionResult {
   const group = state.board.history.at(-1)?.group
   const first = undoOneBoardChange(state, playerId)
   if (!first.ok || group === undefined) return first
@@ -1491,6 +1898,20 @@ export function undoLastBoardChange(state: GameState, playerId: string): ActionR
 
 /** Brings back the most recently undone change, and the rest of its group (see `undoLastBoardChange`). */
 export function redoLastBoardChange(state: GameState, playerId: string): ActionResult {
+  const redone = redoBoardChanges(state, playerId)
+  if (!redone.ok) return redone
+  // A move whose battle the Undo called off starts it again: the army stands on the figures it met
+  const last = redone.value.board.history.at(-1)
+  const called = last === undefined ? undefined : redone.value.startedBattles?.find((candidate) => candidate.historyId === last.id && candidate.calledOff === true)
+  if (called === undefined || redone.value.battle !== null) return redone
+  // Only while the army still meets the same player: the board may have changed since (the other army left, another came)
+  if (armyContactOpponent(redone.value, called.moverId, called.attackerId) !== called.opponentId) return redone
+  const started = initiateBattle(redone.value, { initiatorId: called.attackerId, opponentId: called.opponentId })
+  // A battle that cannot start (a player who has left) leaves the Redo as it was: the players start it by hand
+  return ok(started.ok ? tagStartedBattle(started.value, redone.value.endedBattle, called.moverId) : redone.value)
+}
+
+function redoBoardChanges(state: GameState, playerId: string): ActionResult {
   const group = state.board.redo.at(-1)?.group
   const first = redoOneBoardChange(state, playerId)
   if (!first.ok || group === undefined) return first

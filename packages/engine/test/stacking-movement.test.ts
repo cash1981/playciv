@@ -164,14 +164,14 @@ describe('another player\'s figures', () => {
     expect(flying.find((cell) => cell.column === 3 && cell.row === 1)?.distance).toBe(2)
   })
 
-  it('travels onto them through the route, and logs that the battle is settled by hand', () => {
+  it('travels onto them through the route, and logs that the loot is settled by hand', () => {
     let state = game(3)
     state = place(state, 'figures/redarmy', 1, 1)
     state = place(state, 'figures/bluearmy', 2, 1, KARANDRAS1)
     const mover = figures(state)[0] as BoardPiece
 
     const moved = unwrap(travelFigure(state, { playerId: CASH1981, pieceId: mover.id, column: 2, row: 1 }))
-    expect(moved.board.history.at(-1)?.description).toContain('settle the battle and loot by hand')
+    expect(moved.board.history.at(-1)?.description).toContain('onto another player\'s figures: settle any loot by hand')
     expect(
       unwrapErr(travelFigure(state, { playerId: CASH1981, pieceId: mover.id, column: 3, row: 1 })).kind,
     ).toBe('FIGURE_MOVE_ILLEGAL')
