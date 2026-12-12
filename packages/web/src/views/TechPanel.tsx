@@ -383,7 +383,7 @@ export function TechPanel({
               ))}
               {active.hiddenTechs.length > 0 && (
                 <li className="muted" style={{ display: 'block' }}>
-                  No need to reveal. Your choice stays hidden until every player has ended Research, then all techs are revealed at once. Use Reveal now only to show one earlier.
+                  A tech you chose in Research is revealed automatically once every player has ended Research, so you do not need to reveal it. Use Reveal now to show it earlier, or for a tech you learned another way (for example in Start of Turn), which is not revealed automatically.
                 </li>
               )}
               {active.hiddenTechs.length === 0 && (

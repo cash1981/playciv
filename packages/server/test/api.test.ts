@@ -1804,6 +1804,22 @@ describe('turn membership', () => {
   })
 })
 
+describe('the live game response and the log (#410)', () => {
+  it('carries only the newest log lines, while the paged log endpoint still has the whole history', async () => {
+    const { gameId, starter } = await startedGame('Begrenset logg')
+    const state = await repo.findGame(gameId)
+    const filler = Array.from({ length: 60 }, (_, n) => ({ ...state!.log[0]!, id: `filler-${n}`, publicLog: `Line ${n}` }))
+    await repo.saveGame({ ...state!, log: [...state!.log, ...filler] })
+
+    const view = await (await inject(app, { url: `/api/games/${gameId}`, headers: bearer(starter) })).json() as { log: { id: string }[] }
+    expect(view.log).toHaveLength(30)
+    expect(view.log.at(-1)?.id).toBe('filler-59')
+
+    const page = await (await inject(app, { url: `/api/games/${gameId}/log/public?page=1&size=100`, headers: bearer(starter) })).json() as { total: number }
+    expect(page.total).toBeGreaterThan(60)
+  })
+})
+
 describe('No research (#414)', () => {
   it('ends Research with a public line that says the trade is kept, and refuses it before the earlier phases are done', async () => {
     const { gameId, starter } = await startedGame('Ingen forskning')

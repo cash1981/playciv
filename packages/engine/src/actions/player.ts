@@ -312,7 +312,8 @@ export function revealTech(
       ? payArchimedesOnReveal(logged, player.playerId, tech.name, researchedTurn)
       : logged
   // Germans and Greeks: what the first reveal gives (never the starting tech, which does not come through here)
-  const abilities = tech.hidden ? applyTechRevealAbilities(archimedes, player.playerId, tech.name) : archimedes
+  // (A simultaneous Research reveal applies them after every choice is face up, so the Greeks' count does not depend on seats.)
+  const abilities = tech.hidden && endingTurn === undefined ? applyTechRevealAbilities(archimedes, player.playerId, tech.name) : archimedes
   if (grant === undefined) return ok(abilities)
   return ok(
     appendLog(abilities, {

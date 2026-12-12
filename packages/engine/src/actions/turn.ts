@@ -26,7 +26,7 @@ import {
   turnStatus,
   TURN_PHASE_LABEL,
 } from '../turn.js'
-import { startMissingTurns } from './new-turn.js'
+import { revealLateResearch, startMissingTurns } from './new-turn.js'
 
 type ActionResult = Result<GameState, EngineError>
 
@@ -156,7 +156,9 @@ export function markPhasesDone(state: GameState, input: MarkPhasesDoneInput): Ac
       redo: [],
     },
   }
-  return ok(startMissingTurns(sealed, player.playerId, input.at))
+  const started = startMissingTurns(sealed, player.playerId, input.at)
+  // Research that ends again after the next turn has started (it was reopened) still reveals its choices
+  return ok(newlyDone.includes('RESEARCH') ? revealLateResearch(started, input.turnNumber, input.at) : started)
 }
 
 export interface MarkNoResearchInput {

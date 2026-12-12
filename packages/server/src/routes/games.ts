@@ -33,6 +33,7 @@ import {
   currentPlayer,
   gameEndedResponse,
   isLockedForViewer,
+  liveView,
   optionalNumber,
   optionalString,
   optionalStringList,
@@ -449,7 +450,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (viewer !== undefined && c.req.query('background') !== '1') {
       await context.notifications.gameOpened(game, viewer.id)
     }
-    return c.json(toPlayerView(game, viewer?.id ?? ''))
+    return c.json(liveView(game, viewer?.id ?? ''))
   })
 
   app.get('/api/games/:gameId/rev', optionalAuth, async (c) => {

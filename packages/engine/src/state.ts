@@ -2582,7 +2582,12 @@ export function barbarianDiscardUndoBlock(state: GameState, playerId: string): s
   return undefined
 }
 
-export function toPlayerView(state: GameState, viewerId: string): PlayerView {
+export function toPlayerView(
+  state: GameState,
+  viewerId: string,
+  /** `logLimit` keeps only the newest lines of `log`: the page asks the paged log endpoints for history (#410). */
+  options: { readonly logLimit?: number } = {},
+): PlayerView {
   const player = findPlayer(state, viewerId)
   const you: PlayerViewSelf | null =
     player === undefined
@@ -2631,7 +2636,7 @@ export function toPlayerView(state: GameState, viewerId: string): PlayerView {
     blockadedPieceIds: blockadedPieceIds(state),
     communismLocks: communismLocksOf(state),
     brandenburgZones: brandenburgZonesOf(state),
-    log: state.log.map((entry) =>
+    log: (options.logLimit === undefined ? state.log : state.log.slice(-options.logLimit)).map((entry) =>
       entry.playerId === viewerId ? entry : toPublicLog(entry),
     ),
     assistedActions: publicAssistedActions(state),

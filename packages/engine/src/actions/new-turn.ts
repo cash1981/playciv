@@ -18,6 +18,7 @@ import type { PlayerTurn } from '../turn.js'
 import { bySeat, publicTurn, publicTurnKey, sameTurn, seatAfter, startPlayerOf, turnStatus } from '../turn.js'
 import { placeStartMarker } from './board.js'
 import { revealTech } from './player.js'
+import { applyTechRevealAbilities } from '../tech-reveal-abilities.js'
 
 /**
  * Starts every turn between the newest one with a starter and the current turn,
@@ -54,18 +55,40 @@ export function startMissingTurns(
  * Everyone has ended Research, so every tech chosen in it is shown at once, in seat order (#414). A hidden
  * choice made earlier, or a free tech from Start of Turn, is not research and stays as the player left it.
  */
-function revealResearch(state: GameState, endingTurn: number): GameState {
+export function revealResearch(state: GameState, endingTurn: number): GameState {
   let next = state
+  const revealedNow: { readonly playerId: string; readonly techName: string }[] = []
   for (const seat of bySeat(state.players)) {
     const hidden = (next.players.find((p) => p.playerId === seat.playerId) ?? seat).techsChosen.filter(
       (tech) => tech.hidden && seat.researchTurns[tech.name] === endingTurn,
     )
     for (const tech of hidden) {
       const revealed = revealTech(next, { playerId: seat.playerId, techName: tech.name }, endingTurn)
-      if (revealed.ok) next = revealed.value
+      if (revealed.ok) {
+        next = revealed.value
+        revealedNow.push({ playerId: seat.playerId, techName: tech.name })
+      }
     }
   }
+  // The civilizations' reveal rewards come last, with every choice face up: the Greeks count the players who do not have
+  // the tech revealed, which must not depend on who sits before whom
+  for (const { playerId, techName } of revealedNow) next = applyTechRevealAbilities(next, playerId, techName)
   return next
+}
+
+/**
+ * Research of a turn that already has a successor finished again, after a player reopened it and chose a tech (#414): the
+ * roll-over does not run twice, so the choices are revealed here once every player has ended it. Trade is not reset
+ * again; Archimedes pays what it has not paid yet.
+ */
+export function revealLateResearch(state: GameState, endingTurn: number, at: string | undefined): GameState {
+  if (state.turnStarters[endingTurn + 1] === undefined) return state
+  const everyoneDone = state.players.every(
+    (player) => player.playerTurns.find((turn) => turn.turnNumber === endingTurn)?.done.RESEARCH === true,
+  )
+  if (!everyoneDone) return state
+  const revealed = revealResearch(state, endingTurn)
+  return revealed === state ? state : payArchimedesAfterResearch(revealed, endingTurn, at)
 }
 
 /**

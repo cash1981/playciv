@@ -266,7 +266,7 @@ export async function applyToGame(
       const retryState = game.logSecret === '' ? { ...game, logSecret: newId() } : game
       const retry = action(retryState)
       if (retry.ok && retry.value === retryState) {
-        return c.json(toPlayerView(game, currentPlayer(c).id))
+        return c.json(liveView(game, currentPlayer(c).id))
       }
     }
     return sendError(
@@ -302,7 +302,7 @@ export async function applyToGame(
   const reconciled = expireTradeOffers(result.value, now)
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
-    return c.json(toPlayerView(game, currentPlayer(c).id))
+    return c.json(liveView(game, currentPlayer(c).id))
   }
 
   // Private notes do not create replay checkpoints, but they still advance the
@@ -372,7 +372,7 @@ export async function applyToGame(
     }
   }
 
-  return c.json(toPlayerView(stamped, currentPlayer(c).id))
+  return c.json(liveView(stamped, currentPlayer(c).id))
 }
 
 /** Reads a game and answers with the player's view, changing nothing. */
@@ -380,7 +380,7 @@ export async function readGame(
   context: AppContext,
   c: Context<{ Variables: Variables }>,
   gameId: string,
-  project: (state: GameState, viewerId: string) => unknown = toPlayerView,
+  project: (state: GameState, viewerId: string) => unknown = liveView,
 ): Promise<Response> {
   const game = await context.repo.findGame(gameId)
   if (game === undefined) {
@@ -388,6 +388,17 @@ export async function readGame(
   }
   return c.json(project(game, c.get('player')?.id ?? ''))
 }
+
+/**
+ * How many of the newest log lines a live game response carries. The log panel reads the paged log endpoints and the page
+ * never reads this field, so the whole history is not sent with every load and refresh (#410). Replays keep their own
+ * full `publicLog` / `privateLog`.
+ */
+export const LIVE_LOG_LINES = 30
+
+/** The player's view for a live game response: `toPlayerView` with a bounded `log`. */
+export const liveView = (state: GameState, viewerId: string): PlayerView =>
+  toPlayerView(state, viewerId, { logLimit: LIVE_LOG_LINES })
 
 export type { PlayerView }
 
