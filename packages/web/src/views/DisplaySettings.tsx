@@ -2,6 +2,8 @@
  * The Display settings panel of the board (issue #342): sliders for the map zoom
  * (with an Auto switch), the status icon size, the status panel width, the icons per
  * row (with an Auto switch) and a switch that names every status value above its icon.
+ * Layout settings add the board height and the page width (each with an Auto switch),
+ * a switch that makes Auto zoom fit the height too, and a switch for focus mode.
  *
  * A gear button in the Board header opens it. It is a dialog (a bottom sheet on a
  * phone) that closes with Escape, its Close button or a tap outside it, and hands
@@ -13,20 +15,26 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
 import {
+  AUTO_BOARD_HEIGHT,
+  AUTO_PAGE_WIDTH_CAP_PX,
+  AUTO_PAGE_WIDTH_PERCENT,
+  BOARD_HEIGHT_RANGE,
   DEFAULT_DISPLAY_SETTINGS,
   ICON_SCALE_RANGE,
   MAP_ZOOM_RANGE,
+  PAGE_MIN_WIDTH_PX,
+  PAGE_WIDTH_RANGE,
+  PHONE_QUERY,
   SIDEBAR_COLUMNS_RANGE,
   SIDEBAR_WIDTH_RANGE,
+  STACKED_QUERY,
+  applyPageWidth,
   clampToRange,
   loadDisplaySettings,
   saveDisplaySettings,
 } from '../lib/displaySettings.js'
 import type { DisplaySettings as Settings, SettingRange } from '../lib/displaySettings.js'
 import './DisplaySettings.css'
-
-/** The width at which the status sidebar is stacked under the map (see `.board-main` in styles.css). */
-const STACKED_QUERY = '(max-width: 900px)'
 
 /** The settings of this browser, saved whenever they change. */
 export function useDisplaySettings(): {
@@ -36,26 +44,43 @@ export function useDisplaySettings(): {
 } {
   const [settings, setSettings] = useState<Settings>(loadDisplaySettings)
   useEffect(() => saveDisplaySettings(settings), [settings])
+  // The page itself reads the width from the document (see `.app`), so it is set here and, before the
+  // board is on screen, at startup (see `main.tsx`). It stays set on other pages: a setting of this browser.
+  useEffect(() => applyPageWidth(settings.pageWidth), [settings.pageWidth])
   return { settings, setSettings, reset: () => setSettings(DEFAULT_DISPLAY_SETTINGS) }
 }
 
-/** True while the viewport is narrow enough for the stacked layout. */
-function useStackedLayout(): boolean {
-  const read = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia(STACKED_QUERY).matches
-  const [stacked, setStacked] = useState<boolean>(read)
+/** True while the media query matches. False where `matchMedia` does not exist. */
+function useMatchMedia(query: string): boolean {
+  const read = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia(query).matches
+  const [matches, setMatches] = useState<boolean>(read)
   // A resize (or a rotation) is when the query can change; this also works where a
   // MediaQueryList cannot be listened to.
   useEffect(() => {
-    const update = () => setStacked(read())
+    const update = () => setMatches(read())
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [query])
+  return matches
+}
+
+/** The window width, kept current while the component is mounted (a resize re-renders it). */
+function useWindowWidth(): number {
+  const [width, setWidth] = useState<number>(() => window.innerWidth)
+  useEffect(() => {
+    const update = () => setWidth(window.innerWidth)
+    // The window may have been resized between the first render and this effect.
+    update()
     window.addEventListener('resize', update)
     return () => window.removeEventListener('resize', update)
   }, [])
-  return stacked
+  return width
 }
 
 export const formatZoom = (zoom: number): string => `${Math.round(zoom * 100)} %`
 const formatScale = (scale: number): string => `${Math.round(scale * 100)} %`
 const formatWidth = (rem: number): string => `${rem} rem`
+const formatPercent = (percent: number): string => `${percent} %`
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
@@ -106,6 +131,64 @@ function SliderRow({
   )
 }
 
+/** A slider with an Auto switch: Auto is a setting of `'auto'`, and turning it off keeps the value Auto stands for. */
+function AutoSliderRow({
+  id,
+  label,
+  switchLabel,
+  autoNote,
+  range,
+  setting,
+  autoValue,
+  disabled = false,
+  note,
+  onChange,
+}: {
+  readonly id: string
+  readonly label: string
+  readonly switchLabel: string
+  readonly autoNote: string
+  readonly range: SettingRange
+  readonly setting: number | 'auto'
+  /** The value Auto stands for, shown (greyed out) and kept when Auto is switched off. */
+  readonly autoValue: number
+  readonly disabled?: boolean
+  readonly note?: string
+  readonly onChange: (next: number | 'auto') => void
+}): React.JSX.Element {
+  const auto = setting === 'auto'
+  const value = clampToRange(setting === 'auto' ? autoValue : setting, range)
+  return (
+    <>
+      <SliderRow
+        id={id}
+        label={label}
+        range={range}
+        value={value}
+        display={auto ? 'Auto' : formatPercent(value)}
+        disabled={auto || disabled}
+        {...(note === undefined ? {} : { note })}
+        onChange={onChange}
+      />
+      <div className="ds-switch-row">
+        <label className="ds-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={auto}
+            aria-describedby={`${id}-auto-note`}
+            onChange={(event) => onChange(event.target.checked ? 'auto' : value)}
+          />
+          <span>{switchLabel}</span>
+        </label>
+        <span id={`${id}-auto-note`} className="ds-note">
+          {autoNote}
+        </span>
+      </div>
+    </>
+  )
+}
+
 /**
  * How many icons per row the first status group shows right now, so that turning Auto
  * off keeps what is on screen instead of jumping. Falls back to the most there can be.
@@ -136,18 +219,28 @@ interface Props {
   readonly settings: Settings
   /** The zoom the board currently fits to; shown by the zoom slider while Auto is on. */
   readonly autoZoom: number
+  /** Focus mode: the board panel fills the window. It is not a saved setting; it starts off on every visit. */
+  readonly focus: boolean
+  /** True while a square is being picked: focus mode cannot be entered then (its Build bar would be covered). */
+  readonly focusBlocked: boolean
+  readonly onFocusChange: (focus: boolean) => void
   readonly onChange: (next: Settings) => void
   readonly onReset: () => void
 }
 
-export function DisplaySettings({ settings, autoZoom, onChange, onReset }: Props): React.JSX.Element {
+export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFocusChange, onChange, onReset }: Props): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const gearRef = useRef<HTMLButtonElement>(null)
   const sheetRef = useRef<HTMLElement>(null)
   /** True when the current press began on the backdrop itself, so the click that follows is an outside tap. */
   const pressedBackdropRef = useRef(false)
   const closeRef = useRef<HTMLButtonElement>(null)
-  const stacked = useStackedLayout()
+  const stacked = useMatchMedia(STACKED_QUERY)
+  const phone = useMatchMedia(PHONE_QUERY)
+  const narrowPage = useMatchMedia(`(max-width: ${PAGE_MIN_WIDTH_PX}px)`)
+  /** Stacked or a phone: the page scrolls or the box keeps its own height, so there is no height to fit to. */
+  const narrow = stacked || phone
+  const windowWidth = useWindowWidth()
   const titleId = useId()
   const idPrefix = useId()
 
@@ -209,6 +302,10 @@ export function DisplaySettings({ settings, autoZoom, onChange, onReset }: Props
   const auto = settings.mapZoom === 'auto'
   const columnsAuto = settings.sidebarColumns === 'auto'
   const zoomValue = clampToRange(settings.mapZoom === 'auto' ? autoZoom : settings.mapZoom, MAP_ZOOM_RANGE)
+  // What Auto gives on this window, so that turning it off keeps the page as wide as it is: 94 %, but at most 2200 px.
+  const autoPageWidth = Math.round(
+    Math.min(AUTO_PAGE_WIDTH_PERCENT, (AUTO_PAGE_WIDTH_CAP_PX / Math.max(windowWidth, 1)) * 100),
+  )
 
   return (
     <>
@@ -258,6 +355,26 @@ export function DisplaySettings({ settings, autoZoom, onChange, onReset }: Props
             </div>
             <p className="ds-note">Saved in this browser only.</p>
 
+            <div className="ds-switch-row">
+              <label className="ds-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={focus}
+                  disabled={focusBlocked}
+                  aria-describedby={`${idPrefix}-focus-note`}
+                  onChange={(event) => onFocusChange(event.target.checked)}
+                />
+                <span>Focus mode</span>
+              </label>
+              <span id={`${idPrefix}-focus-note`} className="ds-note">
+                {focusBlocked
+                  ? 'Not while you pick a square.'
+                  : 'Fill the window with the board and the status panel. Esc leaves it. Not saved.'}
+              </span>
+            </div>
+
+            <h3 className="ds-section">Map</h3>
             <SliderRow
               id={`${idPrefix}-zoom`}
               label="Map zoom"
@@ -284,7 +401,55 @@ export function DisplaySettings({ settings, autoZoom, onChange, onReset }: Props
                 Fit the map to the width it gets
               </span>
             </div>
+            <div className="ds-switch-row">
+              <label className="ds-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={settings.fitHeight}
+                  disabled={!auto || narrow}
+                  aria-describedby={`${idPrefix}-fit-note`}
+                  onChange={(event) => onChange({ ...settings, fitHeight: event.target.checked })}
+                />
+                <span>Fit height too</span>
+              </label>
+              <span id={`${idPrefix}-fit-note`} className="ds-note">
+                {!auto
+                  ? 'Only with Auto zoom.'
+                  : narrow
+                    ? 'On narrow and short screens the map only fits the width.'
+                    : 'With Auto zoom, make the whole board fit its box, not only its width. Focus mode always does.'}
+              </span>
+            </div>
 
+            <h3 className="ds-section">Layout</h3>
+            <AutoSliderRow
+              id={`${idPrefix}-board-height`}
+              label="Board height"
+              switchLabel="Auto height"
+              autoNote={focus && !phone ? 'Fills the window in focus mode' : `${AUTO_BOARD_HEIGHT} % of the window height`}
+              range={BOARD_HEIGHT_RANGE}
+              setting={settings.boardHeight}
+              // In focus mode Auto fills the window, so turning it off keeps that (100 %) instead of dropping to 80 %.
+              autoValue={focus && !phone ? BOARD_HEIGHT_RANGE.max : AUTO_BOARD_HEIGHT}
+              disabled={phone}
+              {...(phone ? { note: 'On a phone the board box keeps its own height, so this has no effect.' } : {})}
+              onChange={(boardHeight) => onChange({ ...settings, boardHeight })}
+            />
+            <AutoSliderRow
+              id={`${idPrefix}-page-width`}
+              label="Page width"
+              switchLabel="Auto width"
+              autoNote={`${AUTO_PAGE_WIDTH_PERCENT} % of the window, at most ${AUTO_PAGE_WIDTH_CAP_PX} px`}
+              range={PAGE_WIDTH_RANGE}
+              setting={settings.pageWidth}
+              autoValue={autoPageWidth}
+              disabled={narrowPage}
+              {...(narrowPage ? { note: `A window narrower than ${PAGE_MIN_WIDTH_PX} px always uses its full width, so this has no effect.` } : {})}
+              onChange={(pageWidth) => onChange({ ...settings, pageWidth })}
+            />
+
+            <h3 className="ds-section">Status panel</h3>
             <SliderRow
               id={`${idPrefix}-icons`}
               label="Status icon size"

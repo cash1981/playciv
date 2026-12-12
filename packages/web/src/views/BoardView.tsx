@@ -23,7 +23,7 @@
  * live or historical board. Live board undo and redo remain available.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
 import {
@@ -70,6 +70,7 @@ import {
 import type { Board, BoardArea, BoardAsset, BoardPiece, Cell, MovementPlayer, RepositionableFigure } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
+import { PHONE_QUERY, STACKED_QUERY } from '../lib/displaySettings.js'
 import { useMoveReplay } from '../lib/moveReplay.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
@@ -257,6 +258,42 @@ export function fittingBoardZoom(boardWidth: number, availableWidth: number): nu
   return [...ZOOM_STEPS].reverse().find((step) => boardWidth * step <= availableWidth) ?? ZOOM_STEPS[0]
 }
 
+/**
+ * The zoom that fits the whole board in a box, for Auto zoom with "Fit height too" and for focus mode: the
+ * largest 5 % step at which both the width and the height fit, never above 100 % or below the smallest step.
+ * Finer than {@link fittingBoardZoom}, because the height rarely lands on one of its steps.
+ */
+export function fittingBoardZoomToBox(
+  boardWidth: number,
+  boardHeight: number,
+  availableWidth: number,
+  availableHeight: number,
+): number {
+  const fit = Math.min(availableWidth / boardWidth, availableHeight / boardHeight)
+  // The small epsilon keeps an exact fit (a fit of 0.55 is 0.5500000000000002 or 0.5499999999999999) on its step.
+  const snapped = Math.floor(fit * 20 + 1e-9) / 20
+  return Math.min(1, Math.max(ZOOM_STEPS[0], snapped))
+}
+
+/**
+ * The height the board may use inside its scroll box, or `null` when the box has no height limit (it is
+ * `none` once the page scrolls instead) and so there is nothing to fit. A browser reports `max-height` in
+ * pixels; anything else is treated as no limit.
+ */
+function boxHeightBudget(scrollStyle: CSSStyleDeclaration, frameStyle: CSSStyleDeclaration): number | null {
+  if (!scrollStyle.maxHeight.endsWith('px')) return null
+  const max = parseFloat(scrollStyle.maxHeight)
+  if (!Number.isFinite(max)) return null
+  const px = (value: string): number => parseFloat(value) || 0
+  // `max-height` includes border and padding (`box-sizing: border-box`), and the frame has its own padding.
+  return (
+    max -
+    px(scrollStyle.borderTopWidth) - px(scrollStyle.borderBottomWidth) -
+    px(scrollStyle.paddingTop) - px(scrollStyle.paddingBottom) -
+    px(frameStyle.paddingTop) - px(frameStyle.paddingBottom)
+  )
+}
+
 export interface BoardPaletteProps {
   readonly assets: readonly BoardAsset[]
   readonly category: BoardAsset['category']
@@ -438,6 +475,10 @@ export function BoardView({
   const [solo, setSolo] = useState<{ anchorId: string; figureId: string } | null>(null)
   const { settings: displaySettings, setSettings: setDisplaySettings, reset: resetDisplaySettings } = useDisplaySettings()
   const [autoZoom, setAutoZoom] = useState<number>(ZOOM_STEPS[0])
+  /** Focus mode: the board panel fills the window. Transient, so every visit starts without it. */
+  const [focus, setFocus] = useState(false)
+  /** Where the page was scrolled when focus mode began, to put it back when it ends. */
+  const scrollBeforeFocusRef = useRef<number | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const surfaceRef = useRef<HTMLDivElement>(null)
@@ -619,15 +660,21 @@ export function BoardView({
   )
 
   const width = boardWidth(board)
+  const height = boardHeight(board)
   const zoom = displaySettings.mapZoom === 'auto' ? autoZoom : displaySettings.mapZoom
   // The status sidebar reads its icon size, width and (unless Auto) icons per row from these (and whether to show its
   // labels from `data-pss-labels` below); the stylesheet decides where they apply (the width
   // not at all once the sidebar is stacked under the map).
-  const sidebarStyle = {
+  // `--board-max-height` is the board box height setting; Auto leaves the stylesheet's own 80vh (and the
+  // smaller heights of a phone, which do not read it).
+  const layoutStyle = {
     '--pss-scale': displaySettings.iconScale,
     '--pss-width': `${displaySettings.sidebarWidth}rem`,
     ...(displaySettings.sidebarColumns === 'auto' ? {} : { '--pss-columns': displaySettings.sidebarColumns }),
+    ...(displaySettings.boardHeight === 'auto' ? {} : { '--board-max-height': `${displaySettings.boardHeight}vh` }),
   } as CSSProperties
+  // Auto zoom fits the height too when asked to, and always in focus mode, where the point is to see it all.
+  const fitHeight = displaySettings.fitHeight || focus
 
   // The board scrolls inside its own box, so entering pick mode brings the
   // candidate squares into that box. Only on entering, never on a refresh.
@@ -742,18 +789,33 @@ export function BoardView({
       const inset =
         (parseFloat(scrollStyle.paddingLeft) || 0) + (parseFloat(scrollStyle.paddingRight) || 0) +
         (parseFloat(frameStyle.paddingLeft) || 0) + (parseFloat(frameStyle.paddingRight) || 0)
-      setAutoZoom(fittingBoardZoom(width, scroll.clientWidth - inset))
+      const availableWidth = scroll.clientWidth - inset
+      // Stacked under the map the page scrolls, and a phone's box has its own small height, so neither is a limit
+      // worth fitting to; focus mode is the exception, where the box is as tall as the window at every width.
+      const matches = (query: string): boolean => typeof window.matchMedia === 'function' && window.matchMedia(query).matches
+      const limited = matches(STACKED_QUERY) || matches(PHONE_QUERY)
+      const availableHeight = fitHeight && (focus || !limited) ? boxHeightBudget(scrollStyle, frameStyle) : null
+      setAutoZoom(
+        availableHeight === null
+          ? fittingBoardZoom(width, availableWidth)
+          : fittingBoardZoomToBox(width, height, availableWidth, availableHeight),
+      )
     }
     updateZoom()
+    // The height of the box follows the window height, which a ResizeObserver on the box does not see.
+    window.addEventListener('resize', updateZoom)
     if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', updateZoom)
       return () => window.removeEventListener('resize', updateZoom)
     }
     const observer = new ResizeObserver(updateZoom)
     observer.observe(scroll)
-    return () => observer.disconnect()
-  }, [width])
-  const height = boardHeight(board)
+    return () => {
+      window.removeEventListener('resize', updateZoom)
+      observer.disconnect()
+    }
+    // The box height changes with the board height setting and with focus mode, neither of which resizes the
+    // box by itself (its height follows its content, up to the limit), so they run this again.
+  }, [width, height, fitHeight, displaySettings.boardHeight, focus])
   const trackHeight = cultureTrackHeight(board)
   const mapStart = mapTop(board)
   const mapBottom = mapStart + mapHeight(board)
@@ -995,6 +1057,75 @@ export function BoardView({
     document.addEventListener('keydown', cancelOnEscape)
     return () => document.removeEventListener('keydown', cancelOnEscape)
   }, [routeOpen])
+
+  /**
+   * Enters or leaves focus mode, keeping the page where it was: the board panel leaves the page flow while it fills the
+   * window. A pick is not started from focus mode: the Build bar (Confirm, Cancel) sits outside the panel, under it.
+   */
+  const changeFocus = useCallback(
+    (next: boolean) => {
+      if (next && picking) return
+      if (next) scrollBeforeFocusRef.current = document.scrollingElement?.scrollTop ?? null
+      setFocus(next)
+    },
+    [picking],
+  )
+  // A pick that starts anyway (from the board or elsewhere) takes the player back to the page with its Build bar.
+  useEffect(() => {
+    if (picking) setFocus(false)
+  }, [picking])
+  useLayoutEffect(() => {
+    if (focus) return
+    const before = scrollBeforeFocusRef.current
+    scrollBeforeFocusRef.current = null
+    if (before !== null && document.scrollingElement) document.scrollingElement.scrollTop = before
+  }, [focus])
+  useEffect(() => {
+    if (!focus) return
+    // The page behind the panel must not scroll under a finger or the wheel.
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previous
+    }
+  }, [focus])
+  useEffect(() => {
+    // The page around the panel is covered, so it is also taken out of the tab order and away from screen readers.
+    const panel = panelRef.current
+    const app = panel?.closest('.app') ?? null
+    if (!focus || panel === null || app === null) return
+    const made: Element[] = []
+    for (let node: Element = panel; node !== app && node.parentElement !== null; node = node.parentElement) {
+      for (const sibling of Array.from(node.parentElement.children)) {
+        if (sibling === node || sibling.hasAttribute('inert')) continue
+        sibling.setAttribute('inert', '')
+        made.push(sibling)
+      }
+    }
+    return () => {
+      for (const element of made) element.removeAttribute('inert')
+    }
+  }, [focus])
+  useEffect(() => {
+    if (!focus) return
+    const leaveOnEscape = (event: KeyboardEvent) => {
+      // Escape that closed Display settings, cancelled a pick or a route, or belongs to a field is not for focus mode.
+      // Neither is one that closes a dialog: some dialogs handle it after this listener has run, so `defaultPrevented`
+      // is not set yet, and the open dialog itself is what shows it.
+      if (event.key !== 'Escape' || event.defaultPrevented || picking || routeOpen) return
+      if (document.querySelector('[aria-modal="true"]') !== null) return
+      const focused = document.activeElement
+      if (
+        focused instanceof HTMLInputElement ||
+        focused instanceof HTMLTextAreaElement ||
+        focused instanceof HTMLSelectElement ||
+        (focused instanceof HTMLElement && focused.isContentEditable)
+      ) return
+      changeFocus(false)
+    }
+    document.addEventListener('keydown', leaveOnEscape)
+    return () => document.removeEventListener('keydown', leaveOnEscape)
+  }, [focus, picking, routeOpen, changeFocus])
   // Bring a newly chosen destination into the middle of the window, clear of the bar that opens under it.
   const draftTargetKey = draft === null ? null : `${draft.pieceId}:${draft.to.column},${draft.to.row}`
   useEffect(() => {
@@ -1488,7 +1619,7 @@ export function BoardView({
     <section
       ref={panelRef}
       id={BOARD_PANEL_ID}
-      className={`panel board-panel${picking ? ' build-picking' : ''}${draft !== null ? ' route-previewing' : ''}`}
+      className={`panel board-panel${focus ? ' board-focus' : ''}${picking ? ' build-picking' : ''}${draft !== null ? ' route-previewing' : ''}`}
       tabIndex={-1}
       aria-labelledby={`${BOARD_PANEL_ID}-heading`}
     >
@@ -1499,9 +1630,27 @@ export function BoardView({
           Zoom {formatZoom(zoom)}
           {displaySettings.mapZoom === 'auto' ? ' (auto)' : ''}
         </span>
+        <button
+          type="button"
+          className="small board-focus-toggle"
+          disabled={picking && !focus}
+          title={
+            focus
+              ? 'Leave focus mode (Esc)'
+              : picking
+                ? 'Not while you pick a square'
+                : 'Fill the window with the board and the status panel'
+          }
+          onClick={() => changeFocus(!focus)}
+        >
+          {focus ? 'Leave focus' : 'Focus'}
+        </button>
         <DisplaySettings
           settings={displaySettings}
           autoZoom={autoZoom}
+          focus={focus}
+          focusBlocked={picking && !focus}
+          onFocusChange={changeFocus}
           onChange={setDisplaySettings}
           onReset={resetDisplaySettings}
         />
@@ -1540,7 +1689,7 @@ export function BoardView({
       <div className="board-layout">
         <div
           className="board-main"
-          style={sidebarStyle}
+          style={layoutStyle}
           data-pss-labels={displaySettings.showLabels ? 'on' : 'off'}
           data-pss-columns={displaySettings.sidebarColumns === 'auto' ? 'auto' : 'fixed'}
         >

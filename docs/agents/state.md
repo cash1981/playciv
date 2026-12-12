@@ -36,7 +36,9 @@ deployment reports do not establish present health.
   old Player status table; the Coins panel is what is left of that panel.
 - Display settings (#342): a gear in the Board header opens sliders for map zoom,
   status icon size, status panel width and icons per row plus a Show labels switch (on by
-  default), saved per browser. The sidebar can be minimised under the map.
+  default), saved per browser, plus a Layout group (page width, board height, fit
+  height too; Auto is the old layout) and an unsaved Focus mode that fills the
+  window with the board. The sidebar can be minimised under the map.
 - Tech resource abilities (#327): every tech on the issue's checklist has an assisted button with undo. The parts
   that stay manual (Bureaucracy's policy switch, judging that an army ended its move for Combustion) are in
   limitations.md. Shared resource-payment selectors offer only usable held tokens

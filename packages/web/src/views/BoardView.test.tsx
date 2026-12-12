@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -9,6 +10,7 @@ import {
   SQUARE_SIZE,
   TILE_SQUARES,
   areaBandTop,
+  boardHeight,
   boardWidth,
   createBoard,
   createBoardForPlayers,
@@ -25,7 +27,7 @@ import type { GameRevisionView } from '../lib/api.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { DISPLAY_SETTINGS_KEY } from '../lib/displaySettings.js'
 
-import { BoardPalette, BoardView, fittingBoardZoom, groupBuildings } from './BoardView.js'
+import { BoardPalette, BoardView, fittingBoardZoom, fittingBoardZoomToBox, groupBuildings } from './BoardView.js'
 import {
   GlobalReplayBar,
   loadConsistentLive,
@@ -308,6 +310,410 @@ describe('BoardView zoom', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('BoardView layout settings', () => {
+  const renderBoard = (): { readonly container: HTMLElement; readonly scroll: HTMLElement; readonly surface: HTMLElement } => {
+    const { container } = render(
+      <BoardView gameId="game" board={createBoard()} numOfPlayers={2} areas={[]} busy={false} run={async () => undefined} />,
+    )
+    const scroll = container.querySelector('.board-scroll')
+    const surface = container.querySelector('.board-surface')
+    if (!(scroll instanceof HTMLElement) || !(surface instanceof HTMLElement)) throw new Error('board missing')
+    return { container, scroll, surface }
+  }
+  /** A wide box (so the width never limits) with the given height limit, like `.board-scroll` has in a browser. */
+  const sizeBox = (scroll: HTMLElement, maxHeightPx: number): void => {
+    const board = createBoard()
+    Object.defineProperty(scroll, 'clientWidth', { configurable: true, get: () => boardWidth(board) * 2 })
+    scroll.style.maxHeight = `${maxHeightPx}px`
+    fireEvent(window, new Event('resize'))
+  }
+  const openSettings = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Display settings' }))
+    return within(screen.getByRole('dialog', { name: 'Display settings' }))
+  }
+
+  it('fits the width and the height in 5 % steps, between the smallest step and 100 %', () => {
+    expect(fittingBoardZoomToBox(1000, 2000, 1200, 1100)).toBe(0.55)
+    expect(fittingBoardZoomToBox(1000, 2000, 1200, 1099)).toBe(0.5)
+    expect(fittingBoardZoomToBox(1000, 2000, 520, 5000)).toBe(0.5)
+    expect(fittingBoardZoomToBox(1000, 2000, 5000, 5000)).toBe(1)
+    expect(fittingBoardZoomToBox(1000, 2000, 100, 100)).toBe(0.3)
+  })
+
+  it('does not look at the height by default: Auto zoom is what it was', () => {
+    const board = createBoard()
+    const { surface, scroll } = renderBoard()
+    sizeBox(scroll, 600)
+    expect(surface.style.width).toBe(`${boardWidth(board)}px`)
+  })
+
+  it('with Fit height too, Auto zoom shrinks the board until its height fits the box, and follows the window height', () => {
+    const board = createBoard()
+    const { surface, scroll } = renderBoard()
+    sizeBox(scroll, 1100)
+    expect(surface.style.width).toBe(`${boardWidth(board)}px`)
+
+    fireEvent.click(openSettings().getByRole('switch', { name: 'Fit height too' }))
+    const fitted = fittingBoardZoomToBox(boardWidth(board), boardHeight(board), boardWidth(board) * 2, 1100)
+    expect(fitted).toBeLessThan(1)
+    expect(surface.style.width).toBe(`${boardWidth(board) * fitted}px`)
+    expect(screen.getByTestId('zoom-readout').textContent).toBe(`Zoom ${Math.round(fitted * 100)} % (auto)`)
+
+    // A taller window gives the box more height.
+    scroll.style.maxHeight = '1500px'
+    fireEvent(window, new Event('resize'))
+    const taller = fittingBoardZoomToBox(boardWidth(board), boardHeight(board), boardWidth(board) * 2, 1500)
+    expect(taller).toBeGreaterThan(fitted)
+    expect(surface.style.width).toBe(`${boardWidth(board) * taller}px`)
+  })
+
+  it('fits again when the board height setting changes, with no resize of the window', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"fitHeight":true}')
+    const board = createBoard()
+    const { surface, scroll, container } = renderBoard()
+    sizeBox(scroll, 800)
+    const small = fittingBoardZoomToBox(boardWidth(board), boardHeight(board), boardWidth(board) * 2, 800)
+    expect(surface.style.width).toBe(`${boardWidth(board) * small}px`)
+
+    // In a browser the stylesheet turns the setting into the box's max-height; here it is done by hand.
+    const main = container.querySelector('.board-main') as HTMLElement
+    scroll.style.maxHeight = '1200px'
+    const dialog = openSettings()
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto height' }))
+    expect(main.style.getPropertyValue('--board-max-height')).toBe('80vh')
+    const large = fittingBoardZoomToBox(boardWidth(board), boardHeight(board), boardWidth(board) * 2, 1200)
+    expect(large).toBeGreaterThan(small)
+    expect(surface.style.width).toBe(`${boardWidth(board) * large}px`)
+  })
+
+  it('subtracts the padding and border of the box and the frame from the width and height it may use', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"fitHeight":true}')
+    const board = createBoard()
+    const { container, scroll, surface } = renderBoard()
+    const frame = container.querySelector('.board-frame') as HTMLElement
+    scroll.style.padding = '60px'
+    scroll.style.border = '1px solid red'
+    frame.style.padding = '14px'
+    sizeBox(scroll, 1100)
+    const expected = fittingBoardZoomToBox(boardWidth(board), boardHeight(board), boardWidth(board) * 2 - 120 - 28, 1100 - 2 - 120 - 28)
+    expect(surface.style.width).toBe(`${boardWidth(board) * expected}px`)
+    // And it is not the zoom that ignoring them would give.
+    expect(expected).toBeLessThan(fittingBoardZoomToBox(boardWidth(board), boardHeight(board), boardWidth(board) * 2, 1100))
+  })
+
+  it('leaves a manual zoom alone when Fit height too is on', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"fitHeight":true,"mapZoom":0.8}')
+    const board = createBoard()
+    const { surface, scroll } = renderBoard()
+    sizeBox(scroll, 300)
+    expect(surface.style.width).toBe(`${boardWidth(board) * 0.8}px`)
+  })
+
+  it('ignores the height where the page scrolls (stacked layout) and where the box has no height limit', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"fitHeight":true}')
+    const board = createBoard()
+    const { surface, scroll } = renderBoard()
+    // No limit: `max-height: none`, or anything that is not pixels.
+    sizeBox(scroll, 300)
+    expect(surface.style.width).not.toBe(`${boardWidth(board)}px`)
+    scroll.style.maxHeight = 'none'
+    fireEvent(window, new Event('resize'))
+    expect(surface.style.width).toBe(`${boardWidth(board)}px`)
+
+    scroll.style.maxHeight = '300px'
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    try {
+      fireEvent(window, new Event('resize'))
+      expect(surface.style.width).toBe(`${boardWidth(board)}px`)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('ignores the height on a short landscape phone that is wider than the stacked layout', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"fitHeight":true}')
+    const board = createBoard()
+    const { surface, scroll } = renderBoard()
+    sizeBox(scroll, 300)
+    expect(surface.style.width).not.toBe(`${boardWidth(board)}px`)
+    // Only the phone query matches: not stacked, but the box keeps its own small height.
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('orientation: landscape') }))
+    try {
+      fireEvent(window, new Event('resize'))
+      expect(surface.style.width).toBe(`${boardWidth(board)}px`)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('hands the board height to the board box as --board-max-height, and nothing while it is Auto', () => {
+    const { container } = renderBoard()
+    const main = container.querySelector('.board-main') as HTMLElement
+    expect(main.style.getPropertyValue('--board-max-height')).toBe('')
+    const dialog = openSettings()
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto height' }))
+    expect(main.style.getPropertyValue('--board-max-height')).toBe('80vh')
+    fireEvent.change(dialog.getByLabelText('Board height'), { target: { value: '95' } })
+    expect(main.style.getPropertyValue('--board-max-height')).toBe('95vh')
+    fireEvent.click(dialog.getByRole('button', { name: 'Reset to defaults' }))
+    expect(main.style.getPropertyValue('--board-max-height')).toBe('')
+  })
+
+  describe('focus mode', () => {
+    const panel = (container: HTMLElement): HTMLElement => container.querySelector('.board-panel') as HTMLElement
+    const toggle = (): HTMLElement => screen.getByRole('button', { name: /^(Focus|Leave focus)$/ })
+
+    afterEach(() => {
+      document.body.style.overflow = ''
+    })
+
+    it('is off to start with, and the header button turns it on and off', () => {
+      const { container } = renderBoard()
+      expect(panel(container).classList.contains('board-focus')).toBe(false)
+      expect(toggle().textContent).toBe('Focus')
+      expect(document.body.style.overflow).toBe('')
+
+      fireEvent.click(toggle())
+      expect(panel(container).classList.contains('board-focus')).toBe(true)
+      expect(toggle().textContent).toBe('Leave focus')
+      expect(document.body.style.overflow).toBe('hidden')
+
+      fireEvent.click(toggle())
+      expect(panel(container).classList.contains('board-focus')).toBe(false)
+      expect(document.body.style.overflow).toBe('')
+    })
+
+    it('is switched with the Focus mode switch of Display settings too', () => {
+      const { container } = renderBoard()
+      const dialog = openSettings()
+      fireEvent.click(dialog.getByRole('switch', { name: 'Focus mode' }))
+      expect(panel(container).classList.contains('board-focus')).toBe(true)
+      fireEvent.click(dialog.getByRole('switch', { name: 'Focus mode' }))
+      expect(panel(container).classList.contains('board-focus')).toBe(false)
+    })
+
+    it('is not saved: a new visit starts without it', () => {
+      renderBoard()
+      fireEvent.click(toggle())
+      expect(localStorage.getItem(DISPLAY_SETTINGS_KEY) ?? '').not.toContain('focus')
+      cleanup()
+      const second = renderBoard()
+      expect(panel(second.container).classList.contains('board-focus')).toBe(false)
+    })
+
+    it('makes Auto zoom fit the whole board even without Fit height too', () => {
+      const board = createBoard()
+      const { surface, scroll } = renderBoard()
+      sizeBox(scroll, 1100)
+      expect(surface.style.width).toBe(`${boardWidth(board)}px`)
+      fireEvent.click(toggle())
+      const fitted = fittingBoardZoomToBox(boardWidth(board), boardHeight(board), boardWidth(board) * 2, 1100)
+      expect(surface.style.width).toBe(`${boardWidth(board) * fitted}px`)
+      fireEvent.click(toggle())
+      expect(surface.style.width).toBe(`${boardWidth(board)}px`)
+    })
+
+    it('fits again when focus mode changes the box height, with no resize of the window', () => {
+      localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"fitHeight":true}')
+      const board = createBoard()
+      const { surface, scroll } = renderBoard()
+      sizeBox(scroll, 800)
+      const before = surface.style.width
+      // In a browser the focus rule gives the box a taller limit; here it is done by hand.
+      scroll.style.maxHeight = '1300px'
+      fireEvent.click(toggle())
+      expect(surface.style.width).not.toBe(before)
+      const fitted = fittingBoardZoomToBox(boardWidth(board), boardHeight(board), boardWidth(board) * 2, 1300)
+      expect(surface.style.width).toBe(`${boardWidth(board) * fitted}px`)
+    })
+
+    it('Escape leaves it, but not Escape that closes Display settings or is typed into a field', () => {
+      const { container } = renderBoard()
+      fireEvent.click(toggle())
+
+      // Escape that closes the settings panel is spent on that.
+      openSettings()
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(panel(container).classList.contains('board-focus')).toBe(true)
+
+      const field = document.createElement('input')
+      document.body.append(field)
+      field.focus()
+      fireEvent.keyDown(field, { key: 'Escape' })
+      expect(panel(container).classList.contains('board-focus')).toBe(true)
+      field.remove()
+
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(panel(container).classList.contains('board-focus')).toBe(false)
+    })
+
+    it('stops listening for Escape once it is off', () => {
+      renderBoard()
+      fireEvent.click(toggle())
+      fireEvent.click(toggle())
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      document.dispatchEvent(event)
+      expect(toggle().textContent).toBe('Focus')
+    })
+
+    it('does not leave on an Escape that closes a dialog, even one that handles it after this listener has run', () => {
+      const { container } = renderBoard()
+      fireEvent.click(toggle())
+      // Like ReferenceDialog: a modal dialog whose own document listener, added later, is the one that prevents the default.
+      const dialog = document.createElement('section')
+      dialog.setAttribute('role', 'dialog')
+      dialog.setAttribute('aria-modal', 'true')
+      document.body.append(dialog)
+      const closeDialog = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        dialog.remove()
+      }
+      document.addEventListener('keydown', closeDialog)
+      try {
+        const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        document.dispatchEvent(escape)
+        expect(dialog.isConnected).toBe(false)
+        expect(panel(container).classList.contains('board-focus')).toBe(true)
+        // With the dialog gone and its listener removed, the next Escape leaves.
+        document.removeEventListener('keydown', closeDialog)
+        act(() => {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+        })
+        expect(panel(container).classList.contains('board-focus')).toBe(false)
+      } finally {
+        document.removeEventListener('keydown', closeDialog)
+        dialog.remove()
+      }
+    })
+
+    it('cannot be entered while a square is being picked, and a pick that starts leaves it', () => {
+      const pick = {
+        itemLabel: 'Library',
+        cells: [{ column: 3, row: 4, label: 'D5' }],
+        selected: null,
+        onPick: vi.fn(),
+        onCancel: vi.fn(),
+      }
+      const element = (picking: boolean) => (
+        <BoardView
+          gameId="game"
+          board={createBoard()}
+          numOfPlayers={2}
+          areas={[]}
+          busy={false}
+          run={async () => undefined}
+          {...(picking ? { pickSquares: pick } : {})}
+        />
+      )
+      const { container, rerender } = render(element(true))
+      expect((toggle() as HTMLButtonElement).disabled).toBe(true)
+      expect(toggle().title).toBe('Not while you pick a square')
+      expect(openSettings().getByRole('switch', { name: 'Focus mode' })).toHaveProperty('disabled', true)
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+      rerender(element(false))
+      expect((toggle() as HTMLButtonElement).disabled).toBe(false)
+      fireEvent.click(toggle())
+      expect(panel(container).classList.contains('board-focus')).toBe(true)
+      expect(document.body.style.overflow).toBe('hidden')
+      rerender(element(true))
+      expect(panel(container).classList.contains('board-focus')).toBe(false)
+      expect(document.body.style.overflow).toBe('')
+    })
+
+    it('takes the rest of the page out of the tab order while it is on, and gives it back', () => {
+      render(
+        <div className="app" data-testid="app">
+          <header data-testid="before">Top bar</header>
+          <div data-testid="wrapper">
+            <aside data-testid="inside">Beside</aside>
+            <BoardView gameId="game" board={createBoard()} numOfPlayers={2} areas={[]} busy={false} run={async () => undefined} />
+          </div>
+          <footer data-testid="after">Footer</footer>
+        </div>,
+      )
+      const outside = ['before', 'after', 'inside'].map((id) => screen.getByTestId(id))
+      const app = screen.getByTestId('app')
+      fireEvent.click(toggle())
+      for (const element of outside) expect(element.hasAttribute('inert')).toBe(true)
+      expect(document.querySelector('.board-panel')?.hasAttribute('inert')).toBe(false)
+      expect(app.hasAttribute('inert')).toBe(false)
+      expect(document.body.hasAttribute('inert')).toBe(false)
+
+      fireEvent.click(toggle())
+      for (const element of outside) expect(element.hasAttribute('inert')).toBe(false)
+    })
+
+    it('fits the whole board in focus mode even where the layout is stacked or a phone, but not outside it', () => {
+      localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"fitHeight":true}')
+      const board = createBoard()
+      vi.stubGlobal('matchMedia', () => ({ matches: true }))
+      try {
+        const { surface, scroll } = renderBoard()
+        sizeBox(scroll, 800)
+        expect(surface.style.width).toBe(`${boardWidth(board)}px`)
+        fireEvent.click(toggle())
+        const fitted = fittingBoardZoomToBox(boardWidth(board), boardHeight(board), boardWidth(board) * 2, 800)
+        expect(surface.style.width).toBe(`${boardWidth(board) * fitted}px`)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('lets the Board height setting shorten the focus box, with Auto filling the window and a phone never shortened (stylesheet)', () => {
+      const css = readFileSync('src/styles.css', 'utf8').replaceAll('\r\n', '\n')
+      const rule = (selector: string): string => new RegExp(`${selector} \\{[^}]*\\}`).exec(css)?.[0] ?? ''
+      // Not set: 100vh, so the box is as tall as the window allows. Set: shorter, but never taller than that.
+      const shortened = 'max-height: min(var(--board-max-height, 100vh), var(--focus-fill))'
+      expect(rule('\\.board-panel\\.board-focus \\.board-scroll')).toContain(shortened)
+      expect(rule('\\.board-panel\\.board-focus \\.board-main > \\.player-status-sidebar')).toContain(shortened)
+      // The phone rules come after and fill the window without reading the setting.
+      const phone = css.slice(css.indexOf('@media (max-width: 700px), (max-height: 500px) and (orientation: landscape) {\n  .board-panel.board-focus'))
+      expect(phone).toContain('.board-panel.board-focus .board-scroll {\n    max-height: var(--focus-fill);')
+      expect(css).toContain(
+        '@media (max-height: 500px) and (orientation: landscape) and (min-width: 901px) {\n  .board-panel.board-focus .board-main > .player-status-sidebar {\n    max-height: var(--focus-fill);',
+      )
+    })
+
+    it('hands a chosen board height to the board box while focus mode is on', () => {
+      const { container } = renderBoard()
+      const main = container.querySelector('.board-main') as HTMLElement
+      fireEvent.click(toggle())
+      expect(main.style.getPropertyValue('--board-max-height')).toBe('')
+      const dialog = openSettings()
+      fireEvent.click(dialog.getByRole('switch', { name: 'Auto height' }))
+      fireEvent.change(dialog.getByLabelText('Board height'), { target: { value: '60' } })
+      expect(main.style.getPropertyValue('--board-max-height')).toBe('60vh')
+    })
+
+    it('puts the page back where it was scrolled when focus mode ends', () => {
+      const scrolling = { scrollTop: 240 }
+      Object.defineProperty(document, 'scrollingElement', { configurable: true, value: scrolling })
+      try {
+        renderBoard()
+        fireEvent.click(toggle())
+        // The panel leaves the page flow, so the browser may move the page meanwhile.
+        scrolling.scrollTop = 0
+        fireEvent.click(toggle())
+        expect(scrolling.scrollTop).toBe(240)
+      } finally {
+        delete (document as { scrollingElement?: unknown }).scrollingElement
+      }
+    })
+
+    it('gives the page back its scrolling when the board is unmounted in focus mode', () => {
+      renderBoard()
+      fireEvent.click(toggle())
+      expect(document.body.style.overflow).toBe('hidden')
+      cleanup()
+      expect(document.body.style.overflow).toBe('')
+    })
   })
 })
 

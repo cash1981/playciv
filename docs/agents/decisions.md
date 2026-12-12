@@ -131,6 +131,23 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
   leader marker.
 - **Display settings (#342)** are kept per browser in `localStorage`, never on the server; Show labels is on by default.
   Visible investment labels are abbreviations (EftA, Infra, MIC, PE); tooltips and accessible names use the full names.
+- **Board layout settings:** Display settings also has a Layout group. Every setting has an Auto that is the layout from before
+  it existed, and settings saved earlier load as Auto, so a browser that never touches them sees no change.
+  - *Page width* (60-100 % of the window) sets `--app-max-width` on the document, also at startup (`main.tsx`); Auto is
+    `min(94vw, 2200px)`. The value is `max(1200px, N vw)`, so a window narrower than 1200px is unchanged. Turning Auto off keeps
+    the width on screen (94 %, but at most 2200px, as a percentage).
+  - *Board height* (50-100 % of the window height) sets `--board-max-height` on `.board-main`, read by the board box and the
+    status sidebar beside it; Auto is 80vh. The phone rules (700px and below, short landscape) set their own height and never
+    read it.
+  - *Fit height too* (off by default): Auto zoom picks the largest 5 % step at which the whole board fits the box's pixel
+    `max-height`, not only its width. It is ignored (switch disabled) when stacked (900px and below), on a phone or with a manual
+    zoom, and re-fits on resize and when the board height or focus mode changes.
+  - *Focus mode* (not saved; header toggle or Display settings switch): the board panel becomes fixed and window-filling, and
+    Auto zoom fits the whole board at every width. The box is the window height minus the panel header; a Board height setting
+    can make it shorter, never taller, except on a phone, which always fills the window. The page behind is `inert`, does not
+    scroll and is put back at its scroll position. Escape leaves it, except an Escape that closes Display settings or any
+    `aria-modal` dialog, cancels a pick or route, or belongs to a field. It cannot be entered while a square is being picked (the
+    Build bar sits under the panel), and a pick that starts leaves it.
 - **Hand-made board changes are logged** (human, #406): placing, moving between squares or areas, turning and removing a piece,
   clearing a wonder's owner and typing a city's production each write a public line naming the player as "username - civilization", and an Undo or Redo of one says so. A nudge
   or re-drop that leaves a piece on its square, in its area or on its culture space, and front/back order, stay out of the log.
