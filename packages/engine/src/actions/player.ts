@@ -223,7 +223,16 @@ export function removeTech(state: GameState, input: ChooseTechInput): ActionResu
  * log in Mongo. The name is enough here: the tech in the player's hand is the
  * source of truth.
  */
-export function revealTech(state: GameState, input: ChooseTechInput): ActionResult {
+export function revealTech(
+  state: GameState,
+  input: ChooseTechInput,
+  /**
+   * Set when a turn ends and every hidden Research choice of that turn is shown at once (#414): the reveal is
+   * recorded in the ending turn, spends no free-tech grant of the next Start of Turn, and leaves Archimedes to
+   * the roll-over, which pays after everyone has revealed.
+   */
+  endingTurn?: number,
+): ActionResult {
   const access = requireAccess(state, input.playerId)
   if (!access.ok) return access
   const player = access.value
@@ -239,10 +248,10 @@ export function revealTech(state: GameState, input: ChooseTechInput): ActionResu
   // The first reveal also records the turn (a government is unlocked for a direct
   // change during the next Start of Turn) and spends a free tech the player was
   // owed in this Start of Turn (Rationalism, a hut, an investment).
-  const turnNumber = turnStatus(state).currentTurn
+  const turnNumber = endingTurn ?? turnStatus(state).currentTurn
   const openPhase = openPhaseOf(state, player.playerId)
   const grant =
-    tech.hidden && (openPhase === 'SOT' || openPhase === 'CM')
+    endingTurn === undefined && tech.hidden && (openPhase === 'SOT' || openPhase === 'CM')
       ? player.techGrants.find(
           (candidate) =>
             // A grant is spent in the Start of Turn, or in City Management when it says so (Education)
@@ -299,7 +308,7 @@ export function revealTech(state: GameState, input: ChooseTechInput): ActionResu
       : revealLogged
   const researchedTurn = player.researchTurns[tech.name]
   const archimedes =
-    researchedTurn !== undefined && turnStatus(logged).currentTurn > researchedTurn
+    endingTurn === undefined && researchedTurn !== undefined && turnStatus(logged).currentTurn > researchedTurn
       ? payArchimedesOnReveal(logged, player.playerId, tech.name, researchedTurn)
       : logged
   // Germans and Greeks: what the first reveal gives (never the starting tech, which does not come through here)

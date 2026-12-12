@@ -1819,6 +1819,23 @@ describe('log timestamps and order', () => {
     expect(entries.every((entry) => entry.createdAt !== null)).toBe(true)
   })
 
+  it('pages the log on the server: a page holds `size` lines, newest first, with the total (#410)', async () => {
+    const { gameId, starter } = await startedGame('Sidene')
+    const all = await (await inject(app, { url: `/api/games/${gameId}/log/public`, headers: bearer(starter) })).json() as { id: string }[]
+    expect(all.length).toBeGreaterThan(1)
+
+    const first = await inject(app, { url: `/api/games/${gameId}/log/public?page=1&size=1`, headers: bearer(starter) })
+    const second = await inject(app, { url: `/api/games/${gameId}/log/public?page=2&size=1`, headers: bearer(starter) })
+    const one = await first.json() as { entries: { id: string }[]; total: number; page: number; size: number }
+    const two = await second.json() as { entries: { id: string }[]; total: number; page: number }
+    expect(one).toMatchObject({ total: all.length, page: 1, size: 1 })
+    expect(one.entries.map((e) => e.id)).toEqual([all[0]?.id])
+    expect(two.entries.map((e) => e.id)).toEqual([all[1]?.id])
+
+    const priv = await inject(app, { url: `/api/games/${gameId}/log/private?page=1`, headers: bearer(starter) })
+    expect(await priv.json()).toMatchObject({ page: 1, size: 30 })
+  })
+
   it('reads newest-first even when two entries share a timestamp', async () => {
     const { gameId, starter } = await startedGame('Sammetid')
 
