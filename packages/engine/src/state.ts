@@ -13,6 +13,7 @@ import { drawTokensOf } from './zheng-he.js'
 import { cancellationView } from './cancellation.js'
 import type { CancellationHistory, CancellationView } from './cancellation.js'
 import type { TeslaEffect } from './tesla.js'
+import type { PolicySwitchEffect } from './culture-policy-switch.js'
 import type { Rng } from './random.js'
 import type { Board, BoardArea, BoardPiece, PieceFace, PieceMovement } from './board.js'
 import { boardAreas } from './board.js'
@@ -578,8 +579,21 @@ export type SpentResource =
       readonly arabCulture?: number
     }
   | { readonly kind: 'piece'; readonly resource: string; readonly piece: BoardPiece; readonly curieSubstitute?: string; readonly asResource?: string; readonly arabCulture?: number }
-  // A culture card played as the resource (A Gift from Afar, A Generous Gift, A Princely Gift), discarded like a played card
-  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number }
+  // A culture card played as the resource (A Gift from Afar, A Generous Gift, A Princely Gift), discarded like a played card.
+  // `gift`: A Gift from Afar also put a coin token in the chosen player's area; an undo takes exactly that coin back.
+  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number; readonly gift?: GiftCoin }
+
+/**
+ * The coin token A Gift from Afar gave: the player who received it, the `markers/coin1` piece put in that player's area
+ * and the board history entry that placed it (which also raised the recipient's Sheet counter by 1). An undo removes
+ * exactly this piece, and refuses when it has left the recipient's area. A cancellation rewinds the whole action, so
+ * the coin goes with it. Server side only, never in a view.
+ */
+export interface GiftCoin {
+  readonly toId: string
+  readonly pieceId: string
+  readonly historyId: string
+}
 
 /**
  * The Great Person marker a culture advance put in the player's area: which piece, where it
@@ -822,6 +836,8 @@ export type AssistedEffect =
       readonly resource: string | null
       /** The culture an Arab player was given for playing the card as `resource` (`awardArabCulture`), so an undo takes it back as far as it is still there. Absent for any other player. */
       readonly arabCulture?: number
+      /** A Gift from Afar played as a resource: the coin token it gave the chosen player, so an undo takes exactly that back. */
+      readonly gift?: GiftCoin
       /** The card's name as the line printed it. */
       readonly name: string
       /** What the game did for the card besides logging it: trade and culture gained, as actually added. Negative for what Albert Einstein spent. */
@@ -898,6 +914,8 @@ export type AssistedEffect =
       readonly freeUnits?: {
         readonly drew: readonly { readonly itemId: string; readonly sheetName: SheetName }[]
       }
+      /** Migrants, Colonists, Immigrants in City Management: the policies switched and what the switch changed, so an undo can put them back. Never projected. */
+      readonly policySwitch?: PolicySwitchEffect
       /** A movement culture card: the source and destination, and each moved figure. */
       readonly cardMove?: {
         readonly card: string
@@ -927,6 +945,12 @@ export type AssistedEffect =
         readonly historyId: string
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
       }
+      /** Barbarian Encampment: the village token put on the map, so an undo takes off exactly this one. */
+      readonly encampment?: {
+        readonly pieceId: string
+        readonly historyId: string
+        readonly square: { readonly column: number; readonly row: number; readonly label: string }
+      }
       /** Defection, Mass Defection, Wholesale Defection: the square that was struck and the figures killed there; they leave the board. */
       readonly defection?: {
         readonly ownerId: string
@@ -941,6 +965,21 @@ export type AssistedEffect =
         readonly pieceIds: readonly string[]
         /** The buildings taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
         readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null; readonly sharedWith?: readonly string[] }[]
+      }
+      /**
+       * Roaming Horde: the battle the card opened (barbarians attack, rank II), the player attacked and the square. `barbarianIds` are
+       * the three barbarian cards the player drew; an undo returns them to their decks while they are still unplaced. `opened` is the
+       * battle exactly as the card opened it, so an undo can tell that nothing happened in it, and `endedBefore` the ended battle the
+       * card cleared, put back by the undo.
+       */
+      readonly horde?: {
+        readonly battleId: string
+        readonly targetId: string
+        readonly square: { readonly column: number; readonly row: number; readonly label: string }
+        readonly kind: 'army' | 'city'
+        readonly barbarianIds: readonly string[]
+        readonly opened: Battle
+        readonly endedBefore?: EndedBattle
       }
       /** Galileo Galilei: the edge source and destination, and each figure's before/after position. */
       readonly galileo?: {
@@ -1401,6 +1440,24 @@ export interface TechRevealEffect {
   readonly paid?: true
 }
 
+/** One player's last Discard of barbarian units (`barbarianDiscards`). */
+export interface BarbarianDiscard {
+  readonly playerId: string
+  /** The cards, by id and the item number they had: a reshuffle renumbers a card, so a match on both is the same card. */
+  readonly units: readonly { readonly id: string; readonly itemNumber: number }[]
+  readonly turnNumber: number
+  /** Where the battle stood (`barbarianBattleKey`): the Undo closes when a battle starts or ends, even in the same turn. */
+  readonly battleKey: string
+}
+
+/**
+ * Which battle phase the game is in: the id of the battle on, or of the one that just ended, or none. A battle that starts or
+ * ends changes it, so it differs again even when no battle is on at both moments.
+ */
+export function barbarianBattleKey(state: GameState): string {
+  return state.battle !== null ? `on:${state.battle.id}` : `off:${state.endedBattle?.battle.id ?? 'none'}`
+}
+
 /** A battle a move started (`startedBattles`): the board entry of the move, the battle, and the ended battle it replaced. Server only. */
 export interface StartedBattle {
   readonly historyId: string
@@ -1640,6 +1697,13 @@ export interface GameState {
    * only, never projected: `endedBefore` is the ended battle the new one replaced, with the real unit cards of its arena.
    */
   readonly startedBattles?: readonly StartedBattle[]
+  /**
+   * The barbarian units each player's last Discard put on the discard pile, so a player who discarded them by mistake can take
+   * them back (`undoDiscardBarbarians`): one record per player, with the turn and the battle phase it was made in.
+   * The Undo closes when that player draws barbarians again, the turn or the battle changes, or a unit leaves the pile. Server
+   * only: the view carries only whether the Undo is open.
+   */
+  readonly barbarianDiscards?: readonly BarbarianDiscard[]
   /** What the first reveal of a tech gave its player (Germans, Greeks), so taking the tech back takes it back. Server only, never projected. */
   readonly techRevealEffects?: readonly TechRevealEffect[]
   /** The conquests an army may have made with its last move (Romans, Chinese), one per player. Server only, never projected. */
@@ -2248,6 +2312,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
   readonly setup: SetupView | null
   /** Effective stacking from the typed base, revealed techs, Russia and active Louis Pasteur. */
   readonly stackingLimit: number
+  /** Whether the viewer's last Discard of barbarian units can still be taken back. */
+  readonly canUndoBarbarianDiscard: boolean
   /**
    * The card choices waiting for the viewer, each with its candidate cards.
    * Only ever the viewer's own: an opponent or a spectator gets no such field,
@@ -2495,6 +2561,25 @@ function pendingRewardViews(player: Playerhand): readonly PendingRewardView[] {
   }))
 }
 
+/**
+ * Why the viewer's last Discard of barbarian units cannot be taken back, or `undefined` when it can: they hold no barbarians
+ * again, the turn and the battle are those of the Discard, and every discarded unit is still on the discard pile.
+ */
+export function barbarianDiscardUndoBlock(state: GameState, playerId: string): string | undefined {
+  const last = state.barbarianDiscards?.find((record) => record.playerId === playerId)
+  if (last === undefined) return 'You have no discard of barbarian units to take back.'
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return 'You are not in this game.'
+  if (player.barbarians.length > 0) return 'You hold barbarian units again: discard them before taking back the earlier ones.'
+  if (last.turnNumber !== turnStatus(state).currentTurn || last.battleKey !== barbarianBattleKey(state)) {
+    return 'The turn or the battle has moved on since you discarded the barbarian units, so they cannot be taken back.'
+  }
+  if (last.units.some(({ id, itemNumber }) => !state.discardedItems.some((item) => item.id === id && item.itemNumber === itemNumber))) {
+    return 'The discarded units are no longer all on the discard pile (a reshuffle took them), so they cannot be taken back.'
+  }
+  return undefined
+}
+
 export function toPlayerView(state: GameState, viewerId: string): PlayerView {
   const player = findPlayer(state, viewerId)
   const you: PlayerViewSelf | null =
@@ -2503,6 +2588,7 @@ export function toPlayerView(state: GameState, viewerId: string): PlayerView {
       : {
           ...withDerivedStats(state, player),
           stackingLimit: stackingLimitOf(state, player),
+          canUndoBarbarianDiscard: barbarianDiscardUndoBlock(state, viewerId) === undefined,
           cultureMarkerLevel: cultureMarkerLevelOf(state, viewerId),
           cityCount: cityCountOf(state, viewerId),
           socialPolicySlots: socialPolicySlots(state, player),

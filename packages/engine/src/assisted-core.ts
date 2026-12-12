@@ -255,12 +255,22 @@ export interface PlayCardPayload {
   readonly disasterSquare?: CardSquare
   /** Defection, Mass Defection and Wholesale Defection: the map square to strike and the figures in it to kill. */
   readonly defection?: { readonly column: number; readonly row: number; readonly pieceIds: readonly string[] }
+  /** Roaming Horde: the map square, the owner and the kind (army or city) that the barbarians attack. */
+  readonly horde?: { readonly column: number; readonly row: number; readonly ownerId: string; readonly kind: 'army' | 'city' }
   /** Sabotage, Catastrophe and Disaster: the buildings of other players to destroy, wherever they stand. */
   readonly sabotage?: { readonly pieceIds: readonly string[] }
+  /** Migrants, Colonists and Immigrants in City Management: each policy to switch and the policy it becomes (its reverse side or a card not in use). */
+  readonly policySwitches?: readonly { readonly from: string; readonly to: string }[]
   /** The map square whose figures move (Galileo and the movement culture cards). */
   readonly from?: CardSquare
   /** The empty square they move to. */
   readonly to?: CardSquare
+  /**
+   * Migrants, Colonists, Immigrants, Disoriented, Lost and Out of Position: the squares the figures enter, in order,
+   * excluding `from` and ending on `to`, one cardinal step at a time. Each is checked like a square of ordinary travel
+   * and the route's own length must fit the card. Absent: the shortest legal route is used.
+   */
+  readonly route?: readonly CardSquare[]
   /** A one-figure movement card: the chosen figure when the source square holds several. */
   readonly figureId?: string
   /** Hannibal: any or all of the figures in the source square. */

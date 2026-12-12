@@ -19,6 +19,8 @@ import { err, ok } from '../result.js'
 import type { GameState, Playerhand } from '../state.js'
 import { battleSummaries, battleWinner, findPlayer, withPlayer } from '../state.js'
 import type { ArenaFaceOff, ArenaRefight, ArenaUnit, ArenaVitals, Battle, BattleSide, BattleSideId } from '../battle.js'
+import { barbarianSideControlledBy, barbarianSideOf } from '../battle.js'
+import { cityCenterCells, pieceColorOf } from '../blockade.js'
 import { drawBarbarians } from './draw.js'
 import { removePiece } from './board.js'
 import { placeBack } from '../assisted-core.js'
@@ -241,6 +243,96 @@ export function initiateBattle(
       attacker: { kind: 'player', playerId: input.initiatorId },
       defender: { kind: 'player', playerId: input.opponentId },
       turn: 'defender',
+      arena: [],
+      departedUnits: [],
+    },
+    endedBattle: null,
+  })
+}
+
+// ---------------------------------------------------------------------------
+// initiateBarbarianAttack
+// ---------------------------------------------------------------------------
+
+export interface InitiateBarbarianAttackInput {
+  /** The player who plays the barbarians (Roaming Horde's player); they draw the three units. */
+  readonly controllerId: string
+  /** The player whose army or city is attacked: the defender. */
+  readonly targetId: string
+  /** The barbarians' rank: every unit is placed one level above the printed card. */
+  readonly rank: 2
+  /** Whose battle turn comes first: the target, or the barbarians' controller (against a walled city). */
+  readonly openingTurn: BattleSideId
+  /**
+   * The id of the target's city piece when the attack is on a city token, so the battle gets that city's defence bonus
+   * (`Battle.defendedCityId`). Omit it for an attack on an army.
+   */
+  readonly defendedCityId?: string
+  /** The one public line, written for the controller: what comes after their name ("plays Roaming Horde: ..."). */
+  readonly publicLine: string
+}
+
+/**
+ * Starts a battle where the barbarians ATTACK and a player defends (Roaming Horde, Wisdom and Warfare). The controller
+ * draws three barbarian units (`drawBarbarians`, rank II through `Battle.barbarianRank`) and plays them for the attacker
+ * side; the target is the defender and places like in any battle. Who may open is the caller's ruling (`openingTurn`).
+ * No loot is taken and the end follows the ordinary battle end: the units are not discarded automatically (the controller
+ * uses Discard barbarians), a tie goes to the defender, and Code of Laws is the target's if they win.
+ *
+ * The lines of the draw are not written: the one `publicLine` tells the table. Errors: a battle is active
+ * (`BATTLE_ALREADY_ACTIVE`), controller and target are the same player (`CANNOT_BATTLE_YOURSELF`), either is not in the
+ * game, the controller still holds barbarians (`BARBARIANS_NOT_DISCARDED`), the decks have nothing to draw
+ * (`NO_MORE_ITEMS`), or `defendedCityId` is not one of the target's cities (`BOARD_PIECE_NOT_FOUND`). Clears `endedBattle`
+ * as `initiateBattle` does.
+ */
+export function initiateBarbarianAttack(
+  state: GameState,
+  input: InitiateBarbarianAttackInput,
+): ActionResult {
+  if (state.battle !== null) return err({ kind: 'BATTLE_ALREADY_ACTIVE' })
+
+  const controllerFound = requireAccess(state, input.controllerId)
+  if (!controllerFound.ok) return controllerFound
+  const controller = controllerFound.value
+  if (input.targetId === input.controllerId) {
+    return err({ kind: 'CANNOT_BATTLE_YOURSELF', playerId: input.controllerId })
+  }
+  const targetFound = requireAccess(state, input.targetId)
+  if (!targetFound.ok) return targetFound
+  const target = targetFound.value
+
+  if (controller.barbarians.length > 0) {
+    return err({ kind: 'BARBARIANS_NOT_DISCARDED', playerId: input.controllerId })
+  }
+
+  if (input.defendedCityId !== undefined) {
+    const colour = target.color?.toLowerCase()
+    const city = state.board.pieces.find(
+      (piece) => piece.id === input.defendedCityId && piece.category === 'city' && colour !== undefined && pieceColorOf(piece) === colour,
+    )
+    if (city === undefined || (cityCenterCells(state.board, city) ?? []).length === 0) {
+      return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.defendedCityId })
+    }
+  }
+
+  const drawn = drawBarbarians(state, input.controllerId)
+  if (!drawn.ok) return drawn
+  // The draw's closing line ("has drawn 3 barbarian units") is left out: the caller's line is the one the table reads. A reshuffle
+  // of a deck and a substitute type are public events and keep their own lines, as they do for any draw of barbarians
+  let current: GameState = { ...drawn.value, log: drawn.value.log.slice(0, -1) }
+
+  const [battleId, rng2] = nextId(current.rng)
+  current = appendPublicLog({ ...current, rng: rng2 }, controller.username, controller.playerId, input.publicLine)
+
+  return ok({
+    ...current,
+    battle: {
+      id: battleId,
+      attacker: { kind: 'barbarians', playerId: input.controllerId },
+      defender: { kind: 'player', playerId: input.targetId },
+      turn: input.openingTurn,
+      barbarianRank: input.rank,
+      ...(input.defendedCityId === undefined ? {} : { defendedCityId: input.defendedCityId }),
       arena: [],
       departedUnits: [],
     },
@@ -510,8 +602,8 @@ function undoArrival(
 export interface PlaceUnitInArenaInput {
   readonly playerId: string
   /**
-   * The id of the unit to place. Must be in the player's battlehand (attacker
-   * side) or in their barbarians list (defender/barbarians side).
+   * The id of the unit to place. Must be in the player's battlehand, or in their barbarians list when
+   * they control the barbarians of this battle (the defender of a village fight, the attacker of Roaming Horde).
    */
   readonly unitId: string
   readonly side: BattleSideId
@@ -554,10 +646,7 @@ export function placeUnitInArena(
 
   // Find the unit — in battlehand for player/attacker sides, in barbarians
   // for the barbarian controller
-  const isBarbController =
-    battle.defender.kind === 'barbarians' &&
-    battle.defender.playerId === input.playerId &&
-    input.side === 'defender'
+  const isBarbController = barbarianSideControlledBy(battle, input.playerId) === input.side
 
   let sourceUnit: UnitItem | undefined
   if (isBarbController) {
@@ -623,8 +712,9 @@ export function placeUnitInArena(
   // barbarian unit is not the controller's army.
   const attackBonus = isBarbController ? 0 : civilizationAttackBonus(player, sourceUnit)
   // The unit's level from the player's techs (Chivalry makes mounted level 2, a 3/3 for the printed 2/2): the card is placed
-  // already turned to that tier, so a rotate press goes on to the next one. A barbarian unit has no techs behind it.
-  const techBonus = isBarbController ? 0 : unitTechBonus(player, sourceUnit)
+  // already turned to that tier, so a rotate press goes on to the next one. A barbarian unit has no techs behind it: rank I
+  // barbarians stand at the printed card, rank II ones (Roaming Horde) one level above it, as a tech's level 2 would be.
+  const techBonus = isBarbController ? barbarianLevelBonus(battle, sourceUnit) : unitTechBonus(player, sourceUnit)
   const arenaUnit: ArenaUnit = {
     id: arenaUnitId,
     side: input.side,
@@ -788,7 +878,7 @@ export function returnArenaUnitToHand(
   const owner = findPlayer(state, arenaUnit.placedBy)
   let nextState = state
   if (owner !== undefined) {
-    if (battle.defender.kind === 'barbarians' && arenaUnit.side === 'defender') {
+    if (barbarianSideOf(battle) === arenaUnit.side) {
       const updated = owner.barbarians.map((u) =>
         u.id === arenaUnit.unit.id ? { ...u, inBattle: false } : u,
       )
@@ -915,6 +1005,14 @@ function unitTechBonus(player: Playerhand, unit: Pick<UnitItem, 'kind'>): number
   const fromStats = Number.isFinite(raw) ? Math.min(4, Math.max(1, Math.floor(raw))) : 1
   const revealed = player.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name)
   return Math.max(fromStats, unitLevelFromTechs(unit.kind, revealed)) - 1
+}
+
+/**
+ * The steps up from the printed card a barbarian unit is placed at: none for rank I (a village fight), one for the rank II
+ * barbarians of Roaming Horde. Aircraft have no levels.
+ */
+function barbarianLevelBonus(battle: Pick<Battle, 'barbarianRank'>, unit: Pick<UnitItem, 'kind'>): number {
+  return unit.kind === 'aircraft' || battle.barbarianRank === undefined ? 0 : battle.barbarianRank - 1
 }
 
 /**

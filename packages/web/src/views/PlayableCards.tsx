@@ -14,7 +14,7 @@
  * card, so the control says so.
  */
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 import {
   brandenburgForbiddenCells,
@@ -28,9 +28,11 @@ import {
   figureSources,
   galileoDestinations,
   galileoSources,
+  isMapCell,
+  planCardRoute,
   squareLabel,
 } from '@civ/engine'
-import type { CardTiming, DefectionSquare, PlayableCard, SabotageSquare, TurnPhase } from '@civ/engine'
+import type { CardTiming, Cell, DefectionSquare, HordeSquare, PlayableCard, SabotageSquare, TurnPhase } from '@civ/engine'
 
 import { api } from '../lib/api.js'
 import { isCancellationCard } from '@civ/engine'
@@ -42,6 +44,7 @@ import { ChoiceDialog } from './ChoiceDialog.js'
 import { ActionCardThumb } from './ActionCardThumb.js'
 import { HelpHint } from './HelpHint.js'
 import { useMapPicker } from './mapPick.js'
+import type { CardRoutePreview, MapPicker } from './mapPick.js'
 import { goToHandItem } from './PhaseSummary.js'
 import './PlayableCards.css'
 
@@ -92,8 +95,45 @@ interface ControlProps {
   readonly run: Run
 }
 
+/** A square offered for a waypoint of a card's route. */
+type PickableWaypoint = Cell & { readonly label: string }
+
 const harborKeyOf = (choice: { readonly cityPieceId: string; readonly column: number; readonly row: number }): string =>
   `${choice.cityPieceId}:${choice.column},${choice.row}`
+
+/**
+ * Draws a movement card's route on the map while it is mounted (the form is open) and clears it when it changes
+ * away or unmounts: the card form closing, being cancelled or the card being played all remove it.
+ */
+function CardRouteOverlay({
+  picker,
+  preview,
+}: {
+  readonly picker: MapPicker
+  readonly preview: CardRoutePreview | null
+}): null {
+  const key = preview === null ? '' : `${preview.route.map((cell) => `${cell.column},${cell.row}`).join('|')}/${preview.via.map((cell) => `${cell.column},${cell.row}`).join('|')}`
+  useEffect(() => {
+    picker.showRoute?.(preview)
+    return () => picker.showRoute?.(null)
+    // The key stands for the content of `preview`
+  }, [picker, key])
+  return null
+}
+
+/** The route being chosen for a movement culture card: where it starts and ends, and the waypoints between. */
+interface CardRouteDraft {
+  readonly from: Cell
+  readonly to: Cell
+  readonly via: readonly Cell[]
+  /** The figure a one-figure card moves; `null` for a group card. */
+  readonly figureId: string | null
+  /**
+   * The group a group card moves, as picked: whose figures stand on the source square (`groupKeyAt`). A live refresh that puts
+   * another group there makes the draft stale: the route was drawn for other figures. `null` for a one-figure card.
+   */
+  readonly group: string | null
+}
 
 /**
  * The Play button of one card, with its form while it is open. Disabled, with the
@@ -125,6 +165,8 @@ export function PlayCardControl({
   const [moveFrom, setMoveFrom] = useState<{ readonly column: number; readonly row: number } | null>(null)
   const [moveTo, setMoveTo] = useState<{ readonly column: number; readonly row: number } | null>(null)
   const [moveHint, setMoveHint] = useState<string | null>(null)
+  // Migrants and its kin: the route from the source to the destination, steered through waypoints, drawn on the map
+  const [storedRouteDraft, setRouteDraft] = useState<CardRouteDraft | null>(null)
   const [moveFigureId, setMoveFigureId] = useState<string | null>(null)
   const [hannibalSelected, setHannibalSelected] = useState<readonly string[]>([])
   // Counterfeiters, Depression, Bank Scandal: the counter each target loses a coin from, by player
@@ -136,8 +178,12 @@ export function PlayCardControl({
   const [disasterAsk, setDisasterAsk] = useState<{ readonly column: number; readonly row: number; readonly label: string } | null>(null)
   // Defection, Mass Defection, Wholesale Defection: the square just clicked on the map and the figures ticked to die, in a popup
   const [defectionAsk, setDefectionAsk] = useState<{ readonly square: DefectionSquare; readonly picked: readonly string[] } | null>(null)
+  // Roaming Horde: the square just clicked on the map and which of the army or city on it (by owner and kind) is attacked, in a popup
+  const [hordeAsk, setHordeAsk] = useState<{ readonly square: HordeSquare; readonly target: string } | null>(null)
   // Sabotage, Catastrophe, Disaster: the squares clicked on the map (Disaster may take a second) and the buildings ticked to be destroyed
   const [sabotageAsk, setSabotageAsk] = useState<{ readonly squares: readonly SabotageSquare[]; readonly picked: readonly string[] } | null>(null)
+  // Migrants, Colonists, Immigrants in City Management: the open dialog and, for each policy ticked, what it becomes
+  const [policyAsk, setPolicyAsk] = useState<Readonly<Record<string, string>> | null>(null)
   const mapPicker = useMapPicker()
   const formId = useId()
   if (view.you === null) return null
@@ -222,6 +268,25 @@ export function PlayCardControl({
   // Defection and its kin: the engine lists the squares in reach that hold figures of other players, shown on the map
   const defection = card.defection ?? null
   const defectionSquares = defection?.squares ?? null
+  // Roaming Horde: the engine lists the squares with an army or city of another player near a village, shown on the map
+  const horde = card.horde ?? null
+  // The policy switch: the engine lists what each held policy may become; a refresh can take a policy or a replacement away
+  const policySwitch = card.policySwitch ?? null
+  const policyPicks =
+    policySwitch === null || policyAsk === null
+      ? []
+      : policySwitch.held.flatMap((held) => {
+          const to = policyAsk[held.name]
+          return to !== undefined && held.replacements.includes(to) ? [{ from: held.name, to }] : []
+        })
+  const policyTicked = policySwitch === null || policyAsk === null ? [] : policySwitch.held.filter((held) => policyAsk[held.name] !== undefined)
+  const policyDuplicate = new Set(policyPicks.map((pick) => pick.to)).size !== policyPicks.length
+  const policyValid =
+    policySwitch !== null &&
+    policyTicked.length >= 1 &&
+    policyTicked.length <= policySwitch.max &&
+    policyPicks.length === policyTicked.length &&
+    !policyDuplicate
   // Sabotage and its kin: the engine lists the squares in reach that hold buildings of other players, shown on the map
   const sabotage = card.sabotage ?? null
   const sabotageSquares = sabotage?.squares ?? null
@@ -230,6 +295,16 @@ export function PlayCardControl({
     view.communismLocks.some((locked) => locked.column === cell.column && locked.row === cell.row)
   const groupHoldersAt = (from: { readonly column: number; readonly row: number }) =>
     others.filter((opponent) => figuresAt(view.board, opponent, from).length > 0)
+  // How many figures a group card moves together from the square: they all stand on a square of the owner's own they pass
+  const groupMovingAt = (from: { readonly column: number; readonly row: number }): number => {
+    const holder = groupHoldersAt(from)[0]
+    return holder === undefined ? 1 : figuresAt(view.board, holder, from).length
+  }
+  /** Whose figures stand on the square, and which: what a group card would move from it, to tell a changed group from the one picked. */
+  const groupKeyAt = (from: { readonly column: number; readonly row: number }): string =>
+    groupHoldersAt(from)
+      .map((holder) => `${holder.playerId}:${figuresAt(view.board, holder, from).map((piece) => piece.id).sort().join(',')}`)
+      .join(';')
   const groupSourceCells = (() => {
     if (cardMove?.kind !== 'group') return []
     const cells = new Map<string, { column: number; row: number }>()
@@ -266,35 +341,68 @@ export function PlayCardControl({
     cardMove?.kind === 'hannibal' &&
     moveTo !== null &&
     hannibalSourceFigures.length > 1
-  const destinationCellsFor = (from: { readonly column: number; readonly row: number }) =>
-    isGalileo
-      ? galileoDestinations(view.board, from, viewerForbidden)
-      : cardMove?.kind === 'hannibal'
-        ? figureSources(view.board, viewer)
-            .filter((cell) => cell.column !== from.column || cell.row !== from.row)
-            .filter((cell) => figuresAt(view.board, viewer, cell).length < viewer.stackingLimit)
-            .filter((cell) => !viewerForbidden.some((blocked) => blocked.column === cell.column && blocked.row === cell.row))
-            .map((cell) => ({ ...cell, label: squareLabel(cell), distance: 0 }))
-        : cardMove === null
-          ? []
-          : cardMoveDestinations(
-            view.board,
-            from,
-            cardMove.allowance,
-            cardMove.kind === 'one'
-              ? cardWaterRulesOf(viewer)
-              : { cross: false, end: false },
-            cardMove.kind === 'one'
-              ? viewer.techsChosen.some((tech) => tech.name === 'Flight' && !tech.hidden)
-              : groupHoldersAt(from)[0]?.revealedTechs.some((tech) => tech.name === 'Flight') === true,
-            view.communismLocks,
-            cardMove.kind === 'one'
-              ? viewerForbidden
-              : brandenburgForbiddenCells(view.brandenburgZones, groupHoldersAt(from)[0]?.playerId ?? ''),
-            cardMove.kind === 'one'
-              ? { owner: viewer, stackingLimit: viewer.stackingLimit }
-              : { owner: groupHoldersAt(from)[0] ?? viewer, stackingLimit: groupHoldersAt(from)[0]?.stackingLimit ?? viewer.stackingLimit },
-          )
+  // The rules of a movement culture card's travel, for the search for destinations and for the planned route alike
+  const cardRulesFor = (from: Cell) => {
+    const one = cardMove?.kind === 'one'
+    const holder = groupHoldersAt(from)[0]
+    return {
+      water: one ? cardWaterRulesOf(viewer) : { cross: false, end: false },
+      flight: one
+        ? viewer.techsChosen.some((tech) => tech.name === 'Flight' && !tech.hidden)
+        : holder?.revealedTechs.some((tech) => tech.name === 'Flight') === true,
+      locks: view.communismLocks,
+      forbidden: one ? viewerForbidden : brandenburgForbiddenCells(view.brandenburgZones, holder?.playerId ?? ''),
+      crossing: one
+        ? { owner: viewer, stackingLimit: viewer.stackingLimit }
+        : {
+            owner: holder ?? viewer,
+            stackingLimit: holder?.stackingLimit ?? viewer.stackingLimit,
+            moving: groupMovingAt(from),
+          },
+    }
+  }
+  const destinationCellsFor = (from: { readonly column: number; readonly row: number }) => {
+    if (isGalileo) return galileoDestinations(view.board, from, viewerForbidden)
+    if (cardMove?.kind === 'hannibal') {
+      return figureSources(view.board, viewer)
+        .filter((cell) => cell.column !== from.column || cell.row !== from.row)
+        .filter((cell) => figuresAt(view.board, viewer, cell).length < viewer.stackingLimit)
+        .filter((cell) => !viewerForbidden.some((blocked) => blocked.column === cell.column && blocked.row === cell.row))
+        .map((cell) => ({ ...cell, label: squareLabel(cell), distance: 0 }))
+    }
+    if (cardMove === null) return []
+    const rules = cardRulesFor(from)
+    return cardMoveDestinations(view.board, from, cardMove.allowance, rules.water, rules.flight, rules.locks, rules.forbidden, rules.crossing)
+  }
+  /** The route of a one-figure or group card from `from` through `via` to `to`, by the same rules as the destinations. */
+  const planCardRouteFor = (from: Cell, via: readonly Cell[], to: Cell) => {
+    if (cardMove?.kind !== 'one' && cardMove?.kind !== 'group') return null
+    const rules = cardRulesFor(from)
+    return planCardRoute(view.board, from, cardMove.allowance, rules.water, rules.flight, rules.locks, rules.forbidden, rules.crossing, via, to)
+  }
+  // A group draft whose group changed on the source square is dropped from sight: its route was drawn for other figures
+  const routeStale = storedRouteDraft !== null && storedRouteDraft.group !== null && storedRouteDraft.group !== groupKeyAt(storedRouteDraft.from)
+  const routeDraft = routeStale ? null : storedRouteDraft
+  const routePlan = routeDraft === null ? null : planCardRouteFor(routeDraft.from, routeDraft.via, routeDraft.to)
+  /** The squares a waypoint may go on: any square the route could still reach its destination through. */
+  const waypointCells = (draft: CardRouteDraft, firstOnly = false): readonly PickableWaypoint[] => {
+    if (cardMove === null) return []
+    const cells: PickableWaypoint[] = []
+    const range = cardMove.allowance - 1
+    for (let row = draft.from.row - range; row <= draft.from.row + range; row += 1) {
+      for (let column = draft.from.column - range; column <= draft.from.column + range; column += 1) {
+        if (Math.abs(column - draft.from.column) + Math.abs(row - draft.from.row) > range) continue
+        if (!isMapCell(view.board, column, row)) continue
+        const onEnds = (draft.to.column === column && draft.to.row === row) || (draft.from.column === column && draft.from.row === row)
+        if (onEnds) continue
+        const cell = { column, row }
+        if (planCardRouteFor(draft.from, [...draft.via, cell], draft.to)?.ok !== true) continue
+        cells.push({ ...cell, label: squareLabel(cell) })
+        if (firstOnly) return cells
+      }
+    }
+    return cells
+  }
   const moveDestinationCells = moveFrom === null ? [] : destinationCellsFor(moveFrom)
   // A culture event cannot name the owner of the United Nations against their will: the player confirms each owner agreed
   // A figure-moving event names no player but moves the figures of whoever stands on the chosen square
@@ -352,6 +460,49 @@ export function PlayCardControl({
     const square = picked === null ? undefined : squares.find((candidate) => candidate.column === picked.column && candidate.row === picked.row)
     if (square === undefined) return
     setDefectionAsk({ square, picked: defaultStrike(square, defection.kills) })
+  }
+
+  const pickHordeSquare = async (): Promise<void> => {
+    if (mapPicker === null || horde === null || horde.squares.length === 0) return
+    const squares = horde.squares
+    const picked = await mapPicker.begin({
+      title: `the ${card.name} target`,
+      cells: squares.map(({ column, row, label }) => ({ column, row, label })),
+      describeCell: (cell) => {
+        const found = squares.find((square) => square.column === cell.column && square.row === cell.row)
+        return `${card.name} on ${cell.label}: ${found?.targets.map((target) => target.label).join(', ') ?? 'an army or city'}`
+      },
+    })
+    const square = picked === null ? undefined : squares.find((candidate) => candidate.column === picked.column && candidate.row === picked.row)
+    const first = square?.targets[0]
+    if (square === undefined || first === undefined) return
+    setHordeAsk({ square, target: `${first.ownerId}:${first.kind}` })
+  }
+
+  const sendHorde = (square: HordeSquare, ownerId: string, kind: 'army' | 'city'): void => {
+    // The owner of the United Nations must have agreed to be named
+    const needsConsent = (card.unitedNations ?? []).includes(ownerId)
+    if (needsConsent && !agreed.includes(ownerId)) return
+    const key = `${gameId}:${viewer.playerId}:playCard:${card.itemId}:horde:${square.column},${square.row}:${ownerId}:${kind}:${needsConsent}`
+    void pressOnce(
+      key,
+      run,
+      (requestId) =>
+        api.actionWithArgs(gameId, 'playCard', requestId, view.rev, {
+          itemId: card.itemId,
+          // The target is named by the square: the engine reads its owner from the choice
+          targets: [],
+          ...(needsConsent ? { consents: [ownerId] } : {}),
+          horde: { column: square.column, row: square.row, ownerId, kind },
+        }),
+      view,
+    ).then((succeeded) => {
+      if (succeeded) {
+        resetMove()
+        setAgreed([])
+        setOpen(false)
+      }
+    })
   }
 
   /** The player clicks a square that holds a building in reach, other than those already chosen. `undefined` when nothing was picked. */
@@ -416,6 +567,27 @@ export function PlayCardControl({
     })
   }
 
+  const sendPolicySwitch = (): void => {
+    if (!policyValid) return
+    const key = `${gameId}:${viewer.playerId}:playCard:${card.itemId}:policySwitch:${policyPicks.map((pick) => `${pick.from}>${pick.to}`).join('|')}`
+    void pressOnce(
+      key,
+      run,
+      (requestId) =>
+        api.actionWithArgs(gameId, 'playCard', requestId, view.rev, {
+          itemId: card.itemId,
+          targets: [],
+          policySwitches: policyPicks,
+        }),
+      view,
+    ).then((succeeded) => {
+      if (succeeded) {
+        setPolicyAsk(null)
+        setOpen(false)
+      }
+    })
+  }
+
   const sendDefection = (square: DefectionSquare, pieceIds: readonly string[]): void => {
     const owner = square.figures.find((figure) => figure.id === pieceIds[0])?.ownerId
     if (owner === undefined || pieceIds.length === 0) return
@@ -449,9 +621,11 @@ export function PlayCardControl({
     setDisasterAsk(null)
     setDisasterHint(null)
     setDefectionAsk(null)
+    setHordeAsk(null)
     setSabotageAsk(null)
     setMoveFrom(null)
     setMoveTo(null)
+    setRouteDraft(null)
     setMoveFigureId(null)
     setHannibalSelected([])
     setMoveHint(null)
@@ -473,6 +647,7 @@ export function PlayCardControl({
     to: { readonly column: number; readonly row: number } | null = moveTo,
     figureId: string | null = moveFigureId,
     figureIds: readonly string[] = hannibalSelected,
+    route: readonly Cell[] | null = null,
   ): void => {
     if (!baseValid) return
     if (isMapMove && (from === null || to === null)) return
@@ -485,7 +660,7 @@ export function PlayCardControl({
       return
     }
     const playerId = viewer.playerId
-    const key = `${gameId}:${playerId}:playCard:${card.itemId}:${[...effective].sort().join(',')}:${[...consents].sort().join(',')}:${resource}:${coinSource}:${substitute}:${conversion === null ? '' : `${convertFrom}${convertWhole}`}:${[...chosenHarborKeys].sort().join('|')}:${[...chosenDiscards].sort().join(',')}:${chosenUnits.join(',')}:${chosenTesla}:${chosenCity}:${coinAffected.map((target) => `${target.playerId}=${coinPickOf(target)}`).join('|')}:${chosenDisaster === null ? '' : `${chosenDisaster.column},${chosenDisaster.row}`}:${from?.column ?? ''},${from?.row ?? ''}:${to?.column ?? ''},${to?.row ?? ''}:${figureId ?? ''}:${[...figureIds].sort().join(',')}`
+    const key = `${gameId}:${playerId}:playCard:${card.itemId}:${[...effective].sort().join(',')}:${[...consents].sort().join(',')}:${resource}:${coinSource}:${substitute}:${conversion === null ? '' : `${convertFrom}${convertWhole}`}:${[...chosenHarborKeys].sort().join('|')}:${[...chosenDiscards].sort().join(',')}:${chosenUnits.join(',')}:${chosenTesla}:${chosenCity}:${coinAffected.map((target) => `${target.playerId}=${coinPickOf(target)}`).join('|')}:${chosenDisaster === null ? '' : `${chosenDisaster.column},${chosenDisaster.row}`}:${from?.column ?? ''},${from?.row ?? ''}:${to?.column ?? ''},${to?.row ?? ''}:${figureId ?? ''}:${[...figureIds].sort().join(',')}:${route === null ? '' : route.map((cell) => `${cell.column},${cell.row}`).join('>')}`
     void pressOnce(
       key,
       run,
@@ -512,6 +687,7 @@ export function PlayCardControl({
           ...(coinTargets === null ? {} : { coinPicks: coinAffected.map((target) => ({ targetId: target.playerId, source: coinPickOf(target) })) }),
           ...(chosenDisaster === null ? {} : { disasterSquare: { column: chosenDisaster.column, row: chosenDisaster.row } }),
           ...(isMapMove && from !== null && to !== null ? { from, to } : {}),
+          ...(route === null ? {} : { route: route.map((cell) => ({ column: cell.column, row: cell.row })) }),
           ...(cardMove?.kind === 'one' && figureId !== null ? { figureId } : {}),
           ...(cardMove?.kind === 'hannibal' ? { figureIds } : {}),
         }),
@@ -566,6 +742,11 @@ export function PlayCardControl({
     const to = { column: picked.column, row: picked.row }
     setMoveTo(to)
     setMoveHint(null)
+    if (cardMove?.kind === 'one' || cardMove?.kind === 'group') {
+      // The player sees the route on the map, steers it through waypoints and plays it from the form: nothing is asked here
+      setRouteDraft({ from, to, via: [], figureId: cardMove.kind === 'one' ? figureId : null, group: cardMove.kind === 'group' ? groupKeyAt(from) : null })
+      return
+    }
     if (cardMove?.kind === 'hannibal') {
       const sourceFigures = cardMoveFigureChoices(view.board, viewer, from, turnNumber)
       const room = Math.max(0, viewer.stackingLimit - figuresAt(view.board, viewer, to).length)
@@ -586,19 +767,9 @@ export function PlayCardControl({
       }
       return
     }
-    const figure = figureId === null ? undefined : view.board.pieces.find((piece) => piece.id === figureId)
-    const message = isGalileo
-      ? `Move every figure in ${squareLabel(from)} to ${squareLabel(to)} with ${GALILEO_NAME}?`
-      : cardMove?.kind === 'group'
-        ? (() => {
-            const holder = groupHoldersAt(from)[0]
-            return (
-              `Move ${holder === undefined ? 0 : figuresAt(view.board, holder, from).length} figures of ` +
-              `${holder?.username ?? 'the other player'} from ${squareLabel(from)} to ${squareLabel(to)} with ${card.name}?`
-            )
-          })()
-        : `Move ${figure?.label ?? 'the figure'} from ${squareLabel(from)} to ${squareLabel(to)} with ${card.name}?`
-    if (window.confirm(message)) sendPlay(from, to, figureId)
+    if (isGalileo && window.confirm(`Move every figure in ${squareLabel(from)} to ${squareLabel(to)} with ${GALILEO_NAME}?`)) {
+      sendPlay(from, to, figureId)
+    }
   }
 
   const pickMapMoveSource = async (): Promise<void> => {
@@ -631,6 +802,7 @@ export function PlayCardControl({
     }
     setMoveFrom(from)
     setMoveTo(null)
+    setRouteDraft(null)
     setMoveHint(null)
     // The owner of the United Nations must have agreed before the destination is asked: the checkbox shows now
     const unasked = unitedNationsFor(from).filter((id) => !agreed.includes(id))
@@ -660,6 +832,8 @@ export function PlayCardControl({
 
   const changeMoveFigure = (figureId: string): void => {
     setMoveFigureId(figureId)
+    // A route drawn for the figure before is not this figure's: the destination is asked again
+    setRouteDraft(null)
     if (moveFrom !== null) void pickMapMoveDestination(moveFrom, figureId)
   }
 
@@ -685,6 +859,35 @@ export function PlayCardControl({
     }
   }
 
+  const addWaypoint = async (draft: CardRouteDraft): Promise<void> => {
+    if (mapPicker === null) return
+    const cells = waypointCells(draft)
+    if (cells.length === 0) return
+    const picked = await mapPicker.begin({
+      title: `a waypoint for ${card.name}`,
+      cells,
+      describeCell: (cell) => `Route ${card.name} through ${cell.label}`,
+    })
+    if (picked === null) return
+    // Ignore a pick for a route that has changed since the squares were offered
+    setRouteDraft((current) => (current === draft ? { ...draft, via: [...draft.via, { column: picked.column, row: picked.row }] } : current))
+  }
+
+  const removeLastStop = (draft: CardRouteDraft): void => {
+    const previous = draft.via[draft.via.length - 1]
+    if (previous === undefined) return
+    mapPicker?.cancel()
+    setRouteDraft({ ...draft, via: draft.via.slice(0, -1), to: previous })
+    setMoveTo(previous)
+  }
+
+  const playRoute = (draft: CardRouteDraft): void => {
+    if (routePlan?.ok !== true) return
+    // A waypoint or destination pick still open on the map would outlive the form
+    mapPicker?.cancel()
+    sendPlay(draft.from, draft.to, draft.figureId, [], routePlan.route)
+  }
+
   const closeForm = (): void => {
     mapPicker?.cancel()
     resetMove()
@@ -698,8 +901,8 @@ export function PlayCardControl({
     return <CancellationCardControl view={view} busy={busy} readOnly={readOnly} itemId={card.itemId} name={card.name} />
   }
 
-  // Sabotage and Defection cards are played by clicking the map: with no map to click on there is no way to play them
-  const needsMap = (sabotage !== null || defection !== null) && mapPicker === null
+  // Sabotage, Defection and Roaming Horde are played by clicking the map: with no map to click on there is no way to play them
+  const needsMap = (sabotage !== null || defection !== null || horde !== null) && mapPicker === null
 
   return (
     <div className="play-card">
@@ -714,9 +917,15 @@ export function PlayCardControl({
           title={ready ? (needsMap ? `${card.name} is played on the map, which is not shown here.` : undefined) : card.reason}
           onClick={() => {
             if (open) closeForm()
-            else if (defectionSquares !== null && defectionSquares.length > 0 && mapPicker !== null) {
+            else if (policySwitch !== null) {
+              // The switch is chosen in a dialog: which policies, and what each becomes
+              setPolicyAsk({})
+            } else if (defectionSquares !== null && defectionSquares.length > 0 && mapPicker !== null) {
               // Defection goes straight to the map: the squares in reach are highlighted for the click
               void pickDefectionSquare()
+            } else if (horde !== null && horde.squares.length > 0 && mapPicker !== null) {
+              // Roaming Horde goes to the map too: the armies and cities near a village are highlighted for the click
+              void pickHordeSquare()
             } else if (sabotageSquares !== null && sabotageSquares.length > 0 && mapPicker !== null) {
               // Sabotage, Catastrophe and Disaster go to the map too: the buildings in reach are highlighted for the click
               void chooseSabotage()
@@ -731,6 +940,64 @@ export function PlayCardControl({
         </button>
         {!ready && <HelpHint label={card.name}>{card.reason}</HelpHint>}
       </div>
+
+      {policyAsk !== null && policySwitch !== null && (
+        <ChoiceDialog
+          title={`Play ${card.name}: switch social policies`}
+          okLabel="Switch"
+          okDisabled={disabled || !ready || !policyValid}
+          onOk={sendPolicySwitch}
+          onCancel={() => setPolicyAsk(null)}
+        >
+          <fieldset className="policy-switch">
+            <legend>
+              {policySwitch.max === 1
+                ? 'Switch one of your social policies.'
+                : `Switch up to ${policySwitch.max} of your social policies.`}
+            </legend>
+            {policySwitch.held.map((held) => {
+              const ticked = policyAsk[held.name]
+              const shown = ticked !== undefined && held.replacements.includes(ticked) ? ticked : (held.replacements[0] ?? '')
+              return (
+                <div key={held.name} className="policy-switch-row">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={ticked !== undefined}
+                      disabled={disabled || (ticked === undefined && (held.replacements.length === 0 || policyTicked.length >= policySwitch.max))}
+                      onChange={() => {
+                        const { [held.name]: removed, ...rest } = policyAsk
+                        setPolicyAsk(removed === undefined ? { ...policyAsk, [held.name]: held.replacements[0] ?? '' } : rest)
+                      }}
+                    />{' '}
+                    Switch {held.name}
+                    {held.hidden ? ' (hidden)' : ''}
+                  </label>{' '}
+                  <label>
+                    {held.name} becomes{' '}
+                    <select
+                      value={shown}
+                      disabled={disabled || ticked === undefined}
+                      onChange={(event) => setPolicyAsk({ ...policyAsk, [held.name]: event.target.value })}
+                    >
+                      {held.replacements.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )
+            })}
+          </fieldset>
+          <p className="muted">
+            A policy is flipped to its reverse side, or swapped for a card you do not use. The new policies are revealed at once, and the switch is
+            public. The card is played and discarded.
+          </p>
+          {policyDuplicate && <p role="alert">Choose a different policy for each switch.</p>}
+        </ChoiceDialog>
+      )}
 
       {defectionAsk !== null && defection !== null && (() => {
         // The square as the engine lists it now: a refresh can have moved a figure away or brought another onto it
@@ -787,6 +1054,70 @@ export function PlayCardControl({
                   onChange={() => setAgreed(agreed.includes(owner.ownerId) ? agreed.filter((other) => other !== owner.ownerId) : [...agreed, owner.ownerId])}
                 />{' '}
                 {owner.ownerName} owns the United Nations and has agreed
+              </label>
+            )}
+          </ChoiceDialog>
+        )
+      })()}
+
+      {hordeAsk !== null && horde !== null && (() => {
+        // The square as the engine lists it now: a refresh can have moved the army away or changed who stands on it
+        const live = horde.squares.find((candidate) => candidate.column === hordeAsk.square.column && candidate.row === hordeAsk.square.row)
+        const square = live ?? hordeAsk.square
+        // No fallback to another target: if the chosen owner is gone from the square, Confirm is disabled
+        const chosen = square.targets.find((target) => `${target.ownerId}:${target.kind}` === hordeAsk.target)
+        const needsConsent = chosen !== undefined && (card.unitedNations ?? []).includes(chosen.ownerId)
+        const choosing = square.targets.length > 1
+        return (
+          <ChoiceDialog
+            title={`Play ${card.name} on ${square.label}?`}
+            okLabel="Confirm"
+            okDisabled={disabled || !ready || live === undefined || chosen === undefined || (needsConsent && chosen !== undefined && !agreed.includes(chosen.ownerId))}
+            onOk={() => {
+              setHordeAsk(null)
+              if (chosen !== undefined) sendHorde(square, chosen.ownerId, chosen.kind)
+            }}
+            onCancel={() => {
+              setHordeAsk(null)
+              setAgreed([])
+            }}
+          >
+            {choosing ? (
+              <fieldset className="defection-figures">
+                <legend>Which is attacked?</legend>
+                {square.targets.map((target) => {
+                  const key = `${target.ownerId}:${target.kind}`
+                  return (
+                    <label key={key}>
+                      <input
+                        type="radio"
+                        name={`${formId}-horde`}
+                        checked={chosen !== undefined && `${chosen.ownerId}:${chosen.kind}` === key}
+                        disabled={disabled}
+                        onChange={() => setHordeAsk({ square, target: key })}
+                      />{' '}
+                      {target.label}
+                    </label>
+                  )
+                })}
+              </fieldset>
+            ) : null}
+            <p>
+              {live === undefined
+                ? `Nothing that ${card.name} reaches stands on ${square.label} any more. Cancel and choose again.`
+                : chosen === undefined
+                  ? `The target you chose is no longer on ${square.label}. Cancel and choose again.`
+                  : `Rank II barbarians attack ${chosen.label} on ${square.label}: you control them, ${chosen.walled === true ? 'and you place first against the city walls' : 'the opponent places first'}. Killing the army or razing the city is done by hand after the battle. The card is played and discarded.`}
+            </p>
+            {needsConsent && chosen !== undefined && (
+              <label className="play-card-target">
+                <input
+                  type="checkbox"
+                  checked={agreed.includes(chosen.ownerId)}
+                  disabled={disabled}
+                  onChange={() => setAgreed(agreed.includes(chosen.ownerId) ? agreed.filter((other) => other !== chosen.ownerId) : [...agreed, chosen.ownerId])}
+                />{' '}
+                {chosen.ownerName} owns the United Nations and has agreed
               </label>
             )}
           </ChoiceDialog>
@@ -873,7 +1204,7 @@ export function PlayCardControl({
           }}
         >
           <p>
-            {card.name} puts a disaster token on {disasterAsk.label}. The card is played and discarded.
+            {card.name} puts a {card.name === 'Barbarian Encampment' ? 'village' : 'disaster'} token on {disasterAsk.label}. The card is played and discarded.
           </p>
         </ChoiceDialog>
       )}
@@ -1005,6 +1336,91 @@ export function PlayCardControl({
                 <span>{moveTo === null ? 'No destination chosen' : squareLabel(moveTo)}</span>
               </div>
               {cardMove?.kind !== 'hannibal' && moveDestinationEmptyNote(moveDestinationCells.length)}
+              {routeStale && (
+                <p className="muted" role="status">
+                  The figures on the source square have changed since you picked it. Choose the source square again.
+                </p>
+              )}
+              {routeDraft !== null && routePlan !== null && mapPicker !== null && (
+                <div className="play-card-route" role="group" aria-label="Route">
+                  <CardRouteOverlay
+                    picker={mapPicker}
+                    preview={routePlan.ok ? { route: routePlan.route, via: routeDraft.via } : null}
+                  />
+                  <p role="status">
+                    {routePlan.ok
+                      ? `Route: ${[squareLabel(routeDraft.from), ...routePlan.route.map((cell) => squareLabel(cell))].join(' → ')} (${routePlan.route.length} of ${cardMove?.allowance ?? 0} squares)`
+                      : `Route: ${routePlan.reason}`}
+                  </p>
+                  <p className="muted">The numbered squares on the map show the route. Add a waypoint to steer it.</p>
+                  <div className="play-card-buttons">
+                    <button
+                      type="button"
+                      className="small primary"
+                      aria-label={`Play ${card.name} on this route`}
+                      disabled={disabled || !valid || routePlan.ok !== true}
+                      onClick={() => playRoute(routeDraft)}
+                    >
+                      Play {card.name}
+                    </button>
+                    {(() => {
+                      const canAddWaypoint = waypointCells(routeDraft, true).length > 0
+                      return (
+                        <button
+                          type="button"
+                          className="small"
+                          disabled={disabled || !canAddWaypoint}
+                          title={canAddWaypoint ? undefined : 'No square left to route through within the movement'}
+                          onClick={() => void addWaypoint(routeDraft)}
+                        >
+                          Add waypoint
+                        </button>
+                      )
+                    })()}
+                    {(() => {
+                      const lastStop = routeDraft.via[routeDraft.via.length - 1]
+                      const canStepBack =
+                        lastStop !== undefined && planCardRouteFor(routeDraft.from, routeDraft.via.slice(0, -1), lastStop)?.ok === true
+                      return (
+                        <button
+                          type="button"
+                          className="small"
+                          aria-label="Remove last stop"
+                          disabled={disabled || !canStepBack}
+                          title={lastStop !== undefined && !canStepBack ? 'The stop before cannot be a destination' : undefined}
+                          onClick={() => removeLastStop(routeDraft)}
+                        >
+                          Remove last stop
+                        </button>
+                      )
+                    })()}
+                    <button
+                      type="button"
+                      className="small"
+                      aria-label="Reset route"
+                      disabled={disabled || routeDraft.via.length === 0}
+                      onClick={() => {
+                        mapPicker.cancel()
+                        setRouteDraft({ ...routeDraft, via: [] })
+                      }}
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="small"
+                      aria-label="Cancel route"
+                      onClick={() => {
+                        mapPicker.cancel()
+                        setRouteDraft(null)
+                        setMoveTo(null)
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
               {cardMove?.kind === 'hannibal' && moveTo !== null && hannibalNeedsChoice && (
                 <fieldset className="play-card-targets">
                   <legend>Figures to move (up to {hannibalRoom})</legend>

@@ -37,6 +37,7 @@ import {
   finishSetupStep,
   chooseTech,
   discardBarbarians,
+  undoDiscardBarbarians,
   discardItem,
   discardRandomGreatPerson,
   draw,
@@ -599,6 +600,13 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
     const gameId = c.req.param('gameId')
     return applyToGame(context, c, gameId, (state) =>
       discardBarbarians(state, currentPlayer(c).id),
+    )
+  })
+
+  app.post('/api/games/:gameId/battle/barbarians/discard/undo', auth, async (c) => {
+    const gameId = c.req.param('gameId')
+    return applyToGame(context, c, gameId, (state) =>
+      undoDiscardBarbarians(state, currentPlayer(c).id),
     )
   })
 

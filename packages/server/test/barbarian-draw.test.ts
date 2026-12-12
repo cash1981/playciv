@@ -121,3 +121,42 @@ describe('independent barbarian draw endpoint', () => {
     }
   })
 })
+
+describe('Undo discard of barbarian units', () => {
+  const post = (path: string, playerId: string, payload: unknown = {}) => inject(app, {
+    method: 'POST', url: `/api/games/${game.id}/battle/barbarians/${path}`, headers: bearer(sign(playerId)), payload,
+  })
+
+  it('takes a discard back over HTTP once, and refuses a second try with a 412 and a sentence', async () => {
+    expect((await draw('controller')).status).toBe(200)
+    const drawn = (await live()).players.find((p) => p.playerId === 'controller')?.barbarians.map((unit) => unit.id)
+    expect((await post('discard', 'controller')).status).toBe(200)
+    expect((await live()).players.find((p) => p.playerId === 'controller')?.barbarians).toHaveLength(0)
+
+    const undone = await post('discard/undo', 'controller')
+    expect(undone.status).toBe(200)
+    const view = await undone.json<PlayerView>()
+    expect(view.you?.barbarians.map((unit) => unit.id)).toEqual(drawn)
+    expect(view.you?.canUndoBarbarianDiscard).toBe(false)
+    expect((await live()).players.find((p) => p.playerId === 'controller')?.barbarians.map((unit) => unit.id)).toEqual(drawn)
+
+    const again = await post('discard/undo', 'controller')
+    expect(again.status).toBe(412)
+    expect(await again.json()).toMatchObject({ error: 'BARBARIAN_DISCARD_NOT_UNDOABLE' })
+  })
+
+  it('is the discarding player’s own: another member gets the 412 and nothing changes', async () => {
+    await draw('controller')
+    await post('discard', 'controller')
+    const before = await live()
+    const other = await post('discard/undo', 'other')
+    expect(other.status).toBe(412)
+    expect(await live()).toEqual(before)
+  })
+
+  it('needs a signed-in member', async () => {
+    const response = await inject(app, { method: 'POST', url: `/api/games/${game.id}/battle/barbarians/discard/undo`, payload: {} })
+    expect(response.status).toBe(401)
+  })
+})
+

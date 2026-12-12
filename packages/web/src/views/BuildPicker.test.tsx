@@ -1853,6 +1853,41 @@ describe('paying with cards and boosts', () => {
         boosts: [{ tech: 'Animal Husbandry', payments: [{ resource: 'Wheat', kind: 'card', id: 'card-1' }] }],
       })
     })
+
+    describe('with A Gift from Afar', () => {
+      const asGift = (recipients: readonly { playerId: string; username: string }[]): ResourcePaymentOption => ({ ...gift, giftRecipients: recipients })
+      const two = [{ playerId: 'p2', username: 'Bob' }, { playerId: 'p3', username: 'Cy' }]
+
+      it('waits for a recipient, then sends giftTo with the Gift', async () => {
+        const send = vi.spyOn(api, 'build').mockResolvedValue({} as PlayerView)
+        open([hut, asGift(two)])
+        fireEvent.click(overlays()[0] as HTMLElement)
+        fireEvent.change(within(bar()).getByRole('combobox', { name: 'Resource 1' }), { target: { value: JSON.stringify(['card', 'card-1', 'Wheat']) } })
+        const recipient = within(bar()).getByRole('combobox', { name: 'Who gets the coin token of A Gift from Afar' }) as HTMLSelectElement
+        expect(recipient.value).toBe('')
+        expect((confirm() as HTMLButtonElement).disabled).toBe(true)
+        fireEvent.click(confirm())
+        expect(send).not.toHaveBeenCalled()
+        fireEvent.change(recipient, { target: { value: 'p3' } })
+        expect((confirm() as HTMLButtonElement).disabled).toBe(false)
+        fireEvent.click(confirm())
+        await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+        expect(send.mock.calls[0]?.[3]).toMatchObject({
+          boosts: [{ tech: 'Animal Husbandry', payments: [{ resource: 'Wheat', kind: 'card', id: 'card-1', giftTo: 'p3' }] }],
+        })
+      })
+
+      it('sends a Gift that is the only Wheat explicitly, with the one possible recipient', async () => {
+        const send = vi.spyOn(api, 'build').mockResolvedValue({} as PlayerView)
+        open([asGift([two[0] as { playerId: string; username: string }])])
+        fireEvent.click(overlays()[0] as HTMLElement)
+        fireEvent.click(confirm())
+        await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+        expect(send.mock.calls[0]?.[3]).toMatchObject({
+          boosts: [{ tech: 'Animal Husbandry', payments: [{ resource: 'Wheat', kind: 'card', id: 'card-1', giftTo: 'p2' }] }],
+        })
+      })
+    })
   })
 })
 

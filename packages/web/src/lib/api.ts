@@ -695,6 +695,8 @@ export const api = {
     post<PlayerView>(`/api/games/${gameId}/battle/barbarians`, { rev }),
   discardBarbarians: (gameId: string) =>
     post<PlayerView>(`/api/games/${gameId}/battle/barbarians/discard`),
+  undoDiscardBarbarians: (gameId: string) =>
+    post<PlayerView>(`/api/games/${gameId}/battle/barbarians/discard/undo`),
 
   // Battle arena (issue #63)
   initiateBattle: (gameId: string, opponentId: string, rev: number) =>

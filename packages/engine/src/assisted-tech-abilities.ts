@@ -40,6 +40,7 @@ import {
   itemPaymentIds,
   missingEachText,
   joinList,
+  paymentFailureText,
   resourceAvailability,
   returnedText,
   returnResources,
@@ -93,6 +94,11 @@ import type { PlayerTurn } from './turn.js'
 const GROUP = 'Resource abilities'
 const BATTLE_REASON = 'Used during a battle you are fighting in.'
 const TRADE_REASON = 'Only available during your open Trade phase.'
+
+/** Whether the planned target of an ability is a player (the other player of Horseback Riding, Mysticism, Monarchy). */
+function isPlayerTarget(value: unknown): value is Playerhand {
+  return typeof value === 'object' && value !== null && 'playerId' in value && 'stats' in value && 'items' in value
+}
 
 export type Payload = Readonly<Record<string, unknown>>
 export type EffectKind = TechAbilityEffect['kind']
@@ -211,20 +217,20 @@ function pay(state: GameState, player: Playerhand, payment: Payment, payload: Pa
       : err(
           blocked(
             'needs-resource',
-            `You need ${/^[AEIOU]/.test(payment.resource) && payment.resource !== 'Uranium' ? 'an' : 'a'} ${payment.resource} token, or a culture card that can be played as one.`,
+            paymentFailureText(state, player.playerId, payments, `You need ${/^[AEIOU]/.test(payment.resource) && payment.resource !== 'Uranium' ? 'an' : 'a'} ${payment.resource} token, or a culture card that can be played as one.`, [payment.resource]),
           ),
         )
   }
   if (payment.kind === 'each') {
     const each = spendEachResource(state, player.playerId, payment.kinds, at, payments)
-    return each.ok ? ok(each.value) : err(blocked('needs-resource', missingEachText(each.error.missing)))
+    return each.ok ? ok(each.value) : err(blocked('needs-resource', paymentFailureText(state, player.playerId, payments, missingEachText(each.error.missing), payment.kinds)))
   }
   const names = namedResources(payload, payment.count)
   if (!names.ok) return err(blocked('unavailable', names.error))
   const paid = spendAnyResources(state, player.playerId, names.value, at, payments)
   if (!paid.ok) {
     return err(
-      blocked('needs-resource', `You cannot pay ${payment.count} resources: you hold too few resource tokens or culture cards that can be played as a resource.`),
+      blocked('needs-resource', paymentFailureText(state, player.playerId, payments, `You cannot pay ${payment.count} resources: you hold too few resource tokens or culture cards that can be played as a resource.`, Array.from({ length: payment.count }, () => null))),
     )
   }
   return ok(paid.value)
@@ -287,7 +293,10 @@ export function techAbility<K extends EffectKind, Plan>(spec: TechAbility<K, Pla
       if (!paid.ok) return err(rejected(spec.kind, paid.error))
 
       const paying = playerOf(paid.value.state, player.playerId) ?? player
-      const acted = spec.act(paid.value.state, paying, planned.value, paid.value.spent, context)
+      // A target that is a player is read again from the paid state: a Gift from Afar paid for the ability may have changed it (its coin
+      // counter), and an ability that writes its own copy back would undo that change
+      const target = isPlayerTarget(planned.value) ? (playerOf(paid.value.state, planned.value.playerId) ?? planned.value) : planned.value
+      const acted = spec.act(paid.value.state, paying, target as typeof planned.value, paid.value.spent, context)
       if (!acted.ok) return err(refuse('unavailable', acted.error))
 
       const after = playerOf(acted.value.state, player.playerId) ?? paying

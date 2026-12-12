@@ -9,7 +9,7 @@
  * is gone altogether, since wounds already dealt cannot then be ruled out.
  */
 
-import { resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
+import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
 import {
   REPEAT_NOTE,
   blocked,
@@ -75,7 +75,7 @@ function woundTech(kind: AssistedActionKind, tech: string): AssistedActionDefini
         return err(rejected(kind, blocked('unavailable', 'You are not fighting in this battle.')))
       }
       const spend = spendActionResource(state, player.playerId, 'Iron', context)
-      if (!spend.ok) return err(rejected(kind, blocked('needs-resource', 'You need an Iron token.')))
+      if (!spend.ok) return err(rejected(kind, blocked('needs-resource', paymentFailureText(state, player.playerId, context.payload?.payments, 'You need an Iron token.', ['Iron']))))
       const after = playerOf(spend.value.state, player.playerId) ?? player
       const marked = useTurnAction(spend.value.state, after, turnOf(spend.value.state, after), usageKey, after.stats)
       const entry = { playerId: player.playerId, tech, total: wounds, dealt: 0, actionId: context.requestId }

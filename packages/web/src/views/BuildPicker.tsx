@@ -29,7 +29,7 @@ import { resolveAgain } from './CityGather.js'
 import type { BuildFlow, BuildPlan } from './buildFlow.js'
 import type { Run } from './GameView.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
-import { paymentStillAvailable, ResourcePaymentPicker, resourcePaymentSelection } from './ResourcePaymentPicker.js'
+import { paymentIncomplete, paymentStillAvailable, ResourcePaymentPicker, resourcePaymentSelection } from './ResourcePaymentPicker.js'
 import './BuildPicker.css'
 
 export const BUILD_PICKER_ID = 'build-picker'
@@ -439,9 +439,15 @@ function PlanBar({ gameId, playerId, view, plan, flow, busy, run }: PlanBarProps
     ? view.you?.buildOptions?.find((candidate) => candidate.cityPieceId === plan.cityPieceId)?.hammerSources.boosts.find((boost) => boost.tech === pay.boosts[0]?.tech)?.payment
     : undefined
   const wheatPayment = wheatSource === undefined || pay.boosts.length === 0 ? undefined : { cost: pay.boosts.map(() => 'Wheat'), options: wheatSource.options }
-  const askWheat = wheatPayment !== undefined && wheatPayment.options.length > 1
+  const askWheat = wheatPayment !== undefined && (wheatPayment.options.length > 1 || wheatPayment.options.some((option) => option.giftRecipients !== undefined))
   const chosenWheat = askWheat && pickedWheat !== null && paymentStillAvailable(wheatPayment, pickedWheat) ? pickedWheat : null
   const wheatSelection = askWheat ? resourcePaymentSelection(wheatPayment, chosenWheat ?? []) : []
+  // A Gift from Afar is never an automatic payment: when the shown selection is one, it is sent explicitly, and Confirm
+  // waits until it names who gets the coin
+  const sentWheat = chosenWheat === null && !wheatSelection.some((option) => option.giftRecipients !== undefined)
+    ? null
+    : wheatSelection.map((option) => option.choice)
+  const wheatIncomplete = paymentIncomplete(wheatSelection)
   const placed = plan.placement === 'square'
   // A unit and City Walls have no square to wait for: Confirm is ready at once.
   const ready = !placed || target !== null
@@ -455,14 +461,14 @@ function PlanBar({ gameId, playerId, view, plan, flow, busy, run }: PlanBarProps
   const immediate = placed && target?.note === undefined && !sources
 
   function confirm(): void {
-    if (!ready || sending) return
+    if (!ready || sending || wheatIncomplete) return
     const item = plan.item
     const rushPart = {
       ...(rush ? { rush: true as const } : {}),
       ...(plan.free === true ? { free: true as const } : {}),
       ...(sources && pay.cards.length > 0 ? { playCards: pay.cards.map((card) => card.itemId) } : {}),
       ...(sources && pay.boosts.length > 0
-        ? { boosts: pay.boosts.map((boost, index) => ({ tech: boost.tech, ...(chosenWheat === null || chosenWheat[index] === undefined ? {} : { payments: [chosenWheat[index]] }) })) }
+        ? { boosts: pay.boosts.map((boost, index) => ({ tech: boost.tech, ...(sentWheat === null || sentWheat[index] === undefined ? {} : { payments: [sentWheat[index]] }) })) }
         : {}),
     }
     let payload: BuildPayload
@@ -476,7 +482,7 @@ function PlanBar({ gameId, playerId, view, plan, flow, busy, run }: PlanBarProps
     // The key says which press this is: the same item and square (a unit and City Walls have none)
     // while the outcome is unknown reuses the request id, another is a new press.
     const where = target === null ? 'card' : `${target.column},${target.row}`
-    const key = `${gameId}:${playerId}:build:${plan.cityPieceId}:${itemKeyOf(item)}:${where}${plan.free === true ? ':free' : ''}${sources ? `:${pay.id}` : ''}${chosenWheat === null ? '' : `:${JSON.stringify(chosenWheat)}`}`
+    const key = `${gameId}:${playerId}:build:${plan.cityPieceId}:${itemKeyOf(item)}:${where}${plan.free === true ? ':free' : ''}${sources ? `:${pay.id}` : ''}${sentWheat === null ? '' : `:${JSON.stringify(sentWheat)}`}`
     // The same press is already on its way (this bar was closed and opened again):
     // its outcome is not known yet, so this click says nothing and sends nothing.
     if (isPressInFlight(key)) return
@@ -612,7 +618,7 @@ function PlanBar({ gameId, playerId, view, plan, flow, busy, run }: PlanBarProps
           <button
             type="button"
             className="small primary"
-            disabled={busy || sending || !ready}
+            disabled={busy || sending || !ready || wheatIncomplete}
             onClick={confirm}
           >
             {rush ? `Confirm and pay ${plan.tradeToPay} trade` : 'Confirm'}

@@ -163,6 +163,19 @@ describe('LogPanel cancel mode', () => {
     expect(getCancelPick()).toBeNull()
   })
 
+  it('sends the recipient of a Gift from Afar Spy with the cancellation', async () => {
+    const send = vi.spyOn(api, 'cancellation').mockResolvedValue({} as PlayerView)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const spy = { resource: 'Spy', kind: 'card', id: 'gift-1', giftTo: 'c' } as const
+    renderMode(({ id: 'game-1', rev: 12, you: { playerId: 'a' }, cancellations: { responseCards: [], techCancels: [{ tech: 'Writing', spies: ['gift-1'], giftSpies: ['gift-1'], giftRecipients: [{ playerId: 'c', username: 'Cy' }], targets }] } }) as unknown as PlayerView)
+    await screen.findByText('Bob devoted a city')
+    act(() => startCancelPick({ name: 'Writing', tech: 'Writing', payment: spy }))
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel:/ }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(
+      'game-1', { logId: 'a', tech: 'Writing', payment: spy }, 12, expect.any(String),
+    ))
+  })
+
   it('ends the tech mode when the tech can no longer be used (used this turn, or no Spy left)', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderMode(({ id: 'game-1', rev: 12, you: { playerId: 'a' }, cancellations: { responseCards: [], techCancels: [] } }) as unknown as PlayerView)

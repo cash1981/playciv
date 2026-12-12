@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { ASSISTED_TECH_ACTIONS, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, brandenburgForbiddenCells, isTradable, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
+import { ASSISTED_TECH_ACTIONS, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
 import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, PlayableCard, SheetName } from '@civ/engine'
 
 import { errorMessage, isUnauthorized } from '../App.js'
@@ -38,7 +38,7 @@ import { PhaseActionsPanel, currentPhaseOf, notYourTurnQuestion } from './PhaseT
 import { PlayerStatusSidebar } from './PlayerStatusSidebar.js'
 import { MapPickerContext } from './mapPick.js'
 import { useAgricultureAutoOpen } from './useAgricultureAutoOpen.js'
-import type { MapPicker, MapPickRequest } from './mapPick.js'
+import type { CardRoutePreview, MapPicker, MapPickRequest } from './mapPick.js'
 import { PlayCardControl } from './PlayableCards.js'
 import { RevealedPanel } from './RevealedPanel.js'
 import { SocialPolicyPanel } from './SocialPolicyPanel.js'
@@ -541,6 +541,8 @@ export function GameView({
     setMapPick(null)
     pending.resolve(cell)
   }, [])
+  // The route a movement culture card would take, drawn on the map while its form is open
+  const [cardRoute, setCardRoute] = useState<(CardRoutePreview & { readonly gameId: string }) | null>(null)
   const mapPicker = useMemo<MapPicker>(
     () => ({
       begin: (request) =>
@@ -551,10 +553,17 @@ export function GameView({
           setMapPick(pending)
         }),
       cancel: () => settleMapPick(null),
+      showRoute: (preview) => setCardRoute(preview === null ? null : { ...preview, gameId }),
     }),
     [gameId, settleMapPick],
   )
-  useEffect(() => () => settleMapPick(null), [gameId, settleMapPick])
+  useEffect(
+    () => () => {
+      settleMapPick(null)
+      setCardRoute(null)
+    },
+    [gameId, settleMapPick],
+  )
   // Revealing Agriculture opens the capital's side pick on the map, as the button does (not on a replayed revision)
   useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })
 
@@ -718,6 +727,7 @@ export function GameView({
         movementLocks={displayedView.communismLocks}
         movementForbidden={movementForbidden}
         movementOverlay={currentPhaseOf(displayedView) === 'MOVEMENT'}
+        {...(cardRoute !== null && cardRoute.gameId === gameId && !replaying ? { cardRoute } : {})}
         repositionFigures={you?.repositionableFigures ?? []}
         outOfTurnQuestion={notYourTurnQuestion(displayedView)}
         {...(pickSquares === undefined ? {} : { pickSquares })}
@@ -1448,6 +1458,9 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
   }, [])
   const rev = view.rev ?? 0
   const myId = view.you?.playerId ?? ''
+  // The side whose barbarians I move for: the defender of a village fight, the attacker of Roaming Horde. Those units come from the
+  // barbarians list, not the battlehand, and are placed on that side
+  const myBarbarianSide: BattleSideId | null = battle === null ? null : barbarianSideControlledBy(battle, myId)
   // Only who ended the last battle is sent, and only while it can be undone.
   const battleUndo = view.battleUndo ?? null
   const battleEnderName =
@@ -1487,8 +1500,8 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
       ? battle !== null && (
           battle.attacker.playerId === myId || battle.defender.playerId === myId
         ) && (
-          battlehand.some((unit) => unit.id === selectedBattlePiece.id && !unit.inBattle && !(battle.defender.kind === 'barbarians' && battle.defender.playerId === myId)) ||
-          barbarians.some((unit) => unit.id === selectedBattlePiece.id && !unit.inBattle && battle.defender.kind === 'barbarians' && battle.defender.playerId === myId)
+          battlehand.some((unit) => unit.id === selectedBattlePiece.id && !unit.inBattle && myBarbarianSide === null) ||
+          barbarians.some((unit) => unit.id === selectedBattlePiece.id && !unit.inBattle && myBarbarianSide !== null)
         )
       : battle !== null && battle.arena.some((unit) => unit.id === selectedBattlePiece.id && (
           unit.side === 'attacker' ? battle.attacker.playerId === myId : battle.defender.playerId === myId
@@ -1536,7 +1549,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
   function handleSlotClick(side: BattleSideId, position: number): void {
     if (noMutations || busy || battleActionInFlightRef.current || selectedBattlePiece === null) return
     if (selectedBattlePiece.kind === 'hand') {
-      if (side !== mySideInBattle && !(side === 'defender' && battle?.defender.kind === 'barbarians' && battle.defender.playerId === myId)) return
+      if (side !== mySideInBattle && side !== myBarbarianSide) return
       placeInArena(selectedBattlePiece.id, side, position)
       return
     }
@@ -1764,10 +1777,10 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
             item={unit}
             {...(selectedBattlePiece?.id === unit.id
               ? { className: 'battle-piece-selected' }
-              : battle !== null && mySideInBattle !== null && !(battle.defender.kind === 'barbarians' && battle.defender.playerId === myId)
+              : battle !== null && mySideInBattle !== null && myBarbarianSide === null
                 ? { className: 'battle-piece-selectable' } : {})}
             draggable={battle !== null && !noMutations}
-            {...(battle !== null && !noMutations && mySideInBattle !== null && !(battle.defender.kind === 'barbarians' && battle.defender.playerId === myId)
+            {...(battle !== null && !noMutations && mySideInBattle !== null && myBarbarianSide === null
               ? {
                   onClick: () => selectBattlePiece('hand', unit.id), role: 'button' as const, tabIndex: 0,
                   onKeyDown: (event: React.KeyboardEvent<HTMLLIElement>) => {
@@ -1779,7 +1792,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
             onDragEnd={handleDragEnd}
           >
             {battle !== null && mySideInBattle !== null &&
-              !(battle.defender.kind === 'barbarians' && battle.defender.playerId === myId) && (
+              myBarbarianSide === null && (
               <button
                 className="small"
                 disabled={busy || noMutations}
@@ -1821,6 +1834,15 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
         >
           Discard
         </button>
+        {view.you?.canUndoBarbarianDiscard === true && (
+          <button
+            disabled={busy || noMutations}
+            title="Take back the barbarian units you discarded"
+            onClick={() => void run(() => api.undoDiscardBarbarians(gameId))}
+          >
+            Undo discard
+          </button>
+        )}
       </div>
       <ul className="card-grid small">
         {availableBarbarians.map((unit) => (
@@ -1829,10 +1851,10 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
             item={unit}
             {...(selectedBattlePiece?.id === unit.id
               ? { className: 'battle-piece-selected' }
-              : battle !== null && battle.defender.kind === 'barbarians' && battle.defender.playerId === myId
+              : myBarbarianSide !== null
                 ? { className: 'battle-piece-selectable' } : {})}
             draggable={battle !== null && !noMutations}
-            {...(battle !== null && !noMutations && battle.defender.kind === 'barbarians' && battle.defender.playerId === myId
+            {...(battle !== null && !noMutations && myBarbarianSide !== null
               ? {
                   onClick: () => selectBattlePiece('hand', unit.id), role: 'button' as const, tabIndex: 0,
                   onKeyDown: (event: React.KeyboardEvent<HTMLLIElement>) => {
@@ -1843,11 +1865,11 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
             onDragStart={(e) => { e.dataTransfer.setData('text/plain', unit.id); handleDragStart(unit.id) }}
             onDragEnd={handleDragEnd}
           >
-            {battle !== null && battle.defender.kind === 'barbarians' && battle.defender.playerId === myId && (
+            {battle !== null && myBarbarianSide !== null && (
               <button
                 className="small"
                 disabled={busy || noMutations}
-                onClick={(event) => { event.stopPropagation(); placeInArena(unit.id, 'defender', myNextPosition) }}
+                onClick={(event) => { event.stopPropagation(); placeInArena(unit.id, myBarbarianSide, myNextPosition) }}
               >
                 Place →
               </button>

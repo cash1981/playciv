@@ -17,6 +17,7 @@ import type { TurnPhase } from './turn.js'
 import type { TeslaChoice } from './tesla.js'
 import type { DefectionSquare } from './culture-defection.js'
 import type { SabotageSquare } from './culture-sabotage.js'
+import type { HordeSquare } from './culture-horde.js'
 
 /** `ANY` is "Any Time"; `BATTLE` is played during a battle, which is no phase of the turn. */
 export type CardTiming = TurnPhase | 'BATTLE' | 'ANY'
@@ -139,7 +140,8 @@ const PLAY_RULES: ReadonlyMap<string, CardPlayRule> = new Map<string, CardPlayRu
   ['Lost', none],
   ['Mass Defection', optional('Whose figures are killed?')],
   ['Nationalism', none],
-  ['Roaming Horde', optional('Whose army or city is attacked?')],
+  // The target is chosen on the map: the record names its owner (for Bread and Circuses and the United Nations), the player names nobody
+  ['Roaming Horde', none],
   ['The Citizens are Revolting II!', one('Whose government changes to anarchy?')],
   ['We Love the Queen Day!', none],
   // Level III
@@ -244,6 +246,8 @@ export const AUTOMATIC_EFFECTS: ReadonlyMap<string, string> = new Map([
   ['Drought', 'places a desert disaster token on the map square you choose'],
   ['Deforestation', 'places a grassland disaster token on the forest square you choose'],
   ['Flooding', 'places a water disaster token on the map square you choose'],
+  ['Roaming Horde', 'attacks the army or city you choose on the map with rank II barbarians: you draw and play the 3 barbarian units, the opponent places first except against a walled city'],
+  ['Barbarian Encampment', 'places a village token on the empty land square you choose, outside the outskirts of every city'],
   ['Hannibal', 'moves any or all of your figures from one square to another square with your figures without exceeding your stacking limit'],
 ])
 
@@ -330,6 +334,14 @@ export interface PlayableCard {
   readonly gustavus?: { readonly count: number; readonly sheets: readonly string[] } | null
   /** Duty and Honor, Nationalism and Patriotism: the most units the card builds and the unit decks to build from, null for every other card. */
   readonly freeUnits?: { readonly max: number; readonly sheets: readonly string[] } | null
+  /**
+   * Migrants, Colonists and Immigrants in City Management: the most policies the card switches and each held policy with what it can
+   * be switched to, null in any other phase and for every other card. Own view only: it names the viewer's hidden policies.
+   */
+  readonly policySwitch?: {
+    readonly max: number
+    readonly held: readonly { readonly name: string; readonly hidden: boolean; readonly replacements: readonly string[] }[]
+  } | null
   /** The techs Nikola Tesla can place one level lower now, null for every other card. Own view only. */
   readonly tesla?: readonly TeslaChoice[] | null
   /** The squares Jacques Cousteau can put a free Harbor on, null for every other card. */
@@ -363,6 +375,14 @@ export interface PlayableCard {
     /** The most buildings it destroys. */
     readonly destroys: number
     readonly squares: readonly SabotageSquare[]
+  } | null
+  /**
+   * Roaming Horde: the squares holding an army or city of another player within `range` squares of a village token or revealed
+   * village icon, null for every other card. Own view only; everything in it is on the public board.
+   */
+  readonly horde?: {
+    readonly range: number
+    readonly squares: readonly HordeSquare[]
   } | null
   /** Resources the card can substitute for Uranium (Marie Curie), empty for every other card. */
   readonly substituteResources: readonly string[]

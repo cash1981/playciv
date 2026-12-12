@@ -50,7 +50,7 @@ import {
   reverseAdvanceEffect,
 } from './assisted-culture.js'
 import { relicTakenBlock } from './assisted-relics.js'
-import { resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
+import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
 import { startOfTurnGate, statGainAction } from './assisted-sot.js'
 import type { StatGainSpec } from './assisted-sot.js'
 import { blockadedGreatPersonTypes, blockadedPieceIds } from './blockade.js'
@@ -457,7 +457,7 @@ function noteAction(spec: NoteSpec): AssistedActionDefinition {
       let logText = spec.logText
       if (spec.resource !== undefined) {
         const paid = spendActionResource(state, player.playerId, spec.resource, context)
-        if (!paid.ok) return err(rejected(kindOf(spec.id), blocked('needs-resource', `You need a ${spec.resource} token to use ${spec.label}.`)))
+        if (!paid.ok) return err(rejected(kindOf(spec.id), blocked('needs-resource', paymentFailureText(state, player.playerId, context.payload?.payments, `You need a ${spec.resource} token to use ${spec.label}.`, [spec.resource]))))
         working = paid.value.state
         spent = paid.value.spent
         // Keep plain board-token wording, but name the actual held item or played culture card.

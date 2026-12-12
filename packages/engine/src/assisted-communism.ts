@@ -7,7 +7,7 @@
 import { isMapCell } from './board.js'
 import { squareLabel } from './build-options.js'
 import { COMMUNISM_USAGE_KEY } from './communism.js'
-import { resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
+import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
 import {
   REPEAT_NOTE,
   blocked,
@@ -73,7 +73,7 @@ export const communism: AssistedActionDefinition = {
     }
     const spend = spendActionResource(state, player.playerId, 'Spy', context)
     if (!spend.ok) {
-      return err(rejected('communism', blocked('needs-resource', 'You need a Spy token.')))
+      return err(rejected('communism', blocked('needs-resource', paymentFailureText(state, player.playerId, context.payload?.payments, 'You need a Spy token.', ['Spy']))))
     }
     const after = playerOf(spend.value.state, player.playerId) ?? player
     const marked = useTurnAction(spend.value.state, after, turn, COMMUNISM_USAGE_KEY, after.stats)

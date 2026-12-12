@@ -120,6 +120,7 @@ export function statusFor(error: EngineError): number {
       return 304
     // Java: 412 Precondition Failed
     case 'BARBARIANS_NOT_DISCARDED':
+    case 'BARBARIAN_DISCARD_NOT_UNDOABLE':
     case 'UNDO_NOT_INITIATED':
       return 412
     // Java: 410 Gone — the deck is empty and cannot be refilled

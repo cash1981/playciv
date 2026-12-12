@@ -181,6 +181,19 @@ describe('playing a card through the actions route', () => {
     expect((await send({ itemId: t.itemId, targets: [], to: { column: 0, row: 0, extra: 1 } })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [], from: { column: 0, row: 0 }, to: 'A1' })).status).toBe(400)
     expect((await send({ itemId: t.itemId, targets: [], figureId: 'bad id!' })).status).toBe(400)
+    // A movement card's route: one to 12 squares, each a whole column and row, nothing else
+    const step = { column: 1, row: 1 }
+    for (const route of ['A1', {}, [], [step, 'B2'], [step, null], [step, [1, 2]], [{ column: 1 }], [{ column: -1, row: 0 }], [{ column: 0, row: 0.5 }], [{ ...step, extra: 1 }], [{ column: '1', row: 1 }], Array.from({ length: 13 }, () => step)]) {
+      expect((await send({ itemId: t.itemId, targets: [], route })).status).toBe(400)
+    }
+    // The route is passed on to the engine as sent, in order
+    expect(
+      parseActionArgs('playCard', { itemId: 'c1', targets: [], from: { column: 2, row: 2 }, to: { column: 3, row: 3 }, route: [{ column: 3, row: 2 }, { column: 3, row: 3 }] }),
+    ).toMatchObject({ route: [{ column: 3, row: 2 }, { column: 3, row: 3 }] })
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], route: Array.from({ length: 12 }, () => step) })).toMatchObject({
+      route: Array.from({ length: 12 }, () => step),
+    })
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [] })).not.toHaveProperty('route')
     for (const convert of [
       'trade',
       { from: 'gold', amount: 1 },
@@ -228,6 +241,20 @@ describe('playing a card through the actions route', () => {
     // One or two buildings are passed on to the engine as sent
     expect(parseActionArgs('playCard', { itemId: 'c1', targets: ['bob'], sabotage: { pieceIds: ['a', 'b'] } })).toMatchObject({
       sabotage: { pieceIds: ['a', 'b'] },
+    })
+    for (const horde of ['a', {}, { column: 0, row: 0 }, { column: 0, row: 0, ownerId: 'bob' }, { column: 0, row: 0, ownerId: 'bob', kind: 'scout' }, { column: 0, row: 0, ownerId: 'bad id!', kind: 'army' }, { column: -1, row: 0, ownerId: 'bob', kind: 'army' }, { column: 0, row: 0.5, ownerId: 'bob', kind: 'army' }, { column: 1000, row: 0, ownerId: 'bob', kind: 'city' }, { column: 0, row: 0, ownerId: 'bob', kind: 'army', extra: 1 }, { column: 0, row: 0, ownerId: 1, kind: 'army' }, [1]]) {
+      expect((await send({ itemId: t.itemId, targets: [], horde })).status).toBe(400)
+    }
+    // The square, the owner and the kind are passed on to the engine as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], horde: { column: 3, row: 2, ownerId: 'bob', kind: 'city' } })).toMatchObject({
+      horde: { column: 3, row: 2, ownerId: 'bob', kind: 'city' },
+    })
+    for (const policySwitches of ['a', [], [{ from: 'Rationalism' }], [{ from: 'a', to: '' }], [{ from: 1, to: 'b' }], [{ from: 'a', to: 'b', extra: 1 }], [null], { from: 'a', to: 'b' }, ['a'], Array.from({ length: 4 }, () => ({ from: 'a', to: 'b' })), [{ from: 'x'.repeat(41), to: 'b' }]]) {
+      expect((await send({ itemId: t.itemId, targets: [], policySwitches })).status).toBe(400)
+    }
+    // One to three policy switches are passed on to the engine as sent
+    expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], policySwitches: [{ from: 'Rationalism', to: 'Patronage' }, { from: 'Pacifism', to: 'Urban Development' }] })).toMatchObject({
+      policySwitches: [{ from: 'Rationalism', to: 'Patronage' }, { from: 'Pacifism', to: 'Urban Development' }],
     })
     // Unit decks for Duty and Honor, Nationalism and Patriotism are passed on as sent
     expect(parseActionArgs('playCard', { itemId: 'c1', targets: [], units: ['INFANTRY', 'ARTILLERY'] })).toMatchObject({

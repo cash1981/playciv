@@ -99,10 +99,10 @@ async function giveHut(gameId: string, playerId: string, name: string): Promise<
   return hut.itemNumber
 }
 
-async function giveGift(gameId: string, playerId: string): Promise<string> {
+async function giveGift(gameId: string, playerId: string, name = 'A Generous Gift'): Promise<string> {
   const state = await repo.findGame(gameId)
-  const card = state?.items.find((item) => item.kind.startsWith('culture') && 'name' in item && item.name === 'A Generous Gift')
-  if (state === undefined || card === undefined) throw new Error('no A Generous Gift in the deck')
+  const card = state?.items.find((item) => item.kind.startsWith('culture') && 'name' in item && item.name === name)
+  if (state === undefined || card === undefined) throw new Error(`no ${name} in the deck`)
   await repo.saveGame({
     ...state,
     items: state.items.filter((item) => item.id !== card.id),
@@ -246,6 +246,44 @@ describe('resources through args: Pottery, Philosophy and Education', () => {
       const theirs = await view(t.gameId, t.other)
       expect(JSON.stringify(theirs.assistedActions)).not.toContain(giftId)
       expect(JSON.stringify(theirs.assistedActions)).not.toContain('"payments"')
+    })
+
+    it('A Gift from Afar needs giftTo: it gives the other player a coin token, and a bad or missing recipient changes nothing', async () => {
+      const t = await table('explicit-afar', 'Ecology', [])
+      const giftId = await giveGift(t.gameId, t.starterId, 'A Gift from Afar')
+      const before = await view(t.gameId, t.starter)
+      const option = entryOf(before, 'sot:ecology')?.payment?.options.find((candidate) => candidate.choice.id === giftId)
+      // The picker is told who may receive the coin
+      expect(option?.giftRecipients).toEqual([{ playerId: t.otherId, username: expect.any(String) }])
+      const stored = await repo.findGame(t.gameId)
+      const attempt = (payment: Record<string, unknown>, requestId = 'afar') => post(t.starter, actions(t.gameId), {
+        action: 'sot:ecology', requestId, rev: before.rev, args: { payments: [payment] },
+      })
+      const gift = { resource: 'Wheat', kind: 'card', id: giftId }
+      // No recipient, oneself, a stranger, a malformed id, and a recipient sent for something that is no Gift
+      for (const payment of [gift, { ...gift, giftTo: t.starterId }, { ...gift, giftTo: 'nobody' }, { ...gift, giftTo: 'bad id!' }, { ...gift, giftTo: 7 }, { ...gift, kind: 'hut', giftTo: t.otherId }, { ...gift, skipGift: true }]) {
+        const bad = await attempt(payment)
+        expect(bad.status, JSON.stringify(payment)).toBe(400)
+        expect(await repo.findGame(t.gameId)).toEqual(stored)
+      }
+      const noRecipient = await attempt(gift)
+      expect(JSON.stringify(await noRecipient.json())).toContain('who receives the coin token of A Gift from Afar')
+
+      const paid = await attempt({ ...gift, giftTo: t.otherId })
+      expect(paid.status).toBe(200)
+      const after = await repo.findGame(t.gameId)
+      expect(after?.discardedItems.some((item) => item.id === giftId)).toBe(true)
+      const coins = after?.board.pieces.filter((piece) => piece.assetId === 'markers/coin1') ?? []
+      expect(coins).toHaveLength(1)
+      expect(after?.assistedActions[0]?.effect).toMatchObject({ spent: { kind: 'card', itemId: giftId, gift: { toId: t.otherId, pieceId: coins[0]?.id } } })
+      const otherSheet = (state: typeof after) => state?.players.find((p) => p.playerId === t.otherId)?.stats.coinSources.sheet ?? 0
+      expect(otherSheet(after)).toBe(otherSheet(stored) + 1)
+      const text = (await paid.json<View>()).assistedActions[0]?.text ?? ''
+      expect(text).toMatch(/played A Gift from Afar item number #\d+ as Wheat, giving .+ a coin token/)
+      // What the others read holds no payment choice and no card id
+      const theirs = JSON.stringify((await view(t.gameId, t.other)).assistedActions)
+      expect(theirs).not.toContain(giftId)
+      expect(theirs).not.toContain('giftTo')
     })
 
     it('centrally rejects malformed, excessive, duplicate, unsupported and wrong-slot payments without persisting changes', async () => {

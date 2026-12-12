@@ -1,5 +1,8 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import type { Item } from '../lib/api.js'
 import { ActionCardThumb } from './ActionCardThumb.js'
@@ -16,6 +19,8 @@ const tech = {
   name: 'Currency',
   level: 1,
 } as unknown as Item
+
+afterEach(cleanup)
 
 describe('ActionCardThumb', () => {
   it('shows the card art with the card name as alt text', () => {
@@ -38,5 +43,23 @@ describe('ActionCardThumb', () => {
 
   it('renders nothing when there is no card', () => {
     expect(renderToStaticMarkup(<ActionCardThumb item={undefined} />)).toBe('')
+  })
+
+  it('shows the same text as the ? when the picture is clicked', () => {
+    const { container } = render(<ActionCardThumb item={tech} help="Trade in a coin for culture." />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const picture = container.querySelector('img')
+    if (picture === null) throw new Error('no picture')
+    fireEvent.click(picture)
+    expect(screen.getByRole('dialog', { name: 'Currency' })).toBeTruthy()
+    expect(screen.getByText('Trade in a coin for culture.')).toBeTruthy()
+  })
+
+  it('does nothing when the picture is clicked and the card has no text', () => {
+    const { container } = render(<ActionCardThumb item={tech} />)
+    const picture = container.querySelector('img')
+    if (picture === null) throw new Error('no picture')
+    fireEvent.click(picture)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

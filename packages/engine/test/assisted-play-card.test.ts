@@ -11,7 +11,7 @@ import { chooseTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { assistedAvailability, performAssistedAction } from '../src/assisted.js'
-import { playableCardsOf } from '../src/assisted-cards.js'
+import { SUPPLY_DROP_CITY_ACTION, playableCardsOf } from '../src/assisted-cards.js'
 import { itemName } from '../src/item.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
@@ -89,6 +89,23 @@ describe('which cards can be played, and when', () => {
       'Supply Drop',
     ).state
     expect(cardOf(cm, 'Supply Drop').status).toBe('ready')
+  })
+
+  it('says what Supply Drop does in each of its phases: trade at the Start of Turn, an extra action of a city that is not the capital in City Management', () => {
+    const { state } = withCardInHand(startOfTurn(), 'Supply Drop')
+    expect(cardOf(state, 'Supply Drop').automatic).toBe('gains 7 trade')
+    const cm = withCardInHand(
+      unwrap(markPhasesDone(startOfTurn(), { playerId: CASH1981, turnNumber: 1, upToPhase: 'TRADE' })),
+      'Supply Drop',
+    ).state
+    // With no city besides the capital the extra action would be lost, and the text says so
+    expect(cardOf(cm, 'Supply Drop').automatic).toContain('you have no other city')
+    const twoCities = [{ x: 40, y: 700 }, { x: 400, y: 700 }].reduce(
+      (current, at) => unwrap(placePiece(current, { playerId: CASH1981, assetId: 'cities/redcity2', ...at, rotation: 0 })),
+      cm,
+    )
+    expect(toPlayerView(twoCities, CASH1981).you?.cityCount).toBe(2)
+    expect(cardOf(twoCities, 'Supply Drop').automatic).toBe(SUPPLY_DROP_CITY_ACTION)
   })
 
   it('does not make a Battle card ready with no battle on', () => {
@@ -215,8 +232,8 @@ describe('playing a card', () => {
     })
   })
 
-  it('applies nothing to the target or to the player for a card that is only logged', () => {
-    const { state, itemId } = withCardInHand(startOfTurn(), 'Barbarian Encampment')
+  it('applies nothing to the target or to the player for a Great Person card whose effect is applied by the engine', () => {
+    const { state, itemId } = withCardInHand(startOfTurn(), 'Archimedes')
     const played = unwrap(play(state, 'req-1', itemId))
     expect(player(played, KARANDRAS1)).toEqual(player(state, KARANDRAS1))
     expect(player(played).stats).toEqual(player(state).stats)
@@ -234,15 +251,15 @@ describe('playing a card', () => {
   })
 
   it('names nobody for a card that names no player', () => {
-    const { state, itemId } = withCardInHand(startOfTurn(), 'Barbarian Encampment')
+    const { state, itemId } = withCardInHand(startOfTurn(), 'Archimedes')
     const played = unwrap(play(state, 'req-1', itemId))
-    expect(played.log.at(-1)?.publicLog).toBe('cash1981 played Barbarian Encampment item number #233 (start of turn)')
+    expect(played.log.at(-1)?.publicLog).toBe('cash1981 used Archimedes item number #341 (any time)')
   })
 
   it('plays a gift as a resource and names who gets the coin', () => {
     const { state, itemId } = withCardInHand(startOfTurn(), 'A Gift from Afar')
     const played = unwrap(play(state, 'req-1', itemId, { targets: [CHUL], resource: 'Iron' }))
-    expect(played.log.at(-1)?.publicLog).toBe('cash1981 played A Gift from Afar item number #174 (any time) as Iron, targeting Chul')
+    expect(played.log.at(-1)?.publicLog).toBe('cash1981 played A Gift from Afar item number #174 (any time) as Iron, targeting Chul, who gets a coin token')
   })
 
   it('discards a Great Person whose text says to discard it, and keeps one that does not faceup in the hand', () => {
@@ -340,8 +357,8 @@ describe('what is refused', () => {
   })
 
   it('refuses a player for a card that names none', () => {
-    const { state, itemId } = withCardInHand(startOfTurn(), 'Barbarian Encampment')
-    expect(refusal(play(state, 'req-1', itemId, { targets: [KARANDRAS1] }))).toBe('Barbarian Encampment names no player.')
+    const { state, itemId } = withCardInHand(startOfTurn(), 'Archimedes')
+    expect(refusal(play(state, 'req-1', itemId, { targets: [KARANDRAS1] }))).toBe('Archimedes names no player.')
   })
 
   it('refuses a missing or wrong resource, and a resource for a card that is not played as one', () => {
@@ -350,9 +367,9 @@ describe('what is refused', () => {
     expect(refusal(play(gift.state, 'req-2', gift.itemId, { resource: 'Uranium' }))).toBe(
       'Choose a resource: Iron, Wheat, Spy, Silk.',
     )
-    const drought = withCardInHand(startOfTurn(), 'Barbarian Encampment')
+    const drought = withCardInHand(startOfTurn(), 'Archimedes')
     expect(refusal(play(drought.state, 'req-3', drought.itemId, { resource: 'Iron' }))).toBe(
-      'Barbarian Encampment is not played as a resource.',
+      'Archimedes is not played as a resource.',
     )
   })
 
@@ -365,7 +382,7 @@ describe('what is refused', () => {
   it('refuses a request id that another player already used', () => {
     const { state, itemId } = withCardInHand(startOfTurn(), 'Counterfeiters')
     const played = unwrap(play(state, 'req-1', itemId, { targets: [KARANDRAS1] }))
-    const other = withCardInHand(played, 'Barbarian Encampment', KARANDRAS1)
+    const other = withCardInHand(played, 'Archimedes', KARANDRAS1)
     expect(refusal(play(other.state, 'req-1', other.itemId, { playerId: KARANDRAS1 }))).toBe(
       'This request id was already used.',
     )

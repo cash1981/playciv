@@ -11,7 +11,7 @@ import {
   mapTop,
   toPlayerView,
 } from '@civ/engine'
-import type { BoardPiece, PlayableCard } from '@civ/engine'
+import type { BoardPiece, HordeSquare, HordeTarget, PlayableCard } from '@civ/engine'
 
 import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
@@ -85,6 +85,8 @@ const renderControl = (
 
 const playButton = (name = 'Counterfeiters', verb = 'Play'): HTMLButtonElement =>
   screen.getByRole('button', { name: `${verb} ${name}` }) as HTMLButtonElement
+const playRouteButton = (): HTMLButtonElement =>
+  screen.getByRole('button', { name: /^Play .+ on this route$/ }) as HTMLButtonElement
 const confirmButton = (): HTMLButtonElement =>
   screen.getByRole('button', { name: /^Confirm/ }) as HTMLButtonElement
 
@@ -767,6 +769,7 @@ describe('Galileo Galilei', () => {
       from: { column: 0, row: 0 },
       to: { column: 0, row: 2 },
     })
+    expect(send.mock.calls[0]?.[4]).not.toHaveProperty('route')
   })
 
   it('leaves the card unplayed when the Galileo confirmation is cancelled', async () => {
@@ -851,7 +854,6 @@ describe('movement culture cards', () => {
 
   it('picks one figure and an empty destination and sends both', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const begin = vi
       .fn()
       .mockResolvedValueOnce({ column: 0, row: 0, label: 'A1' })
@@ -866,19 +868,156 @@ describe('movement culture cards', () => {
     fireEvent.click(playButton('Migrants'))
     fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(2))
-
+    await screen.findByText(/^Route: A1 → A2 → A3 \(2 of 2 squares\)$/)
+    fireEvent.click(playRouteButton())
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({
       itemId: 'c-migrants',
       from: { column: 0, row: 0 },
       to: { column: 0, row: 2 },
       figureId: 'army-galileo',
+      route: [{ column: 0, row: 1 }, { column: 0, row: 2 }],
+    })
+  })
+
+  describe('the route', () => {
+    const roomy = { ...migrants, mapMove: { kind: 'one', allowance: 4 } } as PlayableCard
+    const a1 = { column: 0, row: 0, label: 'A1' }
+    const a3 = { column: 0, row: 2, label: 'A3' }
+    const b1 = { column: 1, row: 0, label: 'B1' }
+    const cellsOf = (route: readonly { column: number; row: number }[]) => route.map(({ column, row }) => ({ column, row }))
+
+    /** Opens Migrants, picks A1 and A3 and returns the picker double and the sent requests. */
+    const openRoute = async (picks: readonly unknown[] = []) => {
+      const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+      const begin = vi.fn().mockResolvedValueOnce(a1).mockResolvedValueOnce(a3)
+      for (const pick of picks) begin.mockResolvedValueOnce(pick)
+      const showRoute = vi.fn()
+      const cancel = vi.fn()
+      render(
+        <MapPickerContext.Provider value={{ begin, cancel, showRoute }}>
+          <PlayCardControl card={roomy} gameId="g1" view={view} busy={false} run={run} />
+        </MapPickerContext.Provider>,
+      )
+      fireEvent.click(playButton('Migrants'))
+      fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+      await screen.findByText(/^Route: A1 → A2 → A3 \(2 of 4 squares\)$/)
+      return { send, begin, showRoute, cancel }
+    }
+
+    it('shows the planned route on the map and asks nothing before Play', async () => {
+      const confirm = vi.spyOn(window, 'confirm')
+      const { send, showRoute } = await openRoute()
+      expect(showRoute).toHaveBeenLastCalledWith({
+        route: [{ column: 0, row: 1 }, { column: 0, row: 2 }],
+        via: [],
+      })
+      expect(send).not.toHaveBeenCalled()
+      expect(confirm).not.toHaveBeenCalled()
+    })
+
+    it('sends the route with a waypoint, and the route preview follows it', async () => {
+      const { send, begin, showRoute } = await openRoute([b1])
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      await waitFor(() => expect(begin).toHaveBeenCalledTimes(3))
+      const request = begin.mock.calls[2]?.[0] as { cells: { column: number; row: number }[] }
+      // The destination and the start are not waypoints; a square that fits the route is
+      expect(request.cells).toContainEqual(expect.objectContaining({ column: 1, row: 0 }))
+      expect(request.cells).not.toContainEqual(expect.objectContaining({ column: 0, row: 2 }))
+      expect(request.cells).not.toContainEqual(expect.objectContaining({ column: 0, row: 0 }))
+      await screen.findByText(/^Route: A1 → B1 → .* → A3 \(4 of 4 squares\)$/)
+      const preview = showRoute.mock.lastCall?.[0] as { route: { column: number; row: number }[]; via: unknown[] }
+      expect(preview.via).toEqual([{ column: 1, row: 0 }])
+      expect(preview.route[0]).toEqual({ column: 1, row: 0 })
+      expect(preview.route).toHaveLength(4)
+      expect(preview.route[3]).toEqual({ column: 0, row: 2 })
+
+      fireEvent.click(playRouteButton())
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+      expect(send.mock.calls[0]?.[4]).toMatchObject({ to: { column: 0, row: 2 }, route: cellsOf(preview.route) })
+      // Closing the form takes the route off the map
+      await waitFor(() => expect(showRoute).toHaveBeenLastCalledWith(null))
+    })
+
+    it('Remove last stop ends the route at the last waypoint, and Reset drops the waypoints', async () => {
+      const { begin, showRoute } = await openRoute([b1])
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      await screen.findByText(/\(4 of 4 squares\)/)
+      fireEvent.click(screen.getByRole('button', { name: 'Remove last stop' }))
+      await screen.findByText(/^Route: A1 → B1 \(1 of 4 squares\)$/)
+      expect(showRoute).toHaveBeenLastCalledWith({ route: [{ column: 1, row: 0 }], via: [] })
+      expect(screen.getByText('B1')).toBeTruthy()
+      expect((screen.getByRole('button', { name: 'Remove last stop' }) as HTMLButtonElement).disabled).toBe(true)
+
+      // Add a waypoint again and reset: the plain route to the destination is back
+      begin.mockResolvedValueOnce({ column: 0, row: 1, label: 'A2' })
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      await screen.findByText(/^Route: A1 → A2 → B2 → B1 \(3 of 4 squares\)$/)
+      fireEvent.click(screen.getByRole('button', { name: 'Reset route' }))
+      await screen.findByText(/^Route: A1 → B1 \(1 of 4 squares\)$/)
+      expect((screen.getByRole('button', { name: 'Reset route' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('choosing the destination again restarts the route without waypoints', async () => {
+      const { begin } = await openRoute([b1, a3])
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      await screen.findByText(/\(4 of 4 squares\)/)
+      fireEvent.click(screen.getByRole('button', { name: 'Choose destination square' }))
+      await waitFor(() => expect(begin).toHaveBeenCalledTimes(4))
+      await screen.findByText(/^Route: A1 → A2 → A3 \(2 of 4 squares\)$/)
+    })
+
+    it('disables Add waypoint, with the reason, when the movement leaves no square to route through', async () => {
+      const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+      const begin = vi.fn().mockResolvedValueOnce(a1).mockResolvedValueOnce({ column: 0, row: 1, label: 'A2' })
+      const short = { ...migrants, mapMove: { kind: 'one', allowance: 1 } } as PlayableCard
+      render(
+        <MapPickerContext.Provider value={{ begin, cancel: vi.fn(), showRoute: vi.fn() }}>
+          <PlayCardControl card={short} gameId="g1" view={view} busy={false} run={run} />
+        </MapPickerContext.Provider>,
+      )
+      fireEvent.click(playButton('Migrants'))
+      fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+      await screen.findByText(/^Route: A1 → A2 \(1 of 1 squares\)$/)
+      const add = screen.getByRole('button', { name: 'Add waypoint' }) as HTMLButtonElement
+      expect(add.disabled).toBe(true)
+      expect(add.title).toMatch(/No square left/)
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('Cancel drops the route, keeps the source and sends nothing', async () => {
+      const { send, cancel, showRoute } = await openRoute()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel route' }))
+      expect(screen.queryByText(/^Route:/)).toBeNull()
+      expect(screen.queryByRole('button', { name: /on this route$/ })).toBeNull()
+      expect(screen.getByText('A1')).toBeTruthy()
+      expect(screen.getByText('No destination chosen')).toBeTruthy()
+      expect(cancel).toHaveBeenCalled()
+      expect(showRoute).toHaveBeenLastCalledWith(null)
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('clears the route from the map when the form is closed', async () => {
+      const { showRoute } = await openRoute()
+      fireEvent.click(playButton('Migrants'))
+      expect(showRoute).toHaveBeenLastCalledWith(null)
+    })
+
+    it('puts the route in the de-duplication key: a different route is a new request, not a retry', async () => {
+      const { send } = await openRoute([b1])
+      send.mockRejectedValueOnce(new Error('network'))
+      fireEvent.click(playRouteButton())
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+      fireEvent.click(await screen.findByRole('button', { name: 'Add waypoint' }))
+      await screen.findByText(/\(4 of 4 squares\)/)
+      fireEvent.click(playRouteButton())
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+      expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2])
     })
   })
 
   it('asks which figure to move when the source holds several', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const second = { ...figure, id: 'army-second', x: figure.x + 8 }
     const twoFiguresView = {
       ...view,
@@ -900,13 +1039,55 @@ describe('movement culture cards', () => {
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
     fireEvent.change(screen.getByLabelText('Figure'), { target: { value: 'army-second' } })
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(2))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Migrants on this route$/ }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({ figureId: 'army-second' })
   })
 
+  it('drops the route made for the figure before when another figure is chosen, so Play never sends the old one', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const second = { ...figure, id: 'army-second', x: figure.x + 8 }
+    const twoFiguresView = { ...view, board: { ...board, pieces: [figure, second, ...testTiles] } } as unknown as PlayerView
+    // The destination pick of the second figure is cancelled: nothing may be left that plays the first
+    const begin = vi
+      .fn()
+      .mockResolvedValueOnce({ column: 0, row: 0, label: 'A1' })
+      .mockResolvedValueOnce({ column: 0, row: 2, label: 'A3' })
+      .mockResolvedValueOnce(null)
+    render(
+      <MapPickerContext.Provider value={{ begin, cancel: vi.fn(), showRoute: vi.fn() }}>
+        <PlayCardControl card={migrants} gameId="g1" view={twoFiguresView} busy={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+    fireEvent.click(playButton('Migrants'))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose destination square' }))
+    await screen.findByRole('button', { name: /^Play Migrants on this route$/ })
+    fireEvent.change(screen.getByLabelText('Figure'), { target: { value: 'army-second' } })
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /on this route$/ })).toBeNull())
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('closes a map pick that is still open when the route is played', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const begin = vi.fn().mockResolvedValueOnce({ column: 0, row: 0, label: 'A1' }).mockResolvedValueOnce({ column: 0, row: 2, label: 'A3' })
+    const cancel = vi.fn()
+    render(
+      <MapPickerContext.Provider value={{ begin, cancel, showRoute: vi.fn() }}>
+        <PlayCardControl card={migrants} gameId="g1" view={view} busy={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+    fireEvent.click(playButton('Migrants'))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Migrants on this route$/ }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(cancel).toHaveBeenCalled()
+  })
+
   it('moves every figure of the chosen opponent for a group card', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const blue = findBoardAsset('figures/bluearmy')
     if (blue === undefined) throw new Error('missing blue army')
     const blueFigure: BoardPiece = {
@@ -964,13 +1145,54 @@ describe('movement culture cards', () => {
     fireEvent.click(playButton('Lost'))
     fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(2))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Lost on this route$/ }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({
       itemId: 'c-lost',
       targets: [],
       from: { column: 2, row: 2 },
       to: { column: 2, row: 5 },
+      route: [{ column: 2, row: 3 }, { column: 2, row: 4 }, { column: 2, row: 5 }],
     })
+  })
+
+  it('drops a group route when a live refresh puts another player’s figures on the source square', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const army = (id: string, placedBy: string): BoardPiece => {
+      const asset = findBoardAsset(placedBy === 'bob' ? 'figures/bluearmy' : 'figures/greenarmy')
+      if (asset === undefined) throw new Error('missing army')
+      return {
+        id, assetId: asset.id, path: asset.path, label: asset.label, category: 'figure', width: asset.width, height: asset.height, rotation: 0, placedBy,
+        x: Math.round(2 * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2), y: Math.round(mapTop(board) + 2 * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2),
+      }
+    }
+    const lost = card({
+      itemId: 'c-lost', name: 'Lost', description: 'City Management: Choose a square.', timings: ['CM'], targets: { kind: 'none' }, prompt: '',
+      automatic: 'moves all figures of another player in a square up to 3 squares to an empty square', mapMove: { kind: 'group', allowance: 3 },
+      status: 'ready', reason: 'Can be played in city management, which you are in.',
+    })
+    const opponent = (playerId: string, username: string, color: string) => ({ playerId, username, color, civilization: null, revealedTechs: [], stats: { stacking: 2 }, stackingLimit: 2 })
+    const viewWith = (owner: string) => ({
+      ...view,
+      board: { ...board, pieces: [army('army-1', owner), ...testTiles] },
+      opponents: [opponent('bob', 'Bob', 'Blue'), opponent('cy', 'Cy', 'Green')],
+    }) as unknown as PlayerView
+    const begin = vi.fn().mockResolvedValueOnce({ column: 2, row: 2, label: 'C3' }).mockResolvedValueOnce({ column: 2, row: 5, label: 'C6' })
+    const picker: MapPicker = { begin, cancel: vi.fn(), showRoute: vi.fn() }
+    const tree = (v: PlayerView) => (
+      <MapPickerContext.Provider value={picker}>
+        <PlayCardControl card={lost} gameId="g1" view={v} busy={false} run={run} />
+      </MapPickerContext.Provider>
+    )
+    const { rerender } = render(tree(viewWith('bob')))
+    fireEvent.click(playButton('Lost'))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+    await screen.findByRole('button', { name: /^Play Lost on this route$/ })
+    // Bob's group is replaced by Cy's on the same square
+    rerender(tree(viewWith('cy')))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Play Lost on this route$/ })).toBeNull())
+    expect(screen.getByText(/The figures on the source square have changed/)).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -1035,7 +1257,6 @@ describe('movement culture cards', () => {
 describe('a group card against the owner of the United Nations', () => {
   it('asks for the agreement once the square is chosen, before the destination, and sends it', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const blue = findBoardAsset('figures/bluearmy')
     if (blue === undefined) throw new Error('missing blue army')
     const blueFigure: BoardPiece = {
@@ -1072,6 +1293,7 @@ describe('a group card against the owner of the United Nations', () => {
     expect(send).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('checkbox', { name: /Bob has agreed/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Choose destination square' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Lost on this route$/ }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({ itemId: 'c-lost', from: { column: 2, row: 2 }, to: { column: 2, row: 5 }, consents: ['bob'] })
   })
@@ -1080,7 +1302,6 @@ describe('a group card against the owner of the United Nations', () => {
 describe('re-picking the source of a group card against a United Nations owner', () => {
   it('sends the move for a square that needs no agreement after one that did', async () => {
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const piece = (id: string, assetId: string, owner: string, row: number): BoardPiece => {
       const asset = findBoardAsset(assetId)
       if (asset === undefined) throw new Error(`missing ${assetId}`)
@@ -1120,6 +1341,7 @@ describe('re-picking the source of a group card against a United Nations owner',
     await screen.findByText(/Bob owns the United Nations/)
     // The player will not ask Bob and picks Carol's square instead: nothing needs agreeing, and the move is sent
     fireEvent.click(screen.getByRole('button', { name: 'Choose source square' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Play Lost on this route$/ }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toMatchObject({ itemId: 'c-lost', from: { column: 2, row: 3 }, to: { column: 2, row: 6 } })
     expect(send.mock.calls[0]?.[4]).not.toHaveProperty('consents')
@@ -1234,6 +1456,7 @@ describe('Hannibal', () => {
       to: { column: 2, row: 4 },
       figureIds: ['source-a'],
     })
+    expect(send.mock.calls[0]?.[4]).not.toHaveProperty('route')
   })
 
   it('lets the player choose fewer figures even when all source figures fit', async () => {
@@ -1567,6 +1790,33 @@ describe('the disaster cards', () => {
   })
 })
 
+describe('Barbarian Encampment', () => {
+  const squares = [
+    { column: 1, row: 1, label: 'B2' },
+    { column: 2, row: 1, label: 'C2' },
+  ]
+  const encampment = card({ name: 'Barbarian Encampment', targets: { kind: 'none' }, prompt: '', squares })
+
+  it('picks the square on the map, says it puts a village token there, and sends it on Confirm', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const begin = vi.fn().mockResolvedValue({ column: 2, row: 1, label: 'C2' })
+    render(
+      <MapPickerContext.Provider value={{ begin, cancel: vi.fn() }}>
+        <PlayCardControl card={encampment} gameId="g1" view={viewWith([encampment])} busy={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+    fireEvent.click(playButton('Barbarian Encampment'))
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
+    expect(begin.mock.calls[0]?.[0]).toMatchObject({ title: 'the Barbarian Encampment token square', cells: squares })
+    const dialog = await screen.findByRole('dialog', { name: 'Place the Barbarian Encampment token on C2?' })
+    expect(within(dialog).getByText(/puts a village token on C2/)).toBeTruthy()
+    expect(within(dialog).queryByText(/disaster/)).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], disasterSquare: { column: 2, row: 1 } })
+  })
+})
+
 describe('Defection, Mass Defection and Wholesale Defection', () => {
   const figure = (id: string, label: string, ownerId = 'bob', kind: 'figure' | 'greatperson' = 'figure') => ({ id, label, kind, ownerId, ownerName: ownerId === 'bob' ? 'Bob' : 'Carol' })
   const lone = { column: 1, row: 6, label: 'B7', distance: 2, figures: [figure('army-1', 'Red army')] }
@@ -1883,5 +2133,303 @@ describe('Sabotage, Catastrophe and Disaster', () => {
     cleanup()
     renderCard(sabotageCard([]), picker)
     expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
+  })
+})
+
+describe('Migrants, Colonists and Immigrants in City Management (the policy switch)', () => {
+  const held = [
+    { name: 'Rationalism', hidden: true, replacements: ['Patronage', 'Pacifism', 'Military Tradition'] },
+    { name: 'Natural Religion', hidden: false, replacements: ['Organized Religion', 'Pacifism', 'Military Tradition'] },
+    { name: 'Expansionsim', hidden: true, replacements: ['Urban Development'] },
+  ]
+  const switchCard = (max: number, extra: Partial<PlayableCard> = {}) =>
+    card({
+      name: max === 1 ? 'Migrants' : max === 2 ? 'Colonists' : 'Immigrants',
+      timings: ['CM', 'MOVEMENT'],
+      targets: { kind: 'none' },
+      prompt: '',
+      automatic: `switches up to ${max} of your social policies`,
+      policySwitch: { max, held },
+      ...extra,
+    })
+  const open = (played: PlayableCard) => {
+    renderControl(viewWith([played]), played)
+    fireEvent.click(playButton(played.name))
+    return screen.getByRole('dialog', { name: /switch social policies/ })
+  }
+  const okButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Switch' }) as HTMLButtonElement
+
+  it('opens a dialog with a row per held policy, nothing ticked, and OK disabled', () => {
+    const dialog = open(switchCard(2))
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(3)
+    expect(within(dialog).getAllByRole('checkbox').every((box) => !(box as HTMLInputElement).checked)).toBe(true)
+    expect(within(dialog).getByText('Switch up to 2 of your social policies.')).toBeTruthy()
+    expect(okButton(dialog).disabled).toBe(true)
+    // A replacement cannot be chosen for a policy that is not ticked
+    expect((within(dialog).getByRole('combobox', { name: /Rationalism becomes/ }) as HTMLSelectElement).disabled).toBe(true)
+  })
+
+  it('enables OK for one ticked policy and sends it with the default replacement', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const dialog = open(switchCard(2))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    expect(okButton(dialog).disabled).toBe(false)
+    fireEvent.click(okButton(dialog))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], policySwitches: [{ from: 'Rationalism', to: 'Patronage' }] })
+  })
+
+  it('sends the replacement chosen for each ticked policy', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const dialog = open(switchCard(2))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    fireEvent.change(within(dialog).getByRole('combobox', { name: /Rationalism becomes/ }), { target: { value: 'Military Tradition' } })
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Natural Religion/ }))
+    fireEvent.click(okButton(dialog))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({
+      itemId: 'c1',
+      targets: [],
+      policySwitches: [
+        { from: 'Rationalism', to: 'Military Tradition' },
+        { from: 'Natural Religion', to: 'Organized Religion' },
+      ],
+    })
+  })
+
+  it('stops at the most the card switches: the other rows cannot be ticked, and a tick can be taken back', () => {
+    const dialog = open(switchCard(1))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    expect((within(dialog).getByRole('checkbox', { name: /Switch Natural Religion/ }) as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    expect(okButton(dialog).disabled).toBe(true)
+    expect((within(dialog).getByRole('checkbox', { name: /Switch Natural Religion/ }) as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('refuses the same replacement for two policies', () => {
+    const dialog = open(switchCard(2))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ }))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch Natural Religion/ }))
+    fireEvent.change(within(dialog).getByRole('combobox', { name: /Natural Religion becomes/ }), { target: { value: 'Pacifism' } })
+    fireEvent.change(within(dialog).getByRole('combobox', { name: /Rationalism becomes/ }), { target: { value: 'Pacifism' } })
+    expect(okButton(dialog).disabled).toBe(true)
+    expect(within(dialog).getByRole('alert').textContent).toContain('different policy')
+  })
+
+  it('sends nothing on Cancel and closes on Escape', () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const dialog = open(switchCard(1))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(playButton('Migrants'))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('moves focus into the dialog and wraps Tab and Shift+Tab inside it', () => {
+    const dialog = open(switchCard(1))
+    const first = within(dialog).getByRole('checkbox', { name: /Switch Rationalism/ })
+    expect(document.activeElement).toBe(first)
+    fireEvent.click(first)
+    okButton(dialog).focus()
+    // OK is the last control: Tab goes round to the first one, and Shift+Tab from there goes back to OK
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(okButton(dialog))
+  })
+
+  it('opens no policy dialog for a play that is not the switch (the engine sends policySwitch only in City Management)', () => {
+    const moving = switchCard(1, { policySwitch: null })
+    renderControl(viewWith([moving]), moving)
+    fireEvent.click(playButton('Migrants'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('form', { name: 'Play Migrants' })).toBeTruthy()
+  })
+})
+
+describe('Roaming Horde', () => {
+  const army: HordeTarget = { kind: 'army', ownerId: 'bob', ownerName: 'Bob', label: "Bob's army" }
+  const city: HordeTarget = { kind: 'city', ownerId: 'bob', ownerName: 'Bob', label: "Bob's city" }
+  const lone: HordeSquare = { column: 3, row: 1, label: 'D2', distance: 3, targets: [army] }
+  const shared: HordeSquare = { column: 5, row: 4, label: 'F5', distance: 2, targets: [army, { ...city, ownerId: 'carol', ownerName: 'Carol', label: "Carol's city" }] }
+  const hordeCard = (squares: readonly HordeSquare[], extra: Partial<PlayableCard> = {}) =>
+    card({
+      name: 'Roaming Horde',
+      timings: ['MOVEMENT'],
+      targets: { kind: 'none' },
+      prompt: '',
+      automatic: 'attacks the army or city you choose on the map with rank II barbarians',
+      horde: { range: 4, squares },
+      ...extra,
+    })
+  const mapWith = (picked: { column: number; row: number; label: string } | null) => {
+    const begin = vi.fn().mockResolvedValue(picked)
+    return { begin, picker: { begin, cancel: vi.fn() } as MapPicker }
+  }
+  const renderCard = (played: PlayableCard, picker: MapPicker | null) =>
+    render(
+      <MapPickerContext.Provider value={picker}>
+        <PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+
+  it('sends Play to the map, highlighting the targets, explains the battle in a popup and sends the choice on Confirm', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { begin, picker } = mapWith({ column: 3, row: 1, label: 'D2' })
+    renderCard(hordeCard([lone, shared]), picker)
+    // The map is the only way: there is no by-hand play beside it
+    expect(screen.queryByRole('button', { name: /by hand/ })).toBeNull()
+    fireEvent.click(playButton('Roaming Horde'))
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
+    expect(begin.mock.calls[0]?.[0].cells).toEqual([
+      { column: 3, row: 1, label: 'D2' },
+      { column: 5, row: 4, label: 'F5' },
+    ])
+    const dialog = await screen.findByRole('dialog', { name: 'Play Roaming Horde on D2?' })
+    expect(within(dialog).getByText(/Rank II barbarians attack Bob's army on D2: you control them, the opponent places first\. Killing the army or razing the city is done by hand after the battle/)).toBeTruthy()
+    // One target needs no choice
+    expect(within(dialog).queryByRole('radio')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    // The target is named by the square: the player list is empty
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], horde: { column: 3, row: 1, ownerId: 'bob', kind: 'army' } })
+  })
+
+  it('lets the player choose which of two owners on one square is attacked', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 5, row: 4, label: 'F5' })
+    renderCard(hordeCard([shared]), picker)
+    fireEvent.click(playButton('Roaming Horde'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Roaming Horde on F5?' })
+    const radios = within(dialog).getAllByRole('radio') as HTMLInputElement[]
+    expect(radios.map((radio) => radio.checked)).toEqual([true, false])
+    fireEvent.click(radios[1] as HTMLInputElement)
+    expect(within(dialog).getByText(/Rank II barbarians attack Carol's city on F5/)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], horde: { column: 5, row: 4, ownerId: 'carol', kind: 'city' } })
+  })
+
+  it('says the barbarians place first against a walled city', async () => {
+    const { picker } = mapWith({ column: 3, row: 1, label: 'D2' })
+    renderCard(hordeCard([{ ...lone, targets: [{ ...city, walled: true as const }] }]), picker)
+    fireEvent.click(playButton('Roaming Horde'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Roaming Horde on D2?' })
+    expect(within(dialog).getByText(/you place first against the city walls/)).toBeTruthy()
+  })
+
+  it('follows the engine\'s list: a target that has gone disables Confirm', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 3, row: 1, label: 'D2' })
+    const view = (played: PlayableCard) => (
+      <MapPickerContext.Provider value={picker}>
+        <PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />
+      </MapPickerContext.Provider>
+    )
+    const { rerender } = render(view(hordeCard([lone])))
+    fireEvent.click(playButton('Roaming Horde'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Roaming Horde on D2?' })
+    rerender(view(hordeCard([shared])))
+    expect((within(dialog).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(within(dialog).getByText(/stands on D2 any more/)).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing when the popup is cancelled, closed with Escape, or the map pick is', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 3, row: 1, label: 'D2' })
+    renderCard(hordeCard([lone]), picker)
+    fireEvent.click(playButton('Roaming Horde'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Roaming Horde on D2?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(playButton('Roaming Horde'))
+    await screen.findByRole('dialog', { name: 'Play Roaming Horde on D2?' })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    cleanup()
+    const none = mapWith(null)
+    renderCard(hordeCard([lone]), none.picker)
+    fireEvent.click(playButton('Roaming Horde'))
+    await waitFor(() => expect(none.begin).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('disables Play with the engine\'s reason when the card cannot be played, and opens no map', () => {
+    const { begin, picker } = mapWith(null)
+    const reason = 'No army or city of another player is within 4 squares (no diagonals) of a village token or revealed village icon, so Roaming Horde has nothing to attack.'
+    renderCard(hordeCard([], { status: 'unavailable', reason }), picker)
+    const button = playButton('Roaming Horde')
+    expect(button.disabled).toBe(true)
+    expect(button.title).toBe(reason)
+    fireEvent.click(button)
+    expect(begin).not.toHaveBeenCalled()
+  })
+
+  it('disables Play in another phase, with the phase as the reason', () => {
+    const reason = 'Played in movement. You are in start of turn.'
+    renderCard(hordeCard([lone], { status: 'wrong-phase', reason }), mapWith(null).picker)
+    expect(playButton('Roaming Horde').disabled).toBe(true)
+    expect(playButton('Roaming Horde').title).toBe(reason)
+  })
+
+  it('cannot be played where there is no map to click on', () => {
+    renderCard(hordeCard([lone]), null)
+    expect(playButton('Roaming Horde').disabled).toBe(true)
+  })
+
+  it('disables Confirm when the owner that was chosen leaves the square, and does not fall back to another target', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 5, row: 4, label: 'F5' })
+    const view = (played: PlayableCard) => (
+      <MapPickerContext.Provider value={picker}>
+        <PlayCardControl card={played} gameId="g1" view={viewWith([played])} busy={false} run={run} />
+      </MapPickerContext.Provider>
+    )
+    const { rerender } = render(view(hordeCard([shared])))
+    fireEvent.click(playButton('Roaming Horde'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Roaming Horde on F5?' })
+    fireEvent.click((within(dialog).getAllByRole('radio') as HTMLInputElement[])[1] as HTMLInputElement)
+    // Carol's city goes: only Bob's army is left on the square
+    rerender(view(hordeCard([{ ...shared, targets: [army] }])))
+    const confirm = within(dialog).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    expect(within(dialog).getByText(/The target you chose is no longer on F5/)).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('forgets the United Nations agreement when the popup is cancelled', async () => {
+    const { picker } = mapWith({ column: 3, row: 1, label: 'D2' })
+    renderCard(hordeCard([lone], { unitedNations: ['bob'] }), picker)
+    fireEvent.click(playButton('Roaming Horde'))
+    let dialog = await screen.findByRole('dialog', { name: 'Play Roaming Horde on D2?' })
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Bob owns the United Nations and has agreed/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(playButton('Roaming Horde'))
+    dialog = await screen.findByRole('dialog', { name: 'Play Roaming Horde on D2?' })
+    expect((within(dialog).getByRole('checkbox', { name: /Bob owns the United Nations and has agreed/ }) as HTMLInputElement).checked).toBe(false)
+    expect((within(dialog).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('needs the agreement of a United Nations owner it attacks, and sends it as consents', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const { picker } = mapWith({ column: 3, row: 1, label: 'D2' })
+    renderCard(hordeCard([lone], { unitedNations: ['bob'] }), picker)
+    fireEvent.click(playButton('Roaming Horde'))
+    const dialog = await screen.findByRole('dialog', { name: 'Play Roaming Horde on D2?' })
+    const confirm = within(dialog).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Bob owns the United Nations and has agreed/ }))
+    expect(confirm.disabled).toBe(false)
+    fireEvent.click(confirm)
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], consents: ['bob'], horde: { column: 3, row: 1, ownerId: 'bob', kind: 'army' } })
   })
 })

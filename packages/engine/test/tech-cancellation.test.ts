@@ -31,7 +31,7 @@ const withTech = (state: GameState, techName: string, playerId: string): GameSta
   unwrap(revealTech(unwrap(chooseTech(state, { playerId, techName })), { playerId, techName }))
 const spyOf = (state: GameState, playerId: string) =>
   player(state, playerId).items.find((item) => item.kind === 'hut' && item.name === 'Spy')
-const payment = (id: string, kind: 'hut' | 'village' | 'card' | 'piece' = 'hut') => ({ resource: 'Spy', kind, id })
+const payment = (id: string, kind: 'hut' | 'village' | 'card' | 'piece' = 'hut', giftTo?: string) => ({ resource: 'Spy', kind, id, ...(giftTo === undefined ? {} : { giftTo }) })
 const used = (state: GameState, playerId: string, tech: string): boolean =>
   player(state, playerId).playerTurns.some((turn) => turn.usedActions.includes(`card:${tech}`))
 const discarded = (state: GameState, id: string): boolean => state.discardedItems.some((item) => item.id === id)
@@ -84,7 +84,7 @@ describe('Writing cancels a city action', () => {
     const base = scene()
     const gift = withCardInHand(withTech(base.state, 'Writing', B), 'A Gift from Afar', B)
     const current = devote(gift.state, base.cityId)
-    const done = unwrap(run(current, gift.state, B, 'w1', { logId: logOf(current, 'target'), tech: 'Writing', payment: payment(gift.itemId, 'card') }))
+    const done = unwrap(run(current, gift.state, B, 'w1', { logId: logOf(current, 'target'), tech: 'Writing', payment: payment(gift.itemId, 'card', C) }))
     expect(discarded(done, gift.itemId)).toBe(true)
     expect(player(done, B).items.some((item) => item.id === gift.itemId)).toBe(false)
   })
@@ -187,7 +187,7 @@ describe('a resource ability can be cancelled', () => {
     expect(used(done, A, 'Horseback Riding')).toBe(true)
     expect(assistedAvailability(done, A, 'horsebackRiding').status).toBe('used')
     expect(discarded(done, twain.itemId)).toBe(true)
-    expect(done.log.at(-1)?.publicLog).toMatch(/^Karandras1 cancelled ".*Horseback Riding.*" with Mark Twain\. .*What the ability spent stays spent, and it counts as used this turn\.$/)
+    expect(done.log.at(-1)?.publicLog).toMatch(/^Karandras1 cancelled ".*Horseback Riding.*" with Mark Twain item number #\d+\. .*What the ability spent stays spent, and it counts as used this turn\.$/)
     expect(done.log.some((entry) => entry.publicLog.startsWith('Cancelled: cash1981 used Horseback Riding'))).toBe(true)
   })
 
@@ -259,7 +259,7 @@ describe('a resource ability can be cancelled', () => {
     const gift = withCardInHand(withTech(firstCivGame(), 'Horseback Riding', A), 'A Gift from Afar', A)
     const twain = withCardInHand(gift.state, 'Mark Twain', B)
     const ready = unwrap(markPhasesDone(twain.state, { playerId: A, turnNumber: 1, upToPhase: 'SOT' }))
-    const current = unwrap(performAssistedAction(ready, { playerId: A, action: 'horsebackRiding', requestId: 'target', payload: { targetId: B } }))
+    const current = unwrap(performAssistedAction(ready, { playerId: A, action: 'horsebackRiding', requestId: 'target', payload: { targetId: B, payments: [{ resource: 'Silk', kind: 'card', id: gift.itemId, giftTo: D }] } }))
     expect(discarded(current, gift.itemId)).toBe(true)
     const done = unwrap(run(current, ready, B, 't1', { logId: logOf(current, 'target'), itemId: twain.itemId }))
     expect(discarded(done, gift.itemId)).toBe(true)

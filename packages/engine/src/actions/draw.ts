@@ -45,8 +45,8 @@ import { seedTileTokens } from './tile-tokens.js'
 import type { SheetName } from '../sheet-name.js'
 import { SHEET_LABEL, SHUFFLABLE_ITEMS, TECHS } from '../sheet-name.js'
 import type { GameState, Playerhand } from '../state.js'
-import { findPlayer, withPlayer } from '../state.js'
-import { turnHolder } from '../turn.js'
+import { barbarianBattleKey, barbarianDiscardUndoBlock, findPlayer, withPlayer } from '../state.js'
+import { turnHolder, turnStatus } from '../turn.js'
 import { TOKEN_SHEET_NAMES, releaseLooseToken, releaseTokenOf } from '../zheng-he.js'
 
 type DrawResult = Result<GameState, EngineError>
@@ -643,6 +643,8 @@ export function drawBarbarians(state: GameState, playerId: string): DrawResult {
 
   const player = findPlayer(current, playerId)
   if (player === undefined) return err({ kind: 'PLAYER_NOT_FOUND', playerId })
+  // New units are in hand: this player's discard before them can no longer be taken back (the others' stay)
+  current = withoutBarbarianDiscard(current, playerId)
 
   return ok(
     appendPrivatePublicLog(
@@ -731,6 +733,15 @@ export function discardBarbarians(state: GameState, playerId: string): DrawResul
   const next: GameState = {
     ...withPlayer(state, { ...player, barbarians: [] }),
     discardedItems: [...state.discardedItems, ...discarded],
+    barbarianDiscards: [
+      ...(state.barbarianDiscards ?? []).filter((record) => record.playerId !== player.playerId),
+      {
+        playerId: player.playerId,
+        units: discarded.map((unit) => ({ id: unit.id, itemNumber: unit.itemNumber })),
+        turnNumber: turnStatus(state).currentTurn,
+        battleKey: barbarianBattleKey(state),
+      },
+    ],
   }
 
   return ok(
@@ -739,6 +750,45 @@ export function discardBarbarians(state: GameState, playerId: string): DrawResul
       player.username,
       player.playerId,
       ` reveals ${revealed} as barbarians`,
+    ),
+  )
+}
+
+/** The state without the player's record of a Discard (the other players' records stay). */
+function withoutBarbarianDiscard(state: GameState, playerId: string): GameState {
+  const { barbarianDiscards, ...rest } = state
+  const others = (barbarianDiscards ?? []).filter((record) => record.playerId !== playerId)
+  return others.length === 0 ? rest : { ...rest, barbarianDiscards: others }
+}
+
+/**
+ * Takes the barbarian units the player's last Discard put on the discard pile back into their hand, as they were: for a Discard
+ * pressed by mistake. Refused (`BARBARIAN_DISCARD_NOT_UNDOABLE`) when the player holds barbarians again, drew since, or a
+ * reshuffle took a unit off the pile; nothing changes then.
+ */
+export function undoDiscardBarbarians(state: GameState, playerId: string): DrawResult {
+  const found = requirePlayer(state, playerId)
+  if (!found.ok) return found
+  const player = found.value
+  const blocked = barbarianDiscardUndoBlock(state, playerId)
+  if (blocked !== undefined) return err({ kind: 'BARBARIAN_DISCARD_NOT_UNDOABLE', reason: blocked })
+  const unitIds = (state.barbarianDiscards?.find((record) => record.playerId === playerId)?.units ?? []).map((unit) => unit.id)
+  // A unit that was placed in the battle and went back to the hand with the discard: it is in the arena or has left it, as the battle says
+  const inArena = new Set([...(state.battle?.arena ?? []), ...(state.battle?.departedUnits ?? [])].map((slot) => slot.unit.id))
+  const taken = unitIds.flatMap((id) => {
+    const unit = state.discardedItems.find((item) => item.id === id)
+    return unit !== undefined && isUnit(unit) ? [{ ...unit, ownerId: playerId, inBattle: inArena.has(id) }] : []
+  })
+  const next: GameState = {
+    ...withPlayer(withoutBarbarianDiscard(state, playerId), { ...player, barbarians: taken }),
+    discardedItems: state.discardedItems.filter((item) => !unitIds.includes(item.id)),
+  }
+  return ok(
+    appendPublicLog(
+      next,
+      player.username,
+      player.playerId,
+      ` takes back the discard of ${taken.length} barbarian ${taken.length === 1 ? 'unit' : 'units'}`,
     ),
   )
 }

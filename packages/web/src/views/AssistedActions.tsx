@@ -52,7 +52,7 @@ import { useMapPicker } from './mapPick.js'
 import { ActionCardThumb } from './ActionCardThumb.js'
 import { TECH_TEXT } from './techText.js'
 import { ItemCard } from './ItemCard.js'
-import { paymentStillAvailable, ResourcePaymentPicker, resourcePaymentSelection } from './ResourcePaymentPicker.js'
+import { paymentIncomplete, paymentStillAvailable, ResourcePaymentPicker, resourcePaymentSelection } from './ResourcePaymentPicker.js'
 import { goToHandItem, goToPanel } from './PhaseSummary.js'
 import type { Run } from './GameView.js'
 import './AssistedActions.css'
@@ -741,7 +741,7 @@ export function AssistedActionButton({
     payment === undefined ? args : { ...args, payments }
   const payable = payment === undefined
     ? pick?.kind !== 'resources' && pick?.kind !== 'gunpowder'
-    : selectedPayments.length === payment.cost.length
+    : selectedPayments.length === payment.cost.length && !paymentIncomplete(selectedPayments)
 
   const pressCommunism = async (chosenPayments?: readonly ResourcePaymentChoice[]): Promise<void> => {
     if (mapPicker === null) return

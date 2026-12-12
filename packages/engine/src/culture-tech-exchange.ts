@@ -46,14 +46,15 @@ function exchangeableTechs(giver: Playerhand, receiver: Playerhand, maxLevel: nu
     .sort((a, b) => a.localeCompare(b))
 }
 
-/** Whether the card has anything to give with some other player, for the list of playable cards. */
+/** Whether some other player can swap techs with the player, one each way, for the list of playable cards. */
 export function techExchangeHasPartner(state: GameState, player: Playerhand, name: string): boolean {
   const maxLevel = TECH_EXCHANGE_CARDS.get(name)
   if (maxLevel === undefined) return true
   return state.players.some(
     (other) =>
       other.playerId !== player.playerId &&
-      (exchangeableTechs(other, player, maxLevel).length > 0 || exchangeableTechs(player, other, maxLevel).length > 0),
+      exchangeableTechs(other, player, maxLevel).length > 0 &&
+      exchangeableTechs(player, other, maxLevel).length > 0,
   )
 }
 
@@ -79,27 +80,28 @@ export function applyTechExchange(
   if (target === undefined || target.playerId === player.playerId) return err(`Choose the other player ${name} exchanges a tech with.`)
   const mine = exchangeableTechs(target, player, maxLevel)
   const theirs = exchangeableTechs(player, target, maxLevel)
-  if (mine.length === 0 && theirs.length === 0) {
-    return err(`Neither ${player.username} nor ${target.username} has a revealed tech of level ${maxLevel} or lower that the other has not revealed and has room for on their tech pyramid.`)
+  // The two techs are learned together: with nothing to learn on one side, nothing is learned on the other either (human 2026-12-11)
+  if (mine.length === 0 || theirs.length === 0) {
+    const without = mine.length === 0 ? player : target
+    const from = mine.length === 0 ? target : player
+    return err(`${without.username} has no tech to learn from ${from.username}: ${from.username} has no revealed tech of level ${maxLevel} or lower that ${without.username} has not revealed and has room for on their tech pyramid. The exchange needs one on both sides.`)
   }
   const turnNumber = turnStatus(state).currentTurn
   const grantFor = (id: string, source: string, names: readonly string[]): TechGrant => ({ id, source, level: null, turnNumber, allowedTechNames: names })
   let next = state
   const grantId = requestId
-  if (mine.length > 0) next = withPlayerHand(next, { ...(playerOf(next, player.playerId) ?? player), techGrants: [...player.techGrants, grantFor(grantId, name, mine)] })
+  next = withPlayerHand(next, { ...(playerOf(next, player.playerId) ?? player), techGrants: [...player.techGrants, grantFor(grantId, name, mine)] })
   const otherGrantId = `${requestId}:exchange`
-  if (theirs.length > 0) {
-    const other = playerOf(next, target.playerId) ?? target
-    next = withPlayerHand(next, { ...other, techGrants: [...other.techGrants, grantFor(otherGrantId, `${name}, played by ${player.username}`, theirs)] })
-  }
+  const other = playerOf(next, target.playerId) ?? target
+  next = withPlayerHand(next, { ...other, techGrants: [...other.techGrants, grantFor(otherGrantId, `${name}, played by ${player.username}`, theirs)] })
   return ok({
     state: next,
-    grantId: mine.length > 0 ? grantId : null,
-    exchange: theirs.length > 0 ? { otherId: target.playerId, grantId: otherGrantId } : null,
+    grantId,
+    exchange: { otherId: target.playerId, grantId: otherGrantId },
     said:
       `, exchanging techs with ${target.username}: ${player.username} may learn ${wordsOf(mine)} and ${target.username} may learn ${wordsOf(theirs)}, for free` +
       // The grant ends with the turn: a player who is past their Start of Turn cannot use theirs
-      (theirs.length > 0 && openPhaseOf(state, target.playerId) !== 'SOT' ? ` (${target.username} is not in the Start of Turn phase, so cannot learn it this turn)` : ''),
+      (openPhaseOf(state, target.playerId) !== 'SOT' ? ` (${target.username} is not in the Start of Turn phase, so cannot learn it this turn)` : ''),
   })
 }
 

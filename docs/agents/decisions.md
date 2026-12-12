@@ -193,6 +193,7 @@ blocked. Printed texts are in `gamedata-faf-waw.json`.
   aimed at the holder); a city action by Twain and Writing; a culture card's event by Jousting Tourney, Primetime TV, Civil
   Service and another player's Twain; a tech's event (resource ability) by Primetime TV, Mass Media and another player's
   Twain. A counter spends the cancelled event's Spy again, so a countered tech event loses the Spy.
+- **Log wording** (human 2026-12-11): the line of a cancellation names a cancel *card* with its item number, "with Bread and Circuses item number #N", as a played card is named; a tech has no number. The picture of a card in "Cards you can play" opens the same text as its `?`.
 - **Resource abilities** (human): every recorded tech ability that spent a resource (`resourceAbilityOf`) can be cancelled
   by another player's Twain, Primetime TV or Mass Media; a free ability (healing, Bureaucracy) is not one. A cancelled
   ability keeps its cost, as a cancelled culture card stays discarded (Mass Media: "the resources spent to activate that
@@ -207,7 +208,10 @@ blocked. Printed texts are in `gamedata-faf-waw.json`.
   so. A blockaded wonder protects nobody.
 - **Counters** act on the latest event only, by an event of their own, and rewind to the saved state before it: Jousting
   Tourney and Primetime TV counter a culture cancellation; Twain counters another player's culture cancellation and cannot
-  itself be culture-countered. Every card played is spent exactly once, except Twain when King protects.
+  itself be culture-countered. Every card played is spent exactly once, except Twain when King protects. Bread and Circuses
+  counters a cancellation only when it was aimed at something its holder did (a culture event, an ability such as Pottery
+  even when a hut paid it, or an earlier cancellation of theirs), as it cancels a card only when the card is aimed at its
+  holder (human 2026-12-11).
 - **King** is protection: he undoes a cancellation of his holder's city action, is revealed and keeps Twain in hand (human).
   A city action taken while he was faceup and unblockaded stays protected even if he later left the hand or was blockaded,
   since the rewind would bring him back.
@@ -253,6 +257,7 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 - Gifting is restricted to tradable cards; Great Persons and civilizations are not giftable. Owners may discard a Great
   Person from hand or revealed cards, with log wording matching what was already visible.
 - Standalone barbarian drawing is supported; initiation reuses the prepared hand or draws automatically.
+- Discard barbarians can be taken back ("Undo discard", `undoDiscardBarbarians`, human 2026-12-11): the player who discarded gets the same units back from the discard pile while they hold no new barbarians, no draw of theirs has happened since, the turn and the battle are those of the Discard, and no unit left the pile (a reshuffle). One server-only record per player (`barbarianDiscards`); another player's draw or discard leaves it alone. The view carries only `canUndoBarbarianDiscard`. It is a log line, not a vote.
 
 **Undoing a civilization reveal.** The vote takes back what the reveal handed out, recorded server-side (opponents get the
 public line only):
@@ -318,7 +323,7 @@ rule.
   - A culture card counts as a resource (human): with no token, a hand card whose rule lists the resource (A Gift from Afar,
     A Generous Gift, A Princely Gift) is played as it and discarded, and the action warns which card it will play. The card
     allowing the fewest resources goes first, keeping A Princely Gift, the only Uranium card, for last. A pending reward
-    candidate never pays. A Gift from Afar's coin token for another player is given by hand.
+    candidate never pays. A Gift from Afar needs a recipient, see below.
   - Explicit payments (human): one shared selector offers only the viewer's own usable tokens, pieces and cards, and each
     physical payment counts once. Server and engine validate the complete payment and use exactly those choices; callers
     without explicit payments keep the automatic token-first order. Choices are private to the viewer.
@@ -417,6 +422,54 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     tokens never block. The token goes below the lowest piece on the square in `board.pieces` (the `place` change carries an
     `index`) so it survives that piece being killed (ruling 259), and above older disaster tokens. Undo removes exactly it.
     Ruling 240 (outskirts protection) is not checked.
+  - **Migrants, Colonists and Immigrants, City Management half** (#352, `culture-policy-switch.ts`, human 2026-12-11): a card is
+    played in one phase only, so in City Management it switches up to 1, 2 or 3 of the player's social policies and in Movement
+    it is the figure move. Play opens a dialog: tick the policies and choose each replacement (W&W p. 10: the reverse side, or a
+    card the player does not hold). The switch is one atomic action (ruling 290: no chaining inside the card), and "a card not
+    in use" is judged before the switch, so a policy cannot be swapped onto a card another switched policy is leaving, and two
+    replacements cannot share a card. It is public: the new policies come in revealed (Organized Religion starts at 1 coin, 0
+    under Anarchy; Natural Religion's +1 travel speed follows the policy) and one public line names old and new. The card is not
+    playable with no policy to switch, and not while the player holds more policies than cities (#378: choosing is blocked
+    until one is returned by hand, even for a count-neutral switch). Undo vote and cancel put the same items back at their
+    places with the coin and movement; the undo is refused when a new policy was switched away since, an old one (or its other
+    side) was adopted again, or the coin or movement no longer holds what the switch left.
+  - **A Gift from Afar as a resource** (#352, `culture-gift.ts`, human 2026-12-11): the payer must choose another player of the
+    game (`giftTo` on the payment choice; the payment options list `giftRecipients`). The engine puts a `markers/coin1` in that
+    player's area, so the Coins panel rises by 1 through the usual coin-marker rule, and one public line names the card, the
+    resource and the recipient. Automatic payments never pick the card: an action that only a Gift can pay is ready with a
+    warning, and the payment choice must name the recipient. Played from the card list the target is the recipient. Undo vote
+    takes exactly that coin off, refused when it has left the recipient's area; a board Undo cannot take it alone.
+    - Cancelling (ruling 249): Bread and Circuses stays limited to a culture card aimed at the canceller, so it reaches an
+      action or tech event paid with a Gift only when the coin went to the canceller, never a Generous Gift, a Princely Gift
+      or a Gift given to another player. Jousting Tourney, Primetime TV and Civil Service stop any card played as a resource,
+      whoever got the coin. Every cancel or counter rewinds the whole action: the card stays discarded (the cost stays
+      spent), the coin or coins are returned and are never given again by a later re-spend.
+  - **Roaming Horde** (#352, `culture-horde.ts` on the arena of `initiateBarbarianAttack`, human 2026-12-11): played from the map
+    like Defection, in the player's own Movement phase only. A village is a `resources/village` token or a printed village icon
+    of a faceup tile with no building, wonder or Great Person marker on its square (a figure there is fine, unofficial rulings summary). The
+    target is another player's army group (all the armies of one owner on a square; never scouts or Great Persons) or city
+    centre square within 4 squares of a village, counted along rows and columns. Play is disabled with a reason when no target
+    is legal, a battle is on, or the player still holds barbarian units. The card names no player: the owner of the chosen army
+    or city is the record's target, so Bread and Circuses by the target and the United Nations consent work. Playing it opens a
+    battle in which the card's player is the **attacker** and controls three rank II barbarians drawn into their hand
+    (`Battle.barbarianRank: 2`: placed one level up, +1 attack and health, a rotate press goes on to level III); the target
+    places first, except against a walled city, where the card's player does (ruling 292); a city target gets its defence bonus
+    (`Battle.defendedCityId`). No loot. Code of Laws goes to the target who wins or ties (the defender wins ties), never to the
+    barbarians (existing end-battle code). A horde battle neither uses up nor offers a village conquest (a pending Roman or
+    Chinese conquest of the target stays). Killing the army or razing the city, and discarding the killed barbarians (Discard
+    barbarians), stay by hand. One public line names owner and square; the reshuffle or substitution lines of the barbarian draw
+    stay public. Undo vote: only while the battle is exactly as the card opened it (nothing placed or edited) and the three
+    barbarian cards are still in the hand; they return to their decks with new item numbers and the decks are shuffled twice, and
+    an ended battle that the card had closed is restored. A cancel card rewinds from the saved revision and renumbers them too.
+    The arena helpers `barbarianSideOf`/`controlsBarbarians` replaced the "barbarians are the defender" assumptions.
+  - **Barbarian Encampment** (#352, `culture-encampment.ts`, human 2026-12-11): Start of Turn. Play highlights the legal squares
+    on the map (the disaster picker and its `disasterSquare` payload) and puts a `resources/village` piece on top of the chosen
+    one. Legal: a map square with known terrain that is not water (ruling 245), empty by `empty-square.ts` (a disaster or
+    resource token does not block; an earlier village, a relic or any city, building, figure or Great Person does) and outside
+    the centre and outskirts of every city, own or another player's (a metropolis counts both squares). **Mountains are
+    allowed**: the card text excludes none, so a village may stand where no figure can enter (it still counts as a village for
+    Roaming Horde). Undo vote and cancel take exactly that piece off; the undo is refused when the token was collected (undo the
+    collection on the board first), has left its square or is gone. The board Undo cannot take the placement back alone.
   - **Defection, Mass Defection and Wholesale Defection** (#352, #362; `culture-defection.ts`, human 2026-12-08, replacing the
     log-line picker): Play highlights on the map every square that holds a figure of another player in reach, the player clicks
     one, and a popup says what dies and asks to confirm (a stack lists its figures to tick). The board is read as it stands, so
@@ -466,8 +519,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     limited the same way). A tech the receiver holds hidden is still offered, since leaving it out would tell everyone, through the
     log and the card's status, that they hold it; revealing it then spends the grant on a tech they had paid for. The lists are taken when the card is played, so a tech either side learns with its grant afterwards does not
     enter the other list. A grant is spent by revealing a tech that fits in a Start of Turn of the same turn, so the other player
-    must still be in theirs. The card is playable when at least one side has something to give, and a side with nothing gets no
-    grant. An undo vote takes both grants away (the other player's is found by its id, so it is still found when a replacement took over the seat of a player who withdrew) and is refused while the other player has learned a tech with theirs; a cancel card
+    must still be in theirs. The two techs are learned together (human 2026-12-11), so the card is playable, and accepted, only when both sides have
+    something to give: with nothing to learn on one side, nothing is learned on the other either, and the refusal names the side. Accepted exception: a partner already past their Start of Turn when the card is played cannot use their grant that turn, and the log says so, so only the player learns. An undo vote takes both grants away (the other player's is found by its id, so it is still found when a replacement took over the seat of a player who withdrew) and is refused while the other player has learned a tech with theirs; a cancel card
     rewinds both with the baseline. The grant shows on the other player's own Start of Turn tab and in the public line.
     Every free tech waiting in the Start of Turn tab has a **Choose a tech** button (`FreeTechPicker.tsx`, human 2026-12-10): a
     popup shows the techs that fit as cards, as the Research tab does, with a `?` per card for what the tech does; the player picks
@@ -481,6 +534,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     The exchange cards judge a tech's level by the level printed on its card (`printedTechLevel`, from the game data), not by the item in the
     tree: a civ's starting tech is listed there as level 1 whatever it is, so the Russians' Communism (level III) is offered by Think Tank only,
     not by Exchange of Ideas or Knowledge Shared (human 2026-12-10).
+    The Start of Turn tab lists a free tech only while some tech of its list can still be learned (human 2026-12-11): the list is taken
+    when the card is played, and a tech the receiver has revealed since (outside the Start of Turn, say) leaves it, a grant with none left
+    is not shown. A tech held hidden stays, so the list never tells anyone what the receiver holds.
     **Room on the tech pyramid** (`tech-pyramid.ts`; rulebook p. 21, "The Tech Pyramid", human 2026-12-10): a level I tech always has room;
     a level N tech goes above two level N-1 techs already in the pyramid, so it has room only while level N-1 has two more techs than level
     N has (3 level I hold 2 level II, which hold 1 level III), and the rows hold 5, 4, 3, 2 and 1. A civ's starting tech sits in the bottom
@@ -793,7 +849,14 @@ resource token does not block.
   Disoriented (2), Lost (3) and Out of Position (4) move every figure of another player in a square (never water, as
   printed). Destinations must be empty. They cross like travel, other players' figures only with Flight (human), skip the
   scout restrictions on crossed squares, ignore and do not set the travel pool (rule 276), and cannot target figures locked
-  by Galileo or Steam Power (rules 255, 287, 330). Their policy-switch ability stays manual.
+  by Galileo or Steam Power (rules 255, 287, 330). A group stands on every own square it passes, so all its figures plus
+  those already there must fit the stacking limit, or the squares beyond are not offered (human 2026-12-11).
+  The figures do not jump: like ordinary travel (#362) the player chooses the path (waypoints in the web, `route` in the
+  `playCard` args), every square is checked with the same per-square rules the destination search uses, the route's own length
+  must fit the card's allowance, and the route is recorded with each figure's move in board history and in the public log
+  ("moved Army C3 → C4 → C5 (2 squares)"; a group card records the same route for every figure). Without a route the shortest
+  legal one is used and recorded. Undo works from the recorded moves, so it does not need the route. Hannibal and Galileo
+  move figures without a path and keep their endpoints only (human 2026-12-11). Their City Management half switches social policies (see "Culture events that are applied").
 - **Hannibal** (City Management): moves figures from one square to another holding one of the player's figures, within the
   stacking limit; the travel pool is untouched, and Galileo-locked figures are not offered.
 
