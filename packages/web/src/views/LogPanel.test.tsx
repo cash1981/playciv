@@ -37,9 +37,11 @@ const run = async (action: () => Promise<PlayerView | unknown>): Promise<void> =
   await action()
 }
 
+const pageOf = (entries: readonly LogEntryDto[]) => ({ entries: [...entries], total: entries.length, page: 1, size: 30 })
+
 function renderLog(publicLog: readonly LogEntryDto[], privateLog: readonly LogEntryDto[] = []) {
-  vi.spyOn(api, 'publicLog').mockResolvedValue([...publicLog])
-  vi.spyOn(api, 'privateLog').mockResolvedValue([...privateLog])
+  vi.spyOn(api, 'publicLog').mockResolvedValue(pageOf(publicLog))
+  vi.spyOn(api, 'privateLog').mockResolvedValue(pageOf(privateLog))
   vi.spyOn(api, 'pendingUndos').mockResolvedValue([])
   return render(<LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} />)
 }
@@ -79,10 +81,10 @@ describe('LogPanel undo on the public tab', () => {
   })
 
   it('disables the button while another write runs', async () => {
-    vi.spyOn(api, 'publicLog').mockResolvedValue([
+    vi.spyOn(api, 'publicLog').mockResolvedValue(pageOf([
       entry('line-1', 'Alice used Chivalry', { assistedActionId: 'req-1', canUndo: true }),
-    ])
-    vi.spyOn(api, 'privateLog').mockResolvedValue([])
+    ]))
+    vi.spyOn(api, 'privateLog').mockResolvedValue(pageOf([]))
     vi.spyOn(api, 'pendingUndos').mockResolvedValue([])
     render(<LogPanel gameId="game-1" busy={true} run={run} reloadCount={0} />)
 
@@ -105,8 +107,8 @@ describe('LogPanel cancel mode', () => {
   ]
 
   function renderMode(view: PlayerView) {
-    vi.spyOn(api, 'publicLog').mockResolvedValue([...lines])
-    vi.spyOn(api, 'privateLog').mockResolvedValue([])
+    vi.spyOn(api, 'publicLog').mockResolvedValue(pageOf(lines))
+    vi.spyOn(api, 'privateLog').mockResolvedValue(pageOf([]))
     vi.spyOn(api, 'pendingUndos').mockResolvedValue([])
     return render(<LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} view={view} />)
   }
@@ -224,8 +226,8 @@ describe('LogPanel undo vote', () => {
   const waiting = [{ id: 'u1', username: 'Bob', message: 'Bob built a wall', votesRequired: 2, votesCast: 1 }]
 
   it('reminds once per page load, with a link that scrolls to the vote', async () => {
-    vi.spyOn(api, 'publicLog').mockResolvedValue([])
-    vi.spyOn(api, 'privateLog').mockResolvedValue([])
+    vi.spyOn(api, 'publicLog').mockResolvedValue(pageOf([]))
+    vi.spyOn(api, 'privateLog').mockResolvedValue(pageOf([]))
     vi.spyOn(api, 'pendingUndos').mockResolvedValue(waiting)
     const scroll = vi.fn()
     stubScroll(scroll)
@@ -240,8 +242,8 @@ describe('LogPanel undo vote', () => {
   })
 
   it('does not remind a spectator, who cannot vote', async () => {
-    vi.spyOn(api, 'publicLog').mockResolvedValue([])
-    vi.spyOn(api, 'privateLog').mockResolvedValue([])
+    vi.spyOn(api, 'publicLog').mockResolvedValue(pageOf([]))
+    vi.spyOn(api, 'privateLog').mockResolvedValue(pageOf([]))
     const pending = vi.spyOn(api, 'pendingUndos').mockResolvedValue(waiting)
     const spectator = { id: 'game-1', rev: 1, you: null } as unknown as PlayerView
     render(<><ToastRegion /><LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} view={spectator} /></>)
@@ -251,8 +253,8 @@ describe('LogPanel undo vote', () => {
   })
 
   it('does not remind when nothing waits, and colours the vote green when something does', async () => {
-    vi.spyOn(api, 'publicLog').mockResolvedValue([])
-    vi.spyOn(api, 'privateLog').mockResolvedValue([])
+    vi.spyOn(api, 'publicLog').mockResolvedValue(pageOf([]))
+    vi.spyOn(api, 'privateLog').mockResolvedValue(pageOf([]))
     const pending = vi.spyOn(api, 'pendingUndos').mockResolvedValue([])
     const { rerender } = render(<><ToastRegion /><LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} /></>)
     await waitFor(() => expect(pending).toHaveBeenCalled())
@@ -262,5 +264,26 @@ describe('LogPanel undo vote', () => {
     const yes = await screen.findByRole('button', { name: 'Yes' })
     expect(yes.className).toContain('success')
     expect(yes.closest('ul')?.className).toContain('vote-needed')
+  })
+
+  it('asks the server for 30 lines at a time and fetches the next page on Next', async () => {
+    const lines = Array.from({ length: 30 }, (_, n) => entry(`a-${n}`, `Line A${n}`))
+    const next = [entry('b-0', 'Line B0')]
+    const publicLog = vi.spyOn(api, 'publicLog').mockImplementation(async (_id, page) => ({
+      entries: page === 1 ? lines : next, total: 31, page, size: 30,
+    }))
+    vi.spyOn(api, 'privateLog').mockResolvedValue(pageOf([]))
+    vi.spyOn(api, 'pendingUndos').mockResolvedValue([])
+    render(<LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} />)
+
+    await screen.findByText('Line A0')
+    expect(publicLog).toHaveBeenCalledWith('game-1', 1, 30)
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    await screen.findByText('Line B0')
+    expect(publicLog).toHaveBeenCalledWith('game-1', 2, 30)
+    expect(screen.queryByText('Line A0')).toBeNull()
   })
 })

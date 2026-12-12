@@ -17,6 +17,7 @@ import type { GameState, Playerhand } from '../state.js'
 import type { PlayerTurn } from '../turn.js'
 import { bySeat, publicTurn, publicTurnKey, sameTurn, seatAfter, startPlayerOf, turnStatus } from '../turn.js'
 import { placeStartMarker } from './board.js'
+import { revealTech } from './player.js'
 
 /**
  * Starts every turn between the newest one with a starter and the current turn,
@@ -45,6 +46,24 @@ export function startMissingTurns(
   let next = state
   for (let turnNumber = started + 1; turnNumber <= current; turnNumber += 1) {
     next = startTurn(next, turnNumber, actorId, at)
+  }
+  return next
+}
+
+/**
+ * Everyone has ended Research, so every tech chosen in it is shown at once, in seat order (#414). A hidden
+ * choice made earlier, or a free tech from Start of Turn, is not research and stays as the player left it.
+ */
+function revealResearch(state: GameState, endingTurn: number): GameState {
+  let next = state
+  for (const seat of bySeat(state.players)) {
+    const hidden = (next.players.find((p) => p.playerId === seat.playerId) ?? seat).techsChosen.filter(
+      (tech) => tech.hidden && seat.researchTurns[tech.name] === endingTurn,
+    )
+    for (const tech of hidden) {
+      const revealed = revealTech(next, { playerId: seat.playerId, techName: tech.name }, endingTurn)
+      if (revealed.ok) next = revealed.value
+    }
   }
   return next
 }
@@ -117,7 +136,7 @@ function startTurn(
 ): GameState {
   if (state.turnStarters[turnNumber] !== undefined) return state
 
-  const reset = collectAheadTrade(resetTradeToCoins(state, turnNumber - 1), turnNumber)
+  const reset = collectAheadTrade(resetTradeToCoins(revealResearch(state, turnNumber - 1), turnNumber - 1), turnNumber)
   const current = startPlayerOf(reset)
   const starter =
     current === undefined ? undefined : seatAfter(bySeat(reset.players), current.playernumber)

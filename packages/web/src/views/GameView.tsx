@@ -1531,8 +1531,15 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
     setDraggingArenaUnitId(null)
   }
 
+  /** The only side a unit from my hand may be placed on: the barbarians' side for a barbarian unit, mine for the rest (#409). */
+  const handPieceId = draggingUnitId ?? (selectedBattlePiece?.kind === 'hand' ? selectedBattlePiece.id : null)
+  function sideForPlacing(unitId: string): BattleSideId | null {
+    return barbarians.some((unit) => unit.id === unitId) ? myBarbarianSide : mySideInBattle
+  }
+
   function placeInArena(unitId: string, side: BattleSideId, position: number): void {
     if (noMutations) return
+    if (sideForPlacing(unitId) !== side) return
     const unit = battlehand.find((u) => u.id === unitId) ?? barbarians.find((u) => u.id === unitId)
     if (unit === undefined) return
     setSelectedBattlePiece(null)
@@ -1549,7 +1556,6 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
   function handleSlotClick(side: BattleSideId, position: number): void {
     if (noMutations || busy || battleActionInFlightRef.current || selectedBattlePiece === null) return
     if (selectedBattlePiece.kind === 'hand') {
-      if (side !== mySideInBattle && side !== myBarbarianSide) return
       placeInArena(selectedBattlePiece.id, side, position)
       return
     }
@@ -1617,6 +1623,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
       return
     }
     if (draggingUnitId === null) return
+    if (sideForPlacing(draggingUnitId) !== side) { setDraggingUnitId(null); return }
     placeInArena(draggingUnitId, side, position)
     setDraggingUnitId(null)
   }
@@ -2180,6 +2187,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               onSelectPiece={selectBattlePiece}
               canManage={mySideInBattle !== null}
               isOwnSide={mySideInBattle === 'attacker'}
+              dragPlacementSide={handPieceId === null ? null : sideForPlacing(handPieceId)}
             />
             <ArenaRow
               label={defenderSummary?.label ?? 'Defender'}
@@ -2205,6 +2213,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               onSelectPiece={selectBattlePiece}
               canManage={mySideInBattle !== null}
               isOwnSide={mySideInBattle === 'defender'}
+              dragPlacementSide={handPieceId === null ? null : sideForPlacing(handPieceId)}
             />
           </div>
         </div>
@@ -2349,12 +2358,14 @@ interface ArenaRowProps {
   readonly canManage: boolean
   /** Whether the viewer controls this side — gates moving/returning units. */
   readonly isOwnSide: boolean
+  /** The side a unit from the hand being dragged may go to, or null when none is being dragged (#409). */
+  readonly dragPlacementSide?: BattleSideId | null
 }
 
 function ArenaRow({
   label, side, units, maxPositions, onHealthDraft, gameId, busy, readOnly, rev, run,
   draggingUnitId, draggingArenaUnitId, onArenaDragStart, onArenaDragEnd, onDropUnit, onSlotClick,
-  onArenaPointerDown, onArenaPointerMove, onArenaPointerUp, selectedBattlePiece, onSelectPiece, canManage, isOwnSide,
+  onArenaPointerDown, onArenaPointerMove, onArenaPointerUp, selectedBattlePiece, onSelectPiece, canManage, isOwnSide, dragPlacementSide = null,
 }: ArenaRowProps): React.JSX.Element {
   const [dragOver, setDragOver] = useState<number | null>(null)
 
@@ -2366,9 +2377,11 @@ function ArenaRow({
       <div className="arena-row-slots">
         {positions.map((pos) => {
           const unit = units.find((u) => u.position === pos) ?? null
-          const isDragOver = dragOver === pos && (draggingUnitId !== null || draggingArenaUnitId !== null)
-          const validDestination = selectedBattlePiece !== null && isOwnSide && (unit === null || unit.killed) && (
-            selectedBattlePiece.kind === 'hand' || units.some((candidate) => candidate.id === selectedBattlePiece.id && candidate.side === side)
+          // Only the side the dragged piece may go to takes a drop: the opponent's row never lights up
+          const dropAllowed = draggingArenaUnitId !== null ? isOwnSide : draggingUnitId !== null ? dragPlacementSide === side : false
+          const isDragOver = dragOver === pos && dropAllowed
+          const validDestination = selectedBattlePiece !== null && (unit === null || unit.killed) && (
+            selectedBattlePiece.kind === 'hand' ? dragPlacementSide === side : isOwnSide && units.some((candidate) => candidate.id === selectedBattlePiece.id && candidate.side === side)
           )
           return (
             <div
@@ -2385,9 +2398,9 @@ function ArenaRow({
                 if (event.target !== event.currentTarget) return
                 if ((event.key === 'Enter' || event.key === ' ') && validDestination) { event.preventDefault(); onSlotClick(side, pos) }
               }}
-              onDragOver={(e) => { e.preventDefault(); setDragOver(pos) }}
+              onDragOver={(e) => { if (!dropAllowed) return; e.preventDefault(); setDragOver(pos) }}
               onDragLeave={() => setDragOver(null)}
-              onDrop={() => { setDragOver(null); onDropUnit(side, pos) }}
+              onDrop={() => { setDragOver(null); if (dropAllowed) onDropUnit(side, pos) }}
             >
               {unit !== null ? (
                 <ArenaUnitCard
