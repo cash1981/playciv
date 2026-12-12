@@ -1845,6 +1845,8 @@ export interface EndedBattle {
   readonly chineseSaved?: string
   /** The cards of the killed units this end discarded, so a save can take one back and an undo all of them. */
   readonly killedDiscarded?: readonly DiscardedKilledCard[]
+  /** The players whose killed units a Reveal battlehand has named, or who drew a new battlehand since: those cards are not listed again (#415). */
+  readonly killedRevealed?: readonly string[]
   /**
    * The conquests this end settled: the offers it made (an undo removes the ones still open, and is refused for one that was
    * answered) and the pending conquests it used up (an undo gives them back, so ending the battle again can offer again).

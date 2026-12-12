@@ -976,6 +976,17 @@ describe('BattlePanel End battle and the Chinese save', () => {
     vi.clearAllMocks()
     vi.mocked(api.endBattleArena).mockResolvedValue(view)
     vi.mocked(api.chineseSave).mockResolvedValue(view)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+
+  it('asks before ending the battle and sends nothing when the player says no (#415)', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const v = { ...view, battle: killedArena } as unknown as PlayerView
+    const rendered = render(<BattlePanel gameId="game" busy={false} run={run} view={v} />)
+    fireEvent.click(rendered.getByText('Battle'))
+    fireEvent.click(rendered.getByText('End battle'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('revealed in the log'))
+    expect(api.endBattleArena).not.toHaveBeenCalled()
   })
 
   const killedArena = {

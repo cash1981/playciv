@@ -244,6 +244,7 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 
 - Arena turn indicators are advisory; participation and edits have their own permissions. Do not enforce them.
 - **Arena placement** (#409): a unit from the hand goes only on the player's own row (a barbarian unit on the barbarians' row); a drop on the other row is ignored and the row does not light up.
+- **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. It is log only: nothing is emptied or turned face up, so each player keeps their units. A later Reveal battlehand also names the units End battle discarded as killed, once and only while they are on the discard pile; drawing a new battlehand leaves the old dead out. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
 - Kills are reversible flags during the battle. End battle discards the cards of the players' killed units, unless saved,
   each with a public discard line (human, #373). Killed barbarians stay with their controller (Discard barbarians). Loot
   stays manual.
