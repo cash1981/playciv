@@ -558,6 +558,28 @@ describe('cancelling an action that was paid with A Gift from Afar', () => {
       expect(back.log.at(-1)?.publicLog).toContain('The coin Itchi got was returned.')
     })
 
+    it('Primetime TV on that Jousting Tourney makes it as if it never happened: the cancel stands and the coin is with the recipient once', () => {
+      const base = placed()
+      const gift = withCardInHand(withTech(base.state, 'Writing', B), GIFT, B)
+      const joust = withCardInHand(gift.state, 'Jousting Tourney', A)
+      const tv = withCardInHand(joust.state, 'Primetime TV', D)
+      const before = unwrap(performAssistedAction(tv.state, { playerId: A, action: 'devoteToTheArts', requestId: 'target', payload: { cityPieceId: base.cityId } }))
+      const logId = before.assistedActions[0]?.logId ?? ''
+      const cancelled = unwrap(run(before, tv.state, B, 'cancel', { logId, tech: 'Writing', payment: { resource: 'Spy', kind: 'card', id: gift.itemId, giftTo: C } }))
+      expect([coinsIn(cancelled, C), sheet(cancelled, C)]).toEqual([1, sheet(before, C) + 1])
+      // Jousting Tourney stops the cancel: the action stands, the Gift card stays discarded, the coin goes back
+      const countered = unwrap(run(cancelled, before, A, 'counter', { logId: 'cancellation:cancel', itemId: joust.itemId }))
+      expect(countered.assistedActions.map((r) => r.status)).toEqual(['applied'])
+      expect([coinsIn(countered, C), sheet(countered, C)]).toEqual([0, sheet(before, C)])
+      expect(discarded(countered, gift.itemId)).toBe(true)
+      // Primetime TV stops the Jousting Tourney: the cancel is back, with its coin once and the Gift still discarded
+      const restored = unwrap(run(countered, cancelled, D, 'tv', { logId: 'cancellation:counter', itemId: tv.itemId }))
+      expect(restored.assistedActions.map((r) => r.status)).toEqual(['cancelled'])
+      expect([coinsIn(restored, C), sheet(restored, C)]).toEqual([1, sheet(before, C) + 1])
+      expect(discarded(restored, gift.itemId)).toBe(true)
+      expect(inHand(restored, gift.itemId, B)).toBe(false)
+    })
+
     it('Jousting Tourney counters it as well, with the same outcome', () => {
       const s = writingScene()
       const back = unwrap(run(s.done, s.before, A, 'counter', { logId: 'cancellation:cancel', itemId: s.joustId }))
