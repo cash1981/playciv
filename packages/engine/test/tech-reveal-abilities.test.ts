@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { endBattleAction, initiateBattle, placeUnitInArena } from '../src/actions/arena.js'
 import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
 import { chooseTech, removeTech, revealTech } from '../src/actions/player.js'
+import { markPhasesDone, unmarkPhaseDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { isUnit } from '../src/item.js'
 import { unwrap } from '../src/result.js'
@@ -410,5 +411,35 @@ describe('the Greeks and techs', () => {
     expect(culture(applyTechRevealAbilities(state, CASH1981, 'Writing'))).toBe(culture(state) + 3)
     const other: GameState = { ...withCivilization(state, 'Romans'), techRevealEffects: state.techRevealEffects ?? [] }
     expect(applyTechRevealAbilities(other, CASH1981, 'Pottery')).toBe(other)
+  })
+})
+
+describe('a Research that reveals every choice at once (#414)', () => {
+  const everyone = [CASH1981, KARANDRAS1, ITCHI, CHUL]
+  const researching = (state: GameState): GameState =>
+    everyone.reduce((next, playerId) => unwrap(markPhasesDone(next, { playerId, turnNumber: 1, upToPhase: 'MOVEMENT' })), state)
+  const endResearch = (state: GameState): GameState =>
+    everyone.reduce((next, playerId) => unwrap(markPhasesDone(next, { playerId, turnNumber: 1, upToPhase: 'RESEARCH' })), state)
+
+  it('pays the Greeks nothing when every other player researched the same tech, whatever the seats', () => {
+    let state = researching(withCivilization(firstCivGame(), 'Greeks'))
+    for (const playerId of everyone) state = choose(state, 'Pottery', playerId)
+    const done = endResearch(state)
+    expect(lines(done).filter((line) => line.includes('as the Greeks'))).toEqual([])
+  })
+
+  it('still pays the Greeks for each player who did not research it', () => {
+    const done = endResearch(choose(researching(withCivilization(firstCivGame(), 'Greeks')), 'Pottery'))
+    expect(lines(done)).toContain(`cash1981 gains 3 (${me(done).stats.culture}) culture as the Greeks`)
+  })
+
+  it('reveals the choice of a Research that was reopened and ended again after the next turn started', () => {
+    const started = endResearch(researching(firstCivGame()))
+    expect(started.turnStarters[2]).toBeDefined()
+    const reopened = unwrap(unmarkPhaseDone(started, { playerId: ITCHI, turnNumber: 1, phase: 'RESEARCH' }))
+    const chosen = choose(reopened, 'Pottery', ITCHI)
+    expect(me(chosen, ITCHI).techsChosen.find((tech) => tech.name === 'Pottery')?.hidden).toBe(true)
+    const done = unwrap(markPhasesDone(chosen, { playerId: ITCHI, turnNumber: 1, upToPhase: 'RESEARCH' }))
+    expect(me(done, ITCHI).techsChosen.find((tech) => tech.name === 'Pottery')?.hidden).toBe(false)
   })
 })

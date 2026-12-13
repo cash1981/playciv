@@ -1852,6 +1852,8 @@ export interface EndedBattle {
   readonly chineseSaved?: string
   /** The cards of the killed units this end discarded, so a save can take one back and an undo all of them. */
   readonly killedDiscarded?: readonly DiscardedKilledCard[]
+  /** The players whose killed units a Reveal battlehand has named, or who drew a new battlehand since: those cards are not listed again (#415). */
+  readonly killedRevealed?: readonly string[]
   /**
    * The conquests this end settled: the offers it made (an undo removes the ones still open, and is refused for one that was
    * answered) and the pending conquests it used up (an undo gives them back, so ending the battle again can offer again).
@@ -2587,7 +2589,12 @@ export function barbarianDiscardUndoBlock(state: GameState, playerId: string): s
   return undefined
 }
 
-export function toPlayerView(state: GameState, viewerId: string): PlayerView {
+export function toPlayerView(
+  state: GameState,
+  viewerId: string,
+  /** `logLimit` keeps only the newest lines of `log`: the page asks the paged log endpoints for history (#410). */
+  options: { readonly logLimit?: number } = {},
+): PlayerView {
   const player = findPlayer(state, viewerId)
   const you: PlayerViewSelf | null =
     player === undefined
@@ -2636,7 +2643,7 @@ export function toPlayerView(state: GameState, viewerId: string): PlayerView {
     blockadedPieceIds: blockadedPieceIds(state),
     communismLocks: communismLocksOf(state),
     brandenburgZones: brandenburgZonesOf(state),
-    log: state.log.map((entry) =>
+    log: (options.logLimit === undefined ? state.log : state.log.slice(-options.logLimit)).map((entry) =>
       entry.playerId === viewerId ? entry : toPublicLog(entry),
     ),
     assistedActions: publicAssistedActions(state),

@@ -19,6 +19,7 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
 
 ## Privacy, projections and logs
 
+- **Log paging** (#410): live game responses carry only the newest 30 log lines (`log`, which the page does not read), replays keep their full logs; `/log/public` and `/log/private` return one page (`?page=&size=`, default 30, newest first, with the total) when `page` is given, otherwise the whole list. The Log panel pages on the server.
 - Only owners receive private hands, notes and logs; opponents see counts and revealed information.
 - Great Person placement exposes an anonymous slot, not the card name.
 - Public totals (coins, combat, culture limits) are derived from revealed information only, even for the owner, so a total
@@ -258,6 +259,8 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 ## Arena and card handling
 
 - Arena turn indicators are advisory; participation and edits have their own permissions. Do not enforce them.
+- **Arena placement** (#409): a unit from the hand goes only on the player's own row (a barbarian unit on the barbarians' row); a drop on the other row is ignored and the row does not light up.
+- **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. It is log only: nothing is emptied or turned face up, so each player keeps their units. A later Reveal battlehand also names the units End battle discarded as killed, once and only while they are on the discard pile; drawing a new battlehand leaves the old dead out. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
 - Kills are reversible flags during the battle. End battle discards the cards of the players' killed units, unless saved,
   each with a public discard line (human, #373). Killed barbarians stay with their controller (Discard barbarians). Loot
   stays manual.
@@ -1077,6 +1080,9 @@ records an agreement only, and players settle with the existing trade controls.
 - An offer goes to one, several or all other players. With several, each acceptance means "I would" and the sender chooses
   among acceptors. A counteroffer is a new offer in the same thread.
 - Pending offers expire when a later turn is observed; accepted offers never expire.
+
+- **Automatic Research reveal** (#414, human): when the last player ends Research and the next turn starts, every tech chosen in that Research is revealed at once, in seat order, with no manual reveal. The reveal counts in the ending turn (so a government unlock stays direct in the next Start of Turn), spends no free-tech grant, and Archimedes pays after all reveals, so a tech two players researched together pays neither, and the Germans' and Greeks' reveal rewards come after every choice is face up, so the Greeks' count does not depend on seats. A Research reopened and ended again after the next turn started still reveals its choices (no second roll-over). Only choices made in Research are revealed this way; a free tech learned in Start of Turn still needs Reveal. A hidden tech chosen earlier or learned in Start of Turn is not touched. The reveal is final: un-marking Research afterwards does not hide a tech again, since the turn has already started.
+- **No research** (#414, human): the first thing in the Research tab is a choice between learning a tech and a "No research, keep N trade" button. It logs publicly "Turn N - X chose no research and retains N trade" and ends the viewer's Research in the same step, so End turn is not needed; Reopen Research takes it back. It shows only while Research is the viewer's open phase and no tech is chosen this turn; the engine (`markNoResearch`) refuses it after a choice or while an earlier phase is open. The hidden-tech list says that revealing is not needed (the Reveal button reads "Reveal now").
 
 **Trade number.** The Trade tab and Status share one value; Status is the master. The engine sets it at the rules' moments:
 

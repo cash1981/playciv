@@ -34,6 +34,7 @@ import {
   currentPlayer,
   gameEndedResponse,
   isLockedForViewer,
+  liveView,
   optionalNumber,
   optionalString,
   optionalStringList,
@@ -213,6 +214,20 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
 /** Revealed-feed page size: the default when none is asked for, and the cap. */
 const DEFAULT_REVEALED_SIZE = 20
 const MAX_REVEALED_SIZE = 100
+const DEFAULT_LOG_SIZE = 30
+const MAX_LOG_SIZE = 100
+
+/**
+ * Without `page` the whole list (older clients and tests); with it one 1-based page of
+ * `size` entries (default 30) plus the total, so the log panel never loads the whole history (#410).
+ */
+function logResponse<T>(entries: readonly T[], pageQuery: string | undefined, sizeQuery: string | undefined) {
+  if (pageQuery === undefined) return entries
+  const size = clampInt(sizeQuery, DEFAULT_LOG_SIZE, 1, MAX_LOG_SIZE)
+  const page = clampInt(pageQuery, 1, 1, Number.MAX_SAFE_INTEGER)
+  const start = (page - 1) * size
+  return { entries: entries.slice(start, start + size), total: entries.length, page, size }
+}
 
 /** Parses a query integer, falling back to `fallback` and clamping to [min, max]. */
 function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
@@ -436,7 +451,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (viewer !== undefined && c.req.query('background') !== '1') {
       await context.notifications.gameOpened(game, viewer.id)
     }
-    return c.json(toPlayerView(reconcileGreatPersonBlockades(game), viewer?.id ?? ''))
+    return c.json(liveView(game, viewer?.id ?? ''))
   })
 
   app.get('/api/games/:gameId/rev', optionalAuth, async (c) => {
@@ -639,11 +654,13 @@ export function registerGameRoutes(app: App, context: AppContext): void {
   /** Java: `/{pbfId}/publiclog`. */
   app.get('/api/games/:gameId/log/public', optionalAuth, async (c) => {
     const gameId = c.req.param('gameId')
+    const pageQuery = c.req.query('page')
+    const sizeQuery = c.req.query('size')
     return readGame(context, c, gameId, (state, viewerId) => {
       const assistedActionsById = new Map(
         state.assistedActions.map((record) => [record.id, record] as const),
       )
-      return newestFirst(
+      const all = newestFirst(
         state.log
           .filter((entry) => entry.publicLog !== '')
           .map((entry) => {
@@ -673,14 +690,17 @@ export function registerGameRoutes(app: App, context: AppContext): void {
             }
           }),
       )
+      return logResponse(all, pageQuery, sizeQuery)
     })
   })
 
   /** Java: `/{pbfId}/privatelog` — the player's own entries only. */
   app.get('/api/games/:gameId/log/private', optionalAuth, async (c) => {
     const gameId = c.req.param('gameId')
+    const pageQuery = c.req.query('page')
+    const sizeQuery = c.req.query('size')
     return readGame(context, c, gameId, (state, viewerId) =>
-      newestFirst(
+      logResponse(newestFirst(
         state.log
           .filter((entry) => entry.playerId === viewerId && entry.privateLog !== '')
           .map((entry) => ({
@@ -692,7 +712,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
             hasUndo: entry.undo !== null,
             canUndo: canInitiateUndo(state, entry),
           })),
-      ),
+      ), pageQuery, sizeQuery),
     )
   })
 

@@ -285,6 +285,22 @@ describe('BattlePanel mobile placement', () => {
     )
   })
 
+  it('takes a dragged unit only on the player\'s own row, never the opponent\'s (#409)', () => {
+    const { container, getByText } = render(<BattlePanel gameId="game" busy={false} run={run} view={view} />)
+    fireEvent.click(getByText('Battle'))
+    const card = container.querySelector('li.card') as HTMLElement
+    fireEvent.dragStart(card, { dataTransfer: { setData: () => undefined, effectAllowed: '' } })
+
+    const rows = container.querySelectorAll('.arena-row')
+    const own = rows[0]?.querySelector('.arena-slot') as HTMLElement
+    const opponent = rows[1]?.querySelector('.arena-slot') as HTMLElement
+    fireEvent.drop(opponent)
+    expect(vi.mocked(api.placeUnitInArena)).not.toHaveBeenCalled()
+
+    fireEvent.drop(own)
+    expect(vi.mocked(api.placeUnitInArena)).toHaveBeenCalledWith('game', 'unit-1', 'attacker', 0, 1, 3, 4)
+  })
+
   it('drags a selected arena unit to another front with touch pointers', () => {
     const arenaUnit = {
       id: 'arena-1', side: 'attacker', position: 0, unit: { ...infantry, inBattle: true },
@@ -979,6 +995,17 @@ describe('BattlePanel End battle and the Chinese save', () => {
     vi.clearAllMocks()
     vi.mocked(api.endBattleArena).mockResolvedValue(view)
     vi.mocked(api.chineseSave).mockResolvedValue(view)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+
+  it('asks before ending the battle and sends nothing when the player says no (#415)', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const v = { ...view, battle: killedArena } as unknown as PlayerView
+    const rendered = render(<BattlePanel gameId="game" busy={false} run={run} view={v} />)
+    fireEvent.click(rendered.getByText('Battle'))
+    fireEvent.click(rendered.getByText('End battle'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('revealed in the log'))
+    expect(api.endBattleArena).not.toHaveBeenCalled()
   })
 
   const killedArena = {
