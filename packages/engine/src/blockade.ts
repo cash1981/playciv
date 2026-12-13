@@ -546,48 +546,31 @@ export function cardsOutOfPlay(cards: number, tokens: number, blockaded: number)
   return Math.min(cards, Math.max(0, blockaded - Math.max(0, tokens - cards)))
 }
 
-/** The part of a card the blockade tests read: its type, the mark `reconcileGreatPersonBlockades` gave it, and whether it is hidden. */
+/** The part of a card the blockade tests read: its type and the mark `reconcileGreatPersonBlockades` gave it. */
 interface BlockadeCard {
   readonly type: string | null
   readonly blockaded?: boolean
-  readonly hidden?: boolean
 }
 
 /**
  * Whether this Great Person card is out of play because of a blockade: every token of its type is blockaded (FAQ 2.0, p. 5:
- * one free token keeps the ability usable), the card was picked by `reconcileGreatPersonBlockades` because the player holds
- * more cards of the type than free tokens, or it is a hidden card that would be one too many if it came into play now: the
- * faceup cards of its type already use up the free tokens (issue #418). The last case needs only the player's own faceup cards,
- * so it never depends on the type of another hidden card. Pass the types when the caller has them already.
+ * one free token keeps the ability usable), or the card was picked by `reconcileGreatPersonBlockades` because the player holds
+ * more cards of the type than free tokens (issue #418). Pass the types when the caller has them already.
  */
 export function isGreatPersonBlockaded(
   state: BlockadeScene,
-  player: Pick<Playerhand, 'color'> & Partial<Pick<Playerhand, 'items' | 'pendingRewards'>>,
+  player: Pick<Playerhand, 'color'>,
   card: BlockadeCard,
-  blockadedTypes?: readonly string[],
+  blockadedTypes: readonly string[] = card.type === null || card.blockaded === true ? [] : blockadedGreatPersonTypes(state, player),
 ): boolean {
-  if (card.blockaded === true) return true
-  const type = card.type
-  if (type === null) return false
-  if ((blockadedTypes ?? blockadedGreatPersonTypes(state, player)).includes(type)) return true
-  if (card.hidden !== true || player.items === undefined) return false
-  const count = greatPersonTokenCounts(state, player)[type]
-  if (count === undefined) return false
-  const faceup = player.items.filter(
-    (item) =>
-      item.kind === 'greatperson' &&
-      item.type === type &&
-      !item.hidden &&
-      !(player.pendingRewards ?? []).some((reward) => reward.candidateIds.includes(item.id)),
-  ).length
-  return cardsOutOfPlay(faceup + 1, count.tokens, count.blockaded) > cardsOutOfPlay(faceup, count.tokens, count.blockaded)
+  return greatPersonCardBlockaded(card, blockadedTypes)
 }
 
-/** Why a card cannot be used, for the refusals: the whole type is blockaded, or this card is one more than the free tokens cover. */
+/** Why a card cannot be used, for the refusals: the whole type is blockaded, or this card was picked by the blockade. */
 export function greatPersonBlockadeReason(card: BlockadeCard, name: string): string {
   const type = card.type ?? 'Great Person'
-  return card.blockaded === true || card.hidden === true
-    ? `An enemy figure blockades one of your ${type} Great Person tokens and your ${type} cards in play already use the free ones, so ${name} cannot be used.`
+  return card.blockaded === true
+    ? `An enemy figure blockades one of your ${type} Great Person tokens and ${name} is the card that is out of play, so it cannot be used.`
     : `Your ${type} Great Person tokens are blockaded, so ${name} cannot be used.`
 }
 

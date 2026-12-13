@@ -169,15 +169,14 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   this pairing is the human's rule. Which card is picked is random (the game's seeded RNG, `state.rng`), stored as
   `GreatPersonItem.blockaded` so it is stable between actions, replays and undos, and kept where possible when the count
   changes (`reconcileGreatPersonBlockades`, run by the server after every action, a cancellation's rewind included, before
-  Henry Ford's Movement is reconciled). Only faceup cards are counted and picked: the type of a hidden card is private (a hand
-  shows only how many cards it holds), so nothing public a blockade does, such as a log line or a lost bonus, may depend on it;
-  a mark is cleared when the card goes hidden, and when it leaves the hand. Marks are also settled before an action is checked
-  and before a view is built (a save from before the marks has none), and again after a card leaves the hand mid-action (Frida
-  Kahlo), so a card the blockade held out is back before the culture hand size is read.
-  A hidden card is never marked, but it cannot come into play as one card too many: it is refused (play, ability, reveal by
-  play) when `cardsOutOfPlay(faceup + 1) > cardsOutOfPlay(faceup)` for its type, that is when the faceup cards of the type already
-  use up the free tokens. Two hidden Artist cards with two tokens, one blockaded: whichever is played first works, the second is
-  refused. The test reads only the player's own faceup cards, so it never depends on the type of another hidden card. A type with no token on the map is untouched.
+  Henry Ford's Movement is reconciled). Every card in the hand counts, hidden ones too (human: the rule is about all the
+  cards a player holds), so a hidden card can be the one picked: it carries the mark, only its owner sees it (opponents' views
+  hold card counts, never types or marks), and the public log names a card only when it is faceup. Trade-off, accepted by the
+  human: a public effect of the pick (a faceup card out, Henry Ford's Movement point) says that the player holds more than
+  one card of that type, which is what the rule implies. Marks are also settled before an action is checked and before a view
+  is built (a save from before the marks has none), and again after a card leaves the hand mid-action (Frida Kahlo), so a card
+  the blockade held out is back before the culture hand size is read. A mark is dropped when the card leaves the hand. A type
+  with no token on the map is untouched.
   The player-facing text says the Great Person *tokens* are blockaded, not the figures. Every reader (card play, Twain, King,
   Adam Smith, Valmiki, Susan B. Anthony, Pasteur, Archimedes, Kurosawa, Darwin, Giannini, Shakespeare,
   Jim Henson, Sun Tzu, Zhukov, Henry Ford's Movement, the web hand and battle panels) asks `isGreatPersonBlockaded` / `activeGreatPerson`.
