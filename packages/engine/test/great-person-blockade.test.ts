@@ -258,4 +258,29 @@ describe('several cards of a type', () => {
     expect(after.log.map((entry) => entry.publicLog).some((line) => line.includes('has a hidden Builder or Inventor Great Person card enabled again'))).toBe(true)
     expect(marked(after)).toHaveLength(1)
   })
+
+  it('on a save with no marks, Henry Ford\'s point follows the pick at once (marker written, partial blockade)', () => {
+    // Ford and a second Builder card, two tokens, one blockaded; Movement carries Ford's point and the marker says so
+    const stale = blockadeFirst(withCards(tokens(game()), [['Henry Ford', BUILDER], ['Archimedes', BUILDER]]))
+    const withMarker = {
+      ...stale,
+      players: stale.players.map((p) => (p.playerId === CASH1981 ? { ...p, stats: { ...p.stats, mvmt: '4', henryFordInMovement: 'written' as const } } : p)),
+    }
+    const settled = reconcileHenryFordMovement(withMarker, reconcileGreatPersonBlockades(withMarker))
+    const fordOut = marked(settled).includes('Henry Ford')
+    expect(marked(settled)).toHaveLength(1)
+    expect(cash(settled).stats.mvmt).toBe(fordOut ? '3' : '4')
+    expect(cash(settled).stats.henryFordInMovement).toBe(fordOut ? 'blockaded' : 'written')
+  })
+
+  it('a faceup, kept card the blockade picked is unavailable, not "in effect"', () => {
+    const held = withCardInHand(game(), 'William Shakespeare')
+    const state = {
+      ...held.state,
+      players: held.state.players.map((p) => (p.playerId === CASH1981 ? { ...p, items: p.items.map((i) => (i.id === held.itemId ? { ...i, hidden: false, blockaded: true } : i)) } : p)),
+    }
+    const listed = playableCardsOf(state, cash(state)).find((card) => card.itemId === held.itemId)
+    expect(listed?.status).toBe('unavailable')
+    expect(listed?.inEffect).toBe(false)
+  })
 })

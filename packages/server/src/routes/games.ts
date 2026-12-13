@@ -10,7 +10,6 @@ import {
   endGame,
   joinGame,
   PLAYER_COLORS,
-  reconcileGreatPersonBlockades,
   remainingTechsForPlayer,
   revealedFeed,
   revealedTechsForAllPlayers,
@@ -39,6 +38,7 @@ import {
   optionalString,
   optionalStringList,
   readGame,
+  settleBlockades,
   requireString,
   stampLog,
 } from '../context.js'
@@ -452,7 +452,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       await context.notifications.gameOpened(game, viewer.id)
     }
     // A save from before the per-card blockade marks has none: draw them first (seeded, so the next write stores the same pick)
-    return c.json(liveView(reconcileGreatPersonBlockades(game), viewer?.id ?? ''))
+    return c.json(liveView(settleBlockades(game), viewer?.id ?? ''))
   })
 
   app.get('/api/games/:gameId/rev', optionalAuth, async (c) => {
@@ -876,6 +876,6 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     }
     const viewerId = currentPlayer(c).id
     await context.notifications.gameOpened(game, viewerId)
-    return c.json(toPlayerView(reconcileGreatPersonBlockades(game), viewerId))
+    return c.json(toPlayerView(settleBlockades(game), viewerId))
   })
 }

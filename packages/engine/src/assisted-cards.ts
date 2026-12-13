@@ -284,6 +284,16 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
+    // A card the blockade puts out of play is neither playable nor "in effect", faceup and kept or not
+    if (item.kind === 'greatperson' && isGreatPersonBlockaded(state, player, item, blockaded)) {
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason: greatPersonBlockadeReason(item, name),
+        },
+      ]
+    }
     // A kept Great Person is used once: the faceup card stays and its effect stands. Shakespeare has no
     // button effect at all, his skip is a choice of the advance, so showing him faceup is using him.
     const usedAlready =
@@ -310,15 +320,6 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
             name === 'William Shakespeare'
               ? 'William Shakespeare is faceup. Skip occupied spaces with the advance buttons on the culture track.'
               : `${name} has been used and stays faceup.`,
-        },
-      ]
-    }
-    if (item.kind === 'greatperson' && isGreatPersonBlockaded(state, player, item, blockaded)) {
-      return [
-        {
-          ...base,
-          status: 'unavailable',
-          reason: greatPersonBlockadeReason(item, name),
         },
       ]
     }

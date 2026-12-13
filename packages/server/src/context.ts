@@ -271,7 +271,7 @@ export async function applyToGame(
       const retryState = game.logSecret === '' ? { ...game, logSecret: newId() } : game
       const retry = action(retryState)
       if (retry.ok && retry.value === retryState) {
-        return c.json(liveView(reconcileGreatPersonBlockades(game), currentPlayer(c).id))
+        return c.json(liveView(settleBlockades(game), currentPlayer(c).id))
       }
     }
     return sendError(
@@ -289,7 +289,7 @@ export async function applyToGame(
   // blockade puts out of play cannot be played from an unmarked hand (the draw is seeded, so it is the one the view showed)
   const keyed = game.logSecret === '' ? { ...game, logSecret: newId() } : game
   // (not for a private note: it must stay a note, and a note changes no board)
-  const given = options.record === false ? keyed : reconcileGreatPersonBlockades(keyed)
+  const given = options.record === false ? keyed : settleBlockades(keyed)
   const result = action(given)
   if (!result.ok) return sendEngineError(c, result.error)
 
@@ -300,8 +300,9 @@ export async function applyToGame(
       (result.value.cancellations?.events.length ?? 0) > (game.cancellations?.events.length ?? 0)) {
     // Only whether the checkpoint is there: rebuilding its state would read a keyframe and its deltas on every action
     if (!(await context.repo.hasGameRevision(gameId, game.rev))) {
-      const baselineSaved = await context.repo.saveGameWithRevision(game,
-        createGameRevision(game, game, currentPlayer(c), new Date().toISOString(), 'Before assisted action'),
+      // The checkpoint keeps the picks just drawn: a cancellation later reads this hand to see which card could react
+      const baselineSaved = await context.repo.saveGameWithRevision(given,
+        createGameRevision(given, given, currentPlayer(c), new Date().toISOString(), 'Before assisted action'),
         game.rev)
       if (!baselineSaved) return sendError(c, 409, 'CONFLICT', 'Game changed before the action. Reload and retry.')
     }
@@ -413,8 +414,15 @@ export async function readGame(
 export const LIVE_LOG_LINES = 30
 
 /**
+ * A save from before the per-card Great Person marks has none: draw them, then bring Henry Ford's Movement in line with the
+ * result (a card put out of play takes his point out). Seeded, so a view and the next write agree. Nothing is saved by a read.
+ */
+export const settleBlockades = (state: GameState): GameState =>
+  reconcileHenryFordMovement(state, reconcileGreatPersonBlockades(state))
+
+/**
  * The player's view for a live game response: `toPlayerView` with a bounded `log`. The state is already reconciled when it comes
- * from an action; the GET routes reconcile it first (`reconcileGreatPersonBlockades`).
+ * from an action; the GET routes settle it first (`settleBlockades`).
  */
 export const liveView = (state: GameState, viewerId: string): PlayerView =>
   toPlayerView(state, viewerId, { logLimit: LIVE_LOG_LINES })
