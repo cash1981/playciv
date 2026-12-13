@@ -451,7 +451,8 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (viewer !== undefined && c.req.query('background') !== '1') {
       await context.notifications.gameOpened(game, viewer.id)
     }
-    return c.json(liveView(game, viewer?.id ?? ''))
+    // A save from before the per-card blockade marks has none: draw them first (seeded, so the next write stores the same pick)
+    return c.json(liveView(reconcileGreatPersonBlockades(game), viewer?.id ?? ''))
   })
 
   app.get('/api/games/:gameId/rev', optionalAuth, async (c) => {

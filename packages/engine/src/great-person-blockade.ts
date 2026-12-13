@@ -18,13 +18,13 @@
  */
 
 import { GREAT_PERSON_CARD_TYPES, cardsOutOfPlay, greatPersonTokenCounts } from './blockade.js'
-
-export { cardsOutOfPlay }
 import type { GreatPersonItem, Item } from './item.js'
 import { appendPublicLog } from './log.js'
 import { shuffle } from './random.js'
 import type { GameState, Playerhand } from './state.js'
 import { withPlayer } from './state.js'
+
+export { cardsOutOfPlay }
 
 /** A card of the type in the hand, hidden or not: the rule counts every card the player holds (human, #418). */
 const isCardOfType = (item: Item, type: string, player: Playerhand): item is GreatPersonItem =>
@@ -112,16 +112,16 @@ function reconcilePlayer(state: GameState, playerId: string): GameState {
 
 /**
  * The public line for a card that goes out of play or comes back. A faceup card is named; a hidden card is not, but its type is
- * (the human wants that said): "a random hidden Artist or Thinker card" when the blockade picked it out of several, "a hidden
- * Artist or Thinker card" when every card of the type goes. The card and all its abilities and bonuses are off while it is out.
+ * (the human wants that said): "a random hidden Artist or Thinker Great Person card" when the blockade picked it out of several,
+ * "a hidden Artist or Thinker Great Person card" when every card of the type goes. The card and all its abilities and bonuses are off while it is out.
  */
 function logText(item: GreatPersonItem, disabled: boolean, random: boolean): string {
   const type = item.type ?? 'Great Person'
   if (item.hidden) {
-    const card = `${random && disabled ? 'a random hidden' : 'a hidden'} ${type} card`
+    const card = `${random && disabled ? 'a random hidden' : 'a hidden'} ${type} Great Person card`
     return disabled ? `has ${card} disabled by a blockade` : `has ${card} enabled again`
   }
   return disabled
-    ? `has ${type} card ${item.name} disabled by a blockade (the card and all its abilities and bonuses are off)`
-    : `has ${type} card ${item.name} enabled again (the blockade no longer covers it)`
+    ? `has ${type} Great Person card ${item.name} disabled by a blockade (the card and all its abilities and bonuses are off)`
+    : `has ${type} Great Person card ${item.name} enabled again (the blockade no longer covers it)`
 }

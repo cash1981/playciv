@@ -271,7 +271,7 @@ export async function applyToGame(
       const retryState = game.logSecret === '' ? { ...game, logSecret: newId() } : game
       const retry = action(retryState)
       if (retry.ok && retry.value === retryState) {
-        return c.json(liveView(game, currentPlayer(c).id))
+        return c.json(liveView(reconcileGreatPersonBlockades(game), currentPlayer(c).id))
       }
     }
     return sendError(
@@ -288,7 +288,8 @@ export async function applyToGame(
   // A save from before per-card blockade marks has none yet: they are drawn before the action is checked, so a card the
   // blockade puts out of play cannot be played from an unmarked hand (the draw is seeded, so it is the one the view showed)
   const keyed = game.logSecret === '' ? { ...game, logSecret: newId() } : game
-  const given = reconcileGreatPersonBlockades(keyed)
+  // (not for a private note: it must stay a note, and a note changes no board)
+  const given = options.record === false ? keyed : reconcileGreatPersonBlockades(keyed)
   const result = action(given)
   if (!result.ok) return sendEngineError(c, result.error)
 
@@ -310,14 +311,14 @@ export async function applyToGame(
   // Which Great Person cards a blockade puts out of play follows the resulting state after every action, a cancellation's rewind
   // included: it reads the board and the cards as they stand and changes nothing when they already agree. Henry Ford's +1 in
   // the typed Movement follows his card too, except after a snapshot rewind (see `snapshotRewind`).
-  const greatPersonsReconciled = reconcileGreatPersonBlockades(result.value)
+  const greatPersonsReconciled = options.record === false ? result.value : reconcileGreatPersonBlockades(result.value)
   const reconciled = expireTradeOffers(
     options.snapshotRewind === true ? greatPersonsReconciled : reconcileHenryFordMovement(given, greatPersonsReconciled),
     now,
   )
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
-    return c.json(liveView(game, currentPlayer(c).id))
+    return c.json(liveView(given, currentPlayer(c).id))
   }
 
   // Private notes do not create replay checkpoints, but they still advance the
@@ -412,11 +413,11 @@ export async function readGame(
 export const LIVE_LOG_LINES = 30
 
 /**
- * The player's view for a live game response: `toPlayerView` with a bounded `log`. A save from before the per-card Great Person
- * blockade marks has none, so they are drawn first (seeded, so it is the pick the next write stores; nothing is saved by a read).
+ * The player's view for a live game response: `toPlayerView` with a bounded `log`. The state is already reconciled when it comes
+ * from an action; the GET routes reconcile it first (`reconcileGreatPersonBlockades`).
  */
 export const liveView = (state: GameState, viewerId: string): PlayerView =>
-  toPlayerView(reconcileGreatPersonBlockades(state), viewerId, { logLimit: LIVE_LOG_LINES })
+  toPlayerView(state, viewerId, { logLimit: LIVE_LOG_LINES })
 
 export type { PlayerView }
 

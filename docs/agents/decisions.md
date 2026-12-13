@@ -171,8 +171,8 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   changes (`reconcileGreatPersonBlockades`, run by the server after every action, a cancellation's rewind included, before
   Henry Ford's Movement is reconciled). Every card in the hand counts, hidden ones too (human: the rule is about all the
   cards a player holds), so a hidden card can be the one picked: it carries the mark, only its owner sees it (opponents' views
-  hold card counts, never types or marks), and the public log says what happened: a faceup card is named ("has Artist or Thinker card Valmiki disabled by a blockade",
-  and "enabled again"), a hidden one is not but its type is ("has a random hidden Artist or Thinker card disabled by a
+  hold card counts, never types or marks), and the public log says what happened: a faceup card is named ("has Artist or Thinker Great Person card Valmiki disabled by a blockade",
+  and "enabled again"), a hidden one is not but its type is ("has a random hidden Artist or Thinker Great Person card disabled by a
   blockade"; without "random" when every card of the type goes). A disabled card loses its abilities and bonuses alike. Trade-off, accepted by the
   human: a public effect of the pick (a faceup card out, Henry Ford's Movement point) says that the player holds more than
   one card of that type, which is what the rule implies. Marks are also settled before an action is checked and before a view

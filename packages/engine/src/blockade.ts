@@ -539,7 +539,7 @@ export function greatPersonTokenCounts(
   return counts
 }
 
-/** How many of the `cards` of a type faceup in a hand are out of play, given the player's tokens of it on the map. */
+/** How many of the `cards` of a type in a hand (hidden ones too) are out of play, given the player's tokens of it on the map. */
 export function cardsOutOfPlay(cards: number, tokens: number, blockaded: number): number {
   if (tokens === 0 || cards === 0) return 0
   if (blockaded === tokens) return cards
