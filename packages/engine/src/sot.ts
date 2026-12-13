@@ -144,7 +144,7 @@ const MARTIN_LUTHER_KING = 'Dr. Martin Luther King'
 
 /**
  * Whether the player never needs Anarchy: they own the Pyramids, or they hold a revealed
- * Dr. Martin Luther King whose Humanitarian figures are not all blockaded (F&F p. 5).
+ * Dr. Martin Luther King whose Humanitarian tokens are not all blockaded (F&F p. 5).
  */
 export function isImmuneToAnarchy(state: GameState, player: Playerhand): boolean {
   if (hasUsablePyramids(state, player)) return true

@@ -1949,7 +1949,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
                 disabled={busy || noMutations || sunTzuBlockaded || (view.you?.stats.trade ?? 0) < SUN_TZU_COST || battle.turn !== mySideInBattle}
                 title={
                   sunTzuBlockaded
-                    ? 'Sun Tzu: your General figures are blockaded'
+                    ? 'Sun Tzu: your General Great Person tokens are blockaded'
                     : battle.turn === mySideInBattle
                     ? `Sun Tzu: spend ${SUN_TZU_COST} trade to pass your turn instead of playing a unit, once per battle`
                     : 'Sun Tzu: pass on your own battle turn'
@@ -1982,7 +1982,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
                   key={unit.id}
                   className="small"
                   disabled={busy || noMutations || generalsBlockaded}
-                  title={generalsBlockaded ? `${ZHUKOV}: your General figures are blockaded` : undefined}
+                  title={generalsBlockaded ? `${ZHUKOV}: your General Great Person tokens are blockaded` : undefined}
                   onClick={() => runBattleAction(() => api.zhukovWound(gameId, unit.id, rev))}
                 >
                   Wound {itemName(unit.unit)} (front {unit.position + 1}, {unit.health} HP)

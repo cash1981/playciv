@@ -1,7 +1,7 @@
 /**
  * Which Great Person card a blockade puts out of play (issue #418, `great-person-blockade.ts`): FAQ 2.0 p. 5 keeps a type's
  * cards working while one token of it is free, and the human's rule (a card needs a token of its own) makes each blockaded
- * token take one faceup card out of play once the tokens left over for the cards are used up. A single card and its bonuses
+ * token take one card out of play once the tokens left over for the cards are used up. A single card and its bonuses
  * go out when every token of its type is blockaded.
  */
 
@@ -183,29 +183,48 @@ describe('several cards of a type', () => {
     expect(marked(undone)).toEqual([])
   })
 
-  it('counts and marks faceup cards only: a hidden card is untouched and nothing about it reaches an opponent', () => {
+  it('counts a hidden card too: it can be the one picked, and only its owner sees the mark', () => {
     const state = reconcileGreatPersonBlockades(
       blockadeFirst(withCards(tokens(game()), [['Henry Ford', BUILDER], ['Secret Builder', BUILDER, true]])),
     )
-    // One faceup card and a free token: it works, and the hidden card has no mark
-    expect(marked(state)).toEqual([])
-    const secret = cash(state).items.find((item) => item.kind === 'greatperson' && item.name === 'Secret Builder')
-    expect(secret?.kind === 'greatperson' && secret.blockaded).toBeFalsy()
-
-    // Both tokens blockaded: the faceup card goes out; the opponent's view holds no card names and no marks
-    const out = reconcileGreatPersonBlockades(blockadeSecond(state))
-    expect(marked(out)).toEqual(['Henry Ford'])
-    const view = JSON.stringify(toPlayerView(out, KARANDRAS1).opponents)
+    // Two cards, two tokens, one blockaded: exactly one of them is out, the hidden one included in the draw
+    const names = cash(state).items.flatMap((item) => (item.kind === 'greatperson' && item.blockaded === true ? [item.name] : []))
+    expect(names).toHaveLength(1)
+    // Nothing about the hidden card is written to the public log, and an opponent's view holds neither its name nor a mark
+    const hiddenOut = names[0] === 'Secret Builder'
+    expect(JSON.stringify(state.log)).not.toContain('Secret Builder')
+    const view = JSON.stringify(toPlayerView(state, KARANDRAS1).opponents)
     expect(view).not.toContain('Secret Builder')
     expect(view).not.toContain('blockaded')
+    // The faceup card is out when it was the one picked, and is announced
+    expect(JSON.stringify(state.log).includes('loses Henry Ford')).toBe(!hiddenOut)
+
+    // Both tokens blockaded: both cards are out
+    const out = reconcileGreatPersonBlockades(blockadeSecond(state))
+    expect(marked(out)).toContain('Henry Ford')
+    expect(cash(out).items.filter((item) => item.kind === 'greatperson' && item.blockaded === true)).toHaveLength(2)
   })
 
-  it('clears the mark of a card that goes hidden again and ignores a type with no token on the map', () => {
+  it('keeps the mark of a card that goes hidden again, and ignores a type with no token on the map', () => {
     const out = reconcileGreatPersonBlockades(blockadeFirst(withCards(put(game(), CASH1981, 'great people/builder', 3, 3), [['Henry Ford', BUILDER]])))
     const hiddenAgain = { ...out, players: out.players.map((p) => (p.playerId === CASH1981 ? { ...p, items: p.items.map((i) => ({ ...i, hidden: true })) } : p)) }
-    expect(marked(reconcileGreatPersonBlockades(hiddenAgain))).toEqual([])
+    expect(cash(reconcileGreatPersonBlockades(hiddenAgain)).items.filter((i) => i.kind === 'greatperson' && i.blockaded === true)).toHaveLength(1)
     const noTokens = reconcileGreatPersonBlockades(withCards(game(), [['Henry Ford', BUILDER]]))
     expect(marked(noTokens)).toEqual([])
     expect(isGreatPersonBlockaded(noTokens, cash(noTokens), { type: BUILDER })).toBe(false)
+  })
+
+  it('takes the mark off a card that leaves the hand, so it does not carry into its next owner', () => {
+    const out = reconcileGreatPersonBlockades(blockadeFirst(withCards(put(game(), CASH1981, 'great people/builder', 3, 3), [['Henry Ford', BUILDER]])))
+    const card = cash(out).items.find((item) => item.kind === 'greatperson')
+    if (card === undefined) throw new Error('no card')
+    expect(card.kind === 'greatperson' && card.blockaded).toBe(true)
+    const discarded = {
+      ...out,
+      players: out.players.map((p) => (p.playerId === CASH1981 ? { ...p, items: p.items.filter((i) => i.id !== card.id) } : p)),
+      discardedItems: [...out.discardedItems, card],
+    }
+    const after = reconcileGreatPersonBlockades(discarded)
+    expect(after.discardedItems.some((item) => item.kind === 'greatperson' && item.blockaded === true)).toBe(false)
   })
 })

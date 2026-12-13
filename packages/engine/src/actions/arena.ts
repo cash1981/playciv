@@ -27,7 +27,7 @@ import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
 import { settleConquests, takeBackConquest } from '../conquest.js'
 import { SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, healOwed, playerSideOf, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
-import { isGreatPersonBlockaded } from '../blockade.js'
+import { greatPersonBlockadeReason, isGreatPersonBlockaded } from '../blockade.js'
 import { tradeCeilingOf } from '../limits.js'
 import { earnTechCoin, returnTechCoin } from '../tech-coins.js'
 import { discardKilledUnits, killedCardOnPile, restoreKilledCard, returnKilledCard } from '../killed-units.js'
@@ -1257,7 +1257,7 @@ export function sunTzuPass(state: GameState, input: SunTzuPassInput): ActionResu
   const card = player.items.find((item) => item.kind === 'greatperson' && item.name === SUN_TZU)
   if (card === undefined || card.kind !== 'greatperson') return refuse(`You do not hold ${SUN_TZU}.`)
   if (isGreatPersonBlockaded(state, player, card)) {
-    return refuse(`Your ${card.type ?? 'Great Person'} figures are blockaded, so ${SUN_TZU} cannot be used.`)
+    return refuse(greatPersonBlockadeReason(card, SUN_TZU))
   }
   // A card still being chosen between is not the player's yet
   if (player.pendingRewards.some((reward) => reward.candidateIds.includes(card.id))) {
@@ -1319,7 +1319,7 @@ export function zhukovWound(state: GameState, input: ZhukovWoundInput): ActionRe
   // The ability stops while every figure of the card's type is blockaded, even after it has been played
   const card = player.items.find((item) => item.kind === 'greatperson' && item.name === ZHUKOV)
   if (card !== undefined && card.kind === 'greatperson' && isGreatPersonBlockaded(state, player, card)) {
-    return refuse(`Your ${card.type ?? 'Great Person'} figures are blockaded, so ${ZHUKOV} cannot be used.`)
+    return refuse(greatPersonBlockadeReason(card, ZHUKOV))
   }
   if (zhukovOwed(battle, input.playerId) <= 0) return refuse(`${ZHUKOV} has no wound to deal: none of your units has been killed since you played him.`)
   const target = battle.arena.find((unit) => unit.id === input.arenaUnitId)

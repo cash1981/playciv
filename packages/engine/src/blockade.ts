@@ -553,6 +553,17 @@ export function isGreatPersonBlockaded(
   return greatPersonCardBlockaded(card, blockadedTypes)
 }
 
+/** Why a card cannot be used, for the refusals: the whole type is blockaded, or this card was picked by the blockade. */
+export function greatPersonBlockadeReason(
+  card: { readonly type: string | null; readonly blockaded?: boolean },
+  name: string,
+): string {
+  const type = card.type ?? 'Great Person'
+  return card.blockaded === true
+    ? `An enemy figure blockades one of your ${type} Great Person tokens and ${name} is the card that is out of play, so it cannot be used.`
+    : `Your ${type} Great Person tokens are blockaded, so ${name} cannot be used.`
+}
+
 /** The same test from what a view carries: the card's own mark and the types the blockade covers entirely. */
 export function greatPersonCardBlockaded(
   card: { readonly type: string | null; readonly blockaded?: boolean },

@@ -553,7 +553,7 @@ describe('BattlePanel battle cards', () => {
     expect((getByText('Pass with Sun Tzu (3 trade)') as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('disables the Sun Tzu pass while every General figure is blockaded', () => {
+  it('disables the Sun Tzu pass while every General token is blockaded', () => {
     const { getByText } = render(
       <BattlePanel
         gameId="game"
@@ -637,7 +637,7 @@ describe('BattlePanel Zhukov', () => {
     expect(api.zhukovWound).toHaveBeenCalledWith('game', 'd1', 4)
   })
 
-  it('disables the wounds while every General figure is blockaded', () => {
+  it('disables the wounds while every General token is blockaded', () => {
     const blockaded = { ...zhukovView([entry], true), you: { ...zhukovView([entry], true).you, blockadedGreatPersonTypes: ['General'] } } as unknown as PlayerView
     const { getByText, queryAllByText } = render(<BattlePanel gameId="game" busy={false} run={run} view={blockaded} />)
     fireEvent.click(getByText('Battle'))

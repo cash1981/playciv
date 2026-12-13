@@ -162,15 +162,17 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
 - A Great Person with no tracked matching token is not assumed blockaded (compatibility with existing games).
 - **Great Person cards and blockade** (FAQ 2.0 p. 5; human, #418): a card's ability and passive bonuses work while the player
   has at least one token of its type on the map that is not blockaded, and are off for every card of the type when all of them
-  are. The human adds that a player may hold only as many cards of a type as they have tokens of it, so with `c` faceup cards,
+  are. The human adds that a player may hold only as many cards of a type as they have tokens of it, so with `c` cards in the hand,
   `n` tokens on the map and `b` of them blockaded, `max(0, b - max(0, n - c))` cards are out of play (one card + one free
   token: it works; two cards + one blockaded token of two: one card is out). The rulebook is silent on several cards of one type;
   this pairing is the human's rule. Which card is picked is random (the game's seeded RNG, `state.rng`), stored as
   `GreatPersonItem.blockaded` so it is stable between actions, replays and undos, and kept where possible when the count
-  changes (`reconcileGreatPersonBlockades`, run by the server after every action before Henry Ford's Movement is reconciled,
-  and not after a cancellation's snapshot rewind). Only faceup cards are counted and marked, so nothing about a hidden card
-  shows; opponents see card counts only, and the public log names a faceup card when it goes out or comes back. Every reader
-  (card play, Twain, King, Adam Smith, Valmiki, Susan B. Anthony, Pasteur, Archimedes, Kurosawa, Darwin, Giannini, Shakespeare,
+  changes (`reconcileGreatPersonBlockades`, run by the server after every action, a cancellation's rewind included, before
+  Henry Ford's Movement is reconciled). Hidden cards count and can be picked: the number of cards in a hand is public, and the
+  mark is on the owner's own card only (opponents' views carry card counts, never names or marks). The public log names a
+  card only when it is faceup. A mark is dropped when the card leaves the hand. A type with no token on the map is untouched.
+  The player-facing text says the Great Person *tokens* are blockaded, not the figures. Every reader (card play, Twain, King,
+  Adam Smith, Valmiki, Susan B. Anthony, Pasteur, Archimedes, Kurosawa, Darwin, Giannini, Shakespeare,
   Jim Henson, Sun Tzu, Zhukov, Henry Ford's Movement, the web hand and battle panels) asks `isGreatPersonBlockaded` / `activeGreatPerson`.
 - **Defended city** (base p. 23, F&F p. 7 and 9; human): a battle is for a city when an attacking army stands on a centre of
   the defender's city. The defender adds +6 city or +12 capital (a metropolis is the capital), +4 walled, +2 metropolis and

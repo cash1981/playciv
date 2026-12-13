@@ -1,6 +1,6 @@
 /** Twain's card-specific eligibility. The cancellation itself lives in cancellation.ts, never in a card play. */
 import { LOVELACE_NAME, cityActionOf, massMediaShield, resourceAbilityOf } from './assisted-core.js'
-import { isGreatPersonBlockaded } from './blockade.js'
+import { greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
 import type { AssistedActionRecord, GameState, Playerhand } from './state.js'
 import { turnStatus } from './turn.js'
 
@@ -57,7 +57,7 @@ export function twainBlock(state: GameState, holder: Playerhand): string | undef
     !holder.pendingRewards.some((r) => r.candidateIds.includes(i.id)))
   if (card === undefined) return 'Mark Twain is not in your hand.'
   if (card.kind === 'greatperson' && isGreatPersonBlockaded(state, holder, card)) {
-    return `Your ${card.type ?? 'Great Person'} figures are blockaded, so ${TWAIN_NAME} cannot be used.`
+    return greatPersonBlockadeReason(card, TWAIN_NAME)
   }
   return undefined
 }

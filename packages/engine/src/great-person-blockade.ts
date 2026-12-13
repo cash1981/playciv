@@ -4,12 +4,13 @@
  * The rule has two parts. FAQ 2.0 (p. 5): a card's ability works while the player has at least one token of its type that is
  * not blockaded, and not while every token of the type is blockaded; that is `blockadedGreatPersonTypes`. The human adds that
  * a player may hold only as many cards of a type as they have tokens of it (a card with no token is not allowed), so each
- * blockaded token takes one card out of play once the tokens left over for the cards are used up. With `c` faceup cards of a
- * type, `n` tokens on the map and `b` of them blockaded, `max(0, b - max(0, n - c))` cards are out (all of them when every
- * token is blockaded). Which card is picked, when that is not all of them, is random (the game's seeded RNG) and stored as
- * `GreatPersonItem.blockaded`, so it is stable between actions, replays and undos, and is public: only faceup cards are
- * picked, and a hidden card is neither counted nor marked. A type with no token on the map is untouched, as before: the
- * players may not track their tokens.
+ * blockaded token takes one card out of play once the tokens left over for the cards are used up. With `c` cards of a
+ * type in the hand (hidden ones too: the number of cards is public), `n` tokens on the map and `b` of them blockaded,
+ * `max(0, b - max(0, n - c))` cards are out (all of them when every token is blockaded). Which card is picked, when that is
+ * not all of them, is random (the game's seeded RNG) and stored as `GreatPersonItem.blockaded`, so it is stable between
+ * actions, replays and undos. A hidden card can be picked and carries the mark, which only its owner sees (opponents get card
+ * counts only); it shows when the card is revealed. A type with no token on the map is untouched, as before: the players may
+ * not track their tokens.
  *
  * `reconcileGreatPersonBlockades` is run by the server after every action and reads the resulting state only, so a token
  * freed, a figure moved, a card revealed, discarded or put back by an Undo all end in the right picks. It keeps cards that are
@@ -23,18 +24,18 @@ import { shuffle } from './random.js'
 import type { GameState, Playerhand } from './state.js'
 import { withPlayer } from './state.js'
 
-const isFaceupCard = (item: Item, type: string, player: Playerhand): item is GreatPersonItem =>
+/** A card of the type in the player's hand, faceup or not: the number of cards is public, so each holds a token of its own. */
+const isCardOfType = (item: Item, type: string, player: Playerhand): item is GreatPersonItem =>
   item.kind === 'greatperson' &&
   item.type === type &&
-  !item.hidden &&
   // A card still being chosen between is not the player's yet
   !player.pendingRewards.some((reward) => reward.candidateIds.includes(item.id))
 
-/** How many of the `faceup` cards of a type are out of play, given the player's tokens of it on the map. */
-export function cardsOutOfPlay(faceup: number, tokens: number, blockaded: number): number {
-  if (tokens === 0 || faceup === 0) return 0
-  if (blockaded === tokens) return faceup
-  return Math.min(faceup, Math.max(0, blockaded - Math.max(0, tokens - faceup)))
+/** How many of the `cards` of a type in a hand are out of play, given the player's tokens of it on the map. */
+export function cardsOutOfPlay(cards: number, tokens: number, blockaded: number): number {
+  if (tokens === 0 || cards === 0) return 0
+  if (blockaded === tokens) return cards
+  return Math.min(cards, Math.max(0, blockaded - Math.max(0, tokens - cards)))
 }
 
 /** The state with each player's blockaded Great Person cards marked and unmarked to match the board. */
@@ -42,11 +43,22 @@ export function reconcileGreatPersonBlockades(state: GameState): GameState {
   let next = state
   for (const player of state.players) {
     if (player.color === null) continue
-    const hasCards = player.items.some((item) => item.kind === 'greatperson' && (!item.hidden || item.blockaded === true))
-    if (!hasCards) continue
+    if (!player.items.some((item) => item.kind === 'greatperson')) continue
     next = reconcilePlayer(next, player.playerId)
   }
-  return next
+  return clearStaleMarks(next)
+}
+
+/** A card that left a hand (discarded, back in the deck) carries no mark into its next hand. */
+function clearStaleMarks(state: GameState): GameState {
+  const marked = (item: Item): boolean => item.kind === 'greatperson' && item.blockaded === true
+  if (!state.discardedItems.some(marked) && !state.items.some(marked)) return state
+  const clear = (item: Item): Item => {
+    if (item.kind !== 'greatperson' || item.blockaded !== true) return item
+    const { blockaded: _old, ...rest } = item
+    return rest
+  }
+  return { ...state, discardedItems: state.discardedItems.map(clear), items: state.items.map(clear) }
 }
 
 function reconcilePlayer(state: GameState, playerId: string): GameState {
@@ -56,24 +68,24 @@ function reconcilePlayer(state: GameState, playerId: string): GameState {
   let rng = state.rng
   const flip = new Map<string, boolean>()
 
-  // A mark on a card that is no longer faceup, or is being chosen between, means nothing
+  // A mark on a card that is being chosen between means nothing
   for (const item of player.items) {
     if (item.kind !== 'greatperson' || item.blockaded !== true) continue
-    if (item.hidden || player.pendingRewards.some((reward) => reward.candidateIds.includes(item.id))) flip.set(item.id, false)
+    if (player.pendingRewards.some((reward) => reward.candidateIds.includes(item.id))) flip.set(item.id, false)
   }
 
   for (const [, type] of GREAT_PERSON_CARD_TYPES) {
-    const faceup = player.items.filter((item): item is GreatPersonItem => isFaceupCard(item, type, player))
+    const cards = player.items.filter((item): item is GreatPersonItem => isCardOfType(item, type, player))
     const count = counts[type] ?? { tokens: 0, blockaded: 0 }
-    const need = cardsOutOfPlay(faceup.length, count.tokens, count.blockaded)
-    const marked = faceup.filter((item) => item.blockaded === true)
+    const need = cardsOutOfPlay(cards.length, count.tokens, count.blockaded)
+    const marked = cards.filter((item) => item.blockaded === true)
     if (marked.length === need) continue
     if (marked.length > need) {
       const [picked, after] = shuffle(marked, rng)
       rng = after
       for (const item of picked.slice(0, marked.length - need)) flip.set(item.id, false)
     } else {
-      const [picked, after] = shuffle(faceup.filter((item) => item.blockaded !== true), rng)
+      const [picked, after] = shuffle(cards.filter((item) => item.blockaded !== true), rng)
       rng = after
       for (const item of picked.slice(0, need - marked.length)) flip.set(item.id, true)
     }

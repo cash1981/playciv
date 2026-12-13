@@ -53,7 +53,7 @@ import { relicTakenBlock } from './assisted-relics.js'
 import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
 import { startOfTurnGate, statGainAction } from './assisted-sot.js'
 import type { StatGainSpec } from './assisted-sot.js'
-import { blockadedPieceIds, isGreatPersonBlockaded } from './blockade.js'
+import { blockadedPieceIds, greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
 import { findBoardAsset, remainingBoardAssetCount, whiteFigureFor } from './board.js'
 import { activeWonderOwnerIds, coinSourcesOf, totalCoins } from './coins.js'
 import { cultureHandBlock, cultureHandWarning } from './culture-hand.js'
@@ -120,7 +120,7 @@ const wonderBlock =
       : blocked('unavailable', `${label} is blockaded by an enemy figure, so you cannot use it.`)
   }
 
-/** A revealed Great Person card in the hand whose figures are not all blockaded (FAQ 2.0). */
+/** A revealed Great Person card in the hand whose tokens are not all blockaded (FAQ 2.0). */
 const personBlock =
   (name: string) =>
   (state: GameState, player: Playerhand): BlockedAvailability | undefined => {
@@ -128,7 +128,7 @@ const personBlock =
     if (card === undefined) return blocked('not-owned', `You do not hold ${name}.`)
     if (card.hidden) return blocked('unavailable', `Reveal ${name} before using it.`)
     if (isGreatPersonBlockaded(state, player, card)) {
-      return blocked('unavailable', `Your ${card.type ?? 'Great Person'} figures are blockaded, so ${name} cannot be used.`)
+      return blocked('unavailable', greatPersonBlockadeReason(card, name))
     }
     return undefined
   }
