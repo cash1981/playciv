@@ -285,7 +285,10 @@ export async function applyToGame(
   // A game saved before public item numbers were keyed has an empty key. Give
   // it a random one before anything is logged, or the numbers stay guessable.
   // The object the action gets, so "unchanged" can be told by identity below
-  const given = game.logSecret === '' ? { ...game, logSecret: newId() } : game
+  // A save from before per-card blockade marks has none yet: they are drawn before the action is checked, so a card the
+  // blockade puts out of play cannot be played from an unmarked hand (the draw is seeded, so it is the one the view showed)
+  const keyed = game.logSecret === '' ? { ...game, logSecret: newId() } : game
+  const given = reconcileGreatPersonBlockades(keyed)
   const result = action(given)
   if (!result.ok) return sendEngineError(c, result.error)
 

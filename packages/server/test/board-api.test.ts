@@ -998,4 +998,39 @@ describe('Great Person blockade over HTTP (issue #418)', () => {
     expect(removed.status).toBe(200)
     expect(await marks()).toEqual([])
   })
+
+  it('draws the marks for a save that has none before the view is built', async () => {
+    const { gameId, starter, starterName } = await startedGame('GpStale')
+    let state = await repo.findGame(gameId)
+    if (state === undefined) throw new Error('game missing')
+    const mine = state.players.find((player) => player.username === starterName)
+    const theirs = state.players.find((player) => player.username !== starterName)
+    if (mine === undefined || theirs === undefined) throw new Error('no players')
+    const card = (name: string): GreatPersonItem => ({
+      id: `gp-${name}`, itemNumber: name.length, kind: 'greatperson', sheetName: 'GREAT_PERSON', name, type: 'Builder or Inventor',
+      description: null, used: false, hidden: false, ownerId: mine.playerId,
+    })
+    state = {
+      ...state,
+      players: state.players.map((player) => (player.playerId === mine.playerId
+        ? { ...player, color: 'Red', items: [...player.items, card('Henry Ford'), card('Frank Lloyd Wright')] }
+        : player.playerId === theirs.playerId ? { ...player, color: 'Blue' } : player)),
+    }
+    const at = (column: number, row: number, assetId: string): { x: number; y: number } => {
+      const asset = findBoardAsset(assetId)
+      if (asset === undefined) throw new Error(`no asset ${assetId}`)
+      return { x: column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2, y: mapTop(state?.board as GameState['board']) + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2 }
+    }
+    for (const [owner, asset, column, row] of [[mine.playerId, 'great people/builder', 3, 3], [mine.playerId, 'great people/builder', 6, 6], [theirs.playerId, 'figures/bluearmy', 3, 3]] as const) {
+      state = unwrap(placePiece(state, { playerId: owner, assetId: asset, ...at(column, row, asset) }))
+    }
+    await repo.saveGame(state)
+
+    const view = await inject(app, { method: 'GET', url: `/api/games/${gameId}`, headers: bearer(starter) })
+    const items = (await view.json() as { you: { items: { kind: string; blockaded?: boolean }[] } }).you.items
+    expect(items.filter((item) => item.kind === 'greatperson' && item.blockaded === true)).toHaveLength(1)
+    // Nothing was written by the read
+    const stored = (await repo.findGame(gameId))?.players.find((player) => player.playerId === mine.playerId)?.items ?? []
+    expect(stored.some((item) => item.kind === 'greatperson' && item.blockaded === true)).toBe(false)
+  })
 })

@@ -168,9 +168,11 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   this pairing is the human's rule. Which card is picked is random (the game's seeded RNG, `state.rng`), stored as
   `GreatPersonItem.blockaded` so it is stable between actions, replays and undos, and kept where possible when the count
   changes (`reconcileGreatPersonBlockades`, run by the server after every action, a cancellation's rewind included, before
-  Henry Ford's Movement is reconciled). Hidden cards count and can be picked: the number of cards in a hand is public, and the
-  mark is on the owner's own card only (opponents' views carry card counts, never names or marks). The public log names a
-  card only when it is faceup. A mark is dropped when the card leaves the hand. A type with no token on the map is untouched.
+  Henry Ford's Movement is reconciled). Only faceup cards are counted and picked: the type of a hidden card is private (a hand
+  shows only how many cards it holds), so nothing public a blockade does, such as a log line or a lost bonus, may depend on it;
+  a mark is cleared when the card goes hidden, and when it leaves the hand. Marks are also settled before an action is checked
+  and before a view is built (a save from before the marks has none), and again after a card leaves the hand mid-action (Frida
+  Kahlo), so a card the blockade held out is back before the culture hand size is read. A type with no token on the map is untouched.
   The player-facing text says the Great Person *tokens* are blockaded, not the figures. Every reader (card play, Twain, King,
   Adam Smith, Valmiki, Susan B. Anthony, Pasteur, Archimedes, Kurosawa, Darwin, Giannini, Shakespeare,
   Jim Henson, Sun Tzu, Zhukov, Henry Ford's Movement, the web hand and battle panels) asks `isGreatPersonBlockaded` / `activeGreatPerson`.

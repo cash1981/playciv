@@ -10,6 +10,7 @@ import {
   endGame,
   joinGame,
   PLAYER_COLORS,
+  reconcileGreatPersonBlockades,
   remainingTechsForPlayer,
   revealedFeed,
   revealedTechsForAllPlayers,
@@ -435,7 +436,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (viewer !== undefined && c.req.query('background') !== '1') {
       await context.notifications.gameOpened(game, viewer.id)
     }
-    return c.json(toPlayerView(game, viewer?.id ?? ''))
+    return c.json(toPlayerView(reconcileGreatPersonBlockades(game), viewer?.id ?? ''))
   })
 
   app.get('/api/games/:gameId/rev', optionalAuth, async (c) => {
@@ -854,6 +855,6 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     }
     const viewerId = currentPlayer(c).id
     await context.notifications.gameOpened(game, viewerId)
-    return c.json(toPlayerView(game, viewerId))
+    return c.json(toPlayerView(reconcileGreatPersonBlockades(game), viewerId))
   })
 }
