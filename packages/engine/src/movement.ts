@@ -36,7 +36,6 @@ export interface MovementPlayer {
     readonly name?: string | null
     readonly hidden: boolean
   }[]
-  readonly activeGreatPersonNames?: readonly string[]
   /**
    * The effective stacking limit (status number plus a faceup Louis Pasteur). Unknown
    * counts as 1, which keeps every occupied square closed as it was before stacking.
@@ -129,7 +128,8 @@ export function techStackingOf(techs: readonly { readonly name: string; readonly
 export function splitMovement(
   expression: string,
   spanish = false,
-): { readonly base: number; readonly bonus: number; readonly spain: number } {
+  henryFord = false,
+): { readonly base: number; readonly bonus: number; readonly spain: number; readonly ford: number } {
   const parts = expression
     .split('+')
     .map((part) => Number(part))
@@ -138,7 +138,10 @@ export function splitMovement(
   // Spain's +1 is part of the typed base (`3`, not `2+1`): it is taken out here so a tech replaces only the 2 and the +1 goes on top.
   // A `+` term after it is still the army-only Natural Religion convention (`3+1`).
   const spain = spanish && typedBase > 0 ? 1 : 0
-  return { base: typedBase - spain, bonus: rest.reduce((total, part) => total + part, 0), spain }
+  // Henry Ford's +1 is written into the base while his card is faceup (`reconcileHenryFordMovement`), so it is taken out here too
+  // and a tech replaces only what is left, with his point on top, as with Spain's
+  const ford = henryFord && typedBase - spain > 0 ? 1 : 0
+  return { base: typedBase - spain - ford, bonus: rest.reduce((total, part) => total + part, 0), spain, ford }
 }
 
 /** What figure ownership needs to know: the seat's colour and civilization. */
@@ -154,15 +157,6 @@ export function figureBelongsTo(player: FigureOwner, piece: BoardPiece): boolean
 
 const isArmy = (piece: BoardPiece): boolean => piece.assetId.endsWith('army')
 
-/** A faceup Great Person card of the player. */
-const hasFaceup = (player: MovementPlayer, name: string): boolean =>
-  player.items.some((item) => item.kind === 'greatperson' && item.name === name && !item.hidden)
-
-const hasActiveGreatPerson = (player: MovementPlayer, name: string): boolean =>
-  player.activeGreatPersonNames === undefined
-    ? hasFaceup(player, name)
-    : player.activeGreatPersonNames.includes(name)
-
 /** A revealed social policy of the player; a chosen but hidden one has no effect. */
 const hasPolicy = (player: MovementPlayer, name: string): boolean =>
   player.socialPolicies.some((policy) => policy.name === name && !policy.hidden)
@@ -177,10 +171,12 @@ const hasRevealedTech = (player: MovementPlayer, name: string): boolean =>
 /**
  * The player's travel speed: the larger of the typed base and what the revealed techs give (`techSpeedOf`), plus the typed
  * bonus (Natural Religion as typed, `3+1`), Spain's +1, plus Natural Religion for an army (group movement is not implemented, so every army move is
- * individual), plus Henry Ford while his card is faceup, doubled by Captain James Cook for this turn.
+ * individual), doubled by Captain James Cook for this turn. Henry Ford's +1 is not added here: it is written into the typed
+ * Movement while his card is faceup in the hand (`reconcileHenryFordMovement`).
  */
 export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNumber: number): number {
-  const typed = splitMovement(player.stats.mvmt, player.civilization?.name === 'Spanish')
+  const holdsFord = player.items.some((item) => item.kind === 'greatperson' && item.name === 'Henry Ford' && !item.hidden)
+  const typed = splitMovement(player.stats.mvmt, player.civilization?.name === 'Spanish', holdsFord)
   const naturalReligion = hasPolicy(player, 'Natural Religion') && !inAnarchy(player)
   // Natural Religion is army-only. A `+` in the typed expression is the players'
   // existing way of recording it (issue #102, `3+1`), so that expression is the
@@ -198,8 +194,7 @@ export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNum
       bonus = Math.max(0, typedBonus - 1)
     }
   }
-  let speed = Math.max(typed.base, techSpeedOf(player.techsChosen)?.speed ?? 0) + bonus + spain
-  if (hasActiveGreatPerson(player, 'Henry Ford')) speed += 1
+  let speed = Math.max(typed.base, techSpeedOf(player.techsChosen)?.speed ?? 0) + bonus + spain + typed.ford
   const cook = player.playerTurns
     .find((turn) => turn.turnNumber === turnNumber)
     ?.usedActions.includes('card:Captain James Cook')

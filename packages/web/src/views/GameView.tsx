@@ -584,19 +584,7 @@ export function GameView({
   const locked = !view.active && player?.role !== 'admin'
   const interactionBusy = busy || replaying || locked
   const you = displayedView.you
-  const movementPlayer =
-    you === null
-      ? null
-      : {
-          ...you,
-          activeGreatPersonNames: (you.items ?? []).flatMap((item) =>
-            item.kind === 'greatperson' &&
-            !item.hidden &&
-            (item.type === null || !you.blockadedGreatPersonTypes?.includes(item.type))
-              ? [item.name]
-              : [],
-          ),
-        }
+  const movementPlayer = you
   const movementForbidden = you === null ? [] : brandenburgForbiddenCells(displayedView.brandenburgZones, you.playerId)
   const activePlayer = activePlayerOf(displayedView)
   const chatAuthors = chatAuthorsOf(displayedView)

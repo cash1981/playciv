@@ -16,7 +16,7 @@ import { communismLocksOf } from '../communism.js'
 import { findPiece, locationOf } from '../board.js'
 import type { BoardPiece, PieceMovement } from '../board.js'
 import type { EngineError } from '../errors.js'
-import { activeGreatPerson, stackingLimitOf } from '../great-person-effects.js'
+import { stackingLimitOf } from '../great-person-effects.js'
 import { figureBelongsTo, figureMovementOptions, movementOf, occupancyOf } from '../movement.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
@@ -157,7 +157,6 @@ export function exploreGroup(state: GameState, input: ExploreGroupInput): Result
   const turnNumber = turnStatus(state).currentTurn
   const movementPlayer = {
     ...player,
-    activeGreatPersonNames: activeGreatPerson(state, player, 'Henry Ford') ? ['Henry Ford'] : [],
     stackingLimit: stackingLimitOf(state, player),
   }
   const locks = communismLocksOf(state)

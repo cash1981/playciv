@@ -157,7 +157,7 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   ownership.
 - **Terrain coins** (human): the Terrain counter is the larger of its stored value and the printed coins the player controls
   (base p. 26): squares in their cities' outskirts and under their scouts, each once, none under an enemy figure. Only the
-  civilization tiles carry coin data so far, so the stored number covers the rest; the setup economy dial does not use it.
+  civilization tiles carry coin data so far, so the stored number covers the rest; the setup economy dial does not use it. The counter has no limit: every controlled coin square gives 1, so a hand-entered value may exceed 1.
 - Metropolis outskirts are the ten squares around both centres.
 - A Great Person with no tracked matching token is not assumed blockaded (compatibility with existing games).
 - **Defended city** (base p. 23, F&F p. 7 and 9; human): a battle is for a city when an attacking army stands on a centre of
@@ -659,7 +659,7 @@ Great Person from the hand asks first: it does not use the card, and a killed Gr
 - **Mother Teresa:** stays faceup; once per turn moves a chosen coin token to the named player and makes a free culture
   advance; both undo together.
 - **Marie Curie:** arms a chosen resource as the next Uranium spend; returning the token restores the arm.
-- **Captain James Cook and Henry Ford** change travel speed (see Figure movement).
+- **Captain James Cook and Henry Ford** change travel speed (see Figure movement; Ford's point is written into Movement).
 - **Frank Lloyd Wright** counts building pieces in the outskirts of the player's own cities; trade is capped at the track
   ceiling, as for Marco Polo, and undo clamps at zero.
 - **Albert Einstein** converts a chosen amount either way; culture into trade only up to the ceiling. Undo is refused when
@@ -717,9 +717,14 @@ its lead army is on the square. The board Undo of the move calls the battle off 
 
 - **Speed** (human): the base is the larger of the typed Movement base and the best revealed tech speed (Horseback Riding 3,
   Sailing 4, Steam Power 5, Flight 6; they do not add up), so a higher typed base wins; typed `+` terms are bonuses on top.
-  Natural Religion, Henry Ford (+1 while faceup) and Captain James Cook (doubles it for the turn) apply on top of the tech
-  speed. Spain's +1 is part of its base but stays above a tech speed (Spain with Sailing travels 5). The sidebar shows a
+  Natural Religion and Captain James Cook (doubles it for the turn) apply on top of the tech
+  speed; Henry Ford's point is in the typed Movement (below). Spain's +1 is part of its base but stays above a tech speed (Spain with Sailing travels 5). The sidebar shows a
   tech speed above the typed value.
+  - **Henry Ford** (human): his +1 is part of the typed Movement, not added on top. Whenever a player's faceup card appears
+    (reveal, Undo of a discard) the first term of Movement goes up by 1; whenever it goes (discard, killed) it goes down by 1
+    (`reconcileHenryFordMovement`, applied by the server after every action, so it follows the card however it moved). A
+    blockade does not take the point off. Saves from before this change are not rewritten: a player who has Henry Ford
+    revealed and never typed his point must add it by hand. The sidebar's Movement tooltip lists what the number contains.
   - Revealed Natural Religion gives an army +1 outside Anarchy unless Movement already has a `+` term; while it is active
     any `+` term is read as its bonus, so a scout with a typed `+1` loses a point. Its first reveal, not under Anarchy,
     writes the bonus into Movement (`2` becomes `2+1`; a typed `+` is left alone).

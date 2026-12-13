@@ -69,7 +69,7 @@ import { initiateBattle } from './arena.js'
 import { findPlayer, hasUserAccess } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
-import { activeGreatPerson, stackingLimitOf } from '../great-person-effects.js'
+import { stackingLimitOf } from '../great-person-effects.js'
 import {
   checkRoute,
   destinationTo,
@@ -723,7 +723,6 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
   }
   const movementPlayer = {
     ...player,
-    activeGreatPersonNames: activeGreatPerson(state, player, 'Henry Ford') ? ['Henry Ford'] : [],
     stackingLimit: stackingLimitOf(state, player),
   }
   const options = figureMovementOptions(

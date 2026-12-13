@@ -4,7 +4,7 @@
  */
 
 import type { EngineError, GameState, PlayerView, Playerhand } from '@civ/engine'
-import { expireTradeOffers, toPlayerView } from '@civ/engine'
+import { expireTradeOffers, reconcileHenryFordMovement, toPlayerView } from '@civ/engine'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
@@ -299,7 +299,8 @@ export async function applyToGame(
   }
 
   const now = new Date().toISOString()
-  const reconciled = expireTradeOffers(result.value, now)
+  // Henry Ford's +1 lives in the typed Movement while his card is faceup: follow the card whatever action moved it
+  const reconciled = expireTradeOffers(reconcileHenryFordMovement(given, result.value), now)
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
     return c.json(toPlayerView(game, currentPlayer(c).id))

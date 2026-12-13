@@ -118,13 +118,14 @@ describe('movement speed', () => {
   })
 
   it('splits the typed Movement into its base and its bonus', () => {
-    expect(splitMovement('2')).toEqual({ base: 2, bonus: 0, spain: 0 })
-    expect(splitMovement('2+1')).toEqual({ base: 2, bonus: 1, spain: 0 })
-    expect(splitMovement('3+1+1')).toEqual({ base: 3, bonus: 2, spain: 0 })
-    expect(splitMovement('3', true)).toEqual({ base: 2, bonus: 0, spain: 1 })
-    expect(splitMovement('3+1', true)).toEqual({ base: 2, bonus: 1, spain: 1 })
-    expect(splitMovement('')).toEqual({ base: 0, bonus: 0, spain: 0 })
-    expect(splitMovement('x+1')).toEqual({ base: 1, bonus: 0, spain: 0 })
+    expect(splitMovement('2')).toEqual({ base: 2, bonus: 0, spain: 0, ford: 0 })
+    expect(splitMovement('2+1')).toEqual({ base: 2, bonus: 1, spain: 0, ford: 0 })
+    expect(splitMovement('3+1+1')).toEqual({ base: 3, bonus: 2, spain: 0, ford: 0 })
+    expect(splitMovement('3', true)).toEqual({ base: 2, bonus: 0, spain: 1, ford: 0 })
+    expect(splitMovement('3+1', true)).toEqual({ base: 2, bonus: 1, spain: 1, ford: 0 })
+    expect(splitMovement('4+1', true, true)).toEqual({ base: 2, bonus: 1, spain: 1, ford: 1 })
+    expect(splitMovement('')).toEqual({ base: 0, bonus: 0, spain: 0, ford: 0 })
+    expect(splitMovement('x+1')).toEqual({ base: 1, bonus: 0, spain: 0, ford: 0 })
   })
 
   it('gives Natural Religion +1 to an army but not a scout', () => {
@@ -248,7 +249,20 @@ describe('movement speed', () => {
     expect(speedWith(['Sailing'], false, '3+1')).toBe(5)
     expect(speedWith(['Horseback Riding'], false, '5+1')).toBe(6)
 
-    // Natural Religion, Henry Ford and Captain James Cook apply on top of the tech's speed
+    // Henry Ford's point is written into the base (`3` for a base of 2) but stays on top of a tech's speed: Sailing 4 + 1 = 5
+    const fordWith = (mvmt: string) => {
+      const tech = withTech(state, 'Sailing')
+      const player = playerOf(tech)
+      return travelSpeedOf(
+        { ...player, stats: { ...player.stats, mvmt }, items: [{ kind: 'greatperson', name: 'Henry Ford', hidden: false } as Playerhand['items'][number]] },
+        piece,
+        1,
+      )
+    }
+    expect(fordWith('3')).toBe(5)
+    expect(fordWith('6')).toBe(6)
+
+    // Natural Religion and Captain James Cook apply on top of the tech's speed
     const religious = (mvmt: string) => {
       const tech = withTech(state, 'Sailing')
       const player = playerOf(tech)
@@ -259,7 +273,7 @@ describe('movement speed', () => {
     expect(religious('3+1')).toBe(5)
   })
 
-  it('adds Henry Ford while faceup and doubles with Captain James Cook this turn', () => {
+  it('adds nothing for a faceup Henry Ford (his point is written into Movement) and doubles with Captain James Cook this turn', () => {
     const state = place(game(), 'figures/redarmy', 1, 1)
     const piece = figure(state)
     const withFord = withPlayer(state, {
@@ -272,7 +286,7 @@ describe('movement speed', () => {
         } as Playerhand['items'][number],
       ],
     })
-    expect(travelSpeedOf(playerOf(withFord), piece, 1)).toBe(3)
+    expect(travelSpeedOf(playerOf(withFord), piece, 1)).toBe(2)
 
     const withCook = withPlayer(withFord, {
       ...playerOf(withFord),
@@ -283,40 +297,7 @@ describe('movement speed', () => {
         } as unknown as Playerhand['playerTurns'][number],
       ],
     })
-    expect(travelSpeedOf(playerOf(withCook), piece, 1)).toBe(6)
-  })
-
-  it('does not apply Henry Ford while every Builder or Inventor token is blockaded', () => {
-    let state = place(game(), 'figures/redarmy', 1, 1)
-    state = place(state, 'great people/builder', 5, 5)
-    const unblocked = withPlayer(state, {
-      ...playerOf(state),
-      items: [
-        {
-          kind: 'greatperson',
-          name: 'Henry Ford',
-          type: 'Builder or Inventor',
-          hidden: false,
-        } as Playerhand['items'][number],
-      ],
-    })
-    const piece = figure(unblocked)
-    expect(
-      travelFigure(unblocked, { playerId: CASH1981, pieceId: piece.id, column: 4, row: 1 }).ok,
-    ).toBe(true)
-
-    const blocked = place(unblocked, 'figures/bluearmy', 5, 5, KARANDRAS1)
-    const blockedPiece = figure(blocked)
-    expect(
-      unwrapErr(
-        travelFigure(blocked, {
-          playerId: CASH1981,
-          pieceId: blockedPiece.id,
-          column: 4,
-          row: 1,
-        }),
-      ).kind,
-    ).toBe('FIGURE_MOVE_ILLEGAL')
+    expect(travelSpeedOf(playerOf(withCook), piece, 1)).toBe(4)
   })
 })
 
