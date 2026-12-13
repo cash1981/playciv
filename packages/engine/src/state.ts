@@ -107,6 +107,13 @@ export interface PlayerStats {
   readonly aircraft: boolean
   readonly stacking: number
   /**
+   * What `reconcileHenryFordMovement` has done for Henry Ford: `written` (his +1 is in `mvmt`, card faceup and not blockaded)
+   * or `blockaded` (card faceup, point taken out). Absent when he is not faceup, and for a save that predates it: those
+   * players typed his point themselves or not at all, so it is neither taken out of the base for a tech speed nor
+   * subtracted when he goes.
+   */
+  readonly henryFordInMovement?: 'written' | 'blockaded'
+  /**
    * Movement is the one status value the players write as an expression:
    * natural religion adds one movement to an army figure, written `3+1`. It is
    * stored exactly as typed and, like the rest of the board, is never used in a

@@ -32,7 +32,6 @@ import {
 vi.mock('./BoardView.js', () => ({
   BoardView: ({
     viewerCivilization,
-    movementPlayer,
     movementOverlay,
     repositionFigures,
     pickSquares,
@@ -40,7 +39,6 @@ vi.mock('./BoardView.js', () => ({
     showReadOnlyOutline,
   }: {
     viewerCivilization?: string | null
-    movementPlayer?: { activeGreatPersonNames?: readonly string[] } | null
     movementOverlay?: boolean
     repositionFigures?: readonly unknown[]
     pickSquares?: PickSquares
@@ -53,7 +51,6 @@ vi.mock('./BoardView.js', () => ({
       data-testid="board"
       data-viewer-civilization={String(viewerCivilization)}
       data-pick-count={pickSquares === undefined ? 'off' : String(pickSquares.cells.length)}
-      data-henry-ford-active={String(movementPlayer?.activeGreatPersonNames?.includes('Henry Ford') ?? false)}
       data-readonly={String(readOnly)}
       data-show-outline={String(showReadOnlyOutline)}
       data-movement-overlay={String(movementOverlay)}
@@ -332,38 +329,6 @@ const renderOrderInCityManagement = async (
   if (tab !== null) fireEvent.click(tab)
   return rendered
 }
-
-describe('figure movement eligibility', () => {
-  it('does not pass Henry Ford to movement when his Great Person type is blockaded', async () => {
-    const henryFord = {
-      id: 'gp-henry-ford',
-      kind: 'greatperson',
-      sheetName: 'GREAT_PERSON',
-      name: 'Henry Ford',
-      type: 'Builder or Inventor',
-      description: null,
-      itemNumber: 1,
-      used: false,
-      hidden: false,
-      ownerId: 'p1',
-    } as unknown as Item
-    const view = orderView({
-      you: {
-        playerId: 'p1',
-        username: 'viewer',
-        color: 'Red',
-        civilization: null,
-        items: [henryFord],
-        blockadedGreatPersonTypes: ['Builder or Inventor'],
-        playableCards: [],
-      },
-    })
-
-    await renderOrder(view)
-
-    expect(screen.getByTestId('board').getAttribute('data-henry-ford-active')).toBe('false')
-  })
-})
 
 describe('movement overlay and repositioning', () => {
   const viewIn = (phase: string | null, repositionableFigures: readonly unknown[] = []): PlayerView =>

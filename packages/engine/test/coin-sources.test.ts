@@ -66,7 +66,7 @@ describe('COIN_SOURCES', () => {
     // the two the human said are unlimited (Sheet and Panama Canal).
     expect(COIN_SOURCES.map((source) => source.max)).toEqual([
       // Great People is derived from the board (issue #241) and has no limit.
-      4, 4, 1, 4, 4, 1, 1, 4, 1, null, 1, 1, null, 1, null, 1, null,
+      4, 4, 1, 4, 4, 1, 1, 4, 1, null, 1, 1, null, null, null, 1, null,
     ])
   })
 
@@ -508,6 +508,18 @@ describe('setCoinSource', () => {
     const entry = state.log.at(-1)
     expect(entry?.publicLog).toBe('cash1981 set their coins on Pottery (I) to 3')
     expect(entry?.privateLog).toBe('')
+  })
+
+  it('has no limit on the Terrain counter: several printed coin squares each give 1', () => {
+    const state = unwrap(
+      setCoinSource(firstCivGame(), {
+        editorPlayerId: CASH1981,
+        targetPlayerId: CASH1981,
+        source: 'terrain',
+        value: 3,
+      }),
+    )
+    expect(findPlayer(state, CASH1981)?.stats.coinSources.terrain).toBe(3)
   })
 
   it('lets one member set another member’s counter — shared bookkeeping', () => {
