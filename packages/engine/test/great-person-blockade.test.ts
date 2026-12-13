@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { placePiece, removePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { playableCardsOf } from '../src/assisted-cards.js'
 import { isGreatPersonBlockaded } from '../src/blockade.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
 import { coinSourcesOf } from '../src/coins.js'
@@ -21,6 +22,7 @@ import { findPlayer, toPlayerView } from '../src/state.js'
 import type { GameState, Playerhand } from '../src/state.js'
 import { isImmuneToAnarchy } from '../src/sot.js'
 
+import { withCardInHand } from './assisted-fixture.js'
 import { CASH1981, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
 
 const BUILDER = 'Builder or Inventor'
@@ -227,4 +229,37 @@ describe('several cards of a type', () => {
     const after = reconcileGreatPersonBlockades(discarded)
     expect(after.discardedItems.some((item) => item.kind === 'greatperson' && item.blockaded === true)).toBe(false)
   })
+
+  it('hidden cards: the one played second is refused when the first already uses the free token', () => {
+    const scene = (cards: readonly [name: string, hidden: boolean][], tokenCount = 2): GameState => {
+      let state = put(game(), CASH1981, 'great people/artist', 3, 3)
+      if (tokenCount === 2) state = put(state, CASH1981, 'great people/artist', 6, 6)
+      for (const [name, hidden] of cards) {
+        const held = withCardInHand(state, name)
+        state = {
+          ...held.state,
+          players: held.state.players.map((p) => (p.playerId === CASH1981 ? { ...p, items: p.items.map((i) => (i.id === held.itemId ? { ...i, hidden } : i)) } : p)),
+        }
+      }
+      return reconcileGreatPersonBlockades(blockadeFirst(state))
+    }
+    const status = (state: GameState, name: string): string | undefined => {
+      const item = cash(state).items.find((candidate) => candidate.kind === 'greatperson' && candidate.name === name)
+      return playableCardsOf(state, cash(state)).find((card) => card.itemId === item?.id)?.status
+    }
+    // Two Artist tokens, one blockaded, two hidden Artist cards: nothing is marked and either may be played first
+    const both = scene([['Valmiki', true], ['Jerry Garcia', true]])
+    expect(marked(both)).toEqual([])
+    expect(status(both, 'Valmiki')).toBeDefined()
+    expect(status(both, 'Jerry Garcia')).not.toBe('unavailable')
+    expect(status(both, 'Valmiki')).not.toBe('unavailable')
+    // Valmiki faceup uses the free token: Jerry cannot come into play, and Valmiki stays in play
+    const first = scene([['Valmiki', false], ['Jerry Garcia', true]])
+    expect(marked(first)).toEqual([])
+    expect(status(first, 'Jerry Garcia')).toBe('unavailable')
+    expect(activeGreatPerson(first, cash(first), 'Valmiki')).toBe(true)
+    // The refusal never depends on another hidden card: a hidden Scientist card changes nothing
+    const other = scene([['Valmiki', false], ['Jerry Garcia', true], ['Sir Isaac Newton', true]])
+    expect(status(other, 'Jerry Garcia')).toBe('unavailable')
+    })
 })

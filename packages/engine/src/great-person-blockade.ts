@@ -17,7 +17,9 @@
  * already out where it can and draws only for the difference.
  */
 
-import { GREAT_PERSON_CARD_TYPES, greatPersonTokenCounts } from './blockade.js'
+import { GREAT_PERSON_CARD_TYPES, cardsOutOfPlay, greatPersonTokenCounts } from './blockade.js'
+
+export { cardsOutOfPlay }
 import type { GreatPersonItem, Item } from './item.js'
 import { appendPublicLog } from './log.js'
 import { shuffle } from './random.js'
@@ -31,13 +33,6 @@ const isCardOfType = (item: Item, type: string, player: Playerhand): item is Gre
   !item.hidden &&
   // A card still being chosen between is not the player's yet
   !player.pendingRewards.some((reward) => reward.candidateIds.includes(item.id))
-
-/** How many of the `cards` of a type faceup in a hand are out of play, given the player's tokens of it on the map. */
-export function cardsOutOfPlay(cards: number, tokens: number, blockaded: number): number {
-  if (tokens === 0 || cards === 0) return 0
-  if (blockaded === tokens) return cards
-  return Math.min(cards, Math.max(0, blockaded - Math.max(0, tokens - cards)))
-}
 
 /** The state with each player's blockaded Great Person cards marked and unmarked to match the board. */
 export function reconcileGreatPersonBlockades(state: GameState): GameState {

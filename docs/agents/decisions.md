@@ -173,7 +173,11 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   shows only how many cards it holds), so nothing public a blockade does, such as a log line or a lost bonus, may depend on it;
   a mark is cleared when the card goes hidden, and when it leaves the hand. Marks are also settled before an action is checked
   and before a view is built (a save from before the marks has none), and again after a card leaves the hand mid-action (Frida
-  Kahlo), so a card the blockade held out is back before the culture hand size is read. A type with no token on the map is untouched.
+  Kahlo), so a card the blockade held out is back before the culture hand size is read.
+  A hidden card is never marked, but it cannot come into play as one card too many: it is refused (play, ability, reveal by
+  play) when `cardsOutOfPlay(faceup + 1) > cardsOutOfPlay(faceup)` for its type, that is when the faceup cards of the type already
+  use up the free tokens. Two hidden Artist cards with two tokens, one blockaded: whichever is played first works, the second is
+  refused. The test reads only the player's own faceup cards, so it never depends on the type of another hidden card. A type with no token on the map is untouched.
   The player-facing text says the Great Person *tokens* are blockaded, not the figures. Every reader (card play, Twain, King,
   Adam Smith, Valmiki, Susan B. Anthony, Pasteur, Archimedes, Kurosawa, Darwin, Giannini, Shakespeare,
   Jim Henson, Sun Tzu, Zhukov, Henry Ford's Movement, the web hand and battle panels) asks `isGreatPersonBlockaded` / `activeGreatPerson`.
