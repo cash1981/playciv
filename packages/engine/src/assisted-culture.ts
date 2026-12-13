@@ -1007,7 +1007,7 @@ export const cultureAdvanceSkip: AssistedActionDefinition = {
     if (card === undefined) return blocked('not-owned', 'You do not hold William Shakespeare.')
     if (card.hidden) return blocked('unavailable', 'Reveal William Shakespeare before using his ability.')
     if (!activeGreatPerson(state, player, 'William Shakespeare')) {
-      return blocked('unavailable', 'Every Artist or Thinker figure of yours is blockaded, so Shakespeare cannot be used.')
+      return blocked('unavailable', 'Your Artist or Thinker figures are blockaded, so Shakespeare cannot be used.')
     }
     const plan = planAdvance(state, player, { skipOccupied: true })
     if (!plan.ok) return plan.error

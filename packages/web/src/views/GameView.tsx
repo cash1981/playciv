@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { ASSISTED_TECH_ACTIONS, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
+import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
 import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, PlayableCard, SheetName } from '@civ/engine'
 
 import { errorMessage, isUnauthorized } from '../App.js'
@@ -1100,11 +1100,7 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
               busy={busy}
               run={run}
               opponents={opponents}
-              blockaded={
-                item.kind === 'greatperson' &&
-                item.type !== null &&
-                blockadedTypes.includes(item.type)
-              }
+              blockaded={item.kind === 'greatperson' && greatPersonCardBlockaded(item, blockadedTypes)}
               view={view}
               playable={view.you?.playableCards?.find((card) => card.itemId === item.id)}
             />
@@ -1638,7 +1634,11 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
       (myCombatant || (battle === null && (card.gustavus != null || card.name === NIGHTINGALE))),
   )
   const zhukovOwedNow = battle !== null && myCombatant ? zhukovOwed(battle, myId) : 0
-  const generalsBlockaded = (view.you?.blockadedGreatPersonTypes ?? []).includes('General')
+  const zhukovCard = (view.you?.items ?? []).find((item) => item.kind === 'greatperson' && item.name === ZHUKOV)
+  const generalsBlockaded =
+    zhukovCard?.kind === 'greatperson'
+      ? greatPersonCardBlockaded(zhukovCard, view.you?.blockadedGreatPersonTypes ?? [])
+      : (view.you?.blockadedGreatPersonTypes ?? []).includes('General')
   const zhukovTargets =
     battle !== null && mySideInBattle !== null
       ? battle.arena.filter((unit) => unit.side !== mySideInBattle && !unit.killed)
@@ -1685,9 +1685,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
   const sunTzuAvailable = myCombatant && sunTzuCard !== undefined && !(battle?.sunTzu ?? []).includes(myId)
   // The engine refuses the pass while every figure of the card's type is blockaded
   const sunTzuBlockaded =
-    sunTzuCard?.kind === 'greatperson' &&
-    sunTzuCard.type !== null &&
-    (view.you?.blockadedGreatPersonTypes ?? []).includes(sunTzuCard.type)
+    sunTzuCard?.kind === 'greatperson' && greatPersonCardBlockaded(sunTzuCard, view.you?.blockadedGreatPersonTypes ?? [])
 
   // Next free position on my side (for click-to-place fallback). A front
   // held only by a killed unit is reinforceable — offer it first, rather
@@ -1951,7 +1949,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
                 disabled={busy || noMutations || sunTzuBlockaded || (view.you?.stats.trade ?? 0) < SUN_TZU_COST || battle.turn !== mySideInBattle}
                 title={
                   sunTzuBlockaded
-                    ? 'Sun Tzu: every General figure of yours is blockaded'
+                    ? 'Sun Tzu: your General figures are blockaded'
                     : battle.turn === mySideInBattle
                     ? `Sun Tzu: spend ${SUN_TZU_COST} trade to pass your turn instead of playing a unit, once per battle`
                     : 'Sun Tzu: pass on your own battle turn'
@@ -1984,7 +1982,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
                   key={unit.id}
                   className="small"
                   disabled={busy || noMutations || generalsBlockaded}
-                  title={generalsBlockaded ? `${ZHUKOV}: every General figure of yours is blockaded` : undefined}
+                  title={generalsBlockaded ? `${ZHUKOV}: your General figures are blockaded` : undefined}
                   onClick={() => runBattleAction(() => api.zhukovWound(gameId, unit.id, rev))}
                 >
                   Wound {itemName(unit.unit)} (front {unit.position + 1}, {unit.health} HP)

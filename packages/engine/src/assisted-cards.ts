@@ -85,7 +85,7 @@ import {
   planCardRoute,
 } from './movement.js'
 import type { CardCrossing, WaterAllowed } from './movement.js'
-import { blockadedGreatPersonTypes } from './blockade.js'
+import { blockadedGreatPersonTypes, isGreatPersonBlockaded } from './blockade.js'
 import { buildingsInCitiesOf, revealedTechNamesOfOthers, stackingLimitOf } from './great-person-effects.js'
 import {
   READY,
@@ -312,12 +312,12 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
-    if (item.kind === 'greatperson' && item.type !== null && blockaded.includes(item.type)) {
+    if (item.kind === 'greatperson' && isGreatPersonBlockaded(state, player, item, blockaded)) {
       return [
         {
           ...base,
           status: 'unavailable',
-          reason: `Every ${item.type} figure of yours is blockaded, so ${name} cannot be used.`,
+          reason: `Your ${item.type} figures are blockaded, so ${name} cannot be used.`,
         },
       ]
     }

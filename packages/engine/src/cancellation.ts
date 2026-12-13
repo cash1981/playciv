@@ -11,7 +11,7 @@ import type { ResourcePaymentChoice, SpendChoice } from './assisted-resources.js
 import { GIFT_CARD, giftRecipientName, giftRecipientsOf } from './culture-gift.js'
 import { shuffleSheetTwice } from './assisted-culture.js'
 import { renumberReturnedUnits } from './culture-unit-cards.js'
-import { blockadedGreatPersonTypes, pieceColorOf } from './blockade.js'
+import { isGreatPersonBlockaded, pieceColorOf } from './blockade.js'
 import type { EngineError } from './errors.js'
 import { itemName } from './item.js'
 import type { Item } from './item.js'
@@ -98,7 +98,7 @@ export function availableReactionCard(state: GameState, playerId: string, itemId
   const player = state.players.find((p) => p.playerId === playerId)
   if (player === undefined || player.pendingRewards.some((r) => r.candidateIds.includes(itemId))) return undefined
   const card = player.items.find((i) => i.id === itemId)
-  if (card?.kind === 'greatperson' && card.type !== null && blockadedGreatPersonTypes(state, player).includes(card.type)) return undefined
+  if (card?.kind === 'greatperson' && isGreatPersonBlockaded(state, player, card)) return undefined
   return card
 }
 

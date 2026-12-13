@@ -8,7 +8,7 @@
  * cannot disagree with the card-play and Start of Turn checks.
  */
 
-import { blockadedGreatPersonTypes, cityFootprintsOf, GREAT_PERSON_CARD_TYPES, mapCellOf } from './blockade.js'
+import { cityFootprintsOf, GREAT_PERSON_CARD_TYPES, isGreatPersonBlockaded, mapCellOf } from './blockade.js'
 import type { BlockadeScene } from './blockade.js'
 import { findBoardAsset, remainingBoardAssetCount } from './board.js'
 import type { GreatPersonItem, Item } from './item.js'
@@ -25,7 +25,7 @@ export function activeGreatPerson(
     (item): item is GreatPersonItem => item.kind === 'greatperson' && item.name === name,
   )
   if (card === undefined || card.hidden) return false
-  return card.type === null || !blockadedGreatPersonTypes(state, player).includes(card.type)
+  return !isGreatPersonBlockaded(state, player, card)
 }
 
 /**

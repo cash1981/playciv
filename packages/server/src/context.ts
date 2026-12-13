@@ -4,7 +4,7 @@
  */
 
 import type { EngineError, GameState, PlayerView, Playerhand } from '@civ/engine'
-import { expireTradeOffers, reconcileHenryFordMovement, toPlayerView } from '@civ/engine'
+import { expireTradeOffers, reconcileGreatPersonBlockades, reconcileHenryFordMovement, toPlayerView } from '@civ/engine'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
@@ -304,8 +304,9 @@ export async function applyToGame(
   }
 
   const now = new Date().toISOString()
-  // Henry Ford's +1 lives in the typed Movement while his card is faceup: follow the card whatever action moved it (not after a snapshot rewind)
-  const reconciled = expireTradeOffers(options.snapshotRewind === true ? result.value : reconcileHenryFordMovement(given, result.value), now)
+  // Which Great Person cards a blockade puts out of play comes first, then Henry Ford's +1 in the typed Movement follows his card
+  // whatever action moved it (neither after a snapshot rewind, which brings both back together)
+  const reconciled = expireTradeOffers(options.snapshotRewind === true ? result.value : reconcileHenryFordMovement(given, reconcileGreatPersonBlockades(result.value)), now)
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
     return c.json(toPlayerView(game, currentPlayer(c).id))

@@ -9,7 +9,7 @@
  */
 
 import {
-  blockadedGreatPersonTypes,
+  isGreatPersonBlockaded,
   blockadedPieceIds,
   cityFootprintsOf,
   cityStateHolderColour,
@@ -148,10 +148,9 @@ const MARTIN_LUTHER_KING = 'Dr. Martin Luther King'
  */
 export function isImmuneToAnarchy(state: GameState, player: Playerhand): boolean {
   if (hasUsablePyramids(state, player)) return true
-  const king = player.items.some(
-    (item) => item.kind === 'greatperson' && item.name === MARTIN_LUTHER_KING && !item.hidden,
+  return player.items.some(
+    (item) => item.kind === 'greatperson' && item.name === MARTIN_LUTHER_KING && !item.hidden && !isGreatPersonBlockaded(state, player, item),
   )
-  return king && !blockadedGreatPersonTypes(state, player).includes('Humanitarian')
 }
 
 /** The governments the player has unlocked: Despotism, and one for each revealed tech that gives one. */

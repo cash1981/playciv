@@ -16,7 +16,7 @@
 import { CARAVAN_ASSET_ID, cityMarkerOf } from './disband.js'
 import { buildingDataOf } from './building-data.js'
 import { greatPersonProductionOf, greatPersonTradeOf } from './great-person-data.js'
-import { cityFootprintsOf, cityStateHolderColour, blockadedGreatPersonTypes, isOwnWonderBlockaded, mapCellOf } from './blockade.js'
+import { cityFootprintsOf, cityStateHolderColour, isGreatPersonBlockaded, isOwnWonderBlockaded, mapCellOf } from './blockade.js'
 import type { Cell } from './blockade.js'
 import { columnLabel, isMapCell, mapTop, squareOf } from './board.js'
 import type { Board, BoardPiece } from './board.js'
@@ -303,11 +303,11 @@ function modifiersOf(state: GameState, player: Playerhand): readonly CityModifie
   }
 
   // Only a revealed card counts: a hidden one would show what the player holds.
-  const hasSusan = player.items.some(
+  const susan = player.items.find(
     (item) => item.kind === 'greatperson' && item.name === 'Susan B. Anthony' && !item.hidden,
   )
-  if (hasSusan) {
-    const blockaded = blockadedGreatPersonTypes(state, player).includes('Humanitarian')
+  if (susan !== undefined) {
+    const blockaded = susan.kind === 'greatperson' && isGreatPersonBlockaded(state, player, susan)
     modifiers.push({
       label: 'Susan B. Anthony',
       amount: blockaded ? 0 : SUSAN_B_ANTHONY_BONUS,
