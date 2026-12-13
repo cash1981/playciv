@@ -502,8 +502,9 @@ export function blockadedGreatPersonTypes(
   state: BlockadeScene,
   player: Pick<Playerhand, 'color'>,
 ): readonly string[] {
+  const counts = greatPersonTokenCounts(state, player)
   return GREAT_PERSON_CARD_TYPES.flatMap(([, cardType]) => {
-    const { tokens, blockaded } = greatPersonTokenCounts(state, player)[cardType] ?? { tokens: 0, blockaded: 0 }
+    const { tokens, blockaded } = counts[cardType] ?? { tokens: 0, blockaded: 0 }
     return tokens > 0 && blockaded === tokens ? [cardType] : []
   })
 }
