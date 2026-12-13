@@ -107,6 +107,12 @@ export interface PlayerStats {
   readonly aircraft: boolean
   readonly stacking: number
   /**
+   * Set while Henry Ford's +1 has been written into `mvmt` by `reconcileHenryFordMovement` (his card faceup). Absent for a
+   * save that predates it: those players typed his point themselves or not at all, so it is neither taken out of the base
+   * for a tech speed nor subtracted when he goes.
+   */
+  readonly henryFordInMovement?: boolean
+  /**
    * Movement is the one status value the players write as an expression:
    * natural religion adds one movement to an army figure, written `3+1`. It is
    * stored exactly as typed and, like the rest of the board, is never used in a

@@ -105,6 +105,7 @@ const normalizeStats = (stats: Partial<PlayerStats> | undefined): PlayerStats =>
     mounted: merged.mounted,
     aircraft: merged.aircraft === true,
     stacking: merged.stacking,
+    ...(merged.henryFordInMovement === true ? { henryFordInMovement: true } : {}),
     // `?? default` guards a hand-edited or older save that stored neither.
     mvmt: String(merged.mvmt ?? DEFAULT_PLAYER_STATS.mvmt),
     combat: merged.combat,

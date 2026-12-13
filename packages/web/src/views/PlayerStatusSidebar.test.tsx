@@ -144,6 +144,22 @@ describe('PlayerStatusSidebar', () => {
     expect(alice.getByRole('img', { name: 'Aircraft locked' })).toBeTruthy()
   })
 
+  it("keeps Henry Ford's written point on top of a tech's speed, for the viewer and for an opponent", () => {
+    const base = makeView()
+    const stats = { ...DEFAULT_PLAYER_STATS, mvmt: '3', henryFordInMovement: true }
+    const view = {
+      ...base,
+      you: { ...base.you, stats, techsChosen: [{ name: 'Sailing', hidden: false }] },
+      opponents: [{ ...base.opponents[0], stats, revealedTechs: [{ name: 'Horseback Riding', hidden: false }] }],
+    } as unknown as PlayerView
+    render(<PlayerStatusSidebar {...READ_ONLY} view={view} />)
+    const movement = (name: string) => within(block(name)).getByRole('img', { name: 'Movement' }).closest('li')
+    // Sailing 4 + Ford 1 for Alice; Horseback Riding 3 + Ford 1 for Bob, where a base of 2 sits under the written point
+    expect(movement('Alice')?.textContent).toContain('5')
+    expect(movement('Alice')?.querySelector('[title]:not(li)')?.getAttribute('title')).toContain('Sailing gives 4, plus 1')
+    expect(movement('Bob')?.textContent).toContain('4')
+  })
+
   it('shows the speed a revealed tech gives as the Movement value, when it is more than what is typed, and not a hidden tech', () => {
     const base = makeView()
     const view = {

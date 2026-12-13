@@ -46,17 +46,27 @@ describe('Henry Ford in Movement', () => {
     const reconciled = reconcileHenryFordMovement(before, after)
     expect(holdsHenryFord(cash(reconciled))).toBe(true)
     expect(cash(reconciled).stats.mvmt).toBe('4+1')
+    expect(cash(reconciled).stats.henryFordInMovement).toBe(true)
     expect(reconciled.log.at(-1)?.publicLog).toContain('+1 travel speed from Henry Ford')
   })
 
   it('takes it off again when the card is discarded or killed, and not for a card that was never faceup', () => {
-    const before = holding(false, '4+1')
+    const written = holding(false, '4+1')
+    const before = withPlayer(written, { ...cash(written), stats: { ...cash(written).stats, henryFordInMovement: true } })
     const after = unwrap(discardItem(before, { playerId: CASH1981, sheetName: 'GREAT_PERSON', name: 'Henry Ford' }))
-    expect(cash(reconcileHenryFordMovement(before, after)).stats.mvmt).toBe('3+1')
+    const gone = cash(reconcileHenryFordMovement(before, after))
+    expect(gone.stats.mvmt).toBe('3+1')
+    expect(gone.stats.henryFordInMovement).toBeUndefined()
 
     const hiddenBefore = holding(true, '3')
     const hiddenAfter = unwrap(discardItem(hiddenBefore, { playerId: CASH1981, sheetName: 'GREAT_PERSON', name: 'Henry Ford' }))
     expect(cash(reconcileHenryFordMovement(hiddenBefore, hiddenAfter)).stats.mvmt).toBe('3')
+  })
+
+  it('takes nothing off for a save from before the point was written (no flag): Movement `2` stays `2`', () => {
+    const before = holding(false, '2')
+    const after = unwrap(discardItem(before, { playerId: CASH1981, sheetName: 'GREAT_PERSON', name: 'Henry Ford' }))
+    expect(cash(reconcileHenryFordMovement(before, after)).stats.mvmt).toBe('2')
   })
 
   it('leaves Movement alone when nothing about the card changed, so a hand-typed value stands', () => {

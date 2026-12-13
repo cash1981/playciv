@@ -497,10 +497,10 @@ function PlayerBlock({
   const heading = `${block.username} - ${block.civilizationName ?? 'hidden'}`
   // The speed the revealed techs give, when it is more than what is typed: shown as the value, with the tech that gives it
   const techSpeed = techSpeedOf(block.techs)
-  const typedMovement = splitMovement(stats.mvmt, block.civilizationName === 'Spanish')
+  const typedMovement = splitMovement(stats.mvmt, block.civilizationName === 'Spanish', stats.henryFordInMovement === true)
   const techSpeedShown = techSpeed !== null && techSpeed.speed > typedMovement.base ? techSpeed : null
-  // Spain's +1 and a typed bonus stay on top of the tech's speed
-  const movementValue = techSpeedShown === null ? 0 : techSpeedShown.speed + typedMovement.bonus + typedMovement.spain
+  // Spain's +1, Henry Ford's and a typed bonus stay on top of the tech's speed
+  const movementValue = techSpeedShown === null ? 0 : techSpeedShown.speed + typedMovement.bonus + typedMovement.spain + typedMovement.ford
   // What the Movement value contains, so nobody adds a point twice: it is the army's travel speed with everything included
   const movementContents =
     'Movement is the travel speed with everything that gives it already in the number: the base (a revealed tech can raise it), ' +
@@ -508,7 +508,7 @@ function PlayerBlock({
     "Natural Religion's +1 for an army (a scout gets one point less). Exploring a tile costs 1 movement."
   const movementShown: React.ReactNode =
     techSpeedShown !== null ? (
-      <span title={`${techSpeedShown.tech} gives ${techSpeedShown.speed}${typedMovement.bonus + typedMovement.spain > 0 ? `, plus ${typedMovement.bonus + typedMovement.spain}` : ''} (the typed value is ${stats.mvmt.trim() || 'empty'}). ${movementContents}`}>{movementValue}</span>
+      <span title={`${techSpeedShown.tech} gives ${techSpeedShown.speed}${typedMovement.bonus + typedMovement.spain + typedMovement.ford > 0 ? `, plus ${typedMovement.bonus + typedMovement.spain + typedMovement.ford}` : ''} (the typed value is ${stats.mvmt.trim() || 'empty'}). ${movementContents}`}>{movementValue}</span>
     ) : (
       <span title={movementContents}>{stats.mvmt}</span>
     )

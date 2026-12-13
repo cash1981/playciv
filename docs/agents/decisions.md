@@ -723,8 +723,11 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   - **Henry Ford** (human): his +1 is part of the typed Movement, not added on top. Whenever a player's faceup card appears
     (reveal, Undo of a discard) the first term of Movement goes up by 1; whenever it goes (discard, killed) it goes down by 1
     (`reconcileHenryFordMovement`, applied by the server after every action, so it follows the card however it moved). A
-    blockade does not take the point off. Saves from before this change are not rewritten: a player who has Henry Ford
-    revealed and never typed his point must add it by hand. The sidebar's Movement tooltip lists what the number contains.
+    blockade does not take the point off. `stats.henryFordInMovement` marks a written point: only a marked point is taken
+    off a tech speed's base or subtracted when he goes, and a cancellation's snapshot rewind restores card, Movement and
+    marker together. Saves from before this change are not rewritten and carry no marker: their typed Movement stands as
+    typed, so a player who has Henry Ford revealed and never typed his point must add it by hand, and one who typed it
+    must take it off by hand when he goes. The sidebar's Movement tooltip lists what the number contains.
   - Revealed Natural Religion gives an army +1 outside Anarchy unless Movement already has a `+` term; while it is active
     any `+` term is read as its bonus, so a scout with a typed `+1` loses a point. Its first reveal, not under Anarchy,
     writes the bonus into Movement (`2` becomes `2+1`; a typed `+` is left alone).

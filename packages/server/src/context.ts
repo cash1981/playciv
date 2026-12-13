@@ -233,6 +233,11 @@ export interface ApplyToGameOptions {
    * Off by default, so no other route changes.
    */
   readonly skipSaveWhenUnchanged?: boolean
+  /**
+   * The action rewinds the game to a saved revision, so cards and stats come back together from the same snapshot and
+   * Henry Ford's point in Movement is already consistent with his card: it is not reconciled again (a cancellation).
+   */
+  readonly snapshotRewind?: boolean
   /** Allows an already-committed request ID to return its result on a stale revision. */
   readonly allowIdempotentRetry?: boolean
 }
@@ -299,8 +304,8 @@ export async function applyToGame(
   }
 
   const now = new Date().toISOString()
-  // Henry Ford's +1 lives in the typed Movement while his card is faceup: follow the card whatever action moved it
-  const reconciled = expireTradeOffers(reconcileHenryFordMovement(given, result.value), now)
+  // Henry Ford's +1 lives in the typed Movement while his card is faceup: follow the card whatever action moved it (not after a snapshot rewind)
+  const reconciled = expireTradeOffers(options.snapshotRewind === true ? result.value : reconcileHenryFordMovement(given, result.value), now)
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
     return c.json(toPlayerView(game, currentPlayer(c).id))

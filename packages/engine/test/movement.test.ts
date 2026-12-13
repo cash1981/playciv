@@ -254,13 +254,15 @@ describe('movement speed', () => {
       const tech = withTech(state, 'Sailing')
       const player = playerOf(tech)
       return travelSpeedOf(
-        { ...player, stats: { ...player.stats, mvmt }, items: [{ kind: 'greatperson', name: 'Henry Ford', hidden: false } as Playerhand['items'][number]] },
+        { ...player, stats: { ...player.stats, mvmt, henryFordInMovement: true } },
         piece,
         1,
       )
     }
     expect(fordWith('3')).toBe(5)
     expect(fordWith('6')).toBe(6)
+    // A save from before the flag: the typed value is what it is, nothing is taken out of the base
+    expect(travelSpeedOf({ ...playerOf(withTech(state, 'Sailing')), stats: { ...playerOf(state).stats, mvmt: '3' } }, piece, 1)).toBe(4)
 
     // Natural Religion and Captain James Cook apply on top of the tech's speed
     const religious = (mvmt: string) => {

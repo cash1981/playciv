@@ -3,7 +3,8 @@
  * Movement carries his point, exactly as it carries Spain's +1 and Natural Religion's. `travelSpeedOf` adds nothing for him.
  *
  * `reconcileHenryFordMovement` compares two states and moves the base of the typed Movement by one for every player whose
- * faceup card appeared or went (revealed, discarded, put back by an undo, killed). It reads the difference rather than
+ * faceup card appeared or went (the stat's `henryFordInMovement` marks that his point is in it, so only a point that was
+ * written is taken off, and a save from before this has nothing taken off) (revealed, discarded, put back by an undo, killed). It reads the difference rather than
  * hooking each action, so every way a card can come and go is covered. A blockade does not take the point off: the stat only
  * follows the card.
  */
@@ -37,9 +38,13 @@ export function reconcileHenryFordMovement(before: GameState, after: GameState):
     const had = holdsHenryFord(earlier)
     const has = holdsHenryFord(player)
     if (had === has) continue
+    if (has && player.stats.henryFordInMovement === true) continue
+    // A save from before the point was written: the player typed it or not, so there is nothing known to take off
+    if (!has && player.stats.henryFordInMovement !== true) continue
     const shifted = shiftBase(player.stats.mvmt, has ? 1 : -1)
     if (shifted === null) continue
-    next = withPlayer(next, { ...player, stats: { ...player.stats, mvmt: shifted } })
+    const { henryFordInMovement: _written, ...rest } = player.stats
+    next = withPlayer(next, { ...player, stats: has ? { ...rest, mvmt: shifted, henryFordInMovement: true } : { ...rest, mvmt: shifted } })
     next = appendPublicLog(
       next,
       player.username,

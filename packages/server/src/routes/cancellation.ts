@@ -55,7 +55,7 @@ export function registerCancellationRoutes(app: Hono<{ Variables: Variables }>, 
 
     if (game.cancellations?.requests.some((r) => r.id === requestId)) {
       return applyToGame(context, c, gameId, (state) => applyCancellation(state, { playerId, requestId, command }), rev,
-        { skipSaveWhenUnchanged: true, allowIdempotentRetry: true })
+        { skipSaveWhenUnchanged: true, allowIdempotentRetry: true, snapshotRewind: true })
     }
     let record = game.assistedActions.find((r) => r.logId === logId)
     // Legacy actions can be adopted only when the exact preceding revision exists.
@@ -81,6 +81,6 @@ export function registerCancellationRoutes(app: Hono<{ Variables: Variables }>, 
       (state) => applyCancellation(record === undefined ? state : {
         ...state, assistedActions: state.assistedActions.map((r) => r.id === record?.id ? record : r),
       }, { playerId, requestId, command }, baseline), rev,
-      { description: 'Cancellation', skipSaveWhenUnchanged: true, allowIdempotentRetry: true })
+      { description: 'Cancellation', skipSaveWhenUnchanged: true, allowIdempotentRetry: true, snapshotRewind: true })
   })
 }

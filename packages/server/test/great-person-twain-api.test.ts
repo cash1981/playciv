@@ -167,6 +167,39 @@ describe('cancellation over HTTP', () => {
     expect((await repo.findGame(t.gameId))?.rev).toBe(after?.rev)
   })
 
+  it("writes Henry Ford's point into Movement when he is revealed and leaves it alone when a cancellation rewinds the game", async () => {
+    const t = await table('Ford')
+    let state = await repo.findGame(t.gameId)
+    if (state === undefined) throw new Error('game missing')
+    const ford = state.items.find((item) => item.kind === 'greatperson' && item.name === 'Henry Ford')
+    if (ford === undefined) throw new Error('no Henry Ford in the fixture')
+    state = {
+      ...state,
+      items: state.items.filter((item) => item.id !== ford.id),
+      players: state.players.map((player) => player.playerId === t.starterId
+        ? { ...player, items: [...player.items, { ...ford, hidden: true, ownerId: t.starterId }] } : player),
+    }
+    await repo.saveGame(state)
+    expect((await post(t.starter, `/api/games/${t.gameId}/note`, { note: 'ready' })).status).toBe(200)
+    const mvmtBefore = (await repo.findGame(t.gameId))?.players.find((p) => p.playerId === t.starterId)?.stats.mvmt ?? ''
+    expect((await startProgram(t, 'sp-1')).status).toBe(200)
+    const logId = await logIdOf(t, 'sp-1')
+
+    // The reveal writes his point, once, through the route
+    expect((await post(t.starter, `/api/games/${t.gameId}/items/reveal`, { sheetName: 'GREAT_PERSON', name: 'Henry Ford' })).status).toBe(200)
+    const revealed = (await repo.findGame(t.gameId))?.players.find((p) => p.playerId === t.starterId)
+    expect(revealed?.stats.mvmt).toBe(String(Number(mvmtBefore) + 1))
+    expect(revealed?.stats.henryFordInMovement).toBe(true)
+
+    // The cancellation rewinds to the game before the reveal: card and Movement come back together and are not adjusted again
+    const rev = (await view(t.gameId, t.other)).rev
+    expect((await cancelWith(t.other, t, { itemId: t.twainId, logId, rev, requestId: 'cancel-ford' })).status).toBe(200)
+    const after = (await repo.findGame(t.gameId))?.players.find((p) => p.playerId === t.starterId)
+    expect(after?.items.find((item) => item.id === ford.id)?.hidden).toBe(true)
+    expect(after?.stats.mvmt).toBe(mvmtBefore)
+    expect(after?.stats.henryFordInMovement).toBeUndefined()
+  })
+
   it('cancels with Writing and a Spy: the same rewind, the Spy is spent, and a bad payment is refused', async () => {
     const t = await table('Writing')
     let state = await repo.findGame(t.gameId)
