@@ -103,13 +103,13 @@ describe('one card of a type', () => {
     const blocked = reconcileGreatPersonBlockades(blockadeFirst(free))
     expect(marked(blocked)).toEqual(['Henry Ford'])
     expect(activeGreatPerson(blocked, cash(blocked), 'Henry Ford')).toBe(false)
-    expect(blocked.log.at(-1)?.publicLog).toContain('loses Henry Ford')
+    expect(blocked.log.at(-1)?.publicLog).toContain('has Builder or Inventor card Henry Ford disabled by a blockade')
 
     const army = blocked.board.pieces.find((piece) => piece.assetId === 'figures/bluearmy')
     if (army === undefined) throw new Error('no army')
     const lifted = reconcileGreatPersonBlockades(unwrap(removePiece(blocked, { playerId: KARANDRAS1, pieceId: army.id })))
     expect(marked(lifted)).toEqual([])
-    expect(lifted.log.at(-1)?.publicLog).toContain('has Henry Ford back in play')
+    expect(lifted.log.at(-1)?.publicLog).toContain('has Builder or Inventor card Henry Ford enabled again')
   })
 
   it('keeps working while a second token is free, since it has a token of its own', () => {
@@ -191,9 +191,11 @@ describe('several cards of a type', () => {
     )
     const names = cash(state).items.flatMap((item) => (item.kind === 'greatperson' && item.blockaded === true ? [item.name] : []))
     expect(names).toHaveLength(1)
-    // A hidden card is never named in the public log; a faceup one is
-    expect(JSON.stringify(state.log)).not.toContain('Secret Builder')
-    expect(JSON.stringify(state.log).includes('loses Henry Ford')).toBe(names[0] === 'Henry Ford')
+    // A faceup card is named in the public log; a hidden one is not, but its type is, and the line says the pick was random
+    const logText = JSON.stringify(state.log)
+    expect(logText).not.toContain('Secret Builder')
+    expect(logText.includes('has Builder or Inventor card Henry Ford disabled by a blockade')).toBe(names[0] === 'Henry Ford')
+    expect(logText.includes('has a random hidden Builder or Inventor card disabled by a blockade')).toBe(names[0] === 'Secret Builder')
     // An opponent's view holds neither the hidden name nor a mark
     const view = JSON.stringify(toPlayerView(state, KARANDRAS1).opponents)
     expect(view).not.toContain('Secret Builder')
@@ -239,6 +241,21 @@ describe('several cards of a type', () => {
     expect(marked(state)).toHaveLength(1)
     // Nothing about it is public: the log is silent and an opponent sees no mark or name
     expect(JSON.stringify(state.log)).not.toMatch(/Valmiki|Jerry Garcia/)
+    expect(JSON.stringify(state.log)).toContain('has a random hidden Artist or Thinker card disabled by a blockade')
     expect(JSON.stringify(toPlayerView(state, KARANDRAS1).opponents)).not.toMatch(/Valmiki|Jerry Garcia|blockaded/)
+  })
+
+  it('says so without "random" when every hidden card of the type goes, and when a hidden card comes back', () => {
+    const base = withCards(tokens(game()), [['Secret One', BUILDER, true], ['Secret Two', BUILDER, true]])
+    const all = reconcileGreatPersonBlockades(blockadeSecond(blockadeFirst(base)))
+    const lines = all.log.map((entry) => entry.publicLog)
+    expect(lines.filter((line) => line.includes('has a hidden Builder or Inventor card disabled by a blockade'))).toHaveLength(2)
+    expect(lines.some((line) => line.includes('random'))).toBe(false)
+    expect(lines.some((line) => line.includes('Secret'))).toBe(false)
+    // A token is freed: one card is back, still without a name
+    const freed = unwrap(removePiece(all, { playerId: KARANDRAS1, pieceId: all.board.pieces.find((piece) => piece.assetId === 'figures/bluescout')?.id as string }))
+    const after = reconcileGreatPersonBlockades(freed)
+    expect(after.log.map((entry) => entry.publicLog).some((line) => line.includes('has a hidden Builder or Inventor card enabled again'))).toBe(true)
+    expect(marked(after)).toHaveLength(1)
   })
 })

@@ -62,6 +62,8 @@ function reconcilePlayer(state: GameState, playerId: string): GameState {
   const counts = greatPersonTokenCounts(state, player)
   let rng = state.rng
   const flip = new Map<string, boolean>()
+  // Cards picked out of a larger set, for the log: "a random hidden card" against "a hidden card" when all of them go
+  const randomIds = new Set<string>()
 
   // A mark on a card that is being chosen between means nothing
   for (const item of player.items) {
@@ -80,9 +82,14 @@ function reconcilePlayer(state: GameState, playerId: string): GameState {
       rng = after
       for (const item of picked.slice(0, marked.length - need)) flip.set(item.id, false)
     } else {
-      const [picked, after] = shuffle(cards.filter((item) => item.blockaded !== true), rng)
+      const candidates = cards.filter((item) => item.blockaded !== true)
+      const [picked, after] = shuffle(candidates, rng)
       rng = after
-      for (const item of picked.slice(0, need - marked.length)) flip.set(item.id, true)
+      const chosen = picked.slice(0, need - marked.length)
+      for (const item of chosen) {
+        flip.set(item.id, true)
+        if (chosen.length < candidates.length) randomIds.add(item.id)
+      }
     }
   }
   if (flip.size === 0) return state
@@ -96,16 +103,25 @@ function reconcilePlayer(state: GameState, playerId: string): GameState {
   let next = withPlayer({ ...state, rng }, { ...player, items })
   for (const item of player.items) {
     const to = flip.get(item.id)
-    if (to === undefined || item.kind !== 'greatperson' || item.hidden) continue
+    if (to === undefined || item.kind !== 'greatperson') continue
     if (to === (item.blockaded === true)) continue
-    next = appendPublicLog(
-      next,
-      player.username,
-      player.playerId,
-      to
-        ? `loses ${item.name} while an enemy figure blockades a ${item.type ?? 'Great Person'} token (the card and its bonuses are out of play)`
-        : `has ${item.name} back in play: the ${item.type ?? 'Great Person'} blockade no longer covers it`,
-    )
+    next = appendPublicLog(next, player.username, player.playerId, logText(item, to, randomIds.has(item.id)))
   }
   return next
+}
+
+/**
+ * The public line for a card that goes out of play or comes back. A faceup card is named; a hidden card is not, but its type is
+ * (the human wants that said): "a random hidden Artist or Thinker card" when the blockade picked it out of several, "a hidden
+ * Artist or Thinker card" when every card of the type goes. The card and all its abilities and bonuses are off while it is out.
+ */
+function logText(item: GreatPersonItem, disabled: boolean, random: boolean): string {
+  const type = item.type ?? 'Great Person'
+  if (item.hidden) {
+    const card = `${random && disabled ? 'a random hidden' : 'a hidden'} ${type} card`
+    return disabled ? `has ${card} disabled by a blockade` : `has ${card} enabled again`
+  }
+  return disabled
+    ? `has ${type} card ${item.name} disabled by a blockade (the card and all its abilities and bonuses are off)`
+    : `has ${type} card ${item.name} enabled again (the blockade no longer covers it)`
 }
