@@ -21,7 +21,7 @@ import { battleSummaries, battleWinner, findPlayer, withPlayer } from '../state.
 import type { ArenaFaceOff, ArenaRefight, ArenaUnit, ArenaVitals, Battle, BattleSide, BattleSideId } from '../battle.js'
 import { barbarianSideControlledBy, barbarianSideOf } from '../battle.js'
 import { cityCenterCells, pieceColorOf } from '../blockade.js'
-import { drawBarbarians } from './draw.js'
+import { battlehandRevealText, drawBarbarians } from './draw.js'
 import { removePiece } from './board.js'
 import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
@@ -1580,6 +1580,21 @@ export function endBattleAction(
           winnerScore: winner.totalHealth + winner.combatBonus,
           loserScore: loser.totalHealth + loser.combatBonus,
         }
+
+  // Every combatant's battlehand is shown in the log, the killed units too: they are still in the hand here, before
+  // their cards are discarded below (#415). Log only: nothing is emptied or turned face up, so each player keeps their
+  // units as they were
+  for (const side of [battle.attacker, battle.defender]) {
+    if (side.kind !== 'player') continue
+    const owner = findPlayer(nextState, side.playerId)
+    if (owner === undefined || owner.battlehand.length === 0) continue
+    nextState = appendPrivatePublicLog(
+      nextState,
+      owner.username,
+      owner.playerId,
+      `reveals ${battlehandRevealText(nextState, owner, owner.battlehand)} from their battlehand`,
+    )
+  }
 
   nextState = appendPublicLog(
     nextState,

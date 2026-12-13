@@ -251,3 +251,21 @@ td .assisted-action {
   height: auto;
   border-radius: 2px;
 }
+
+/* Research or no research, the first thing in the Research tab (#414) */
+.no-research {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0.5rem 0;
+}
+.no-research-option {
+  flex: 1 1 14rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.3));
+  border-radius: 6px;
+}

@@ -21,7 +21,7 @@ import {
   undoEndBattle,
 } from '../src/actions/arena.js'
 import { placePiece } from '../src/actions/board.js'
-import { draw, drawBarbarians, drawUnitsForBattle } from '../src/actions/draw.js'
+import { draw, drawBarbarians, drawUnitsForBattle, revealAndDiscardBattlehand } from '../src/actions/draw.js'
 import { isUnit, revealAll } from '../src/item.js'
 import { migrateGameState } from '../src/migrate.js'
 import { unwrap, unwrapErr } from '../src/result.js'
@@ -676,6 +676,80 @@ describe('endBattleAction', () => {
     const it = updated.items.find((i) => i.id === unit.id)
     expect(it).toBeDefined()
     expect((it as { inBattle?: boolean }).inBattle).toBe(false)
+  })
+
+  it('shows the whole battlehand in the log, the killed unit too, and keeps every unit in its owner\'s hand (#415)', () => {
+    let state = withBattlehand(CASH1981, 2)
+    state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
+    const [killedUnit, survivor] = findPlayer(state, CASH1981)!.battlehand
+    for (const [unit, position] of [[killedUnit!, 0], [survivor!, 1]] as const) {
+      state = unwrap(placeUnitInArena(state, { playerId: CASH1981, unitId: unit.id, side: 'attacker', position, attack: unit.attack, health: unit.health }))
+    }
+    state = unwrap(killArenaUnit(state, { playerId: CASH1981, arenaUnitId: state.battle!.arena.find((u) => u.unit.id === killedUnit!.id)!.id }))
+
+    state = unwrap(endBattleAction(state, { playerId: KARANDRAS1 }))
+
+    const reveal = state.log.find((entry) => entry.publicLog.includes('from their battlehand'))
+    expect(reveal?.publicLog).toContain(revealAll(killedUnit!))
+    expect(reveal?.publicLog).toContain(revealAll(survivor!))
+    // The survivor stays in the battlehand, still hidden; nothing is emptied
+    expect(findPlayer(state, CASH1981)!.battlehand.map((u) => u.id)).toEqual([survivor!.id])
+    expect(findPlayer(state, CASH1981)!.items.find((i) => i.id === survivor!.id)?.hidden).toBe(true)
+  })
+
+  it('a later Reveal battlehand names the killed units as well as the survivors (#415)', () => {
+    let state = withBattlehand(CASH1981, 2)
+    state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
+    const [killedUnit, survivor] = findPlayer(state, CASH1981)!.battlehand
+    for (const [unit, position] of [[killedUnit!, 0], [survivor!, 1]] as const) {
+      state = unwrap(placeUnitInArena(state, { playerId: CASH1981, unitId: unit.id, side: 'attacker', position, attack: unit.attack, health: unit.health }))
+    }
+    state = unwrap(killArenaUnit(state, { playerId: CASH1981, arenaUnitId: state.battle!.arena.find((u) => u.unit.id === killedUnit!.id)!.id }))
+    state = unwrap(endBattleAction(state, { playerId: CASH1981 }))
+
+    state = unwrap(revealAndDiscardBattlehand(state, CASH1981))
+
+    const last = state.log.at(-1)!.publicLog
+    expect(last).toContain(revealAll(killedUnit!))
+    expect(last).toContain(revealAll(survivor!))
+    expect(findPlayer(state, CASH1981)!.battlehand).toEqual([])
+  })
+
+  it('names the killed units in a Reveal battlehand once, and not again for a new hand (#415)', () => {
+    const killedBattle = (): GameState => {
+      let state = withBattlehand(CASH1981, 2)
+      state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
+      const [dead, alive] = findPlayer(state, CASH1981)!.battlehand
+      for (const [unit, position] of [[dead!, 0], [alive!, 1]] as const) {
+        state = unwrap(placeUnitInArena(state, { playerId: CASH1981, unitId: unit.id, side: 'attacker', position, attack: unit.attack, health: unit.health }))
+      }
+      state = unwrap(killArenaUnit(state, { playerId: CASH1981, arenaUnitId: state.battle!.arena.find((u) => u.unit.id === dead!.id)!.id }))
+      return unwrap(endBattleAction(state, { playerId: CASH1981 }))
+    }
+    const ended = killedBattle()
+    const deadName = revealAll(ended.discardedItems.at(-1)!)
+
+    const first = unwrap(revealAndDiscardBattlehand(ended, CASH1981))
+    expect(first.log.at(-1)!.publicLog).toContain(deadName)
+    // A second Reveal with a new hand does not name the old dead again
+    const again = unwrap(drawUnitsForBattle(first, { playerId: CASH1981, numberOfDraws: 1 }))
+    const second = unwrap(revealAndDiscardBattlehand(again, CASH1981))
+    expect(second.log.at(-1)!.publicLog).not.toContain(deadName)
+
+    // Drawing a new battlehand before any Reveal also leaves the old dead out
+    const redrawn = unwrap(drawUnitsForBattle(ended, { playerId: CASH1981, numberOfDraws: 1 }))
+    expect(unwrap(revealAndDiscardBattlehand(redrawn, CASH1981)).log.at(-1)!.publicLog).not.toContain(deadName)
+  })
+
+  it('leaves the reveal lines in the log when End battle is undone (#415)', () => {
+    let state = withBattlehand(CASH1981, 1)
+    state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
+    const unit = findPlayer(state, CASH1981)!.battlehand[0]!
+    state = unwrap(placeUnitInArena(state, { playerId: CASH1981, unitId: unit.id, side: 'attacker', position: 0, attack: unit.attack, health: unit.health }))
+    const ended = unwrap(endBattleAction(state, { playerId: CASH1981 }))
+    const undone = unwrap(undoEndBattle(ended, { playerId: CASH1981 }))
+    expect(undone.battle).not.toBeNull()
+    expect(undone.log.some((entry) => entry.publicLog.includes('from their battlehand'))).toBe(true)
   })
 
   it('discards a killed unit\'s source card and returns an unkilled one to the hand', () => {

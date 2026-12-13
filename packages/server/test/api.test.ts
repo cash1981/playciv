@@ -1804,6 +1804,38 @@ describe('turn membership', () => {
   })
 })
 
+describe('the live game response and the log (#410)', () => {
+  it('carries only the newest log lines, while the paged log endpoint still has the whole history', async () => {
+    const { gameId, starter } = await startedGame('Begrenset logg')
+    const state = await repo.findGame(gameId)
+    const filler = Array.from({ length: 60 }, (_, n) => ({ ...state!.log[0]!, id: `filler-${n}`, publicLog: `Line ${n}` }))
+    await repo.saveGame({ ...state!, log: [...state!.log, ...filler] })
+
+    const view = await (await inject(app, { url: `/api/games/${gameId}`, headers: bearer(starter) })).json() as { log: { id: string }[] }
+    expect(view.log).toHaveLength(30)
+    expect(view.log.at(-1)?.id).toBe('filler-59')
+
+    const page = await (await inject(app, { url: `/api/games/${gameId}/log/public?page=1&size=100`, headers: bearer(starter) })).json() as { total: number }
+    expect(page.total).toBeGreaterThan(60)
+  })
+})
+
+describe('No research (#414)', () => {
+  it('ends Research with a public line that says the trade is kept, and refuses it before the earlier phases are done', async () => {
+    const { gameId, starter } = await startedGame('Ingen forskning')
+    const post = (payload: object) =>
+      inject(app, { method: 'POST', url: `/api/games/${gameId}/turns/done`, headers: bearer(starter), payload })
+
+    expect((await post({ phase: 'RESEARCH', noResearch: true })).status).toBe(409)
+    expect((await post({ phase: 'CM', noResearch: true })).status).toBe(400)
+
+    expect((await post({ phase: 'MOVEMENT' })).status).toBe(200)
+    expect((await post({ phase: 'RESEARCH', noResearch: true })).status).toBe(200)
+    const log = await (await inject(app, { url: `/api/games/${gameId}/log/public`, headers: bearer(starter) })).json() as { message: string }[]
+    expect(log.some((entry) => /chose no research and retains \d+ trade/.test(entry.message))).toBe(true)
+  })
+})
+
 describe('log timestamps and order', () => {
   it('every log entry has a timestamp right after the game is created', async () => {
     const { gameId, starter } = await startedGame('Tidsstempel')
@@ -1817,6 +1849,23 @@ describe('log timestamps and order', () => {
     const entries = await log.json() as { createdAt: string | null }[]
     expect(entries.length).toBeGreaterThan(0)
     expect(entries.every((entry) => entry.createdAt !== null)).toBe(true)
+  })
+
+  it('pages the log on the server: a page holds `size` lines, newest first, with the total (#410)', async () => {
+    const { gameId, starter } = await startedGame('Sidene')
+    const all = await (await inject(app, { url: `/api/games/${gameId}/log/public`, headers: bearer(starter) })).json() as { id: string }[]
+    expect(all.length).toBeGreaterThan(1)
+
+    const first = await inject(app, { url: `/api/games/${gameId}/log/public?page=1&size=1`, headers: bearer(starter) })
+    const second = await inject(app, { url: `/api/games/${gameId}/log/public?page=2&size=1`, headers: bearer(starter) })
+    const one = await first.json() as { entries: { id: string }[]; total: number; page: number; size: number }
+    const two = await second.json() as { entries: { id: string }[]; total: number; page: number }
+    expect(one).toMatchObject({ total: all.length, page: 1, size: 1 })
+    expect(one.entries.map((e) => e.id)).toEqual([all[0]?.id])
+    expect(two.entries.map((e) => e.id)).toEqual([all[1]?.id])
+
+    const priv = await inject(app, { url: `/api/games/${gameId}/log/private?page=1`, headers: bearer(starter) })
+    expect(await priv.json()).toMatchObject({ page: 1, size: 30 })
   })
 
   it('reads newest-first even when two entries share a timestamp', async () => {

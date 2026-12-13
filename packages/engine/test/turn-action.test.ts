@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { markPhasesDone, postOrder } from '../src/actions/turn.js'
+import { chooseTech } from '../src/actions/player.js'
+import { markNoResearch, markPhasesDone, postOrder } from '../src/actions/turn.js'
 import { unwrap } from '../src/result.js'
 import { migrateGameState } from '../src/migrate.js'
 import { activeTurnStatus, toPlayerView } from '../src/state.js'
@@ -168,5 +169,29 @@ describe('activeTurnStatus', () => {
     expect(opponentView.activeTurn).toEqual(toPlayerView(state, CASH1981).activeTurn)
     expect(JSON.stringify(opponentView.activeTurn)).not.toContain('top secret plan')
     expect(JSON.stringify(opponentView.activeTurn)).not.toContain('unpublished draft text')
+  })
+})
+
+describe('No research (#414)', () => {
+  const upToMovement = (): ReturnType<typeof firstCivGame> =>
+    unwrap(markPhasesDone(firstCivGame(), { playerId: CASH1981, turnNumber: 1, upToPhase: 'MOVEMENT' }))
+
+  it('logs that the player retains their trade and ends Research in one step', () => {
+    const state = upToMovement()
+    const trade = state.players.find((p) => p.playerId === CASH1981)?.stats.trade
+    const done = unwrap(markNoResearch(state, { playerId: CASH1981, turnNumber: 1 }))
+    expect(done.log.some((entry) => entry.publicLog === `Turn 1 - cash1981 chose no research and retains ${trade} trade`)).toBe(true)
+    expect(done.players.find((p) => p.playerId === CASH1981)?.playerTurns.find((t) => t.turnNumber === 1)?.done.RESEARCH).toBe(true)
+  })
+
+  it('is refused after a tech was chosen in Research, and while an earlier phase is open', () => {
+    const chosen = unwrap(chooseTech(upToMovement(), { playerId: CASH1981, techName: 'Pottery' }))
+    expect(markNoResearch(chosen, { playerId: CASH1981, turnNumber: 1 })).toMatchObject({ ok: false, error: { kind: 'NO_RESEARCH_REFUSED' } })
+    expect(markNoResearch(firstCivGame(), { playerId: CASH1981, turnNumber: 1 })).toMatchObject({ ok: false, error: { kind: 'NO_RESEARCH_REFUSED' } })
+  })
+
+  it('changes nothing when Research is already ended', () => {
+    const done = unwrap(markNoResearch(upToMovement(), { playerId: CASH1981, turnNumber: 1 }))
+    expect(unwrap(markNoResearch(done, { playerId: CASH1981, turnNumber: 1 }))).toBe(done)
   })
 })

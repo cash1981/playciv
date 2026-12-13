@@ -37,6 +37,7 @@ import { PlayableCardList } from './PlayableCards.js'
 import { SetupPanel } from './SetupPanel.js'
 import { SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
 import { focusPlayer } from './turnFocus.js'
+import { NoResearch } from './NoResearch.js'
 import { TechPanel } from './TechPanel.js'
 import { TradeCollected, TradeOffers } from './TradeOffers.js'
 import { YourCities } from './YourCities.js'
@@ -406,6 +407,9 @@ function PhaseBody({
         readOnly={readOnly}
         run={run}
       />
+      {phase === 'RESEARCH' && (
+        <NoResearch gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+      )}
       {phase === 'RESEARCH' && (
         <TechPanel
           gameId={gameId}

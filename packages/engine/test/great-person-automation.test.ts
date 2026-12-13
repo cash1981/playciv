@@ -129,36 +129,66 @@ describe('Archimedes', () => {
     expect(me(finishResearch(after)).stats.culture).toBe(0)
   })
 
-  it('defers culture for hidden research until reveal, without exposing the choice to opponents or spectators', () => {
+  it('keeps research hidden until everyone has ended Research, then reveals it and pays Archimedes (#414)', () => {
     const knownTech = unwrap(chooseTech(firstCivGame(), { playerId: KARANDRAS1, techName: 'Code of Laws' }))
     const knownTechRevealed = unwrap(revealTech(knownTech, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
-    const research = (techName: string): GameState => {
-      const card = withCardInHand(knownTechRevealed, 'Archimedes')
-      const state = researching(revealed(card.state, card.itemId))
-      const chosen = unwrap(chooseTech(state, { playerId: CASH1981, techName }))
-      return finishResearch(chosen)
-    }
-    const matching = research('Code of Laws')
-    const different = research('Pottery')
-    expect(me(matching).stats.culture).toBe(0)
-    expect(me(different).stats.culture).toBe(0)
+    const card = withCardInHand(knownTechRevealed, 'Archimedes')
+    const chosenBy = (techName: string): GameState =>
+      unwrap(chooseTech(researching(revealed(card.state, card.itemId)), { playerId: CASH1981, techName }))
+    const matching = chosenBy('Code of Laws')
+    const different = chosenBy('Pottery')
+
+    // Before the last player ends Research an opponent or spectator cannot tell the two choices apart
     for (const viewerId of [KARANDRAS1, 'spectator']) {
       const evidence = (state: GameState) => {
-        const view = toPlayerView(state, viewerId)
-        const holder = view.opponents.find((opponent) => opponent.playerId === CASH1981)
-        return {
-          culture: holder?.stats.culture,
-          archimedesLogs: view.log.filter((entry) => entry.publicLog.includes('gained 3 culture from Archimedes')),
-        }
+        const holder = toPlayerView(state, viewerId).opponents.find((opponent) => opponent.playerId === CASH1981)
+        return { culture: holder?.stats.culture, revealed: holder?.revealedTechs }
       }
       expect(evidence(matching)).toEqual(evidence(different))
-      expect(evidence(matching)).toMatchObject({ culture: 0, archimedesLogs: [] })
     }
 
-    expect(me(unwrap(revealTech(matching, { playerId: CASH1981, techName: 'Code of Laws' }))).stats.culture).toBe(0)
-    const revealedPottery = unwrap(revealTech(different, { playerId: CASH1981, techName: 'Pottery' }))
-    expect(me(revealedPottery).stats.culture).toBe(3)
-    expect(revealedPottery.log.at(-1)?.publicLog).toBe('cash1981 gained 3 (3) culture from Archimedes')
+    const doneMatching = finishResearch(matching)
+    const donePottery = finishResearch(different)
+    // Both choices are shown now, with no manual reveal; another player already shows Code of Laws
+    expect(me(doneMatching).techsChosen.find((tech) => tech.name === 'Code of Laws')?.hidden).toBe(false)
+    expect(me(donePottery).techsChosen.find((tech) => tech.name === 'Pottery')?.hidden).toBe(false)
+    expect(me(doneMatching).stats.culture).toBe(0)
+    expect(me(donePottery).stats.culture).toBe(3)
+  })
+})
+
+describe('Automatic Research reveal (#414)', () => {
+  const endResearch = (state: GameState): GameState => {
+    let next = state
+    for (const playerId of [CASH1981, KARANDRAS1, ITCHI, CHUL]) {
+      next = unwrap(markPhasesDone(next, { playerId, turnNumber: 1, upToPhase: 'RESEARCH' }))
+    }
+    return next
+  }
+  const hiddenOf = (state: GameState, name: string): boolean | undefined =>
+    me(state).techsChosen.find((tech) => tech.name === name)?.hidden
+
+  it('reveals only what was chosen in Research, and records the reveal in the ending turn', () => {
+    const base = researching(firstCivGame())
+    // Chosen while Research is closed (a free tech in Start of Turn) is not research
+    const early = unwrap(chooseTech(firstCivGame(), { playerId: CASH1981, techName: 'Pottery' }))
+    const both = unwrap(chooseTech({ ...base, players: base.players.map((p) => (p.playerId === CASH1981 ? { ...p, techsChosen: early.players.find((e) => e.playerId === CASH1981)?.techsChosen ?? [] } : p)) }, { playerId: CASH1981, techName: 'Code of Laws' }))
+    expect(hiddenOf(both, 'Code of Laws')).toBe(true)
+    const done = endResearch(both)
+    expect(hiddenOf(done, 'Code of Laws')).toBe(false)
+    expect(hiddenOf(done, 'Pottery')).toBe(true)
+    expect(me(done).techRevealTurns['Code of Laws']).toBe(1)
+  })
+
+  it('pays Archimedes to nobody when two players research the same tech together', () => {
+    const card = withCardInHand(firstCivGame(), 'Archimedes')
+    let state = researching(revealed(card.state, card.itemId))
+    state = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Pottery' }))
+    state = unwrap(markPhasesDone(state, { playerId: KARANDRAS1, turnNumber: 1, upToPhase: 'MOVEMENT' }))
+    state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Pottery' }))
+    const done = endResearch(state)
+    expect(hiddenOf(done, 'Pottery')).toBe(false)
+    expect(me(done).stats.culture).toBe(0)
   })
 })
 

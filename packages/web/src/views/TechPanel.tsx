@@ -370,7 +370,7 @@ export function TechPanel({
                     disabled={busy}
                     onClick={() => void run(() => api.revealTech(gameId, tech.name))}
                   >
-                    Reveal
+                    Reveal now
                   </button>
                   <button
                     className="small"
@@ -381,6 +381,11 @@ export function TechPanel({
                   </button>
                 </li>
               ))}
+              {active.hiddenTechs.length > 0 && (
+                <li className="muted" style={{ display: 'block' }}>
+                  A tech you chose in Research is revealed automatically once every player has ended Research, so you do not need to reveal it. Use Reveal now to show it earlier, or for a tech you learned another way (for example in Start of Turn), which is not revealed automatically.
+                </li>
+              )}
               {active.hiddenTechs.length === 0 && (
                 <li className="muted">
                   {active.chosenCount === 0
