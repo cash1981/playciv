@@ -30,7 +30,7 @@ import { exploreTargetsFrom, isUnexploredCell } from './explore.js'
 export interface MovementPlayer {
   readonly color: string | null
   readonly civilization: { readonly name: string } | null
-  readonly stats: { readonly mvmt: string; readonly henryFordInMovement?: boolean }
+  readonly stats: { readonly mvmt: string; readonly henryFordInMovement?: 'written' | 'blockaded' }
   readonly items: readonly {
     readonly kind: string
     readonly name?: string | null
@@ -175,7 +175,7 @@ const hasRevealedTech = (player: MovementPlayer, name: string): boolean =>
  * Movement while his card is faceup in the hand (`reconcileHenryFordMovement`).
  */
 export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNumber: number): number {
-  const typed = splitMovement(player.stats.mvmt, player.civilization?.name === 'Spanish', player.stats.henryFordInMovement === true)
+  const typed = splitMovement(player.stats.mvmt, player.civilization?.name === 'Spanish', player.stats.henryFordInMovement === 'written')
   const naturalReligion = hasPolicy(player, 'Natural Religion') && !inAnarchy(player)
   // Natural Religion is army-only. A `+` in the typed expression is the players'
   // existing way of recording it (issue #102, `3+1`), so that expression is the

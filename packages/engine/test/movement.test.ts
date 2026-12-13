@@ -25,6 +25,7 @@ import {
   splitMovement,
   travelSpeedOf,
 } from '../src/movement.js'
+import { reconcileHenryFordMovement } from '../src/henry-ford.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, Playerhand } from '../src/state.js'
 import { turnStatus } from '../src/turn.js'
@@ -254,7 +255,7 @@ describe('movement speed', () => {
       const tech = withTech(state, 'Sailing')
       const player = playerOf(tech)
       return travelSpeedOf(
-        { ...player, stats: { ...player.stats, mvmt, henryFordInMovement: true } },
+        { ...player, stats: { ...player.stats, mvmt, henryFordInMovement: 'written' as const } },
         piece,
         1,
       )
@@ -300,6 +301,57 @@ describe('movement speed', () => {
       ],
     })
     expect(travelSpeedOf(playerOf(withCook), piece, 1)).toBe(4)
+  })
+})
+
+describe("Henry Ford's point and a blockade", () => {
+  const withFord = (marker?: 'written' | 'blockaded'): GameState => {
+    let state = place(game(), 'figures/redarmy', 1, 1)
+    state = place(state, 'great people/builder', 5, 5)
+    const player = playerOf(state)
+    return withPlayer(state, {
+      ...player,
+      stats: { ...player.stats, mvmt: '3', ...(marker === undefined ? {} : { henryFordInMovement: marker }) },
+      items: [{ kind: 'greatperson', name: 'Henry Ford', type: 'Builder or Inventor', hidden: false } as Playerhand['items'][number]],
+    })
+  }
+
+  it('takes the point off while an enemy figure stands on every Builder token, and puts it back when it leaves', () => {
+    const unblocked = withFord('written')
+    const blocked = place(unblocked, 'figures/bluearmy', 5, 5, KARANDRAS1)
+    const cut = reconcileHenryFordMovement(unblocked, blocked)
+    expect(playerOf(cut).stats.mvmt).toBe('2')
+    expect(playerOf(cut).stats.henryFordInMovement).toBe('blockaded')
+    expect(cut.log.at(-1)?.publicLog).toContain('while Henry Ford is blockaded')
+    // Nothing changes while it stays blockaded
+    expect(reconcileHenryFordMovement(cut, cut)).toBe(cut)
+    expect(playerOf(reconcileHenryFordMovement(cut, { ...cut, rev: cut.rev + 1 })).stats.mvmt).toBe('2')
+
+    // The enemy figure is gone again: the board of `unblocked` with the stats the cut left
+    const lifted = reconcileHenryFordMovement(cut, { ...unblocked, players: cut.players, log: cut.log })
+    expect(playerOf(lifted).stats.mvmt).toBe('3')
+    expect(playerOf(lifted).stats.henryFordInMovement).toBe('written')
+  })
+
+  it('writes no point for a card revealed while blockaded, and writes it when the blockade ends', () => {
+    const hidden = withFord()
+    const hiddenPlayer = playerOf(hidden)
+    const before = withPlayer(hidden, { ...hiddenPlayer, items: hiddenPlayer.items.map((item) => ({ ...item, hidden: true })) })
+    const blockedBefore = place(before, 'figures/bluearmy', 5, 5, KARANDRAS1)
+    const revealed = withPlayer(blockedBefore, { ...playerOf(blockedBefore), items: playerOf(hidden).items })
+    const marked = reconcileHenryFordMovement(blockedBefore, revealed)
+    expect(playerOf(marked).stats.mvmt).toBe('3')
+    expect(playerOf(marked).stats.henryFordInMovement).toBe('blockaded')
+    const freed = reconcileHenryFordMovement(marked, { ...hidden, players: marked.players, log: marked.log })
+    expect(playerOf(freed).stats.mvmt).toBe('4')
+    expect(playerOf(freed).stats.henryFordInMovement).toBe('written')
+  })
+
+  it('leaves a save from before the marker alone, blockaded or not', () => {
+    const unblocked = withFord()
+    const blocked = place(unblocked, 'figures/bluearmy', 5, 5, KARANDRAS1)
+    expect(playerOf(reconcileHenryFordMovement(unblocked, blocked)).stats.mvmt).toBe('3')
+    expect(playerOf(reconcileHenryFordMovement(blocked, unblocked)).stats.mvmt).toBe('3')
   })
 })
 

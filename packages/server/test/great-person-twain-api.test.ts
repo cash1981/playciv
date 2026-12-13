@@ -189,7 +189,7 @@ describe('cancellation over HTTP', () => {
     expect((await post(t.starter, `/api/games/${t.gameId}/items/reveal`, { sheetName: 'GREAT_PERSON', name: 'Henry Ford' })).status).toBe(200)
     const revealed = (await repo.findGame(t.gameId))?.players.find((p) => p.playerId === t.starterId)
     expect(revealed?.stats.mvmt).toBe(String(Number(mvmtBefore) + 1))
-    expect(revealed?.stats.henryFordInMovement).toBe(true)
+    expect(revealed?.stats.henryFordInMovement).toBe('written')
 
     // The cancellation rewinds to the game before the reveal: card and Movement come back together and are not adjusted again
     const rev = (await view(t.gameId, t.other)).rev

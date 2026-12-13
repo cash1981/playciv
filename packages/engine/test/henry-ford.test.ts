@@ -46,13 +46,13 @@ describe('Henry Ford in Movement', () => {
     const reconciled = reconcileHenryFordMovement(before, after)
     expect(holdsHenryFord(cash(reconciled))).toBe(true)
     expect(cash(reconciled).stats.mvmt).toBe('4+1')
-    expect(cash(reconciled).stats.henryFordInMovement).toBe(true)
+    expect(cash(reconciled).stats.henryFordInMovement).toBe('written')
     expect(reconciled.log.at(-1)?.publicLog).toContain('+1 travel speed from Henry Ford')
   })
 
   it('takes it off again when the card is discarded or killed, and not for a card that was never faceup', () => {
     const written = holding(false, '4+1')
-    const before = withPlayer(written, { ...cash(written), stats: { ...cash(written).stats, henryFordInMovement: true } })
+    const before = withPlayer(written, { ...cash(written), stats: { ...cash(written).stats, henryFordInMovement: 'written' as const } })
     const after = unwrap(discardItem(before, { playerId: CASH1981, sheetName: 'GREAT_PERSON', name: 'Henry Ford' }))
     const gone = cash(reconcileHenryFordMovement(before, after))
     expect(gone.stats.mvmt).toBe('3+1')

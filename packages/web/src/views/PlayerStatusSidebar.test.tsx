@@ -146,7 +146,7 @@ describe('PlayerStatusSidebar', () => {
 
   it("keeps Henry Ford's written point on top of a tech's speed, for the viewer and for an opponent", () => {
     const base = makeView()
-    const stats = { ...DEFAULT_PLAYER_STATS, mvmt: '3', henryFordInMovement: true }
+    const stats = { ...DEFAULT_PLAYER_STATS, mvmt: '3', henryFordInMovement: 'written' as const }
     const view = {
       ...base,
       you: { ...base.you, stats, techsChosen: [{ name: 'Sailing', hidden: false }] },
