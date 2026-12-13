@@ -84,7 +84,7 @@ export const COIN_SOURCES = [
     help: "Builder, Merchant and Humanitarian on the map in your cities' outskirts",
     max: null,
   },
-  { key: 'terrain', label: 'Terrain', help: 'Some terrain spots provide 1 coin; counted from the map where the tile is read, otherwise by hand', max: 1 },
+  { key: 'terrain', label: 'Terrain', help: 'Each terrain spot with a coin provides 1 coin; counted from the map where the tile is read, otherwise by hand', max: null },
   {
     key: 'panamaCanal',
     label: 'Panama Canal',
