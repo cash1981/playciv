@@ -1046,6 +1046,9 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   the Undo removes it too (a tech held hidden before goes back to hidden, `TechGrant.heldHidden`) while the player is still in that
   Movement phase and nothing but choosing and revealing that tech was logged since; otherwise it is refused. A group move cannot
   sacrifice. The card says "enemy army city"; any other player's city counts, as that is how the human described it.
+- **Attacking a city** (human 2026-12-14): nobody stands inside a city, so a city is never "defended by a figure on its square".
+  An army that enters the centre of another player's city attacks it: the move ends there (a city is not crossed, Flight apart) and
+  the battle starts against the city's owner, whoever else is on the square. A scout never attacks, so it does not enter.
 - **Village fight dialog** (human 2026-12-14): the question for an army on a village has three answers (Fight the barbarians,
   Just move there, Cancel); Cancel no longer moves the army. In a city, "just move" is not an answer: it is Attack or Steal.
 - **Thomas Edison's list** (human 2026-12-14): taken when Play is pressed, techs of the chosen player that the player has not

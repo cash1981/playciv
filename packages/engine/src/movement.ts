@@ -409,7 +409,8 @@ function figureRulesOf(
   const mustStop = hutAndVillageSquares(board)
   // A scout may not enter another player's city, but a Russian one may, to be sacrificed there: the move ends on the centre,
   // whoever stands in it (`russian-sacrifice.ts`)
-  const cityKeys = attacker ? new Set<string>() : new Set(enemyCityCentres(board, player.color).map(keyOf))
+  // Nobody stands inside a city (human 2026-12-14): an army that enters another player's city attacks it, and the move ends there
+  const cityKeys = new Set(enemyCityCentres(board, player.color).map(keyOf))
   const russian = player.civilization?.name === 'Russians'
   const sacrificeKeys = russian ? cityKeys : new Set<string>()
   const scoutForbidden = attacker ? new Set<string>() : new Set([...scoutForbiddenSquares(board, player), ...(russian ? [] : cityKeys)])
@@ -434,7 +435,8 @@ function figureRulesOf(
       // there instead: that ends the move like any landing. Ruling 283 (cross but never end) belongs to the
       // Migrants, Colonists and Immigrants cards, whose moves are `cardMoveDestinations`, not to ordinary travel.
       if (!flight && mustStop.has(keyOf(cell))) return false
-      if (sacrificeKeys.has(keyOf(cell))) return false
+      // Another player's city is attacked, not crossed (Flight flies over it)
+      if (!flight && cityKeys.has(keyOf(cell))) return false
       // Landing on another player's figures ends the move unless Flight flies over them (rule 52)
       return flight || !occupancy.foreign.has(keyOf(cell))
     },
@@ -458,8 +460,9 @@ function figureRulesOf(
         row: cell.row,
         label: `${columnLabel(cell.column)}${cell.row + 1}`,
         distance,
-        ...(occupancy.foreignArmies.has(key) ? { contact: true } : {}),
-        ...(occupancy.foreign.has(key) || mustStop.has(key) || sacrificeKeys.has(key) ? { ends: true } : {}),
+        // A scout never attacks, so a city is a contact for an army only (a Russian scout is sacrificed there instead)
+        ...(occupancy.foreignArmies.has(key) || (attacker && cityKeys.has(key)) ? { contact: true } : {}),
+        ...(occupancy.foreign.has(key) || mustStop.has(key) || cityKeys.has(key) ? { ends: true } : {}),
       }
     },
   }

@@ -119,7 +119,7 @@ describe('Brandenburg Gate with several cities', () => {
 
 describe('Brandenburg Gate in movement', () => {
   it('offers no destination in the outskirts but still lets a figure cross them', () => {
-    const state = place(withGate(), 'figures/redarmy', 5, 8)
+    const state = place(withGate(), 'figures/redarmy', 5, 7)
     const options = figureMovementOptions(
       state.board,
       playerOf(state),
@@ -129,14 +129,14 @@ describe('Brandenburg Gate in movement', () => {
       brandenburgForbiddenFor(state, CASH1981),
     )
     if (options === null) throw new Error('expected options')
-    expect(options.destinations.some((cell) => cell.column === 7 && cell.row === 8)).toBe(false)
-    expect(options.destinations.some((cell) => cell.column === 6 && cell.row === 8)).toBe(true)
-    // Four squares east is the far side of the outskirts: crossed, not ended in.
-    expect(options.destinations.some((cell) => cell.column === 10 && cell.row === 8)).toBe(true)
+    expect(options.destinations.some((cell) => cell.column === 7 && cell.row === 7)).toBe(false)
+    expect(options.destinations.some((cell) => cell.column === 6 && cell.row === 7)).toBe(true)
+    // A row that misses the city's centre (an army cannot cross another player's city). Five squares east is the far side of the outskirts: crossed, not ended in.
+    expect(options.destinations.some((cell) => cell.column === 10 && cell.row === 7)).toBe(true)
   })
 
   it('refuses the travel route into the outskirts', () => {
-    const state = place(withGate(), 'figures/redarmy', 5, 8)
+    const state = place(withGate(), 'figures/redarmy', 5, 7)
     expect(
       unwrapErr(travelFigure(state, { playerId: CASH1981, pieceId: army(state).id, column: 7, row: 8 })).kind,
     ).toBe('FIGURE_MOVE_ILLEGAL')

@@ -1102,7 +1102,9 @@ export function BoardView({
       !sacrifice &&
       !attacks &&
       !window.confirm(
-        `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
+        viewerColor !== null && enemyCityCentredAt(board, viewerColor, cell) !== undefined
+          ? `${cell.label} is another player's city. Moving there attacks it: the move ends and a battle starts against its owner; settle any loot by hand. Continue?`
+          : `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
       )
     ) {
       return

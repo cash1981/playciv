@@ -11,6 +11,7 @@ import { travelFigure } from '../src/actions/board.js'
 import { travelFigureCollecting } from '../src/actions/token-collection.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { mapCellOf } from '../src/blockade.js'
+import { figureMovementOptions } from '../src/movement.js'
 import { describeError } from '../src/errors.js'
 import { enemyCityCentredAt } from '../src/disband.js'
 import { sacrificedThisTurn } from '../src/russian-sacrifice.js'
@@ -171,5 +172,16 @@ describe('the Russian sacrifice', () => {
     expect(enemyCityCentredAt(state.board, 'Blue', C2)).toBeUndefined()
     expect(enemyCityCentredAt(state.board, 'Red', C3)).toBeUndefined()
     expect(findPlayer(state, KARANDRAS1)?.techsChosen.some((tech) => tech.name === 'Pottery' && !tech.hidden)).toBe(true)
+  })
+
+  it('makes an army that enters another player’s city attack it: the move ends and the owner fights, with nobody inside', () => {
+    const undefended = scene({ civ: 'Romans' })
+    const piece = army(undefended) as BoardPiece
+    const options = figureMovementOptions(undefended.board, { ...me(undefended), stackingLimit: 1 }, piece, 1, [], [])
+    expect(options?.destinations.find((cell) => cell.column === C2.column && cell.row === C2.row)).toMatchObject({ contact: true, ends: true })
+    // Not crossed either: the squares behind the city are out of reach for the army
+    expect(options?.destinations.some((cell) => cell.column === C2.column && cell.row === C2.row - 1)).toBe(false)
+    const moved = unwrap(travelFigureCollecting(undefended, { playerId: CASH1981, pieceId: piece.id, column: C2.column, row: C2.row }))
+    expect(moved.battle).toMatchObject({ attacker: { kind: 'player', playerId: CASH1981 }, defender: { kind: 'player', playerId: KARANDRAS1 } })
   })
 })

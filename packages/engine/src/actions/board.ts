@@ -50,11 +50,11 @@ import {
   START_PLAYER_ID,
   whiteFigureCivilization,
 } from '../board.js'
-import { cityFootprintsOf, mapCellOf } from '../blockade.js'
+import { cityFootprintsOf, mapCellOf, pieceColorOf } from '../blockade.js'
 import { replaySheet, replaySheetApplied, sheetChangesOf, withSheetChanges } from '../coin-marker.js'
 import type { SheetChange } from '../coin-marker.js'
 import type { Cell } from '../blockade.js'
-import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, disbandOfferAt, figureKindOf } from '../disband.js'
+import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, disbandOfferAt, enemyCityCentredAt, figureKindOf } from '../disband.js'
 import type { DisbandOffer } from '../disband.js'
 import type { EngineError } from '../errors.js'
 import { MAX_PRODUCTION_OVERRIDE } from '../limits.js'
@@ -1557,6 +1557,11 @@ export function armyContactOpponent(state: GameState, moverId: string, playerId:
     const owner = state.players.find((candidate) => figureBelongsTo(candidate, piece))
     if (owner !== undefined && owner.playerId !== playerId) owners.add(owner.playerId)
   }
+  // Nobody stands inside a city: an army on the centre of another player's city is attacking the city, and its owner fights
+  const attacker = state.players.find((candidate) => candidate.playerId === playerId)
+  const city = attacker?.color == null ? undefined : enemyCityCentredAt(state.board, attacker.color, at)
+  const cityOwner = city === undefined ? undefined : state.players.find((candidate) => candidate.color?.toLowerCase() === pieceColorOf(city))
+  if (cityOwner !== undefined && cityOwner.playerId !== playerId) owners.add(cityOwner.playerId)
   return owners.size === 1 ? [...owners][0] : undefined
 }
 
