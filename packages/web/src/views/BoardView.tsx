@@ -429,7 +429,31 @@ export function BoardView({
    */
   // The question a move asks with three answers (a Russian in an enemy city, an army on a village): its answer resolves the promise
   const [moveQuestion, setMoveQuestion] = useState<(MoveQuestion & { readonly resolve: (answer: MoveAnswer) => void }) | null>(null)
-  const askMove = (question: MoveQuestion): Promise<MoveAnswer> => new Promise((resolve) => setMoveQuestion({ ...question, resolve }))
+  // The board as the question saw it: a change to it while the question is open (another player moved) cancels the question, so a
+  // route planned on the old board is never sent
+  const boardStamp = `${board.history.length}:${board.history.at(-1)?.id ?? ''}`
+  const boardStampRef = useRef(boardStamp)
+  boardStampRef.current = boardStamp
+  const pendingMoveRef = useRef<((answer: MoveAnswer) => void) | null>(null)
+  const askMove = (question: MoveQuestion): Promise<MoveAnswer> => {
+    const asked = boardStampRef.current
+    // A question still open is answered Cancel: it is replaced, never left hanging
+    pendingMoveRef.current?.('cancel')
+    return new Promise((resolve) => {
+      const settle = (answer: MoveAnswer): void => {
+        pendingMoveRef.current = null
+        resolve(boardStampRef.current === asked ? answer : 'cancel')
+      }
+      pendingMoveRef.current = settle
+      setMoveQuestion({ ...question, resolve: settle })
+    })
+  }
+  useEffect(() => {
+    if (pendingMoveRef.current === null) return
+    pendingMoveRef.current('cancel')
+    setMoveQuestion(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the stamp is the change
+  }, [boardStamp])
   const [routeDraft, setRouteDraft] = useState<{
     readonly pieceId: string
     readonly via: readonly Cell[]

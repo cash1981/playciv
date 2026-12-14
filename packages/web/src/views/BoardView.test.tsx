@@ -1325,6 +1325,58 @@ describe('BoardView mobile placement', () => {
     cleanup()
   })
 
+  it('does not send a Russian scout into an enemy city when there is nothing to steal, and says why (issue #368)', async () => {
+    vi.spyOn(api, 'boardAssets').mockResolvedValue([])
+    const travel = vi.spyOn(api, 'travelFigure').mockResolvedValue({} as PlayerView)
+    const errors: string[] = []
+    const top = mapTop(createBoard())
+    const at = (assetId: string, id: string, column: number, row: number): BoardPiece => {
+      const asset = findBoardAsset(assetId)
+      if (asset === undefined) throw new Error(`missing ${assetId}`)
+      return {
+        id, assetId, path: asset.path, label: asset.label, category: asset.category,
+        x: column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2,
+        y: top + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2,
+        width: asset.width, height: asset.height, rotation: 0, placedBy: 'player-one',
+      }
+    }
+    const tileBack = { ...at('tiles/tileback', 'tile-back', 0, 0), x: 0, y: top }
+    const movementPlayer: MovementPlayer = { color: 'Red', civilization: { name: 'Russians' }, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [] }
+    const { container } = render(
+      <BoardView
+        gameId="game"
+        board={{ ...createBoard(), pieces: [tileBack, at('cities/bluecity2', 'city-1', 1, 2), at('figures/redscout', 'scout-1', 1, 1)] }}
+        numOfPlayers={2}
+        areas={[]}
+        busy={false}
+        viewerColor="Red"
+        viewerCivilization="Russians"
+        stealableByColour={{}}
+        movementPlayer={movementPlayer}
+        movementTurn={1}
+        run={async (action) => {
+          try {
+            await action()
+          } catch (caught) {
+            errors.push(caught instanceof Error ? caught.message : String(caught))
+          }
+        }}
+      />,
+    )
+    const tile = container.querySelector('[data-piece-id="scout-1"]')
+    if (!(tile instanceof HTMLElement)) throw new Error('piece missing')
+    const event = new Event('pointerdown', { bubbles: true })
+    for (const [name, value] of Object.entries({ pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: 20, clientY: 20 })) Object.defineProperty(event, name, { value })
+    tile.dispatchEvent(event)
+    fireEvent.click(await screen.findByRole('button', { name: /Route Red scout to B3/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+    await waitFor(() => expect(errors[0]).toContain('Nothing to steal there now'))
+    expect(travel).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    travel.mockRestore()
+    cleanup()
+  })
+
   it.each([
     ['Attack the city', true],
     ['Cancel', false],

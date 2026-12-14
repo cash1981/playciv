@@ -94,6 +94,14 @@ describe('disbanding by travel', () => {
     expect(piecesOf(after, CARAVAN_ASSET_ID)).toEqual([])
   })
 
+  it('a group may not stand on its own city centre either: without disband the move is refused and nothing moves', () => {
+    const before = place(place(place(game(), 'cities/redcity2', 3, 3), 'figures/redscout', 3, 5), 'figures/redarmy', 3, 5)
+    const ids = [only(before, 'figures/redscout').id, only(before, 'figures/redarmy').id]
+    const route = [{ column: 3, row: 4 }, { column: 3, row: 3 }]
+    const refused = travelGroup(before, { playerId: CASH1981, pieceIds: ids, column: 3, row: 3, route })
+    expect(describeError(unwrapErr(refused))).toMatch(/cannot stand on the centre.*disband it there/)
+  })
+
   it('a group that disbands together leaves one fortification (the army goes first), and one Undo and Redo move it all', () => {
     const before = place(place(place(game(), 'cities/redcity2', 3, 3), 'figures/redscout', 3, 5), 'figures/redarmy', 3, 5)
     const ids = [only(before, 'figures/redscout').id, only(before, 'figures/redarmy').id]
