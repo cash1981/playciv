@@ -25,7 +25,7 @@ import { unwrap, unwrapErr } from '../src/result.js'
 import { findPlayer, toPlayerView } from '../src/state.js'
 import type { GameState } from '../src/state.js'
 
-import { player as playerOf, withCardInHand, withHutInHand, withPieceInArea } from './assisted-fixture.js'
+import { player as playerOf, withCardInHand, withHutInHand, withPieceInArea, withVillageInHand } from './assisted-fixture.js'
 import { CASH1981 as A, CHUL, ITCHI, KARANDRAS1 as B, firstCivGame } from './fixture.js'
 
 const AT = '2026-11-27T10:00:00.000Z'
@@ -294,9 +294,9 @@ describe('building with a card', () => {
   it('refuses ids that are not We Love cards of the own hand, and a card named twice', () => {
     const { state, ids } = withCards(ready(['Writing'], 0, 0), QUEEN)
     const other = withCardInHand(state, QUEEN, B)
-    expect(reason(tryBuild(other.state, { playCards: [other.itemId] }))).toContain('Choose only We Love cards from your own hand')
+    expect(reason(tryBuild(other.state, { playCards: [other.itemId] }))).toContain('Choose only We Love cards or Friendly Workers')
     const supply = withCardInHand(other.state, 'Supply Drop')
-    expect(reason(tryBuild(supply.state, { playCards: [supply.itemId] }))).toContain('Choose only We Love cards from your own hand')
+    expect(reason(tryBuild(supply.state, { playCards: [supply.itemId] }))).toContain('Choose only We Love cards or Friendly Workers')
     expect(reason(tryBuild(state, { playCards: ['nope'] }))).toContain('Choose only We Love cards')
     expect(reason(tryBuild(state, { playCards: [...(ids[QUEEN] ?? []), ...(ids[QUEEN] ?? [])] }))).toContain('each card and each tech boost once')
   })
@@ -573,5 +573,48 @@ describe('the Engineering flag of the build options', () => {
     )
     expect(cityOptions(first).engineeringAvailable).toBe(true)
     expect(cityOptions(second).engineeringAvailable).toBeUndefined()
+  })
+})
+
+describe('building with a Friendly Workers village (#421)', () => {
+  const FW = 'Friendly Workers'
+  const sceneWithVillage = () => {
+    const given = withVillageInHand(ready(['Writing'], 2, 0), FW)
+    return { ...given, state: withPieceInArea(given.state, 'resources/village').state }
+  }
+  const villageIcons = (state: GameState): number => state.board.pieces.filter((piece) => piece.assetId === 'resources/village').length
+
+  it('is offered as a way to pay, and the build uses its 4 hammers', () => {
+    const { state, itemId } = sceneWithVillage()
+    expect(optionIds(state)).toEqual(['Friendly Workers'])
+    const done = unwrap(tryBuild(state, { playCards: [itemId] }))
+    expect(libraries(done)).toBe(1)
+    expect(done.assistedActions.map((record) => [record.id, record.kind])).toEqual([['b1:c1', 'friendlyWorkers'], ['b1', 'build']])
+    expect(cityProductionsOf(done, playerOf(done, A))[0]?.boost).toBe(4)
+    expect(inHand(done, itemId)).toBe(false)
+  })
+
+  it('takes the village icon out of the player area, and the undo of the build brings village and icon back', () => {
+    const { state, itemId } = sceneWithVillage()
+    expect(villageIcons(state)).toBe(1)
+    const done = unwrap(tryBuild(state, { playCards: [itemId] }))
+    expect(villageIcons(done)).toBe(0)
+    const undone = unwrap(reverseAssistedAction(done, 'b1', AT))
+    expect(inHand(undone, itemId)).toBe(true)
+    expect(villageIcons(undone)).toBe(1)
+    expect(libraries(undone)).toBe(0)
+  })
+
+  it('works without an icon in the area', () => {
+    const { state, itemId } = withVillageInHand(ready(['Writing'], 2, 0), FW)
+    expect(libraries(unwrap(tryBuild(state, { playCards: [itemId] })))).toBe(1)
+  })
+
+  it('names the village item number in the public line, and the embedded record cannot be undone without the build', () => {
+    const { state, itemId } = sceneWithVillage()
+    const done = unwrap(tryBuild(state, { playCards: [itemId] }))
+    expect(done.log[lineOf(done, 'b1:c1')]?.publicLog).toMatch(/used Friendly Workers \(village item number #\d+\)/)
+    expect(reverseAssistedAction(done, 'b1:c1', AT).ok).toBe(false)
+    expect(inHand(done, itemId)).toBe(false)
   })
 })

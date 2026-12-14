@@ -21,6 +21,7 @@ import type {
   GunpowderPayload,
   MonarchyPayload,
   MysticismPayload,
+  FriendlyWorkersPayload,
   ProductionBoostPayload,
   ResourcesPayload,
   TargetPlayerPayload,
@@ -378,6 +379,16 @@ function parseProductionBoost(action: string) {
   }
 }
 
+/** Friendly Workers names the city and may name which village of that name to use (#421). */
+function parseFriendlyWorkers(args: Record<string, unknown>): FriendlyWorkersPayload | string {
+  const extra = extraKeys(args, ['cityPieceId', 'itemId'])
+  if (extra.length > 0) return `friendlyWorkers takes only cityPieceId and itemId, not ${extra.join(', ')}`
+  if (!isId(args['cityPieceId'])) return 'cityPieceId is required: 1 to 64 characters, letters, digits and . _ : -'
+  if (args['itemId'] === undefined) return { cityPieceId: args['cityPieceId'] }
+  if (!isId(args['itemId'])) return 'itemId must be 1 to 64 characters, letters, digits and . _ : -'
+  return { cityPieceId: args['cityPieceId'], itemId: args['itemId'] }
+}
+
 /** Horseback Riding names the player who gains 6 trade; Writing, Civil Service and Mass Media may add free text for what is cancelled. */
 function parseTargetPlayer(action: string, withNote: boolean) {
   return (args: Record<string, unknown>): TargetPlayerPayload | string => {
@@ -548,6 +559,7 @@ const PARSERS: ReadonlyMap<string, Parser> = new Map<string, Parser>([
   ['steamPower', parseSteamPower],
   ['combustion', parseCombustion],
   ['gunpowder', parseGunpowder],
+  ['friendlyWorkers', parseFriendlyWorkers],
   ['animalHusbandry', parseProductionBoost('animalHusbandry')],
   ['construction', parseProductionBoost('construction')],
   ['banking', parseProductionBoost('banking')],

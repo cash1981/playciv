@@ -384,6 +384,11 @@ rule.
     the item's kind decides, not the resource name). A missing icon neither blocks the spend nor takes another icon; undo
     restores it, and records without an icon stay compatible. Every hand payment is named publicly with its origin and item
     number; unrelated held items stay private.
+- **Friendly Workers** (human, #421): the village item gives one city +4 production for the turn. It is a button in City
+  Management with a city picker, and Build also offers it as a way to pay like a We Love card (`HammerCard`, embedded as its
+  own `friendlyWorkers` record before the build, undone with it). Either way the village goes to the discard pile together
+  with one `resources/village` icon in the player's own area, and an undo returns both. The bonus is derived from the record
+  like the tech boosts. No token or culture card can stand in for it.
 - **Undo** is the existing vote, extended to assisted lines. A reversal writes a System line and is refused, vote left open,
   when a marker or token moved or a card left the hand. Board Undo refuses every board change an assisted action made.
   Several vote undos that write their own board moves floor board Undo there (a free advance another action holds, a relic

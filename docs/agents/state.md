@@ -27,7 +27,7 @@ deployment reports do not establish present health.
   target environment's configuration and migrations before deploying.
 - Assisted play (#260, #264): "Your actions" has a tab per phase with possible
   actions, playable cards, Start of Turn abilities, Research (with the tech tree)
-  and City Management (city cards, production estimate, Build, Start Building
+  and City Management (city cards, production estimate, Build (a Friendly Workers village, #421, is a button and a way to pay: +4 production in one city), Start Building
   Program, Upgrades, Devote to the Arts and Harvest). End turn ends the viewer's
   open phase. Used policies and wonders are disabled; a repeat of a Great Person
   or culture card asks first.

@@ -1345,7 +1345,7 @@ describe('building a wonder', () => {
     expect(colossus?.textContent).toContain('Cost 10 (15 without Metalworking)')
     expect(colossus?.textContent).not.toMatch(/square/i)
     // The group says how hammers from other effects are counted
-    expect(screen.getByText('We Love cards and tech boosts are offered as ways to pay. Hammers from Great Persons count when you set the city’s production by hand.')).toBeTruthy()
+    expect(screen.getByText('We Love cards, Friendly Workers villages and tech boosts are offered as ways to pay. Hammers from Great Persons count when you set the city’s production by hand.')).toBeTruthy()
   })
 
   it('enters square picking like a building, and is placed by the tap with no Confirm', async () => {
@@ -1896,7 +1896,7 @@ describe('Engineering in the picker', () => {
     render(<Harness initial={viewOf([options({ engineeringAvailable: true })])} />)
     fireEvent.click(buildButton())
     const picker = screen.getByRole('region', { name: 'Build in Capital D5' })
-    expect(picker.textContent).toContain('Engineering splits this city’s production over two builds. The first build uses only the cards and boosts it needs; for the second, play We Love cards and use tech boosts first')
+    expect(picker.textContent).toContain('Engineering splits this city’s production over two builds. The first build uses only the cards and boosts it needs; for the second, play We Love cards, use a Friendly Workers village and use tech boosts first')
   })
 
   it('says nothing about it without Engineering', () => {
