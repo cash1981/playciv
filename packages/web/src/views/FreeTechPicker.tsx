@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+import { RUSSIAN_SACRIFICE_SOURCE } from '@civ/engine'
 import type { TechItem } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
@@ -98,6 +99,26 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
     })
   }
 
+  /**
+   * Cancel. For the Russian sacrifice it is an Undo on the map, one step back: the figure that was sacrificed returns, then goes
+   * back to where it stood before the move, and the free tech is gone, so the player can choose again (steal, attack or cancel).
+   * Another free tech just closes the popup and stays on the list.
+   */
+  const cancel = (): void => {
+    if (grant.source !== RUSSIAN_SACRIFICE_SOURCE) {
+      onClose()
+      return
+    }
+    void run(async () => {
+      // A tech chosen by an earlier Learn that failed to reveal is taken off again, so the undo leaves nothing behind
+      for (const name of chosenHere.current) await api.removeTech(gameId, name)
+      chosenHere.current.clear()
+      // Confirmed: the player has just chosen this, and both steps write to the log
+      await api.undoBoard(gameId, true)
+      return api.undoBoard(gameId, true)
+    }).then(onClose)
+  }
+
   const toggleHelp = (name: string): void => {
     const next = new Set(helpFor)
     if (next.has(name)) next.delete(name)
@@ -106,7 +127,7 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
   }
 
   return (
-    <ChoiceDialog title={`Learn a free tech (${grant.source})`} okLabel="Learn" okDisabled={busy || choice === undefined || grant.usableNow === false} onOk={learn} onCancel={onClose}>
+    <ChoiceDialog title={`Learn a free tech (${grant.source})`} okLabel="Learn" okDisabled={busy || choice === undefined || grant.usableNow === false} onOk={learn} onCancel={cancel}>
       {loadError !== null && <div className="error">{loadError}</div>}
       {available === null && loadError === null && <p className="muted">Loading the techs…</p>}
       {available !== null && candidates.length === 0 && <p className="muted">No tech fits this free tech now.</p>}

@@ -1047,7 +1047,8 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   Once per turn: the grant is the use. Board Undo takes the removal back first and the move second. If the tech was already learned,
   the Undo removes it too (a tech held hidden before goes back to hidden, `TechGrant.heldHidden`) while the player is still in that
   Movement phase and nothing but choosing and revealing that tech was logged since; otherwise it is refused. A group move cannot
-  sacrifice. The card says "enemy army city"; any other player's city counts, as that is how the human described it.
+  sacrifice. Cancel (or Escape) in the tech popup of a sacrifice is a map Undo, two steps back: the figure returns to where it stood
+  before the move and the free tech is gone, so the player can choose again (human 2026-12-14). The card says "enemy army city"; any other player's city counts, as that is how the human described it.
 - **Attacking a city** (human 2026-12-14): nobody stands inside a city, so a city is never "defended by a figure on its square".
   An army that enters the centre of another player's city attacks it: the move ends there (a city is not crossed, Flight apart) and
   the battle starts against the city's owner, whoever else is on the square. A scout never attacks, so it does not enter. Only the
