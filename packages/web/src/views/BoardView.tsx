@@ -26,6 +26,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
+import { MoveChoiceDialog } from './MoveChoiceDialog.js'
+import type { MoveAnswer, MoveQuestion } from './MoveChoiceDialog.js'
+
 import {
   AREA_LABEL_HEIGHT,
   CULTURE_TRACK,
@@ -45,6 +48,7 @@ import {
   cultureTrackHeight,
   CARAVAN_ASSET_ID,
   disbandOfferAt,
+  enemyCityCentredAt,
   exploreTargetsFrom,
   figuresAt,
   groupMovementOptions,
@@ -419,6 +423,9 @@ export function BoardView({
    * The route being previewed for a figure (issue #362): the destination tapped, the waypoints chosen and whether
    * the next tap picks another one. Nothing is sent until Move; Cancel just drops it.
    */
+  // The question a move asks with three answers (a Russian in an enemy city, an army on a village): its answer resolves the promise
+  const [moveQuestion, setMoveQuestion] = useState<(MoveQuestion & { readonly resolve: (answer: MoveAnswer) => void }) | null>(null)
+  const askMove = (question: MoveQuestion): Promise<MoveAnswer> => new Promise((resolve) => setMoveQuestion({ ...question, resolve }))
   const [routeDraft, setRouteDraft] = useState<{
     readonly pieceId: string
     readonly via: readonly Cell[]
@@ -1019,7 +1026,7 @@ export function BoardView({
       : { pieceId, via: [], to: cell, addingWaypoint: false }
   }
   /** Sends the previewed route: the Move button, or a second tap on the chosen destination. */
-  const confirmRoute = (): void => {
+  const confirmRoute = async (): Promise<void> => {
     if (routePlan?.ok !== true || selected === null) return
     // Waypoints can lengthen the walk past what leaves 1 movement to explore with: the button says so, and so does a second tap
     if (draft?.exploreAfter !== undefined && selectedMovement !== null && routePlan.route.length + 1 > selectedMovement.remaining) return
@@ -1055,8 +1062,30 @@ export function BoardView({
       })()
       return
     }
+    // The Russians in another player's city: attack as any army does, or sacrifice the figure for a free tech of the owner's
+    const enemyCity =
+      viewerCivilization === 'Russians' && !moving && viewerColor !== null && battleId === null
+        ? enemyCityCentredAt(board, viewerColor, cell)
+        : undefined
+    let sacrifice = false
+    let attacks = false
+    if (enemyCity !== undefined) {
+      const answer = await askMove({
+        title: 'Enter an enemy city',
+        text:
+          `${who} enters an enemy city on ${cell.label}. Steal a tech: the figure is sacrificed there for a free tech of the city owner, learned now in Movement ` +
+          `(once per turn; it does not attack). Attack: an ordinary move, with a battle if armies defend the city. Cancel: nothing moves.`,
+        okLabel: 'Steal a tech',
+        otherLabel: 'Attack',
+      })
+      if (answer === 'cancel') return
+      sacrifice = answer === 'ok'
+      attacks = answer === 'other'
+    }
     if (
       cell.contact === true &&
+      !sacrifice &&
+      !attacks &&
       !window.confirm(
         `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
       )
@@ -1079,7 +1108,7 @@ export function BoardView({
       )
     // A hut or village on the square: the figure's move ends there, and the token can be drawn at once
     const token =
-      cell.contact === true || disband
+      cell.contact === true || disband || sacrifice
         ? undefined
         : mapTokensOf(board).find((candidate) => candidate.cell.column === cell.column && candidate.cell.row === cell.row)
     const relic =
@@ -1092,16 +1121,19 @@ export function BoardView({
               Math.floor((piece.y + piece.height / 2 - mapStart) / board.squareSize) === cell.row,
           )
     // An army on a village (not Zulu: they draw it on the move) fights the barbarians for it instead of drawing it
-    const fightsForVillage =
-      token !== undefined &&
-      token.sheet === 'VILLAGES' &&
-      mover.assetId.endsWith('army') &&
-      viewerCivilization !== 'Zulu' &&
-      window.confirm(
-        `${who} ends its move on a village on ${cell.label}. ` +
-          'Fight the barbarians for it? OK moves it there and starts the battle; if you win, you are offered the village with the army still on the square. ' +
-          'Cancel just moves there and leaves the village.',
-      )
+    let fightsForVillage = false
+    if (token !== undefined && token.sheet === 'VILLAGES' && mover.assetId.endsWith('army') && viewerCivilization !== 'Zulu') {
+      const answer = await askMove({
+        title: 'Village',
+        text:
+          `${who} ends its move on a village on ${cell.label}. Fight the barbarians for it: the battle starts at once, and if you win you are offered ` +
+          'the village with the army still on the square. Just move: the village stays. Cancel: nothing moves.',
+        okLabel: 'Fight the barbarians',
+        otherLabel: 'Just move there',
+      })
+      if (answer === 'cancel') return
+      fightsForVillage = answer === 'ok'
+    }
     const collectToken =
       !fightsForVillage &&
       ((token !== undefined &&
@@ -1122,7 +1154,9 @@ export function BoardView({
     const travel = (fight: boolean, collect: boolean) =>
       moving
         ? api.travelGroup(gameId, ids, cell.column, cell.row, routePlan.route, { disband, collectToken: collect, fightVillage: fight })
-        : api.travelFigure(gameId, mover.id, cell.column, cell.row, disband, collect, fight, routePlan.route)
+        : sacrifice
+          ? api.travelFigure(gameId, mover.id, cell.column, cell.row, false, false, false, routePlan.route, true)
+          : api.travelFigure(gameId, mover.id, cell.column, cell.row, disband, collect, fight, routePlan.route)
     if (fightsForVillage) {
       // The battle exists once the move is done: bring the Battle panel (the arena) into view. The engine
       // ignores the fight on a contested square or while a battle is active, so only a started battle scrolls.
@@ -1805,7 +1839,7 @@ export function BoardView({
                             if (selected === null) return
                             // A first tap previews the route; tapping the chosen square again sends it
                             if (chosen && routePlan?.ok === true) {
-                              confirmRoute()
+                              void confirmRoute()
                               return
                             }
                             setRouteDraft(extendedDraft(selected.id, cell))
@@ -1910,7 +1944,7 @@ export function BoardView({
                             if (selected === null) return
                             // A first tap previews the walk; tapping the chosen fog again sends it
                             if (chosen && routePlan?.ok === true) {
-                              confirmRoute()
+                              void confirmRoute()
                               return
                             }
                             setRouteDraft({ pieceId: selected.id, via: [], to: from, addingWaypoint: false, exploreAfter: fog })
@@ -1970,6 +2004,15 @@ export function BoardView({
           </div>
           {statusSidebar}
         </div>
+        {moveQuestion !== null && (
+          <MoveChoiceDialog
+            {...moveQuestion}
+            onAnswer={(answer) => {
+              setMoveQuestion(null)
+              moveQuestion.resolve(answer)
+            }}
+          />
+        )}
 
         {draft !== null && selected !== null && selectedMovement !== null && (
           <div className="route-bar" role="group" aria-label={`Route for ${moverName}`}>
@@ -2018,7 +2061,7 @@ export function BoardView({
                   routePlan?.ok !== true ||
                   (draft.exploreAfter !== undefined && routePlan.route.length + 1 > selectedMovement.remaining)
                 }
-                onClick={confirmRoute}
+                onClick={() => void confirmRoute()}
               >
                 {draft.exploreAfter === undefined ? 'Move' : 'Move and explore'}
               </button>

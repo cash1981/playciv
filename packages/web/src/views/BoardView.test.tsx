@@ -1319,6 +1319,92 @@ describe('BoardView mobile placement', () => {
     cleanup()
   })
 
+  it.each([
+    ['Steal a tech', true],
+    ['Attack', false],
+    ['Cancel', null],
+  ] as const)('asks a Russian army that enters another player’s city to steal a tech, attack or cancel (issue #368): %s', async (answer, sacrifices) => {
+    vi.spyOn(api, 'boardAssets').mockResolvedValue([])
+    const travel = vi.spyOn(api, 'travelFigure').mockResolvedValue({} as PlayerView)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const top = mapTop(createBoard())
+    const at = (assetId: string, id: string, column: number, row: number): BoardPiece => {
+      const asset = findBoardAsset(assetId)
+      if (asset === undefined) throw new Error(`missing ${assetId}`)
+      return {
+        id,
+        assetId,
+        path: asset.path,
+        label: asset.label,
+        category: asset.category,
+        x: column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2,
+        y: top + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2,
+        width: asset.width,
+        height: asset.height,
+        rotation: 0,
+        placedBy: 'player-one',
+      }
+    }
+    const tileBack = { ...at('tiles/tileback', 'tile-back', 0, 0), x: 0, y: top }
+    const city = at('cities/bluecity2', 'city-1', 1, 2)
+    const army = at('figures/redarmy', 'army-1', 1, 1)
+    const movementPlayer: MovementPlayer = {
+      color: 'Red',
+      civilization: { name: 'Russians' },
+      stats: { mvmt: '2' },
+      items: [],
+      socialPolicies: [],
+      techsChosen: [],
+      playerTurns: [],
+    }
+    const { container } = render(
+      <BoardView
+        gameId="game"
+        board={{ ...createBoard(), pieces: [tileBack, city, army] }}
+        numOfPlayers={2}
+        areas={[]}
+        busy={false}
+        viewerColor="Red"
+        viewerCivilization="Russians"
+        movementPlayer={movementPlayer}
+        movementTurn={1}
+        run={async action => { await action() }}
+      />,
+    )
+    const tile = container.querySelector('[data-piece-id="army-1"]')
+    if (!(tile instanceof HTMLElement)) throw new Error('piece missing')
+    const event = new Event('pointerdown', { bubbles: true })
+    for (const [name, value] of Object.entries({
+      pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: 20, clientY: 20,
+    })) Object.defineProperty(event, name, { value })
+    tile.dispatchEvent(event)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Route Red army to B3/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+    expect(await screen.findByText(/enters an enemy city on B3/)).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: answer }))
+    // Cancel moves nothing; Attack is an ordinary move, which fights if armies defend the city
+    if (sacrifices === null) {
+      await waitFor(() => expect(screen.queryByText(/enters an enemy city on B3/)).toBeNull())
+      expect(travel).not.toHaveBeenCalled()
+      confirm.mockRestore()
+      travel.mockRestore()
+      cleanup()
+      return
+    }
+    expect(confirm).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(travel).toHaveBeenCalledWith(
+        ...(sacrifices
+          ? (['game', 'army-1', 1, 2, false, false, false, [{ column: 1, row: 2 }], true] as const)
+          : (['game', 'army-1', 1, 2, false, false, false, [{ column: 1, row: 2 }]] as const)),
+      ),
+    )
+    confirm.mockRestore()
+    travel.mockRestore()
+    cleanup()
+  })
+
   async function openMovementFixture(outOfTurnQuestion: string | null) {
     vi.spyOn(api, 'boardAssets').mockResolvedValue([])
     const explore = vi.spyOn(api, 'exploreSquare').mockResolvedValue({} as PlayerView)
@@ -1542,11 +1628,13 @@ describe('BoardView mobile placement', () => {
     expect(await screen.findAllByRole('button', { name: 'Moving all 3' })).not.toHaveLength(0)
     fireEvent.click((await screen.findAllByRole('button', { name: /Route 2 armies to C2, 1 square/ }))[0] as HTMLElement)
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+    expect(await screen.findByText(/ends its move on a village/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Just move there' }))
     await waitFor(() => expect(group).toHaveBeenCalledTimes(1))
     const [, ids] = group.mock.calls[0] as unknown as [string, string[]]
     expect(ids).toEqual(['army-1', 'army-2'])
     expect(travel).not.toHaveBeenCalled()
-    expect(confirm.mock.calls.some(([question]) => String(question).includes('village'))).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
   })
 
   it('keeps the group together onto a hut under Pacifism, where scouts may enter huts (issue #362)', async () => {
@@ -2159,8 +2247,14 @@ describe('BoardView mobile placement', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Route Red army to C2/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
 
-    expect(confirm).toHaveBeenCalledTimes(1)
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(question))
+    if (question.startsWith('Fight')) {
+      // An army is asked in a dialog with three answers, not with a confirm
+      expect(confirm).not.toHaveBeenCalled()
+      fireEvent.click(await screen.findByRole('button', { name: answer ? 'Fight the barbarians' : 'Just move there' }))
+    } else {
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining(question))
+    }
     await waitFor(() => expect(travel).toHaveBeenCalledWith(...call))
     // Only the fight question for an army asks anything about the battle; nothing is ever sent as a draw together with it
     expect(travel.mock.calls.some((args) => args[5] === true && args[6] === true)).toBe(false)

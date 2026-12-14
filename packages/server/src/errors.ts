@@ -102,6 +102,7 @@ export function statusFor(error: EngineError): number {
     case 'BOARD_UNDO_TOKEN_CARD_GONE':
     case 'BOARD_UNDO_TOKEN_CULTURE_SPENT':
     case 'BOARD_UNDO_SPANISH_BUILDING_USED':
+    case 'BOARD_UNDO_SACRIFICE_TECH_LEARNED':
       return 409
     case 'NO_BATTLE_ACTIVE':
     case 'ARENA_UNIT_NOT_FOUND':

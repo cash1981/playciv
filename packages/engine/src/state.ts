@@ -316,7 +316,7 @@ export interface TechGrant {
    * The phase the free tech is learned in, when it is not the Start of Turn (Education: City Management). A grant
    * without it is spent by a reveal in the Start of Turn.
    */
-  readonly phase?: 'CM'
+  readonly phase?: 'CM' | 'MOVEMENT'
   /**
    * The tech that was learned with it, once one was. The grant stays on the player so that removing that
    * tech (or taking its reveal back by vote) gives the free tech back, and so the action that granted
@@ -2306,8 +2306,8 @@ export interface StartOfTurnView {
     readonly source: string
     readonly level: 1 | 2 | 3 | 4 | 5 | null
     readonly allowedTechNames?: readonly string[]
-    /** `CM` for a free tech learned in City Management (Education); absent for the Start of Turn. */
-    readonly phase?: 'CM'
+    /** `CM` for a free tech learned in City Management (Education), `MOVEMENT` for the Russian sacrifice; absent for the Start of Turn. */
+    readonly phase?: 'CM' | 'MOVEMENT'
     /** Whether revealing a tech now uses it up: the player's open phase is the phase it is learned in. */
     readonly usableNow: boolean
   }[]

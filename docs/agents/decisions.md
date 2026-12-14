@@ -1034,6 +1034,20 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   since the ender undoes alone. Each Great Person gained through an assisted gain gives 2 free unit credits, modelled like
   Attila's Village (the public line names the type, the private line the card); undoing a use is refused once the card left
   the hand or the Great Person behind it was undone.
+- **Russian sacrifice** (human 2026-12-14): a Russian player who moves one figure (an army or a scout) onto the centre of another
+  player's city gets a dialog with three answers: Steal a tech, Attack, Cancel. Cancel sends nothing, so the figure stays where it
+  stands. Attack is the ordinary move (a battle against the defenders). Steal moves it there without a battle, removes it to the
+  supply and gives a free tech limited to the revealed techs of the city's owner that the Russians have not revealed. It is
+  learned in the same popup as Thomas Edison's and Think Tank's, and only in the Movement phase of that turn (`TechGrant.phase`
+  `MOVEMENT`; not in Research, not later). Once per turn: the grant is the use. Board Undo takes the removal back first and the move
+  second; if the tech was already learned, the Undo removes it too while the player is still in that Movement phase (a board Undo only
+  reaches the removal when no later board change was made); after that it is refused. A group move cannot sacrifice. The card says
+  "enemy army city"; any other player's city counts, as that is how the human described it.
+- **Village fight dialog** (human 2026-12-14): the question for an army on a village has the same three answers (Fight the
+  barbarians, Just move there, Cancel); Cancel no longer moves the army.
+- **Thomas Edison's list** (human 2026-12-14): taken when Play is pressed, techs of the chosen player that the player has not
+  revealed and has room for on the pyramid (no level limit); the card is unavailable when no player has one. A tech learned earlier
+  in the Start of Turn has made room by then.
 - **Germans:** the first reveal of a unit tech or Flight draws one free unit card per unit type it upgrades or unlocks, with
   no cap (human: Logistics gives three). The free market resource is only logged and taken by hand.
 - **Greeks:** a first reveal gives 1 culture per other player without the tech revealed, counted from public information

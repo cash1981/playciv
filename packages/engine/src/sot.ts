@@ -67,6 +67,16 @@ export function grantsAfterTechRemoved(
   })
 }
 
+/**
+ * Whether a free tech can be spent while `open` is the player's open phase: only in the phase it names (the Start of Turn when it
+ * names none). The Russian sacrifice, made in Movement, is learned in Movement and never in Research (human 2026-12-14).
+ */
+export function grantUsableIn(grant: Pick<TechGrant, 'phase'>, open: TurnPhase | null): boolean {
+  if (open === null) return false
+  const phase = grant.phase ?? 'SOT'
+  return open === phase
+}
+
 export const SOT_PHASE_REASON = 'Only available during your open Start of Turn phase.'
 
 // ---------------------------------------------------------------------------

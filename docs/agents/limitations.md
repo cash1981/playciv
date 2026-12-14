@@ -26,7 +26,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   check) but not charged. Rationalism's learning gets no discount (unofficial rulings 93, 398). Notre-Dame's second research
   and Porcelain Tower are not modelled.
 - **Civilization abilities not automated:**
-  - Not modelled: Mongol loot, Russian sacrifice (no enemy-army-city model), Zulu metropolis hut exploring. The German free
+  - Not modelled: Mongol loot, Zulu metropolis hut exploring. The Russian sacrifice takes any other player's city (the card says "army city") and a single figure, not a group move. The German free
     resource is a log line only.
   - Arab culture covers resource spends only; taking a token off the board by hand is not a spend.
   - A Chinese board Undo of a hut collection is refused once the culture it gave is spent (deliberate: it is one player alone,

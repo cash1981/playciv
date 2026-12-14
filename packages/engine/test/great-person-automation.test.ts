@@ -456,6 +456,35 @@ describe('Thomas Edison', () => {
     expect(me(rightReveal).techGrants.find((candidate) => candidate.source === 'Thomas Edison')?.usedFor).toBe('Code of Laws')
   })
 
+  it('offers only techs the player has not revealed and has room for on the pyramid, checked when the card is played', () => {
+    let state = firstCivGame()
+    for (const techName of ['Code of Laws', 'Mathematics']) {
+      state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName }))
+      state = unwrap(revealTech(state, { playerId: KARANDRAS1, techName }))
+    }
+    // Code of Laws is level I, Mathematics level II: with no level I tech, there is no room for Mathematics yet
+    const card = withCardInHand(state, 'Thomas Edison')
+    const played = unwrap(play(card.state, 'edison-room', card.itemId, { targets: [KARANDRAS1] }))
+    expect(me(played).techGrants.find((candidate) => candidate.source === 'Thomas Edison')?.allowedTechNames).toEqual(['Code of Laws'])
+    // A level I tech learned first makes room: the list is taken at the press of Play
+    let roomy = unwrap(chooseTech(card.state, { playerId: CASH1981, techName: 'Pottery' }))
+    roomy = unwrap(revealTech(roomy, { playerId: CASH1981, techName: 'Pottery' }))
+    roomy = unwrap(chooseTech(roomy, { playerId: CASH1981, techName: 'Agriculture' }))
+    roomy = unwrap(revealTech(roomy, { playerId: CASH1981, techName: 'Agriculture' }))
+    const later = unwrap(play(roomy, 'edison-room-2', card.itemId, { targets: [KARANDRAS1] }))
+    expect(me(later).techGrants.find((candidate) => candidate.source === 'Thomas Edison')?.allowedTechNames).toEqual(['Code of Laws', 'Mathematics'])
+  })
+
+  it('refuses the card when the other player has nothing the player can learn', () => {
+    let state = firstCivGame()
+    state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
+    state = unwrap(revealTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
+    state = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Code of Laws' }))
+    state = unwrap(revealTech(state, { playerId: CASH1981, techName: 'Code of Laws' }))
+    const card = withCardInHand(state, 'Thomas Edison')
+    expect(unwrapErr(play(card.state, 'edison-none', card.itemId, { targets: [KARANDRAS1] }))).toBeDefined()
+  })
+
   it('takes the grant back with the card when it has not been used', () => {
     let state = firstCivGame()
     state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
