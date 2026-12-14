@@ -9,6 +9,7 @@ import { DEFAULT_DISPLAY_SETTINGS, DISPLAY_SETTINGS_KEY, saveDisplaySettings } f
 import type { PanelLayoutSetting } from '../lib/displaySettings.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { PANEL_TAB_KEY, PANEL_TAB_ORDER, PanelStack } from './PanelStack.js'
+import { revealPanel } from '../lib/reveal.js'
 import { PageShortcuts, goToHandItem, goToPanel } from './PhaseSummary.js'
 
 const setLayout = (panelLayout: PanelLayoutSetting): void =>
@@ -254,6 +255,32 @@ describe('going to a panel with tabs', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('revealPanel selects the tab and scrolls to the target inside it, without touching the hidden collapse state', async () => {
+    setLayout('tabs')
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    render(
+      <PanelStack>
+        <CollapsiblePanel id="battle" title="Battle"><p>battle</p></CollapsiblePanel>
+        <CollapsiblePanel id="log" title="Log"><p id="votes">votes</p></CollapsiblePanel>
+      </PanelStack>,
+    )
+    expect(visiblePanels()).toEqual(['battle-tabpanel'])
+    revealPanel('log', 'votes')
+    await Promise.resolve()
+    expect(visiblePanels()).toEqual(['log-tabpanel'])
+    expect(scrolled).toEqual([document.getElementById('votes')])
+    // Neither panel's saved open state was flipped by a click on its hidden toggle
+    expect(localStorage.getItem('civ.panel.log')).toBe('false')
+    expect(localStorage.getItem('civ.panel.battle')).toBe('false')
+    revealPanel('battle')
+    await Promise.resolve()
+    expect(visiblePanels()).toEqual(['battle-tabpanel'])
+    expect(localStorage.getItem('civ.panel.battle')).toBe('false')
   })
 
   it('still scrolls to a collapsed panel in the stack, as before', () => {

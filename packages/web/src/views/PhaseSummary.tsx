@@ -231,6 +231,7 @@ const SHORTCUTS: readonly { readonly key: string; readonly label: string; readon
  * to them.
  */
 const PANEL_SHORTCUTS: readonly { readonly key: string; readonly label: string }[] = [
+  { key: 'draw', label: 'Draw' },
   { key: 'chat-orders', label: 'Chat and orders' },
   { key: 'opponent-hands', label: "Other players' hands" },
   { key: 'battle', label: 'Battle' },
