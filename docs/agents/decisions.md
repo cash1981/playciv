@@ -836,7 +836,9 @@ its lead army is on the square. The board Undo of the move calls the battle off 
 - **Brandenburg Gate** (rules 209–214, 333): the outskirts of the owner's cities (human) and held city-states cannot be an
   ending square for other players' figures; crossing is allowed, and the centre is not outskirts. No effect when disabled,
   unowned or blockaded. Not modelled: the Spy exception (rule 214) and the obligation to leave.
-- **Disbanding** (F&F p. 7–8, human): travel onto an own city centre asks first, then removes the figure and puts a
+- **Disbanding** (F&F p. 7–8, human; mandatory since 2026-12-14): no figure stands on the centre of a city (a metropolis has two
+  centres). Travel onto an own city centre asks Disband or Cancel (Cancel moves nothing) and the engine refuses the move without
+  `disband`. It then removes the figure and puts a
   fortification (army) or caravan (scout) there. One marker per city of either kind; the shared pool of 15 is not limited.
 - **Hut and village tokens** (#364): `tile-icons.json` records each exploration tile's hut and village squares, read by eye.
   A tile laid on a map slot gets a token on each, once; tokens move and turn with their tile. Board Undo takes the tokens
@@ -1034,6 +1036,29 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   since the ender undoes alone. Each Great Person gained through an assisted gain gives 2 free unit credits, modelled like
   Attila's Village (the public line names the type, the private line the card); undoing a use is refused once the card left
   the hand or the Great Person behind it was undone.
+- **Russian sacrifice** (human 2026-12-14): a Russian army or scout that enters another player's city is asked in a dialog with
+  Steal a tech first (it has the focus), Attack (armies only) and Cancel. Cancel sends nothing, so the figure stays where it stands.
+  Attack is the ordinary move (a battle against the defenders). Steal moves it there without a battle, removes it to the supply and
+  gives a free tech limited to the revealed techs of the city's owner that the Russians have not revealed. Steal is only offered in
+  Movement, once per turn and while there is something to steal (the web checks; the engine refuses otherwise); a scout with nothing
+  to steal does not move at all, an army just attacks. A scout never enters another player's city otherwise: other civs' scouts may
+  not, and a Russian scout only to be sacrificed (`movement.ts`, `travelFigureCollecting`). The tech is learned in the same popup as
+  Thomas Edison's and Think Tank's, only in the Movement phase of that turn (`TechGrant.phase` `MOVEMENT`; not in Research, not later).
+  Once per turn: the grant is the use. Board Undo takes the removal back first and the move second. If the tech was already learned,
+  the Undo removes it too (a tech held hidden before goes back to hidden, `TechGrant.heldHidden`) while the player is still in that
+  Movement phase and nothing but choosing and revealing that tech was logged since; otherwise it is refused. A group move cannot
+  sacrifice. Cancel (or Escape) in the tech popup of a sacrifice is a map Undo, two steps back: the figure returns to where it stood
+  before the move and the free tech is gone, so the player can choose again (human 2026-12-14). The card says "enemy army city"; any other player's city counts, as that is how the human described it.
+- **Attacking a city** (human 2026-12-14): nobody stands inside a city, so a city is never "defended by a figure on its square".
+  An army that enters the centre of another player's city attacks it: the move ends there (a city is not crossed, Flight apart) and
+  the battle starts against the city's owner, whoever else is on the square. A scout never attacks, so it does not enter. Only the
+  centre squares are meant: a Brandenburg Gate keeps figures from ending in the outskirts, but they can still be crossed, and the
+  centre can still be attacked.
+- **Village fight dialog** (human 2026-12-14): the question for an army on a village has three answers (Fight the barbarians,
+  Just move there, Cancel); Cancel no longer moves the army. In a city, "just move" is not an answer: it is Attack or Steal.
+- **Thomas Edison's list** (human 2026-12-14): taken when Play is pressed, techs of the chosen player that the player has not
+  revealed and has room for on the pyramid (no level limit); the card is unavailable when no player has one. A tech learned earlier
+  in the Start of Turn has made room by then.
 - **Germans:** the first reveal of a unit tech or Flight draws one free unit card per unit type it upgrades or unlocks, with
   no cap (human: Logistics gives three). The free market resource is only logged and taken by hand.
 - **Greeks:** a first reveal gives 1 culture per other player without the tech revealed, counted from public information

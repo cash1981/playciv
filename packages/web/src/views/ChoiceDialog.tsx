@@ -21,6 +21,8 @@ interface Props {
   readonly okDisabled?: boolean
   readonly onOk: () => void
   readonly onCancel: () => void
+  /** Further buttons between Cancel and OK. They are not in the body, so OK (the primary answer) is what takes the first focus. */
+  readonly extraActions?: ReactNode
   readonly children: ReactNode
 }
 
@@ -44,7 +46,7 @@ function tabbable(root: HTMLElement): HTMLElement[] {
   })
 }
 
-export function ChoiceDialog({ title, okLabel = 'OK', okDisabled = false, onOk, onCancel, children }: Props): React.JSX.Element {
+export function ChoiceDialog({ title, okLabel = 'OK', okDisabled = false, onOk, onCancel, extraActions, children }: Props): React.JSX.Element {
   const titleId = useId()
   const dialogRef = useRef<HTMLElement | null>(null)
   const okRef = useRef<HTMLButtonElement | null>(null)
@@ -115,6 +117,7 @@ export function ChoiceDialog({ title, okLabel = 'OK', okDisabled = false, onOk, 
           <button type="button" onClick={onCancel}>
             Cancel
           </button>
+          {extraActions}
           <button ref={okRef} type="button" className="primary" disabled={okDisabled} onClick={onOk}>
             {okLabel}
           </button>

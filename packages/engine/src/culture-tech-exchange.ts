@@ -18,6 +18,9 @@ import type { Result } from './result.js'
 import type { GameState, Playerhand, TechGrant } from './state.js'
 import { turnStatus } from './turn.js'
 
+/** Thomas Edison's free tech has no level limit: the highest level of any tech. */
+export const EDISON_MAX_LEVEL = 5
+
 /** The cards of this kind and the highest tech level each exchanges. */
 export const TECH_EXCHANGE_CARDS: ReadonlyMap<string, 1 | 2 | 3> = new Map([
   ['Exchange of Ideas', 1],
@@ -33,7 +36,7 @@ export const TECH_EXCHANGE_CARDS: ReadonlyMap<string, 1 | 2 | 3> = new Map([
  * that they hold it. Revealing it with the grant just spends a grant on a tech they had already paid for. Only the receiver's revealed
  * techs (and blank occupants, whose row is public) are counted for the room, so a hidden tech changes nothing of what is offered.
  */
-function exchangeableTechs(giver: Playerhand, receiver: Playerhand, maxLevel: number): readonly string[] {
+export function exchangeableTechs(giver: Playerhand, receiver: Playerhand, maxLevel: number): readonly string[] {
   const known = new Set(receiver.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name))
   const seen = [...receiver.techsChosen.filter((tech) => !tech.hidden), ...receiver.pyramidPlacements.map((placement) => ({ slot: placement.slot }))]
   return giver.techsChosen

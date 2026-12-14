@@ -32,7 +32,7 @@ import { cultureCardsHeld, cultureHandSizeOf, isCultureHandOver } from '../cultu
 import { applyCoinPurchase } from '../assisted.js'
 import { payArchimedesOnReveal } from '../archimedes.js'
 import { tradeCeilingOf } from '../limits.js'
-import { grantsAfterTechRemoved, openPhaseOf, statsAfterGovernmentChange } from '../sot.js'
+import { grantUsableIn, grantsAfterTechRemoved, openPhaseOf, statsAfterGovernmentChange } from '../sot.js'
 import type { PlayerTurn } from '../turn.js'
 import { TRADE_SET_KEY, createPlayerTurn, turnStatus } from '../turn.js'
 import { useTurnAction } from '../assisted-core.js'
@@ -251,11 +251,11 @@ export function revealTech(
   const turnNumber = endingTurn ?? turnStatus(state).currentTurn
   const openPhase = openPhaseOf(state, player.playerId)
   const grant =
-    endingTurn === undefined && tech.hidden && (openPhase === 'SOT' || openPhase === 'CM')
+    endingTurn === undefined && tech.hidden && openPhase !== null
       ? player.techGrants.find(
           (candidate) =>
-            // A grant is spent in the Start of Turn, or in City Management when it says so (Education)
-            (candidate.phase ?? 'SOT') === openPhase &&
+            // A grant is spent in the Start of Turn, or in the phase it says (Education: City Management; Russia: Movement)
+            grantUsableIn(candidate, openPhase) &&
             candidate.usedFor === undefined &&
             candidate.turnNumber === turnNumber &&
             (candidate.level === null || candidate.level === tech.level) &&

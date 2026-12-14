@@ -43,7 +43,7 @@ export function conquestCivOf(player: Pick<Playerhand, 'civilization'> | undefin
 const sameCell = (a: Cell, b: Cell): boolean => a.column === b.column && a.row === b.row
 
 /** Another player's city with a centre on the square, and its owner: a player of another colour than `player`'s. */
-function foreignCityAt(state: GameState, player: Playerhand, cell: Cell) {
+export function foreignCityAt(state: GameState, player: Playerhand, cell: Cell) {
   const own = player.color?.toLowerCase()
   for (const other of state.players) {
     const colour = other.color?.toLowerCase()

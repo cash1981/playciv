@@ -233,4 +233,25 @@ describe('the free tech popup', () => {
     fireEvent.click(cardNamed('Code of Laws'))
     expect((screen.getByRole('button', { name: 'Learn' }) as HTMLButtonElement).disabled).toBe(true)
   })
+
+  it('Cancel on a Russian sacrifice undoes the sacrifice and the move on the map, and closes', async () => {
+    const undo = vi.spyOn(api, 'undoBoard').mockResolvedValue({} as PlayerView)
+    const onClose = vi.fn()
+    open({ grant: grant({ source: 'Russian sacrifice', allowedTechNames: ['Agriculture'] }), onClose })
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(undo).toHaveBeenCalledTimes(2)
+    expect(undo).toHaveBeenCalledWith('g1', true)
+  })
+
+  it('Cancel on any other free tech only closes the popup', async () => {
+    const undo = vi.spyOn(api, 'undoBoard').mockResolvedValue({} as PlayerView)
+    const onClose = vi.fn()
+    open({ onClose })
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalled()
+    expect(undo).not.toHaveBeenCalled()
+  })
 })

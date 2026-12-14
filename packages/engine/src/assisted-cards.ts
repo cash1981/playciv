@@ -18,7 +18,7 @@ import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './ass
 import { cityActionsOf } from './city-actions.js'
 import { BATTLE_CARDS, applyBattleCard, battleCardBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
-import { TECH_EXCHANGE_CARDS, applyTechExchange, techExchangeHasPartner, techExchangeUndoBlock, undoTechExchange } from './culture-tech-exchange.js'
+import { EDISON_MAX_LEVEL, TECH_EXCHANGE_CARDS, applyTechExchange, exchangeableTechs, techExchangeHasPartner, techExchangeUndoBlock, undoTechExchange } from './culture-tech-exchange.js'
 import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsDecksBlock, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
 import { TESLA_NAME, applyTesla, teslaBlock, teslaChoicesOf, teslaUndoBlock, undoTesla } from './tesla.js'
 import { ZHENG_HE_NAME, lookUnderTokens, putBackTokens } from './zheng-he.js'
@@ -87,7 +87,7 @@ import {
 import type { CardCrossing, WaterAllowed } from './movement.js'
 import { blockadedGreatPersonTypes, greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
 import { reconcileGreatPersonBlockades } from './great-person-blockade.js'
-import { buildingsInCitiesOf, revealedTechNamesOfOthers, stackingLimitOf } from './great-person-effects.js'
+import { buildingsInCitiesOf, stackingLimitOf } from './great-person-effects.js'
 import {
   READY,
   blocked,
@@ -344,12 +344,12 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
-    if (name === 'Thomas Edison' && revealedTechNamesOfOthers(state, player.playerId).length === 0) {
+    if (name === 'Thomas Edison' && !state.players.some((other) => other.playerId !== player.playerId && exchangeableTechs(other, player, EDISON_MAX_LEVEL).length > 0)) {
       return [
         {
           ...base,
           status: 'unavailable',
-          reason: 'No other player has revealed a tech for Edison to research.',
+          reason: 'No other player has revealed a tech you have not revealed and have room for on your tech pyramid.',
         },
       ]
     }
@@ -1103,10 +1103,10 @@ function automate(
     }
     case 'Thomas Edison': {
       const target = targets[0]
-      const allowedTechNames =
-        target?.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name).sort((a, b) => a.localeCompare(b)) ?? []
+      // The list is taken when the card is played, so a tech learned earlier in the phase has already made room (human 2026-12-14)
+      const allowedTechNames = target === undefined || target.playerId === player.playerId ? [] : exchangeableTechs(target, player, EDISON_MAX_LEVEL)
       if (allowedTechNames.length === 0) {
-        return err(`${target?.username ?? 'That player'} has not revealed a tech to research.`)
+        return err(`${target?.username ?? 'That player'} has no revealed tech you have not revealed and have room for on your tech pyramid.`)
       }
       const grant: TechGrant = {
         id: requestId,

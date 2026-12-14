@@ -1037,6 +1037,7 @@ export const api = {
     collectToken = false,
     fightVillage = false,
     route?: readonly { readonly column: number; readonly row: number }[],
+    sacrifice = false,
   ) =>
     post<PlayerView>(`/api/games/${gameId}/board/pieces/${pieceId}/travel`, {
       column,
@@ -1044,6 +1045,7 @@ export const api = {
       ...(disband ? { disband } : {}),
       ...(collectToken ? { collectToken } : {}),
       ...(fightVillage ? { fightVillage } : {}),
+      ...(sacrifice ? { sacrifice } : {}),
       ...(route === undefined ? {} : { route }),
     }),
   /**
