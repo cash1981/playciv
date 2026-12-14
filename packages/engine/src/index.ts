@@ -102,6 +102,7 @@ export type {
   GunpowderPayload,
   MonarchyPayload,
   MysticismPayload,
+  FriendlyWorkersPayload,
   ProductionBoostPayload,
   ResourcesPayload,
   TargetPlayerPayload,

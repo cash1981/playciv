@@ -526,6 +526,8 @@ export type AssistedActionKind =
   | 'ballistics'
   | 'gunpowder'
   | 'combustion'
+  // A Friendly Workers village gives one city +4 production (#421, assisted-friendly-workers.ts)
+  | 'friendlyWorkers'
   // The resource abilities of the other techs (#327, slice 2): production boosts, Any N, Spy and Silk (assisted-tech-abilities.ts)
   | 'animalHusbandry'
   | 'construction'
@@ -785,6 +787,15 @@ export type AssistedEffect =
       readonly subject: string
       /** The resource it cost (Ecology), exactly, so an undo puts the same token back. */
       readonly spent: SpentResource | null
+    }
+  | {
+      /** Friendly Workers (#421): the village item discarded for +`amount` production in one city this turn. */
+      readonly kind: 'friendlyWorkers'
+      readonly cityPieceId: string
+      readonly cityLabel: string
+      readonly amount: number
+      /** The village item and its collected icon, put back by an undo. */
+      readonly spent: SpentResource
     }
   | {
       /** A free tech to learn, from a wonder, a relic or a Teacher hut. */

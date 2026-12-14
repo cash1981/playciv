@@ -332,6 +332,12 @@ export interface ProductionBoostPayload {
   readonly cityPieceId: string
 }
 
+/** What Friendly Workers carries (#421): the city that produces more this turn, and which village item of that name to use (the first when absent). */
+export interface FriendlyWorkersPayload {
+  readonly cityPieceId: string
+  readonly itemId?: string
+}
+
 /** What Horseback Riding, Writing, Civil Service and Mass Media carry: the other player, and for a cancel what is cancelled, as free text. */
 export interface TargetPlayerPayload {
   readonly targetId: string
@@ -413,6 +419,7 @@ export type AssistedPayload = (
   | GunpowderPayload
   | ResourcesPayload
   | ProductionBoostPayload
+  | FriendlyWorkersPayload
   | TargetPlayerPayload
   | MysticismPayload
   | MonarchyPayload

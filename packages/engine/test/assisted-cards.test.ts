@@ -86,6 +86,7 @@ describe('the registry and the tech map', () => {
       'democracy',
       'democracyTrade',
       'expansionism',
+      'friendlyWorkers',
       'fundamentalismCulture',
       'metalCasting',
       'militaryTradition:aircraft',

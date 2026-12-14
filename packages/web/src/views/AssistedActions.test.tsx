@@ -1506,3 +1506,29 @@ describe('after Advance culture', () => {
     await waitFor(() => expect(scrolled).toEqual([handSection()]))
   })
 })
+
+describe('Friendly Workers (#421)', () => {
+  const friendly: Action = {
+    action: 'friendlyWorkers',
+    label: 'Friendly Workers',
+    phase: 'CM',
+    group: 'Villages',
+    buttonText: 'Use Friendly Workers (+4 production)',
+    status: 'ready',
+    reason: 'Discard the village: one city produces 4 extra production this turn.',
+    repeatable: true,
+  } as unknown as Action
+
+  it('is listed under Villages, asks for a city and sends cityPieceId as args', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const view = withYou(viewWith([friendly]), { cities: [cityOf(), cityOf({ pieceId: 'city-2', label: 'City F6', estimate: 3 })] })
+    renderPanel(view)
+    expect(screen.getByRole('region', { name: 'Villages' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Use Friendly Workers/ }))
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'city-2' } })
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'OK' }))
+    await waitFor(() => expect(send).toHaveBeenCalled())
+    expect(send.mock.calls[0]?.slice(1, 5)).toEqual(['friendlyWorkers', expect.any(String), 5, { cityPieceId: 'city-2' }])
+  })
+})

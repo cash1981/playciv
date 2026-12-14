@@ -53,6 +53,7 @@ describe('the registry', () => {
       'democracy',
       'democracyTrade',
       'expansionism',
+      'friendlyWorkers',
       'fundamentalismCulture',
       'metalCasting',
       'militaryTradition:aircraft',

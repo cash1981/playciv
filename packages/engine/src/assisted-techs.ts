@@ -64,6 +64,7 @@ export const ASSISTED_TECH_PICKERS: ReadonlyMap<AssistedActionKind, TechPicker> 
   ['pottery', { kind: 'resources', count: 2 }],
   ['philosophy', { kind: 'resources', count: 3 }],
   ['animalHusbandry', { kind: 'city' }],
+  ['friendlyWorkers', { kind: 'city' }],
   ['construction', { kind: 'city' }],
   ['banking', { kind: 'city' }],
   ['plastics', { kind: 'city' }],

@@ -347,6 +347,7 @@ function productionBoostsOf(
     if (record.status !== 'applied' || record.playerId !== player.playerId || record.turnNumber !== turn) return []
     const effect = record.effect
     if (effect.kind === 'productionBoost' && effect.cityPieceId === cityPieceId) return [{ tech: effect.tech, amount: effect.amount }]
+    if (effect.kind === 'friendlyWorkers' && effect.cityPieceId === cityPieceId) return [{ tech: 'Friendly Workers', amount: effect.amount }]
     // A culture event: We Love the ... Day!
     if (effect.kind === 'playCard' && effect.hammers?.cityPieceId === cityPieceId) return [{ tech: effect.name, amount: effect.hammers.amount }]
     return []
