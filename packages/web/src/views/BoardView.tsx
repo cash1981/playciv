@@ -1097,17 +1097,22 @@ export function BoardView({
         attacks = answer === 'other'
       }
     }
-    if (
-      cell.contact === true &&
-      !sacrifice &&
-      !attacks &&
-      !window.confirm(
-        viewerColor !== null && enemyCityCentredAt(board, viewerColor, cell) !== undefined
-          ? `${cell.label} is another player's city. Moving there attacks it: the move ends and a battle starts against its owner; settle any loot by hand. Continue?`
-          : `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
-      )
-    ) {
-      return
+    if (cell.contact === true && !sacrifice && !attacks) {
+      if (viewerColor !== null && enemyCityCentredAt(board, viewerColor, cell) !== undefined) {
+        // Any civ is asked before a city is attacked: the move ends there and a battle starts against the owner
+        const answer = await askMove({
+          title: 'Attack the city',
+          text: `${cell.label} is another player's city. Attack it with ${who}? The move ends there and a battle starts against the city's owner; settle any loot by hand. Cancel: nothing moves.`,
+          okLabel: 'Attack the city',
+        })
+        if (answer !== 'ok') return
+      } else if (
+        !window.confirm(
+          `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
+        )
+      ) {
+        return
+      }
     }
     // Fame and Fortune p. 7: arriving on a centre of an own city, the figure may be disbanded there
     const offer = cell.contact === true ? undefined : disbandOfferAt(board, viewerColor, mover, cell)
