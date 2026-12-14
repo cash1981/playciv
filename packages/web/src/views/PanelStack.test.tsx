@@ -208,6 +208,49 @@ describe('PanelStack with tabs', () => {
   })
 })
 
+describe('where the layout setting comes from', () => {
+  it('follows the settings panel even where storage cannot be written', () => {
+    windowWidth(1600)
+    render(<PanelStack>{panels()}</PanelStack>)
+    expect(screen.getAllByRole('tab')).toHaveLength(4)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    act(() => saveDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, panelLayout: 'stacked' }))
+    expect(screen.queryByRole('tab')).toBeNull()
+    act(() => saveDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, panelLayout: 'tabs' }))
+    expect(screen.getAllByRole('tab')).toHaveLength(4)
+  })
+
+  it('follows another tab of the browser, which is only heard through the storage event', () => {
+    windowWidth(1600)
+    render(<PanelStack>{panels()}</PanelStack>)
+    expect(screen.getAllByRole('tab')).toHaveLength(4)
+    setLayout('stacked')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: DISPLAY_SETTINGS_KEY }))
+    })
+    expect(screen.queryByRole('tab')).toBeNull()
+    // A key that is not the settings is none of its business
+    setLayout('tabs')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'civ.something-else' }))
+    })
+    expect(screen.queryByRole('tab')).toBeNull()
+  })
+
+  it('does not read the saved settings again on a resize', () => {
+    windowWidth(1600)
+    render(<PanelStack>{panels()}</PanelStack>)
+    const read = vi.spyOn(Storage.prototype, 'getItem')
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(read).not.toHaveBeenCalledWith(DISPLAY_SETTINGS_KEY)
+  })
+})
+
 describe('going to a panel with tabs', () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn()
@@ -281,6 +324,32 @@ describe('going to a panel with tabs', () => {
     await Promise.resolve()
     expect(visiblePanels()).toEqual(['battle-tabpanel'])
     expect(localStorage.getItem('civ.panel.battle')).toBe('false')
+  })
+
+  it('an automatic move does not take the viewer off their tab, and still scrolls when the panel is already shown', () => {
+    vi.useFakeTimers()
+    try {
+      setLayout('tabs')
+      render(<PanelStack>{panels()}</PanelStack>)
+      act(() => goToPanel('log', true, true))
+      act(() => {
+        vi.runAllTimers()
+      })
+      expect(visiblePanels()).toEqual(['hand-tabpanel'])
+      expect(localStorage.getItem(PANEL_TAB_KEY)).toBeNull()
+      expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+
+      act(() => goToPanel('hand', false, true))
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an automatic move in the stack scrolls as before', () => {
+    render(<PanelStack>{panels()}</PanelStack>)
+    goToPanel('log', true, true)
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
   })
 
   it('still scrolls to a collapsed panel in the stack, as before', () => {

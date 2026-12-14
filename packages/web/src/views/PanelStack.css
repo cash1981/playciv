@@ -25,17 +25,24 @@
   display: none;
 }
 
+/* Finger-sized targets on a narrow window and on any touch screen, a wide tablet included */
+@media (max-width: 900px), (pointer: coarse) {
+  .panel-tab {
+    min-height: 2.75rem;
+  }
+}
+
 @media (max-width: 900px) {
   .panel-tabs {
     flex-wrap: nowrap;
     overflow-x: auto;
-    padding-bottom: 0.25rem;
+    /* A scrolling row clips what is outside it: room for the focus ring and the border of the edge buttons */
+    padding: 3px 3px 0.25rem;
     -webkit-overflow-scrolling: touch;
   }
 
   .panel-tab {
     flex: 0 0 auto;
-    min-height: 2.75rem;
   }
 }
 

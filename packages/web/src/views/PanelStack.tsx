@@ -20,6 +20,7 @@ import {
   loadDisplaySettings,
   resolvePanelLayout,
 } from '../lib/displaySettings.js'
+import type { DisplaySettings, PanelLayoutSetting } from '../lib/displaySettings.js'
 import { handleTabKeyDown } from './tabKeys.js'
 import './PanelStack.css'
 
@@ -53,31 +54,37 @@ const PanelTabsContext = createContext<PanelTabsContextValue | null>(null)
 const tabId = (id: string): string => `${id}-tab`
 export const defaultTabPanelId = (id: string): string => `${id}-tabpanel`
 
-/** The layout the panel stack uses now: the setting, with Auto resolved by the window width. Follows the setting and a resize. */
+/**
+ * The layout the panel stack uses now: the setting, with Auto resolved by the window width. The setting is kept in
+ * state, read from storage once and then from what the settings panel announces (so it works where storage cannot be
+ * written) and from another tab of this browser; a resize only re-evaluates the width.
+ */
 export function usePanelLayout(): 'stacked' | 'tabs' {
-  const read = (): 'stacked' | 'tabs' =>
-    resolvePanelLayout(
-      loadDisplaySettings().panelLayout,
-      typeof window.matchMedia === 'function' ? window.matchMedia(STACKED_QUERY).matches : null,
-    )
-  const [layout, setLayout] = useState(read)
+  const [setting, setSetting] = useState<PanelLayoutSetting>(() => loadDisplaySettings().panelLayout)
+  const narrow = (): boolean | null =>
+    typeof window.matchMedia === 'function' ? window.matchMedia(STACKED_QUERY).matches : null
+  const [isNarrow, setNarrow] = useState<boolean | null>(narrow)
   useEffect(() => {
-    const update = (): void => setLayout(read())
-    update()
-    window.addEventListener('resize', update)
-    window.addEventListener(DISPLAY_SETTINGS_EVENT, update)
+    const onResize = (): void => setNarrow(narrow())
+    const onSettings = (event: Event): void => {
+      const detail = (event as CustomEvent<Partial<DisplaySettings> | undefined>).detail
+      setSetting(detail?.panelLayout ?? loadDisplaySettings().panelLayout)
+    }
     // Another tab of this browser changed the setting.
     const onStorage = (event: StorageEvent): void => {
-      if (event.key === null || event.key === DISPLAY_SETTINGS_KEY) update()
+      if (event.key === null || event.key === DISPLAY_SETTINGS_KEY) setSetting(loadDisplaySettings().panelLayout)
     }
+    onResize()
+    window.addEventListener('resize', onResize)
+    window.addEventListener(DISPLAY_SETTINGS_EVENT, onSettings)
     window.addEventListener('storage', onStorage)
     return () => {
-      window.removeEventListener('resize', update)
-      window.removeEventListener(DISPLAY_SETTINGS_EVENT, update)
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener(DISPLAY_SETTINGS_EVENT, onSettings)
       window.removeEventListener('storage', onStorage)
     }
   }, [])
-  return layout
+  return resolvePanelLayout(setting, isNarrow)
 }
 
 /**

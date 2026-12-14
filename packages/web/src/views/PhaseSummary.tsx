@@ -107,6 +107,12 @@ function findPanel(key: string): { readonly section: HTMLElement; readonly focus
   return { section, focus: toggle ?? section }
 }
 
+/** Whether the panel has a tab (the panels are tabs) that is not the selected one. */
+function isUnselectedTab(key: string): boolean {
+  const tab = document.getElementById(`${key}-tab`)
+  return tab !== null && tab.getAttribute('role') === 'tab' && tab.getAttribute('aria-selected') !== 'true'
+}
+
 /**
  * When the panel stack shows tabs, selects the tab of a panel. `true` when a tab was clicked, so the panel is
  * only visible after the next render and the caller defers its scroll, as for the Research tab.
@@ -133,6 +139,9 @@ function selectPanelTab(key: string): boolean {
  * own to collapse. Going to `techs` opens Your actions if needed and selects the
  * Research tab before the scroll, because the content is not mounted in any other
  * tab. It has an id and focus target of its own in place of a toggle.
+ *
+ * With tabs (#423) the panel's tab is selected first. `automatic` is for a move nobody asked for (a policy slot arrived):
+ * it does nothing when that would change the selected tab.
  */
 function prefersReducedMotion(): boolean {
   return (
@@ -155,7 +164,9 @@ function scrollToPanel(key: string, open: boolean): void {
 /** Asks the board to select a piece (the figure a new city waits for), whatever was selected before. */
 export const SELECT_PIECE_EVENT = 'playciv:select-piece'
 
-export function goToPanel(key: string, open = false): void {
+export function goToPanel(key: string, open = false, automatic = false): void {
+  // Nobody asked for this move (a slot arrived): with tabs it would take the viewer off the tab they are using, so leave it
+  if (automatic && isUnselectedTab(key)) return
   if (selectPanelTab(key)) {
     window.setTimeout(() => scrollToPanel(key, open), 0)
     return

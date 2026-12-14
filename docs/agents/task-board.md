@@ -9,7 +9,6 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 
 ## Live claims
 
-
 ## Format
 
 ```markdown

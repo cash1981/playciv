@@ -422,7 +422,7 @@ describe('SocialPolicyPanel slots (issue #378)', () => {
     rerender(panelWith(slotsView({ maximum: 1, held: 1, free: 0 })))
     expect(goToPanel).not.toHaveBeenCalled()
     rerender(panelWith(slotsView({ maximum: 2, held: 1, free: 1 })))
-    expect(goToPanel).toHaveBeenCalledExactlyOnceWith('social-policy', true)
+    expect(goToPanel).toHaveBeenCalledExactlyOnceWith('social-policy', true, true)
     // The same value again, and a replayed revision (null), change nothing
     rerender(panelWith(slotsView({ maximum: 2, held: 1, free: 1 })))
     rerender(panelWith(slotsView(null)))

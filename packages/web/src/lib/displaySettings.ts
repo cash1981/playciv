@@ -148,7 +148,10 @@ export function loadDisplaySettings(): DisplaySettings {
   }
 }
 
-/** Fired on `window` after the settings are saved, so a part of the page that only reads them (the panel stack) stays current. */
+/**
+ * Fired on `window` after the settings are saved, so a part of the page that only reads them (the panel stack) stays
+ * current. A `CustomEvent` whose `detail` is the settings themselves, so it does not depend on storage being readable.
+ */
 export const DISPLAY_SETTINGS_EVENT = 'playciv:display-settings'
 
 export function saveDisplaySettings(settings: DisplaySettings): void {
@@ -156,7 +159,7 @@ export function saveDisplaySettings(settings: DisplaySettings): void {
     localStorage.setItem(DISPLAY_SETTINGS_KEY, serialiseDisplaySettings(settings))
   } catch {}
   try {
-    window.dispatchEvent(new Event(DISPLAY_SETTINGS_EVENT))
+    window.dispatchEvent(new CustomEvent<DisplaySettings>(DISPLAY_SETTINGS_EVENT, { detail: settings }))
   } catch {}
 }
 

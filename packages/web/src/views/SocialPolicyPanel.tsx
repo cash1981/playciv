@@ -142,7 +142,7 @@ export function SocialPolicyPanel({
     // A figure still to be put next to the new city comes first: the board is where the player goes, and Start of Turn
     // lists the policy as the next step
     const placing = (view.you?.repositionableFigures ?? []).some((entry) => entry.required === true)
-    if (seenMaximum.current !== null && maximum > seenMaximum.current && (slots?.free ?? 0) > 0 && !placing) goToPanel('social-policy', true)
+    if (seenMaximum.current !== null && maximum > seenMaximum.current && (slots?.free ?? 0) > 0 && !placing) goToPanel('social-policy', true, true)
     seenMaximum.current = maximum
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of the maximum matters, not of the held count
   }, [maximum])
