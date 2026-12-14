@@ -9,14 +9,6 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 
 ## Live claims
 
-### russian-sacrifice
-
-- **Owner:** Claude (Sonnet 5.5)
-- **Branch:** `claude/russia-attack-tech-steal-435993`
-- **Brief:** `docs/agents/tasks/russian-sacrifice.md`
-- **Status:** in review
-- **Claimed paths:** `packages/engine/src/movement.ts`, `packages/engine/src/actions/`, `packages/web/src/views/BoardView.tsx`
-
 ## Format
 
 ```markdown
