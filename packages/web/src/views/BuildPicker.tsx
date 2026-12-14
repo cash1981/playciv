@@ -47,8 +47,8 @@ const GROUPS = [
     id: 'wonder',
     noun: 'Wonders',
     heading: 'Wonders',
-    // The cost is checked like a building's; We Love cards and tech boosts are offered as ways to pay, Great Persons' hammers are not counted by the estimate
-    note: 'We Love cards and tech boosts are offered as ways to pay. Hammers from Great Persons count when you set the city’s production by hand.',
+    // The cost is checked like a building's; We Love cards, Friendly Workers villages and tech boosts are offered as ways to pay, Great Persons' hammers are not counted by the estimate
+    note: 'We Love cards, Friendly Workers villages and tech boosts are offered as ways to pay. Hammers from Great Persons count when you set the city’s production by hand.',
   },
   { id: 'figure', noun: 'Figures', heading: 'Figures (placed on the map)' },
   { id: 'unit', noun: 'Units', heading: 'Units' },
@@ -186,7 +186,7 @@ export function BuildPicker({ city, note, message, busy, onChoose, onClose }: Pi
       {ready && city.engineeringAvailable === true && (
         <p className="build-picker-production build-picker-engineering">
           Engineering splits this city&rsquo;s production over two builds. The first build uses only the cards and boosts it needs; for
-          the second, play We Love cards and use tech boosts first (Your cards and the tech buttons), then build.
+          the second, play We Love cards, use a Friendly Workers village and use tech boosts first (Your cards and the tech buttons), then build.
         </p>
       )}
 

@@ -4,12 +4,13 @@
  * `packages/engine/test/assisted-tech-abilities.test.ts`.
  */
 
-import { SQUARE_SIZE, mapTop } from '@civ/engine'
+import { ASSISTED_TECH_PICKERS, SQUARE_SIZE, mapTop } from '@civ/engine'
 import type { ResourcePaymentOption } from '@civ/engine'
 import type { App } from '../src/app.js'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestApp } from '../src/app.js'
+import { takesArgs } from '../src/routes/assisted-args.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
 import { inject } from './helpers.js'
 
@@ -689,5 +690,81 @@ describe('batch 2 through the routes: Metalworking, Atomic Theory and Bureaucrac
     // The unit is not announced yet, so the other player's view does not name it in any line
     const log = JSON.stringify((await view(t.gameId, t.other) as unknown as { log: unknown }).log)
     expect(log).not.toMatch(/Metalworking: Infantry/)
+  })
+})
+
+describe('Friendly Workers through args (#421)', () => {
+  /** A village of this name moved from the deck into the player's hand. */
+  async function giveVillage(gameId: string, playerId: string, name: string): Promise<string> {
+    const state = await repo.findGame(gameId)
+    const village = state?.items.find((item) => item.kind === 'village' && item.name === name)
+    if (state === undefined || village === undefined) throw new Error(`no ${name} village in the deck`)
+    await repo.saveGame({
+      ...state,
+      items: state.items.filter((item) => item.id !== village.id),
+      players: state.players.map((player) =>
+        player.playerId === playerId ? { ...player, items: [...player.items, { ...village, hidden: true, ownerId: playerId }] } : player,
+      ),
+    })
+    return village.id
+  }
+
+  async function withCity(tag: string) {
+    // Pottery is only here to start the game; the village needs no tech
+    const t = await table(tag, 'Pottery', ['resources/village'])
+    const mine = await view(t.gameId, t.starter) as unknown as { board: Parameters<typeof mapTop>[0] }
+    const city = await post(t.starter, `/api/games/${t.gameId}/board/pieces`, {
+      assetId: `cities/${t.color.toLowerCase()}city2`,
+      x: 6 * SQUARE_SIZE,
+      y: mapTop(mine.board) + 6 * SQUARE_SIZE,
+    })
+    expect(city.status).toBe(200)
+    const villageId = await giveVillage(t.gameId, t.starterId, 'Friendly Workers')
+    await doneThrough(t, 'TRADE')
+    return { ...t, villageId }
+  }
+
+  it('every action with a picker takes args, so its button can reach the engine', () => {
+    for (const action of ASSISTED_TECH_PICKERS.keys()) expect(takesArgs(action), action).toBe(true)
+  })
+
+  it('refuses a shape that is not a city id, and an unknown key', async () => {
+    const t = await withCity('fw-bad')
+    const before = await view(t.gameId, t.starter)
+    expect(entryOf(before, 'friendlyWorkers')).toMatchObject({ status: 'ready' })
+    for (const args of [{}, { cityPieceId: 7 }, { cityPieceId: 'bad id!' }, { cityPieceId: 'a1', extra: true }, { cityPieceId: 'a1', itemId: 'bad id!' }]) {
+      expect((await post(t.starter, actions(t.gameId), { action: 'friendlyWorkers', requestId: 'req-bad', rev: before.rev, args })).status).toBe(400)
+    }
+    expect((await repo.findGame(t.gameId))?.assistedActions).toHaveLength(0)
+  })
+
+  it('gives the chosen city +4, discards the village with one village icon, and the undo of the line returns both', async () => {
+    const t = await withCity('fw-use')
+    const before = await view(t.gameId, t.starter) as View & { you: { cities: { pieceId: string }[] } }
+    const cityId = before.you.cities[0]?.pieceId
+    if (cityId === undefined) throw new Error('no city in the view')
+    const used = await post(t.starter, actions(t.gameId), { action: 'friendlyWorkers', requestId: 'req-1', rev: before.rev, args: { cityPieceId: cityId, itemId: t.villageId } })
+    expect(used.status).toBe(200)
+    const after = await used.json<View & { you: { cities: { boost: number }[] } }>()
+    expect(after.you.cities[0]?.boost).toBe(4)
+    expect(after.you.items.some((item) => item.id === t.villageId)).toBe(false)
+    expect(after.assistedActions[0]?.text).toMatch(/used Friendly Workers \(village item number #\d+\): .* produces 4 extra production this turn/)
+    const state = await repo.findGame(t.gameId)
+    expect(state?.board.pieces.some((piece) => piece.assetId === 'resources/village')).toBe(false)
+    expect(state?.discardedItems.some((item) => item.id === t.villageId)).toBe(true)
+    // The village is used up: the button is no longer offered
+    expect(entryOf(after, 'friendlyWorkers')).toMatchObject({ status: 'not-owned' })
+  })
+
+  it('refuses a city that is not the player\'s, and spends nothing', async () => {
+    const t = await withCity('fw-other')
+    const before = await view(t.gameId, t.starter)
+    const refused = await post(t.starter, actions(t.gameId), { action: 'friendlyWorkers', requestId: 'req-1', rev: before.rev, args: { cityPieceId: 'no-such-piece' } })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({ error: 'ASSISTED_ACTION_REJECTED' })
+    const state = await repo.findGame(t.gameId)
+    expect(state?.assistedActions).toHaveLength(0)
+    expect(state?.board.pieces.some((piece) => piece.assetId === 'resources/village')).toBe(true)
+    expect(state?.players.find((player) => player.playerId === t.starterId)?.items.some((item) => item.id === t.villageId)).toBe(true)
   })
 })

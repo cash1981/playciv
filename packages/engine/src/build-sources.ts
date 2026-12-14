@@ -12,12 +12,13 @@
 import { openCityManagementTurn, techBlock, waitingCardIds } from './assisted-core.js'
 import { resourcePaymentOptions } from './assisted-resources.js'
 import type { ResourcePaymentOption } from './assisted-resources.js'
+import { FRIENDLY_WORKERS, FRIENDLY_WORKERS_PRODUCTION, friendlyWorkersOf } from './assisted-friendly-workers.js'
 import { itemName } from './item.js'
 import { PRODUCTION_BOOSTS, WE_LOVE_HAMMERS } from './hammer-data.js'
 import { rushTradeCost } from './build-options.js'
 import type { AssistedActionKind, GameState, Playerhand } from './state.js'
 
-/** A We Love card in the player's hand. */
+/** A We Love card in the player's hand, or a Friendly Workers village (#421), which gives its hammers the same way. */
 export interface HammerCard {
   readonly itemId: string
   readonly name: string
@@ -52,6 +53,9 @@ export function hammerSourcesOf(state: GameState, player: Playerhand): HammerSou
   if (turn === undefined) return NO_SOURCES
   const waiting = waitingCardIds(player)
   const cards = player.items.flatMap((item): readonly HammerCard[] => {
+    if (item.kind === 'village') {
+      return friendlyWorkersOf(player, item.id) === undefined ? [] : [{ itemId: item.id, name: FRIENDLY_WORKERS, hammers: FRIENDLY_WORKERS_PRODUCTION }]
+    }
     if (!item.kind.startsWith('culture') || waiting.has(item.id)) return []
     const name = itemName(item)
     const hammers = WE_LOVE_HAMMERS.get(name)

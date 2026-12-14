@@ -80,6 +80,7 @@ import type {
   AssistedAvailability,
   ApplyContext,
   AssistedPayload,
+  FriendlyWorkersPayload,
   DevoteToTheArtsPayload,
   HarvestPayload,
   StartBuildingProgramPayload,
@@ -759,7 +760,7 @@ function embedSources(
   const cards: HammerCard[] = []
   for (const id of askedCards) {
     const card = city.hammerSources.cards.find((candidate) => candidate.itemId === id)
-    if (card === undefined) return err(failed('Choose only We Love cards from your own hand, which you can play now.'))
+    if (card === undefined) return err(failed('Choose only We Love cards or Friendly Workers villages from your own hand, which you can play now.'))
     cards.push(card)
   }
   const boosts: HammerBoost[] = []
@@ -782,7 +783,11 @@ function embedSources(
 
   const stamp = context.at === undefined ? {} : { at: context.at }
   const wanted = [
-    ...cards.map((card, index) => ({ id: `${base}:c${index + 1}`, action: 'playCard' as AssistedActionKind, payload: { itemId: card.itemId, targets: [], hammerCityId: city.cityPieceId } as AssistedPayload })),
+    ...cards.map((card, index) =>
+      card.name === FRIENDLY_WORKERS
+        ? { id: `${base}:c${index + 1}`, action: 'friendlyWorkers' as AssistedActionKind, payload: { itemId: card.itemId, cityPieceId: city.cityPieceId } satisfies FriendlyWorkersPayload as AssistedPayload }
+        : { id: `${base}:c${index + 1}`, action: 'playCard' as AssistedActionKind, payload: { itemId: card.itemId, targets: [], hammerCityId: city.cityPieceId } as AssistedPayload },
+    ),
     ...boosts.map((boost, index) => ({ id: `${base}:b${index + 1}`, action: boost.kind, payload: { cityPieceId: city.cityPieceId, ...(askedBoosts[index]?.payments === undefined ? {} : { payments: askedBoosts[index]?.payments }) } as AssistedPayload })),
   ]
   let current = state
@@ -1202,7 +1207,7 @@ const build: AssistedActionDefinition = {
       current = undone.value
     }
     const count = effect.embedded.length
-    return ok({ state: current, text: `${built.value.text}, and the ${count === 1 ? 'card or boost' : `${count} cards and boosts`} played with it ${count === 1 ? 'was' : 'were'} taken back` })
+    return ok({ state: current, text: `${built.value.text}, and the ${count === 1 ? 'card, village or boost' : `${count} cards, villages and boosts`} played with it ${count === 1 ? 'was' : 'were'} taken back` })
   },
 }
 
@@ -1966,6 +1971,7 @@ import { SPANISH_ACTIONS } from './assisted-spanish.js'
 import { SETUP_ACTIONS } from './assisted-setup.js'
 import { MILITARY_TRADITION_ACTIONS, militaryTraditionUndoBlock } from './assisted-military-tradition.js'
 import { CONQUEST_ACTIONS } from './assisted-conquest.js'
+import { FRIENDLY_WORKERS, friendlyWorkers } from './assisted-friendly-workers.js'
 
 /** Every assisted action, in the order the projection lists them. */
 export const ASSISTED_ACTIONS: readonly AssistedActionDefinition[] = [
@@ -1981,6 +1987,7 @@ export const ASSISTED_ACTIONS: readonly AssistedActionDefinition[] = [
   gunpowder,
   combustion,
   ...TECH_ABILITY_ACTIONS,
+  friendlyWorkers,
   atomicTheory,
   bureaucracy,
   agriculture,
