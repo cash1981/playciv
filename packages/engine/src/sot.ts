@@ -9,7 +9,7 @@
  */
 
 import {
-  blockadedGreatPersonTypes,
+  isGreatPersonBlockaded,
   blockadedPieceIds,
   cityFootprintsOf,
   cityStateHolderColour,
@@ -65,6 +65,16 @@ export function grantsAfterTechRemoved(
     const { usedFor: _spent, ...free } = grant
     return free
   })
+}
+
+/**
+ * Whether a free tech can be spent while `open` is the player's open phase: only in the phase it names (the Start of Turn when it
+ * names none). The Russian sacrifice, made in Movement, is learned in Movement and never in Research (human 2026-12-14).
+ */
+export function grantUsableIn(grant: Pick<TechGrant, 'phase'>, open: TurnPhase | null): boolean {
+  if (open === null) return false
+  const phase = grant.phase ?? 'SOT'
+  return open === phase
 }
 
 export const SOT_PHASE_REASON = 'Only available during your open Start of Turn phase.'
@@ -144,14 +154,13 @@ const MARTIN_LUTHER_KING = 'Dr. Martin Luther King'
 
 /**
  * Whether the player never needs Anarchy: they own the Pyramids, or they hold a revealed
- * Dr. Martin Luther King whose Humanitarian figures are not all blockaded (F&F p. 5).
+ * Dr. Martin Luther King whose Humanitarian tokens are not all blockaded (F&F p. 5).
  */
 export function isImmuneToAnarchy(state: GameState, player: Playerhand): boolean {
   if (hasUsablePyramids(state, player)) return true
-  const king = player.items.some(
-    (item) => item.kind === 'greatperson' && item.name === MARTIN_LUTHER_KING && !item.hidden,
+  return player.items.some(
+    (item) => item.kind === 'greatperson' && item.name === MARTIN_LUTHER_KING && !item.hidden && !isGreatPersonBlockaded(state, player, item),
   )
-  return king && !blockadedGreatPersonTypes(state, player).includes('Humanitarian')
 }
 
 /** The governments the player has unlocked: Despotism, and one for each revealed tech that gives one. */

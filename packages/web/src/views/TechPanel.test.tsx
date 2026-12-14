@@ -205,7 +205,7 @@ describe('TechPanel tabs', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Egil' }))
 
-    expect(screen.queryByRole('button', { name: 'Reveal' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reveal now' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
   })
 

@@ -79,6 +79,12 @@ export interface GreatPersonItem extends ItemBase {
   readonly name: string
   /** Java: `type` is the token kind, for example "Artist or Thinker". */
   readonly type: string | null
+  /**
+   * Set by `reconcileGreatPersonBlockades` while an enemy figure on one of the player's tokens of this type puts this faceup
+   * card out of play although the type still has a free token (the player holds more cards of the type than free tokens).
+   * The card and its bonuses are off; absent otherwise. Faceup cards only, so it never says what a hidden card is.
+   */
+  readonly blockaded?: boolean
 }
 
 export interface HutItem extends ItemBase {

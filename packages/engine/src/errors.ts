@@ -69,6 +69,8 @@ export type EngineError =
   | { readonly kind: 'SETUP_REFUSED'; readonly step: string; readonly reason: string }
   /** Start of Turn cannot be marked done until the player has finished setup; `reason` names what is missing (issue #374) */
   | { readonly kind: 'SETUP_INCOMPLETE'; readonly reason: string }
+  /** "No research" is refused: a tech is already chosen this turn, or an earlier phase is still open (#414). */
+  | { readonly kind: 'NO_RESEARCH_REFUSED'; readonly reason: string }
   /** Start of Turn cannot be marked done while a figure stands on the centre of a city founded this turn; `reason` names it. */
   | { readonly kind: 'FIGURES_NOT_PLACED'; readonly reason: string }
   /** Java: 400 "Cannot join the game. Its full!" */
@@ -122,6 +124,8 @@ export type EngineError =
   | { readonly kind: 'BOARD_UNDO_TOKEN_CULTURE_SPENT' }
   /** The free building the Spanish got for exploring that tile has been used, so the exploration cannot be undone. */
   | { readonly kind: 'BOARD_UNDO_SPANISH_BUILDING_USED' }
+  /** A tech was learned with the free tech a Russian sacrifice gave, so the sacrifice cannot be undone before that tech is removed. */
+  | { readonly kind: 'BOARD_UNDO_SACRIFICE_TECH_LEARNED' }
   /** Nothing has been undone since the last board change, so there is nothing to redo */
   | { readonly kind: 'NOTHING_TO_REDO_ON_BOARD' }
   /** The game has not started: there is no player to the left of the caller yet (barbarians) */
@@ -268,6 +272,8 @@ export function describeError(error: EngineError): string {
       return error.reason
     case 'SETUP_INCOMPLETE':
       return error.reason
+    case 'NO_RESEARCH_REFUSED':
+      return error.reason
     case 'FIGURES_NOT_PLACED':
       return error.reason
     case 'GAME_IS_FULL':
@@ -322,6 +328,8 @@ export function describeError(error: EngineError): string {
       return 'The culture the hut gave has been spent, so collecting it cannot be undone'
     case 'BOARD_UNDO_SPANISH_BUILDING_USED':
       return 'The free building that tile gave has been used, so exploring it cannot be undone. Undo the building first'
+    case 'BOARD_UNDO_SACRIFICE_TECH_LEARNED':
+      return 'A tech was learned with the free tech that sacrifice gave, and it can only be taken back during that Movement phase, before anything else is done. Remove the tech first, then undo the sacrifice'
     case 'NOTHING_TO_REDO_ON_BOARD':
       return 'There is no undone board change to redo'
     case 'GAME_NOT_STARTED':

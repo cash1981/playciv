@@ -18,7 +18,7 @@ import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './ass
 import { cityActionsOf } from './city-actions.js'
 import { BATTLE_CARDS, applyBattleCard, battleCardBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
-import { TECH_EXCHANGE_CARDS, applyTechExchange, techExchangeHasPartner, techExchangeUndoBlock, undoTechExchange } from './culture-tech-exchange.js'
+import { EDISON_MAX_LEVEL, TECH_EXCHANGE_CARDS, applyTechExchange, exchangeableTechs, techExchangeHasPartner, techExchangeUndoBlock, undoTechExchange } from './culture-tech-exchange.js'
 import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsDecksBlock, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
 import { TESLA_NAME, applyTesla, teslaBlock, teslaChoicesOf, teslaUndoBlock, undoTesla } from './tesla.js'
 import { ZHENG_HE_NAME, lookUnderTokens, putBackTokens } from './zheng-he.js'
@@ -85,8 +85,9 @@ import {
   planCardRoute,
 } from './movement.js'
 import type { CardCrossing, WaterAllowed } from './movement.js'
-import { blockadedGreatPersonTypes } from './blockade.js'
-import { buildingsInCitiesOf, revealedTechNamesOfOthers, stackingLimitOf } from './great-person-effects.js'
+import { blockadedGreatPersonTypes, greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
+import { reconcileGreatPersonBlockades } from './great-person-blockade.js'
+import { buildingsInCitiesOf, stackingLimitOf } from './great-person-effects.js'
 import {
   READY,
   blocked,
@@ -283,6 +284,16 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
+    // A card the blockade puts out of play is neither playable nor "in effect", faceup and kept or not
+    if (item.kind === 'greatperson' && isGreatPersonBlockaded(state, player, item, blockaded)) {
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason: greatPersonBlockadeReason(item, name),
+        },
+      ]
+    }
     // A kept Great Person is used once: the faceup card stays and its effect stands. Shakespeare has no
     // button effect at all, his skip is a choice of the advance, so showing him faceup is using him.
     const usedAlready =
@@ -312,15 +323,6 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
-    if (item.kind === 'greatperson' && item.type !== null && blockaded.includes(item.type)) {
-      return [
-        {
-          ...base,
-          status: 'unavailable',
-          reason: `Every ${item.type} figure of yours is blockaded, so ${name} cannot be used.`,
-        },
-      ]
-    }
     const usedThisTurn = player.playerTurns
       .find((turn) => turn.turnNumber === turnStatus(state).currentTurn)
       ?.usedActions.includes('card:Mother Teresa')
@@ -342,12 +344,12 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
-    if (name === 'Thomas Edison' && revealedTechNamesOfOthers(state, player.playerId).length === 0) {
+    if (name === 'Thomas Edison' && !state.players.some((other) => other.playerId !== player.playerId && exchangeableTechs(other, player, EDISON_MAX_LEVEL).length > 0)) {
       return [
         {
           ...base,
           status: 'unavailable',
-          reason: 'No other player has revealed a tech for Edison to research.',
+          reason: 'No other player has revealed a tech you have not revealed and have room for on your tech pyramid.',
         },
       ]
     }
@@ -950,11 +952,12 @@ function automate(
       if (thrown.some((card) => card === undefined)) return err('Choose only culture cards from your own hand to discard.')
       const discarding = thrown.filter((card): card is Item => card !== undefined)
 
-      const holder: Playerhand = { ...player, items: player.items.filter((card) => !wanted.includes(card.id)) }
-      const discarded: GameState = {
-        ...withPlayerHand(state, holder),
+      const holderBefore: Playerhand = { ...player, items: player.items.filter((card) => !wanted.includes(card.id)) }
+      const discarded: GameState = reconcileGreatPersonBlockades({
+        ...withPlayerHand(state, holderBefore),
         discardedItems: [...state.discardedItems, ...discarding.map((card) => ({ ...card, hidden: true }))],
-      }
+      })
+      const holder: Playerhand = playerOf(discarded, player.playerId) ?? holderBefore
       const room = Math.max(0, cultureHandSizeOf(discarded, holder) - cultureCardsHeld(holder))
       // A discard is open information: the public line names each card in full with its item number
       const fullName = (card: Item): string => `${itemName(card)} item number #${card.itemNumber}`
@@ -1100,10 +1103,10 @@ function automate(
     }
     case 'Thomas Edison': {
       const target = targets[0]
-      const allowedTechNames =
-        target?.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name).sort((a, b) => a.localeCompare(b)) ?? []
+      // The list is taken when the card is played, so a tech learned earlier in the phase has already made room (human 2026-12-14)
+      const allowedTechNames = target === undefined || target.playerId === player.playerId ? [] : exchangeableTechs(target, player, EDISON_MAX_LEVEL)
       if (allowedTechNames.length === 0) {
-        return err(`${target?.username ?? 'That player'} has not revealed a tech to research.`)
+        return err(`${target?.username ?? 'That player'} has no revealed tech you have not revealed and have room for on your tech pyramid.`)
       }
       const grant: TechGrant = {
         id: requestId,
@@ -1635,11 +1638,12 @@ export const playCard: AssistedActionDefinition = {
         : CARD_TIMING_TEXT[now ?? 'SOT']
 
     // The card leaves the hand: to the discard pile, or faceup in place for a Great Person that stays
+    // A card that leaves the hand can free a blockaded card of its type, so the marks are settled before an effect reads them
     const moved: GameState = card.discards
-      ? {
+      ? reconcileGreatPersonBlockades({
           ...withPlayerHand(state, { ...player, items: player.items.filter((candidate) => candidate.id !== item.id) }),
           discardedItems: [...state.discardedItems, { ...item, hidden: true }],
-        }
+        })
       : withPlayerHand(state, {
           ...player,
           items: player.items.map((candidate) => (candidate.id === item.id ? { ...candidate, hidden: false } : candidate)),

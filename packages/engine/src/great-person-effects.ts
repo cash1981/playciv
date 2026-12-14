@@ -8,7 +8,7 @@
  * cannot disagree with the card-play and Start of Turn checks.
  */
 
-import { blockadedGreatPersonTypes, cityFootprintsOf, GREAT_PERSON_CARD_TYPES, mapCellOf } from './blockade.js'
+import { cityFootprintsOf, GREAT_PERSON_CARD_TYPES, isGreatPersonBlockaded, mapCellOf } from './blockade.js'
 import type { BlockadeScene } from './blockade.js'
 import { findBoardAsset, remainingBoardAssetCount } from './board.js'
 import type { GreatPersonItem, Item } from './item.js'
@@ -25,7 +25,7 @@ export function activeGreatPerson(
     (item): item is GreatPersonItem => item.kind === 'greatperson' && item.name === name,
   )
   if (card === undefined || card.hidden) return false
-  return card.type === null || !blockadedGreatPersonTypes(state, player).includes(card.type)
+  return !isGreatPersonBlockaded(state, player, card)
 }
 
 /**
@@ -37,19 +37,6 @@ export function stackingLimitOf(state: BlockadeScene, player: Pick<Playerhand, '
     + (player.civilization?.name === 'Russians' ? 1 : 0)
     + (activeGreatPerson(state, player, 'Louis Pasteur') ? 1 : 0)
 }
-
-/** The techs another player has revealed, for Thomas Edison's free research. */
-export function revealedTechNamesOfOthers(state: GameState, playerId: string): readonly string[] {
-  const names = new Set<string>()
-  for (const candidate of state.players) {
-    if (candidate.playerId === playerId) continue
-    for (const tech of candidate.techsChosen) {
-      if (!tech.hidden) names.add(tech.name)
-    }
-  }
-  return [...names].sort((a, b) => a.localeCompare(b))
-}
-
 
 /** The Great Person marker a card takes, by its type, or `undefined` for another card. */
 export function greatPersonMarkerAssetId(item: Item): string | undefined {

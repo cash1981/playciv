@@ -494,7 +494,9 @@ export interface BattlehandInput {
  * hand and puts them in it. If the player has fewer units than asked for, all
  * of them are used.
  */
-export function drawUnitsForBattle(state: GameState, input: BattlehandInput): DrawResult {
+export function drawUnitsForBattle(initial: GameState, input: BattlehandInput): DrawResult {
+  // A new hand starts afresh: the units killed in the last battle belong to the old one
+  const state = withKilledRevealed(initial, input.playerId)
   const found = requirePlayer(state, input.playerId)
   if (!found.ok) return found
   const player = found.value
@@ -540,6 +542,26 @@ export function drawUnitsForBattle(state: GameState, input: BattlehandInput): Dr
   )
 }
 
+/** The cards of the player's units the last battle's End battle discarded as killed, while they are still on the pile. */
+function killedCardsOf(state: GameState, playerId: string): readonly Item[] {
+  if (state.endedBattle?.killedRevealed?.includes(playerId) === true) return []
+  return (state.endedBattle?.killedDiscarded ?? [])
+    .filter((record) => record.ownerId === playerId)
+    .flatMap((record) => state.discardedItems.filter((item) => item.id === record.cardId))
+}
+
+/** The player's killed units of the last battle are not listed by a later Reveal battlehand: they were named once, or the hand is a new one. */
+function withKilledRevealed(state: GameState, playerId: string): GameState {
+  const ended = state.endedBattle
+  if (ended === null || ended.killedRevealed?.includes(playerId) === true) return state
+  return { ...state, endedBattle: { ...ended, killedRevealed: [...(ended.killedRevealed ?? []), playerId] } }
+}
+
+/** The units named in full with their item numbers, as a reveal of a battlehand writes them in the log (#415). */
+export function battlehandRevealText(state: GameState, player: Playerhand, units: readonly Item[]): string {
+  return units.map((unit) => `${revealAll(unit)} ${itemNumberText(state.logSecret, player.username, unit)}`).join(', ')
+}
+
 /**
  * Java: `DrawAction.revealAndDiscardBattlehand`.
  *
@@ -567,19 +589,22 @@ export function revealAndDiscardBattlehand(
   if (!found.ok) return found
   const player = found.value
 
-  if (player.battlehand.length === 0) return ok(state)
+  // The battlehand that was drawn, not only what is left of it (#415): the units End battle discarded as killed are no
+  // longer in the hand, but they were part of it, so they are named first from the discard pile
+  const killed = state.battle !== null ? [] : killedCardsOf(state, playerId)
+  if (player.battlehand.length === 0 && killed.length === 0) return ok(state)
 
-  const revealed = player.battlehand
-    .map((unit) => `${revealAll(unit)} ${itemNumberText(state.logSecret, player.username, unit)}`)
-    .join(', ')
+  const revealed = battlehandRevealText(state, player, [...killed, ...player.battlehand])
   const revealedIds = new Set(player.battlehand.map((unit) => unit.id))
-  const next = withPlayer(state, {
+  const emptied = withPlayer(state, {
     ...player,
     battlehand: [],
     items: player.items.map((item) =>
       revealedIds.has(item.id) ? { ...item, hidden: false } : item,
     ),
   })
+  // The killed units are named once
+  const next = killed.length === 0 ? emptied : withKilledRevealed(emptied, playerId)
 
   return ok(
     appendPrivatePublicLog(

@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { ASSISTED_TECH_ACTIONS, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
+import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, stealableTechNames, usedSacrificeIn, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
 import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, PlayableCard, SheetName } from '@civ/engine'
 
 import { errorMessage, isUnauthorized } from '../App.js'
@@ -584,20 +584,16 @@ export function GameView({
   const locked = !view.active && player?.role !== 'admin'
   const interactionBusy = busy || replaying || locked
   const you = displayedView.you
-  const movementPlayer =
-    you === null
-      ? null
-      : {
-          ...you,
-          activeGreatPersonNames: (you.items ?? []).flatMap((item) =>
-            item.kind === 'greatperson' &&
-            !item.hidden &&
-            (item.type === null || !you.blockadedGreatPersonTypes?.includes(item.type))
-              ? [item.name]
-              : [],
-          ),
-        }
+  const movementPlayer = you
   const movementForbidden = you === null ? [] : brandenburgForbiddenCells(displayedView.brandenburgZones, you.playerId)
+  // The Russians' sacrifice: what each other player's city offers, while the viewer is in Movement and has not used it this turn
+  const stealableByColour: Record<string, readonly string[]> = {}
+  if (you !== null && you.civilization?.name === 'Russians' && currentPhaseOf(displayedView) === 'MOVEMENT' && !usedSacrificeIn(you, displayedView.activeTurn?.turnNumber ?? 0)) {
+    for (const other of displayedView.opponents) {
+      const techs = other.color === null ? [] : stealableTechNames(other.revealedTechs, you)
+      if (techs.length > 0 && other.color !== null) stealableByColour[other.color.toLowerCase()] = techs
+    }
+  }
   const activePlayer = activePlayerOf(displayedView)
   const chatAuthors = chatAuthorsOf(displayedView)
   const buildPlan = buildFlow.plan
@@ -724,6 +720,7 @@ export function GameView({
         movementPlayer={movementPlayer}
         movementTurn={displayedView.activeTurn?.turnNumber ?? null}
         battleId={displayedView.battle?.id ?? null}
+        stealableByColour={stealableByColour}
         movementLocks={displayedView.communismLocks}
         movementForbidden={movementForbidden}
         movementOverlay={currentPhaseOf(displayedView) === 'MOVEMENT'}
@@ -1112,11 +1109,7 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
               busy={busy}
               run={run}
               opponents={opponents}
-              blockaded={
-                item.kind === 'greatperson' &&
-                item.type !== null &&
-                blockadedTypes.includes(item.type)
-              }
+              blockaded={item.kind === 'greatperson' && greatPersonCardBlockaded(item, blockadedTypes)}
               view={view}
               playable={view.you?.playableCards?.find((card) => card.itemId === item.id)}
             />
@@ -1531,8 +1524,15 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
     setDraggingArenaUnitId(null)
   }
 
+  /** The only side a unit from my hand may be placed on: the barbarians' side for a barbarian unit, mine for the rest (#409). */
+  const handPieceId = draggingUnitId ?? (selectedBattlePiece?.kind === 'hand' ? selectedBattlePiece.id : null)
+  function sideForPlacing(unitId: string): BattleSideId | null {
+    return barbarians.some((unit) => unit.id === unitId) ? myBarbarianSide : mySideInBattle
+  }
+
   function placeInArena(unitId: string, side: BattleSideId, position: number): void {
     if (noMutations) return
+    if (sideForPlacing(unitId) !== side) return
     const unit = battlehand.find((u) => u.id === unitId) ?? barbarians.find((u) => u.id === unitId)
     if (unit === undefined) return
     setSelectedBattlePiece(null)
@@ -1549,7 +1549,6 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
   function handleSlotClick(side: BattleSideId, position: number): void {
     if (noMutations || busy || battleActionInFlightRef.current || selectedBattlePiece === null) return
     if (selectedBattlePiece.kind === 'hand') {
-      if (side !== mySideInBattle && side !== myBarbarianSide) return
       placeInArena(selectedBattlePiece.id, side, position)
       return
     }
@@ -1617,6 +1616,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
       return
     }
     if (draggingUnitId === null) return
+    if (sideForPlacing(draggingUnitId) !== side) { setDraggingUnitId(null); return }
     placeInArena(draggingUnitId, side, position)
     setDraggingUnitId(null)
   }
@@ -1650,7 +1650,11 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
       (myCombatant || (battle === null && (card.gustavus != null || card.name === NIGHTINGALE))),
   )
   const zhukovOwedNow = battle !== null && myCombatant ? zhukovOwed(battle, myId) : 0
-  const generalsBlockaded = (view.you?.blockadedGreatPersonTypes ?? []).includes('General')
+  const zhukovCard = (view.you?.items ?? []).find((item) => item.kind === 'greatperson' && item.name === ZHUKOV)
+  const generalsBlockaded =
+    zhukovCard?.kind === 'greatperson'
+      ? greatPersonCardBlockaded(zhukovCard, view.you?.blockadedGreatPersonTypes ?? [])
+      : (view.you?.blockadedGreatPersonTypes ?? []).includes('General')
   const zhukovTargets =
     battle !== null && mySideInBattle !== null
       ? battle.arena.filter((unit) => unit.side !== mySideInBattle && !unit.killed)
@@ -1697,9 +1701,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
   const sunTzuAvailable = myCombatant && sunTzuCard !== undefined && !(battle?.sunTzu ?? []).includes(myId)
   // The engine refuses the pass while every figure of the card's type is blockaded
   const sunTzuBlockaded =
-    sunTzuCard?.kind === 'greatperson' &&
-    sunTzuCard.type !== null &&
-    (view.you?.blockadedGreatPersonTypes ?? []).includes(sunTzuCard.type)
+    sunTzuCard?.kind === 'greatperson' && greatPersonCardBlockaded(sunTzuCard, view.you?.blockadedGreatPersonTypes ?? [])
 
   // Next free position on my side (for click-to-place fallback). A front
   // held only by a killed unit is reinforceable — offer it first, rather
@@ -1963,7 +1965,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
                 disabled={busy || noMutations || sunTzuBlockaded || (view.you?.stats.trade ?? 0) < SUN_TZU_COST || battle.turn !== mySideInBattle}
                 title={
                   sunTzuBlockaded
-                    ? 'Sun Tzu: every General figure of yours is blockaded'
+                    ? 'Sun Tzu: your General Great Person tokens are blockaded'
                     : battle.turn === mySideInBattle
                     ? `Sun Tzu: spend ${SUN_TZU_COST} trade to pass your turn instead of playing a unit, once per battle`
                     : 'Sun Tzu: pass on your own battle turn'
@@ -1977,8 +1979,12 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               <button
                 className="small danger"
                 disabled={busy || noMutations}
-                title="Ends the battle and discards the killed units' cards"
-                onClick={() => runBattleAction(() => api.endBattleArena(gameId, rev))}
+                title="Ends the battle, shows the battlehands in the log and discards the killed units' cards"
+                onClick={() => {
+                  const hands = [battle?.attacker, battle?.defender].filter((side) => side?.kind === 'player').length === 2 ? 'Both battlehands' : 'The battlehand'
+                  if (!window.confirm(`End the battle? ${hands}, killed units included, ${hands === 'Both battlehands' ? 'are' : 'is'} revealed in the log, and the killed units' cards are discarded.`)) return
+                  void runBattleAction(() => api.endBattleArena(gameId, rev))
+                }}
               >
                 End battle
               </button>
@@ -1996,7 +2002,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
                   key={unit.id}
                   className="small"
                   disabled={busy || noMutations || generalsBlockaded}
-                  title={generalsBlockaded ? `${ZHUKOV}: every General figure of yours is blockaded` : undefined}
+                  title={generalsBlockaded ? `${ZHUKOV}: your General Great Person tokens are blockaded` : undefined}
                   onClick={() => runBattleAction(() => api.zhukovWound(gameId, unit.id, rev))}
                 >
                   Wound {itemName(unit.unit)} (front {unit.position + 1}, {unit.health} HP)
@@ -2180,6 +2186,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               onSelectPiece={selectBattlePiece}
               canManage={mySideInBattle !== null}
               isOwnSide={mySideInBattle === 'attacker'}
+              dragPlacementSide={handPieceId === null ? null : sideForPlacing(handPieceId)}
             />
             <ArenaRow
               label={defenderSummary?.label ?? 'Defender'}
@@ -2205,6 +2212,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               onSelectPiece={selectBattlePiece}
               canManage={mySideInBattle !== null}
               isOwnSide={mySideInBattle === 'defender'}
+              dragPlacementSide={handPieceId === null ? null : sideForPlacing(handPieceId)}
             />
           </div>
         </div>
@@ -2349,12 +2357,14 @@ interface ArenaRowProps {
   readonly canManage: boolean
   /** Whether the viewer controls this side — gates moving/returning units. */
   readonly isOwnSide: boolean
+  /** The side a unit from the hand being dragged may go to, or null when none is being dragged (#409). */
+  readonly dragPlacementSide?: BattleSideId | null
 }
 
 function ArenaRow({
   label, side, units, maxPositions, onHealthDraft, gameId, busy, readOnly, rev, run,
   draggingUnitId, draggingArenaUnitId, onArenaDragStart, onArenaDragEnd, onDropUnit, onSlotClick,
-  onArenaPointerDown, onArenaPointerMove, onArenaPointerUp, selectedBattlePiece, onSelectPiece, canManage, isOwnSide,
+  onArenaPointerDown, onArenaPointerMove, onArenaPointerUp, selectedBattlePiece, onSelectPiece, canManage, isOwnSide, dragPlacementSide = null,
 }: ArenaRowProps): React.JSX.Element {
   const [dragOver, setDragOver] = useState<number | null>(null)
 
@@ -2366,9 +2376,11 @@ function ArenaRow({
       <div className="arena-row-slots">
         {positions.map((pos) => {
           const unit = units.find((u) => u.position === pos) ?? null
-          const isDragOver = dragOver === pos && (draggingUnitId !== null || draggingArenaUnitId !== null)
-          const validDestination = selectedBattlePiece !== null && isOwnSide && (unit === null || unit.killed) && (
-            selectedBattlePiece.kind === 'hand' || units.some((candidate) => candidate.id === selectedBattlePiece.id && candidate.side === side)
+          // Only the side the dragged piece may go to takes a drop: the opponent's row never lights up
+          const dropAllowed = draggingArenaUnitId !== null ? isOwnSide : draggingUnitId !== null ? dragPlacementSide === side : false
+          const isDragOver = dragOver === pos && dropAllowed
+          const validDestination = selectedBattlePiece !== null && (unit === null || unit.killed) && (
+            selectedBattlePiece.kind === 'hand' ? dragPlacementSide === side : isOwnSide && units.some((candidate) => candidate.id === selectedBattlePiece.id && candidate.side === side)
           )
           return (
             <div
@@ -2385,9 +2397,9 @@ function ArenaRow({
                 if (event.target !== event.currentTarget) return
                 if ((event.key === 'Enter' || event.key === ' ') && validDestination) { event.preventDefault(); onSlotClick(side, pos) }
               }}
-              onDragOver={(e) => { e.preventDefault(); setDragOver(pos) }}
+              onDragOver={(e) => { if (!dropAllowed) return; e.preventDefault(); setDragOver(pos) }}
               onDragLeave={() => setDragOver(null)}
-              onDrop={() => { setDragOver(null); onDropUnit(side, pos) }}
+              onDrop={() => { setDragOver(null); if (dropAllowed) onDropUnit(side, pos) }}
             >
               {unit !== null ? (
                 <ArenaUnitCard

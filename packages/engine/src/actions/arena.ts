@@ -21,13 +21,13 @@ import { battleSummaries, battleWinner, findPlayer, withPlayer } from '../state.
 import type { ArenaFaceOff, ArenaRefight, ArenaUnit, ArenaVitals, Battle, BattleSide, BattleSideId } from '../battle.js'
 import { barbarianSideControlledBy, barbarianSideOf } from '../battle.js'
 import { cityCenterCells, pieceColorOf } from '../blockade.js'
-import { drawBarbarians } from './draw.js'
+import { battlehandRevealText, drawBarbarians } from './draw.js'
 import { removePiece } from './board.js'
 import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
 import { settleConquests, takeBackConquest } from '../conquest.js'
 import { SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, healOwed, playerSideOf, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
-import { blockadedGreatPersonTypes } from '../blockade.js'
+import { greatPersonBlockadeReason, isGreatPersonBlockaded } from '../blockade.js'
 import { tradeCeilingOf } from '../limits.js'
 import { earnTechCoin, returnTechCoin } from '../tech-coins.js'
 import { discardKilledUnits, killedCardOnPile, restoreKilledCard, returnKilledCard } from '../killed-units.js'
@@ -1256,8 +1256,8 @@ export function sunTzuPass(state: GameState, input: SunTzuPassInput): ActionResu
   const refuse = (reason: string): ActionResult => err({ kind: 'BATTLE_CARD_REFUSED', reason })
   const card = player.items.find((item) => item.kind === 'greatperson' && item.name === SUN_TZU)
   if (card === undefined || card.kind !== 'greatperson') return refuse(`You do not hold ${SUN_TZU}.`)
-  if (card.type !== null && blockadedGreatPersonTypes(state, player).includes(card.type)) {
-    return refuse(`Every ${card.type} figure of yours is blockaded, so ${SUN_TZU} cannot be used.`)
+  if (isGreatPersonBlockaded(state, player, card)) {
+    return refuse(greatPersonBlockadeReason(card, SUN_TZU))
   }
   // A card still being chosen between is not the player's yet
   if (player.pendingRewards.some((reward) => reward.candidateIds.includes(card.id))) {
@@ -1318,8 +1318,8 @@ export function zhukovWound(state: GameState, input: ZhukovWoundInput): ActionRe
   if (entry === undefined) return refuse(`${ZHUKOV} has not been played in this battle.`)
   // The ability stops while every figure of the card's type is blockaded, even after it has been played
   const card = player.items.find((item) => item.kind === 'greatperson' && item.name === ZHUKOV)
-  if (card !== undefined && card.kind === 'greatperson' && card.type !== null && blockadedGreatPersonTypes(state, player).includes(card.type)) {
-    return refuse(`Every ${card.type} figure of yours is blockaded, so ${ZHUKOV} cannot be used.`)
+  if (card !== undefined && card.kind === 'greatperson' && isGreatPersonBlockaded(state, player, card)) {
+    return refuse(greatPersonBlockadeReason(card, ZHUKOV))
   }
   if (zhukovOwed(battle, input.playerId) <= 0) return refuse(`${ZHUKOV} has no wound to deal: none of your units has been killed since you played him.`)
   const target = battle.arena.find((unit) => unit.id === input.arenaUnitId)
@@ -1580,6 +1580,21 @@ export function endBattleAction(
           winnerScore: winner.totalHealth + winner.combatBonus,
           loserScore: loser.totalHealth + loser.combatBonus,
         }
+
+  // Every combatant's battlehand is shown in the log, the killed units too: they are still in the hand here, before
+  // their cards are discarded below (#415). Log only: nothing is emptied or turned face up, so each player keeps their
+  // units as they were
+  for (const side of [battle.attacker, battle.defender]) {
+    if (side.kind !== 'player') continue
+    const owner = findPlayer(nextState, side.playerId)
+    if (owner === undefined || owner.battlehand.length === 0) continue
+    nextState = appendPrivatePublicLog(
+      nextState,
+      owner.username,
+      owner.playerId,
+      `reveals ${battlehandRevealText(nextState, owner, owner.battlehand)} from their battlehand`,
+    )
+  }
 
   nextState = appendPublicLog(
     nextState,

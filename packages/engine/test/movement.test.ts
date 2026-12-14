@@ -25,6 +25,7 @@ import {
   splitMovement,
   travelSpeedOf,
 } from '../src/movement.js'
+import { reconcileHenryFordMovement } from '../src/henry-ford.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, Playerhand } from '../src/state.js'
 import { turnStatus } from '../src/turn.js'
@@ -118,13 +119,14 @@ describe('movement speed', () => {
   })
 
   it('splits the typed Movement into its base and its bonus', () => {
-    expect(splitMovement('2')).toEqual({ base: 2, bonus: 0, spain: 0 })
-    expect(splitMovement('2+1')).toEqual({ base: 2, bonus: 1, spain: 0 })
-    expect(splitMovement('3+1+1')).toEqual({ base: 3, bonus: 2, spain: 0 })
-    expect(splitMovement('3', true)).toEqual({ base: 2, bonus: 0, spain: 1 })
-    expect(splitMovement('3+1', true)).toEqual({ base: 2, bonus: 1, spain: 1 })
-    expect(splitMovement('')).toEqual({ base: 0, bonus: 0, spain: 0 })
-    expect(splitMovement('x+1')).toEqual({ base: 1, bonus: 0, spain: 0 })
+    expect(splitMovement('2')).toEqual({ base: 2, bonus: 0, spain: 0, ford: 0 })
+    expect(splitMovement('2+1')).toEqual({ base: 2, bonus: 1, spain: 0, ford: 0 })
+    expect(splitMovement('3+1+1')).toEqual({ base: 3, bonus: 2, spain: 0, ford: 0 })
+    expect(splitMovement('3', true)).toEqual({ base: 2, bonus: 0, spain: 1, ford: 0 })
+    expect(splitMovement('3+1', true)).toEqual({ base: 2, bonus: 1, spain: 1, ford: 0 })
+    expect(splitMovement('4+1', true, true)).toEqual({ base: 2, bonus: 1, spain: 1, ford: 1 })
+    expect(splitMovement('')).toEqual({ base: 0, bonus: 0, spain: 0, ford: 0 })
+    expect(splitMovement('x+1')).toEqual({ base: 1, bonus: 0, spain: 0, ford: 0 })
   })
 
   it('gives Natural Religion +1 to an army but not a scout', () => {
@@ -248,7 +250,22 @@ describe('movement speed', () => {
     expect(speedWith(['Sailing'], false, '3+1')).toBe(5)
     expect(speedWith(['Horseback Riding'], false, '5+1')).toBe(6)
 
-    // Natural Religion, Henry Ford and Captain James Cook apply on top of the tech's speed
+    // Henry Ford's point is written into the base (`3` for a base of 2) but stays on top of a tech's speed: Sailing 4 + 1 = 5
+    const fordWith = (mvmt: string) => {
+      const tech = withTech(state, 'Sailing')
+      const player = playerOf(tech)
+      return travelSpeedOf(
+        { ...player, stats: { ...player.stats, mvmt, henryFordInMovement: 'written' as const } },
+        piece,
+        1,
+      )
+    }
+    expect(fordWith('3')).toBe(5)
+    expect(fordWith('6')).toBe(6)
+    // A save from before the flag: the typed value is what it is, nothing is taken out of the base
+    expect(travelSpeedOf({ ...playerOf(withTech(state, 'Sailing')), stats: { ...playerOf(state).stats, mvmt: '3' } }, piece, 1)).toBe(4)
+
+    // Natural Religion and Captain James Cook apply on top of the tech's speed
     const religious = (mvmt: string) => {
       const tech = withTech(state, 'Sailing')
       const player = playerOf(tech)
@@ -259,7 +276,7 @@ describe('movement speed', () => {
     expect(religious('3+1')).toBe(5)
   })
 
-  it('adds Henry Ford while faceup and doubles with Captain James Cook this turn', () => {
+  it('adds nothing for a faceup Henry Ford (his point is written into Movement) and doubles with Captain James Cook this turn', () => {
     const state = place(game(), 'figures/redarmy', 1, 1)
     const piece = figure(state)
     const withFord = withPlayer(state, {
@@ -272,7 +289,7 @@ describe('movement speed', () => {
         } as Playerhand['items'][number],
       ],
     })
-    expect(travelSpeedOf(playerOf(withFord), piece, 1)).toBe(3)
+    expect(travelSpeedOf(playerOf(withFord), piece, 1)).toBe(2)
 
     const withCook = withPlayer(withFord, {
       ...playerOf(withFord),
@@ -283,40 +300,58 @@ describe('movement speed', () => {
         } as unknown as Playerhand['playerTurns'][number],
       ],
     })
-    expect(travelSpeedOf(playerOf(withCook), piece, 1)).toBe(6)
+    expect(travelSpeedOf(playerOf(withCook), piece, 1)).toBe(4)
   })
+})
 
-  it('does not apply Henry Ford while every Builder or Inventor token is blockaded', () => {
+describe("Henry Ford's point and a blockade", () => {
+  const withFord = (marker?: 'written' | 'blockaded'): GameState => {
     let state = place(game(), 'figures/redarmy', 1, 1)
     state = place(state, 'great people/builder', 5, 5)
-    const unblocked = withPlayer(state, {
-      ...playerOf(state),
-      items: [
-        {
-          kind: 'greatperson',
-          name: 'Henry Ford',
-          type: 'Builder or Inventor',
-          hidden: false,
-        } as Playerhand['items'][number],
-      ],
+    const player = playerOf(state)
+    return withPlayer(state, {
+      ...player,
+      stats: { ...player.stats, mvmt: '3', ...(marker === undefined ? {} : { henryFordInMovement: marker }) },
+      items: [{ kind: 'greatperson', name: 'Henry Ford', type: 'Builder or Inventor', hidden: false } as Playerhand['items'][number]],
     })
-    const piece = figure(unblocked)
-    expect(
-      travelFigure(unblocked, { playerId: CASH1981, pieceId: piece.id, column: 4, row: 1 }).ok,
-    ).toBe(true)
+  }
 
+  it('takes the point off while an enemy figure stands on every Builder token, and puts it back when it leaves', () => {
+    const unblocked = withFord('written')
     const blocked = place(unblocked, 'figures/bluearmy', 5, 5, KARANDRAS1)
-    const blockedPiece = figure(blocked)
-    expect(
-      unwrapErr(
-        travelFigure(blocked, {
-          playerId: CASH1981,
-          pieceId: blockedPiece.id,
-          column: 4,
-          row: 1,
-        }),
-      ).kind,
-    ).toBe('FIGURE_MOVE_ILLEGAL')
+    const cut = reconcileHenryFordMovement(unblocked, blocked)
+    expect(playerOf(cut).stats.mvmt).toBe('2')
+    expect(playerOf(cut).stats.henryFordInMovement).toBe('blockaded')
+    expect(cut.log.at(-1)?.publicLog).toContain('while Henry Ford is blockaded')
+    // Nothing changes while it stays blockaded
+    expect(reconcileHenryFordMovement(cut, cut)).toBe(cut)
+    expect(playerOf(reconcileHenryFordMovement(cut, { ...cut, rev: cut.rev + 1 })).stats.mvmt).toBe('2')
+
+    // The enemy figure is gone again: the board of `unblocked` with the stats the cut left
+    const lifted = reconcileHenryFordMovement(cut, { ...unblocked, players: cut.players, log: cut.log })
+    expect(playerOf(lifted).stats.mvmt).toBe('3')
+    expect(playerOf(lifted).stats.henryFordInMovement).toBe('written')
+  })
+
+  it('writes no point for a card revealed while blockaded, and writes it when the blockade ends', () => {
+    const hidden = withFord()
+    const hiddenPlayer = playerOf(hidden)
+    const before = withPlayer(hidden, { ...hiddenPlayer, items: hiddenPlayer.items.map((item) => ({ ...item, hidden: true })) })
+    const blockedBefore = place(before, 'figures/bluearmy', 5, 5, KARANDRAS1)
+    const revealed = withPlayer(blockedBefore, { ...playerOf(blockedBefore), items: playerOf(hidden).items })
+    const marked = reconcileHenryFordMovement(blockedBefore, revealed)
+    expect(playerOf(marked).stats.mvmt).toBe('3')
+    expect(playerOf(marked).stats.henryFordInMovement).toBe('blockaded')
+    const freed = reconcileHenryFordMovement(marked, { ...hidden, players: marked.players, log: marked.log })
+    expect(playerOf(freed).stats.mvmt).toBe('4')
+    expect(playerOf(freed).stats.henryFordInMovement).toBe('written')
+  })
+
+  it('leaves a save from before the marker alone, blockaded or not', () => {
+    const unblocked = withFord()
+    const blocked = place(unblocked, 'figures/bluearmy', 5, 5, KARANDRAS1)
+    expect(playerOf(reconcileHenryFordMovement(unblocked, blocked)).stats.mvmt).toBe('3')
+    expect(playerOf(reconcileHenryFordMovement(blocked, unblocked)).stats.mvmt).toBe('3')
   })
 })
 

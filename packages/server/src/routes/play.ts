@@ -49,6 +49,7 @@ import {
   initiateUndo,
   isAssistedActionKind,
   loot,
+  markNoResearch,
   markPhasesDone,
   placeGreatPersonInPyramid,
   placeSetupFigure,
@@ -927,6 +928,12 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
     const requestedTurn = parseTurnNumber(c, body)
     if (requestedTurn instanceof Response) return requestedTurn
 
+    // "No research" ends Research and says why in the log (#414)
+    const noResearch = body['noResearch'] === true
+    if (noResearch && phase !== 'RESEARCH') {
+      return sendError(c, 400, 'BAD_REQUEST', 'noResearch only applies to the Research phase')
+    }
+
     const actor = currentPlayer(c)
     const at = new Date().toISOString()
     let turnNumber = 1
@@ -936,7 +943,9 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
       gameId,
       (state) => {
         turnNumber = requestedTurn ?? turnStatus(state).currentTurn
-        return markPhasesDone(state, { playerId: actor.id, turnNumber, upToPhase: phase, at })
+        return noResearch
+          ? markNoResearch(state, { playerId: actor.id, turnNumber, at })
+          : markPhasesDone(state, { playerId: actor.id, turnNumber, upToPhase: phase, at })
       },
       undefined,
       {

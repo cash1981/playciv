@@ -147,6 +147,7 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     }
     const collectToken = optionalBoolean(body, 'collectToken')
     const fightVillage = optionalBoolean(body, 'fightVillage')
+    const sacrifice = optionalBoolean(body, 'sacrifice')
 
     return applyToGame(context, c, gameId, (state) =>
       travelFigureCollecting(state, {
@@ -158,6 +159,7 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
         ...(disband === true ? { disband } : {}),
         ...(collectToken === true ? { collectToken } : {}),
         ...(fightVillage === true ? { fightVillage } : {}),
+        ...(sacrifice === true ? { sacrifice } : {}),
         at: now(),
       }),
     )

@@ -19,6 +19,7 @@ import type { Cell } from './blockade.js'
 import type { Board, BoardPiece, PieceMovement } from './board.js'
 import { columnLabel, isMapCell, mapTop, whiteFigureCivilization } from './board.js'
 import { WATER_TECHS } from './build-options.js'
+import { enemyCityCentres } from './disband.js'
 import { terrainAt } from './terrain.js'
 import { isEmptySquare } from './empty-square.js'
 import { exploreTargetsFrom, isUnexploredCell } from './explore.js'
@@ -30,13 +31,12 @@ import { exploreTargetsFrom, isUnexploredCell } from './explore.js'
 export interface MovementPlayer {
   readonly color: string | null
   readonly civilization: { readonly name: string } | null
-  readonly stats: { readonly mvmt: string }
+  readonly stats: { readonly mvmt: string; readonly henryFordInMovement?: 'written' | 'blockaded' }
   readonly items: readonly {
     readonly kind: string
     readonly name?: string | null
     readonly hidden: boolean
   }[]
-  readonly activeGreatPersonNames?: readonly string[]
   /**
    * The effective stacking limit (status number plus a faceup Louis Pasteur). Unknown
    * counts as 1, which keeps every occupied square closed as it was before stacking.
@@ -129,7 +129,8 @@ export function techStackingOf(techs: readonly { readonly name: string; readonly
 export function splitMovement(
   expression: string,
   spanish = false,
-): { readonly base: number; readonly bonus: number; readonly spain: number } {
+  henryFord = false,
+): { readonly base: number; readonly bonus: number; readonly spain: number; readonly ford: number } {
   const parts = expression
     .split('+')
     .map((part) => Number(part))
@@ -138,7 +139,10 @@ export function splitMovement(
   // Spain's +1 is part of the typed base (`3`, not `2+1`): it is taken out here so a tech replaces only the 2 and the +1 goes on top.
   // A `+` term after it is still the army-only Natural Religion convention (`3+1`).
   const spain = spanish && typedBase > 0 ? 1 : 0
-  return { base: typedBase - spain, bonus: rest.reduce((total, part) => total + part, 0), spain }
+  // Henry Ford's +1 is written into the base while his card is faceup (`reconcileHenryFordMovement`), so it is taken out here too
+  // and a tech replaces only what is left, with his point on top, as with Spain's
+  const ford = henryFord && typedBase - spain > 0 ? 1 : 0
+  return { base: typedBase - spain - ford, bonus: rest.reduce((total, part) => total + part, 0), spain, ford }
 }
 
 /** What figure ownership needs to know: the seat's colour and civilization. */
@@ -154,15 +158,6 @@ export function figureBelongsTo(player: FigureOwner, piece: BoardPiece): boolean
 
 const isArmy = (piece: BoardPiece): boolean => piece.assetId.endsWith('army')
 
-/** A faceup Great Person card of the player. */
-const hasFaceup = (player: MovementPlayer, name: string): boolean =>
-  player.items.some((item) => item.kind === 'greatperson' && item.name === name && !item.hidden)
-
-const hasActiveGreatPerson = (player: MovementPlayer, name: string): boolean =>
-  player.activeGreatPersonNames === undefined
-    ? hasFaceup(player, name)
-    : player.activeGreatPersonNames.includes(name)
-
 /** A revealed social policy of the player; a chosen but hidden one has no effect. */
 const hasPolicy = (player: MovementPlayer, name: string): boolean =>
   player.socialPolicies.some((policy) => policy.name === name && !policy.hidden)
@@ -177,10 +172,11 @@ const hasRevealedTech = (player: MovementPlayer, name: string): boolean =>
 /**
  * The player's travel speed: the larger of the typed base and what the revealed techs give (`techSpeedOf`), plus the typed
  * bonus (Natural Religion as typed, `3+1`), Spain's +1, plus Natural Religion for an army (group movement is not implemented, so every army move is
- * individual), plus Henry Ford while his card is faceup, doubled by Captain James Cook for this turn.
+ * individual), doubled by Captain James Cook for this turn. Henry Ford's +1 is not added here: it is written into the typed
+ * Movement while his card is faceup in the hand (`reconcileHenryFordMovement`).
  */
 export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNumber: number): number {
-  const typed = splitMovement(player.stats.mvmt, player.civilization?.name === 'Spanish')
+  const typed = splitMovement(player.stats.mvmt, player.civilization?.name === 'Spanish', player.stats.henryFordInMovement === 'written')
   const naturalReligion = hasPolicy(player, 'Natural Religion') && !inAnarchy(player)
   // Natural Religion is army-only. A `+` in the typed expression is the players'
   // existing way of recording it (issue #102, `3+1`), so that expression is the
@@ -198,8 +194,7 @@ export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNum
       bonus = Math.max(0, typedBonus - 1)
     }
   }
-  let speed = Math.max(typed.base, techSpeedOf(player.techsChosen)?.speed ?? 0) + bonus + spain
-  if (hasActiveGreatPerson(player, 'Henry Ford')) speed += 1
+  let speed = Math.max(typed.base, techSpeedOf(player.techsChosen)?.speed ?? 0) + bonus + spain + typed.ford
   const cook = player.playerTurns
     .find((turn) => turn.turnNumber === turnNumber)
     ?.usedActions.includes('card:Captain James Cook')
@@ -412,14 +407,20 @@ function figureRulesOf(
   const attacker = isArmy(piece)
   const hasRoom = (key: string): boolean => (occupancy.own.get(key) ?? 0) < limit
   const mustStop = hutAndVillageSquares(board)
-  const scoutForbidden = attacker ? new Set<string>() : scoutForbiddenSquares(board, player)
+  // A scout may not enter another player's city, but a Russian one may, to be sacrificed there: the move ends on the centre,
+  // whoever stands in it (`russian-sacrifice.ts`)
+  // Nobody stands inside a city (human 2026-12-14): an army that enters another player's city attacks it, and the move ends there
+  const cityKeys = new Set(enemyCityCentres(board, player.color).map(keyOf))
+  const russian = player.civilization?.name === 'Russians'
+  const sacrificeKeys = russian ? cityKeys : new Set<string>()
+  const scoutForbidden = attacker ? new Set<string>() : new Set([...scoutForbiddenSquares(board, player), ...(russian ? [] : cityKeys)])
 
   return {
     canEnter: (next) => {
       if (!isMapCell(board, next.column, next.row)) return false
       // A scout never attacks, so it does not enter another player's square at all without Flight.
       // A square at the stacking limit cannot be crossed either.
-      if (occupancy.foreign.has(keyOf(next)) && !flight && !attacker) return false
+      if (occupancy.foreign.has(keyOf(next)) && !flight && !attacker && !sacrificeKeys.has(keyOf(next))) return false
       if (scoutForbidden.has(keyOf(next))) return false
       if (!hasRoom(keyOf(next))) return false
       // Fog is not walked onto: it is explored first, from the square next to it.
@@ -434,6 +435,8 @@ function figureRulesOf(
       // there instead: that ends the move like any landing. Ruling 283 (cross but never end) belongs to the
       // Migrants, Colonists and Immigrants cards, whose moves are `cardMoveDestinations`, not to ordinary travel.
       if (!flight && mustStop.has(keyOf(cell))) return false
+      // Another player's city is attacked, not crossed (Flight flies over it)
+      if (!flight && cityKeys.has(keyOf(cell))) return false
       // Landing on another player's figures ends the move unless Flight flies over them (rule 52)
       return flight || !occupancy.foreign.has(keyOf(cell))
     },
@@ -446,7 +449,7 @@ function figureRulesOf(
       const key = keyOf(cell)
       if (
         !mayEndHere ||
-        !(attacker || !occupancy.foreign.has(key)) ||
+        !(attacker || !occupancy.foreign.has(key) || sacrificeKeys.has(key)) ||
         forbiddenKeys.has(key) ||
         !hasRoom(key)
       ) {
@@ -457,8 +460,9 @@ function figureRulesOf(
         row: cell.row,
         label: `${columnLabel(cell.column)}${cell.row + 1}`,
         distance,
-        ...(occupancy.foreignArmies.has(key) ? { contact: true } : {}),
-        ...(occupancy.foreign.has(key) || mustStop.has(key) ? { ends: true } : {}),
+        // A scout never attacks, so a city is a contact for an army only (a Russian scout is sacrificed there instead)
+        ...(occupancy.foreignArmies.has(key) || (attacker && cityKeys.has(key)) ? { contact: true } : {}),
+        ...(occupancy.foreign.has(key) || mustStop.has(key) || cityKeys.has(key) ? { ends: true } : {}),
       }
     },
   }

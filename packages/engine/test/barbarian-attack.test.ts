@@ -436,3 +436,13 @@ function withColours(base: GameState): GameState {
   const colours = ['Red', 'Blue', 'Green', 'Purple']
   return coverMap({ ...base, players: base.players.map((player, index) => ({ ...player, color: colours[index] ?? 'Yellow' })) })
 }
+
+describe('End battle reveals only the players\' battlehands (#415)', () => {
+  it('writes one reveal line for the player side and none for the barbarians', () => {
+    const state = withBattlehand(horde(firstCivGame()), KARANDRAS1)
+    const ended = unwrap(endBattleAction(state, { playerId: KARANDRAS1 }))
+    const reveals = ended.log.filter((entry) => entry.publicLog.includes('from their battlehand'))
+    expect(reveals).toHaveLength(1)
+    expect(reveals[0]!.publicLog.startsWith('Karandras1 reveals')).toBe(true)
+  })
+})

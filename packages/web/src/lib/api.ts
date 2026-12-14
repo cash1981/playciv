@@ -131,6 +131,14 @@ export interface RevealedPage {
   readonly size: number
 }
 
+/** One server-backed page of the public or private log, newest first (#410). */
+export interface LogPage {
+  readonly entries: readonly LogEntryDto[]
+  readonly total: number
+  readonly page: number
+  readonly size: number
+}
+
 /** The three loot choices exposed by the old client. */
 export type LootCategory = 'CULTURE_CARD' | 'HUTS' | 'VILLAGES'
 
@@ -657,8 +665,10 @@ export const api = {
     post<PlayerView>(`/api/games/${gameId}/end`, winner === undefined ? {} : { winner }),
   deleteGame: (gameId: string) => post<void>(`/api/games/${gameId}/delete`),
 
-  publicLog: (gameId: string) => get<LogEntryDto[]>(`/api/games/${gameId}/log/public`),
-  privateLog: (gameId: string) => get<LogEntryDto[]>(`/api/games/${gameId}/log/private`),
+  publicLog: (gameId: string, page: number, size: number) =>
+    get<LogPage>(`/api/games/${gameId}/log/public?page=${page}&size=${size}`),
+  privateLog: (gameId: string, page: number, size: number) =>
+    get<LogPage>(`/api/games/${gameId}/log/private?page=${page}&size=${size}`),
   revealed: (gameId: string, page: number, size: number) =>
     get<RevealedPage>(`/api/games/${gameId}/revealed?page=${page}&size=${size}`),
 
@@ -802,9 +812,10 @@ export const api = {
       markdown,
       ...(turnNumber === undefined ? {} : { turnNumber }),
     }),
-  markDone: (gameId: string, phase: TurnPhase, turnNumber?: number) =>
+  markDone: (gameId: string, phase: TurnPhase, turnNumber?: number, noResearch = false) =>
     post<PlayerView>(`/api/games/${gameId}/turns/done`, {
       phase,
+      ...(noResearch ? { noResearch: true } : {}),
       ...(turnNumber === undefined ? {} : { turnNumber }),
     }),
   unmarkDone: (gameId: string, phase: TurnPhase, turnNumber?: number, rev?: number) =>
@@ -1026,6 +1037,7 @@ export const api = {
     collectToken = false,
     fightVillage = false,
     route?: readonly { readonly column: number; readonly row: number }[],
+    sacrifice = false,
   ) =>
     post<PlayerView>(`/api/games/${gameId}/board/pieces/${pieceId}/travel`, {
       column,
@@ -1033,6 +1045,7 @@ export const api = {
       ...(disband ? { disband } : {}),
       ...(collectToken ? { collectToken } : {}),
       ...(fightVillage ? { fightVillage } : {}),
+      ...(sacrifice ? { sacrifice } : {}),
       ...(route === undefined ? {} : { route }),
     }),
   /**

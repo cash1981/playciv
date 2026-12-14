@@ -107,6 +107,13 @@ export interface PlayerStats {
   readonly aircraft: boolean
   readonly stacking: number
   /**
+   * What `reconcileHenryFordMovement` has done for Henry Ford: `written` (his +1 is in `mvmt`, card faceup and not blockaded)
+   * or `blockaded` (card faceup, point taken out). Absent when he is not faceup, and for a save that predates it: those
+   * players typed his point themselves or not at all, so it is neither taken out of the base for a tech speed nor
+   * subtracted when he goes.
+   */
+  readonly henryFordInMovement?: 'written' | 'blockaded'
+  /**
    * Movement is the one status value the players write as an expression:
    * natural religion adds one movement to an army figure, written `3+1`. It is
    * stored exactly as typed and, like the rest of the board, is never used in a
@@ -309,7 +316,9 @@ export interface TechGrant {
    * The phase the free tech is learned in, when it is not the Start of Turn (Education: City Management). A grant
    * without it is spent by a reveal in the Start of Turn.
    */
-  readonly phase?: 'CM'
+  readonly phase?: 'CM' | 'MOVEMENT'
+  /** The names on `allowedTechNames` the player already held hidden when the grant was given (the Russian sacrifice), so an undo hides them again instead of removing them. */
+  readonly heldHidden?: readonly string[]
   /**
    * The tech that was learned with it, once one was. The grant stays on the player so that removing that
    * tech (or taking its reveal back by vote) gives the free tech back, and so the action that granted
@@ -1845,6 +1854,8 @@ export interface EndedBattle {
   readonly chineseSaved?: string
   /** The cards of the killed units this end discarded, so a save can take one back and an undo all of them. */
   readonly killedDiscarded?: readonly DiscardedKilledCard[]
+  /** The players whose killed units a Reveal battlehand has named, or who drew a new battlehand since: those cards are not listed again (#415). */
+  readonly killedRevealed?: readonly string[]
   /**
    * The conquests this end settled: the offers it made (an undo removes the ones still open, and is refused for one that was
    * answered) and the pending conquests it used up (an undo gives them back, so ending the battle again can offer again).
@@ -2297,8 +2308,8 @@ export interface StartOfTurnView {
     readonly source: string
     readonly level: 1 | 2 | 3 | 4 | 5 | null
     readonly allowedTechNames?: readonly string[]
-    /** `CM` for a free tech learned in City Management (Education); absent for the Start of Turn. */
-    readonly phase?: 'CM'
+    /** `CM` for a free tech learned in City Management (Education), `MOVEMENT` for the Russian sacrifice; absent for the Start of Turn. */
+    readonly phase?: 'CM' | 'MOVEMENT'
     /** Whether revealing a tech now uses it up: the player's open phase is the phase it is learned in. */
     readonly usableNow: boolean
   }[]
@@ -2580,7 +2591,12 @@ export function barbarianDiscardUndoBlock(state: GameState, playerId: string): s
   return undefined
 }
 
-export function toPlayerView(state: GameState, viewerId: string): PlayerView {
+export function toPlayerView(
+  state: GameState,
+  viewerId: string,
+  /** `logLimit` keeps only the newest lines of `log`: the page asks the paged log endpoints for history (#410). */
+  options: { readonly logLimit?: number } = {},
+): PlayerView {
   const player = findPlayer(state, viewerId)
   const you: PlayerViewSelf | null =
     player === undefined
@@ -2629,7 +2645,7 @@ export function toPlayerView(state: GameState, viewerId: string): PlayerView {
     blockadedPieceIds: blockadedPieceIds(state),
     communismLocks: communismLocksOf(state),
     brandenburgZones: brandenburgZonesOf(state),
-    log: state.log.map((entry) =>
+    log: (options.logLimit === undefined ? state.log : state.log.slice(-options.logLimit)).map((entry) =>
       entry.playerId === viewerId ? entry : toPublicLog(entry),
     ),
     assistedActions: publicAssistedActions(state),

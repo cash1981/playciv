@@ -26,6 +26,9 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
+import { MoveChoiceDialog } from './MoveChoiceDialog.js'
+import type { MoveAnswer, MoveQuestion } from './MoveChoiceDialog.js'
+
 import {
   AREA_LABEL_HEIGHT,
   CULTURE_TRACK,
@@ -45,6 +48,7 @@ import {
   cultureTrackHeight,
   CARAVAN_ASSET_ID,
   disbandOfferAt,
+  enemyCityCentredAt,
   exploreTargetsFrom,
   figuresAt,
   groupMovementOptions,
@@ -58,6 +62,7 @@ import {
   mapHeight,
   mapTop,
   nearestSlotOrigin,
+  pieceColorOf,
   piecesReplacedByGreatPerson,
   planGroupRoute,
   planRoute,
@@ -150,6 +155,8 @@ interface Props {
   readonly movementTurn?: number | null
   /** The id of the battle that is on now, if any: a move that starts a battle brings the Battle panel into view, one that finds it on does not. */
   readonly battleId?: string | null
+  /** For a Russian viewer in Movement who has not sacrificed yet: the techs each other colour's city owner has that they may steal (lowercase colour). Empty or absent: no steal. */
+  readonly stealableByColour?: Readonly<Record<string, readonly string[]>>
   /** Squares locked by Communism for this turn. */
   readonly movementLocks?: readonly { readonly column: number; readonly row: number }[]
   /** Squares the viewer's figures may not end a move on: the outskirts of another player's Brandenburg Gate. */
@@ -434,6 +441,7 @@ export function BoardView({
   movementPlayer = null,
   movementTurn = null,
   battleId = null,
+  stealableByColour,
   movementLocks = [],
   movementForbidden = [],
   movementOverlay = true,
@@ -456,6 +464,33 @@ export function BoardView({
    * The route being previewed for a figure (issue #362): the destination tapped, the waypoints chosen and whether
    * the next tap picks another one. Nothing is sent until Move; Cancel just drops it.
    */
+  // The question a move asks with three answers (a Russian in an enemy city, an army on a village): its answer resolves the promise
+  const [moveQuestion, setMoveQuestion] = useState<(MoveQuestion & { readonly resolve: (answer: MoveAnswer) => void }) | null>(null)
+  // The board as the question saw it: a change to it while the question is open (another player moved) cancels the question, so a
+  // route planned on the old board is never sent
+  const boardStamp = `${board.history.length}:${board.history.at(-1)?.id ?? ''}`
+  const boardStampRef = useRef(boardStamp)
+  boardStampRef.current = boardStamp
+  const pendingMoveRef = useRef<((answer: MoveAnswer) => void) | null>(null)
+  const askMove = (question: MoveQuestion): Promise<MoveAnswer> => {
+    const asked = boardStampRef.current
+    // A question still open is answered Cancel: it is replaced, never left hanging
+    pendingMoveRef.current?.('cancel')
+    return new Promise((resolve) => {
+      const settle = (answer: MoveAnswer): void => {
+        pendingMoveRef.current = null
+        resolve(boardStampRef.current === asked ? answer : 'cancel')
+      }
+      pendingMoveRef.current = settle
+      setMoveQuestion({ ...question, resolve: settle })
+    })
+  }
+  useEffect(() => {
+    if (pendingMoveRef.current === null) return
+    pendingMoveRef.current('cancel')
+    setMoveQuestion(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the stamp is the change
+  }, [boardStamp])
   const [routeDraft, setRouteDraft] = useState<{
     readonly pieceId: string
     readonly via: readonly Cell[]
@@ -1150,7 +1185,7 @@ export function BoardView({
       : { pieceId, via: [], to: cell, addingWaypoint: false }
   }
   /** Sends the previewed route: the Move button, or a second tap on the chosen destination. */
-  const confirmRoute = (): void => {
+  const confirmRoute = async (): Promise<void> => {
     if (routePlan?.ok !== true || selected === null) return
     // Waypoints can lengthen the walk past what leaves 1 movement to explore with: the button says so, and so does a second tap
     if (draft?.exploreAfter !== undefined && selectedMovement !== null && routePlan.route.length + 1 > selectedMovement.remaining) return
@@ -1186,31 +1221,78 @@ export function BoardView({
       })()
       return
     }
-    if (
-      cell.contact === true &&
-      !window.confirm(
-        `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
-      )
-    ) {
-      return
+    // The Russians in another player's city: attack as any army does, or sacrifice the figure for a free tech of the owner's
+    const enemyCity =
+      viewerCivilization === 'Russians' && !moving && viewerColor !== null && battleId === null
+        ? enemyCityCentredAt(board, viewerColor, cell)
+        : undefined
+    let sacrifice = false
+    let attacks = false
+    if (enemyCity !== undefined) {
+      const owner = pieceColorOf(enemyCity)
+      const techs = owner === undefined ? [] : (stealableByColour?.[owner] ?? [])
+      const isArmy = mover.assetId.endsWith('army')
+      if (techs.length === 0 && !isArmy) {
+        // A scout enters the city only to be sacrificed: with nothing to steal, it does not move
+        void run(() => Promise.reject(new Error('Nothing to steal there now: a scout enters an enemy city only to be sacrificed, in the Movement phase, once per turn, for a tech you have not revealed.')))
+        return
+      }
+      if (techs.length > 0) {
+        const answer = await askMove({
+          title: 'Enter an enemy city',
+          text:
+            `${who} enters an enemy city on ${cell.label}. Steal a tech: the figure is sacrificed there for a free tech of the city owner (${techs.join(', ')}), learned now in Movement; once per turn, and it does not attack. ` +
+            (isArmy ? 'Attack: the army fights if armies defend the city. ' : '') +
+            'Cancel: nothing moves.',
+          okLabel: 'Steal a tech',
+          ...(isArmy ? { otherLabel: 'Attack' } : {}),
+        })
+        if (answer === 'cancel') return
+        sacrifice = answer === 'ok'
+        attacks = answer === 'other'
+      }
+    }
+    if (cell.contact === true && !sacrifice && !attacks) {
+      if (viewerColor !== null && enemyCityCentredAt(board, viewerColor, cell) !== undefined) {
+        // Any civ is asked before a city is attacked: the move ends there and a battle starts against the owner
+        const answer = await askMove({
+          title: 'Attack the city',
+          text: `${cell.label} is another player's city. Attack it with ${who}? The move ends there and a battle starts against the city's owner; settle any loot by hand. Cancel: nothing moves.`,
+          okLabel: 'Attack the city',
+        })
+        if (answer !== 'ok') return
+      } else if (
+        !window.confirm(
+          `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
+        )
+      ) {
+        return
+      }
     }
     // Fame and Fortune p. 7: arriving on a centre of an own city, the figure may be disbanded there
     const offer = cell.contact === true ? undefined : disbandOfferAt(board, viewerColor, mover, cell)
-    const disband =
-      offer !== undefined &&
-      window.confirm(
-        offer.existing === undefined
-          ? `Disband ${moving ? 'the group' : who} in ${offer.cityLabel} for a ${offer.marker} marker${moving ? ' (a city holds one marker, so the others add none)' : ''}? ` +
+    // Nobody stands on the centre of a city: a figure that arrives on its own city's centre is disbanded there, or does not go
+    let disband = false
+    if (offer !== undefined) {
+      const answer = await askMove({
+        title: 'Disband in the city',
+        text:
+          offer.existing === undefined
+            ? `${moving ? 'The group' : who} cannot stand in ${offer.cityLabel}: it is disbanded there for a ${offer.marker} marker${moving ? ' (a city holds one marker, so the others add none)' : ''}. ` +
               (offer.marker === 'caravan'
                 ? 'The caravan adds 2 production to the next Build there. '
                 : 'The fortification adds 2 to the combat bonus when the city is defended. ') +
-              `OK disbands ${moving ? 'them' : 'it'}; Cancel just moves there.`
-          : `${offer.cityLabel} already has a ${offer.existing.assetId === CARAVAN_ASSET_ID ? 'caravan' : 'fortification'}, so disbanding ${moving ? 'the group' : who} there gains nothing. ` +
-              `Disband ${moving ? 'them' : 'it'} anyway? OK disbands ${moving ? 'them' : 'it'}; Cancel just moves there.`,
-      )
+              'Cancel: nothing moves.'
+            : `${offer.cityLabel} already has a ${offer.existing.assetId === CARAVAN_ASSET_ID ? 'caravan' : 'fortification'}, so disbanding ${moving ? 'the group' : who} there gains nothing. ` +
+              'A figure cannot stand in the city. Cancel: nothing moves.',
+        okLabel: 'Disband',
+      })
+      if (answer !== 'ok') return
+      disband = true
+    }
     // A hut or village on the square: the figure's move ends there, and the token can be drawn at once
     const token =
-      cell.contact === true || disband
+      cell.contact === true || disband || sacrifice
         ? undefined
         : mapTokensOf(board).find((candidate) => candidate.cell.column === cell.column && candidate.cell.row === cell.row)
     const relic =
@@ -1223,16 +1305,19 @@ export function BoardView({
               Math.floor((piece.y + piece.height / 2 - mapStart) / board.squareSize) === cell.row,
           )
     // An army on a village (not Zulu: they draw it on the move) fights the barbarians for it instead of drawing it
-    const fightsForVillage =
-      token !== undefined &&
-      token.sheet === 'VILLAGES' &&
-      mover.assetId.endsWith('army') &&
-      viewerCivilization !== 'Zulu' &&
-      window.confirm(
-        `${who} ends its move on a village on ${cell.label}. ` +
-          'Fight the barbarians for it? OK moves it there and starts the battle; if you win, you are offered the village with the army still on the square. ' +
-          'Cancel just moves there and leaves the village.',
-      )
+    let fightsForVillage = false
+    if (token !== undefined && token.sheet === 'VILLAGES' && mover.assetId.endsWith('army') && viewerCivilization !== 'Zulu') {
+      const answer = await askMove({
+        title: 'Village',
+        text:
+          `${who} ends its move on a village on ${cell.label}. Fight the barbarians for it: the battle starts at once, and if you win you are offered ` +
+          'the village with the army still on the square. Just move: the village stays. Cancel: nothing moves.',
+        okLabel: 'Fight the barbarians',
+        otherLabel: 'Just move there',
+      })
+      if (answer === 'cancel') return
+      fightsForVillage = answer === 'ok'
+    }
     const collectToken =
       !fightsForVillage &&
       ((token !== undefined &&
@@ -1253,7 +1338,9 @@ export function BoardView({
     const travel = (fight: boolean, collect: boolean) =>
       moving
         ? api.travelGroup(gameId, ids, cell.column, cell.row, routePlan.route, { disband, collectToken: collect, fightVillage: fight })
-        : api.travelFigure(gameId, mover.id, cell.column, cell.row, disband, collect, fight, routePlan.route)
+        : sacrifice
+          ? api.travelFigure(gameId, mover.id, cell.column, cell.row, false, false, false, routePlan.route, true)
+          : api.travelFigure(gameId, mover.id, cell.column, cell.row, disband, collect, fight, routePlan.route)
     if (fightsForVillage) {
       // The battle exists once the move is done: bring the Battle panel (the arena) into view. The engine
       // ignores the fight on a contested square or while a battle is active, so only a started battle scrolls.
@@ -1954,7 +2041,7 @@ export function BoardView({
                             if (selected === null) return
                             // A first tap previews the route; tapping the chosen square again sends it
                             if (chosen && routePlan?.ok === true) {
-                              confirmRoute()
+                              void confirmRoute()
                               return
                             }
                             setRouteDraft(extendedDraft(selected.id, cell))
@@ -2059,7 +2146,7 @@ export function BoardView({
                             if (selected === null) return
                             // A first tap previews the walk; tapping the chosen fog again sends it
                             if (chosen && routePlan?.ok === true) {
-                              confirmRoute()
+                              void confirmRoute()
                               return
                             }
                             setRouteDraft({ pieceId: selected.id, via: [], to: from, addingWaypoint: false, exploreAfter: fog })
@@ -2119,6 +2206,15 @@ export function BoardView({
           </div>
           {statusSidebar}
         </div>
+        {moveQuestion !== null && (
+          <MoveChoiceDialog
+            {...moveQuestion}
+            onAnswer={(answer) => {
+              setMoveQuestion(null)
+              moveQuestion.resolve(answer)
+            }}
+          />
+        )}
 
         {draft !== null && selected !== null && selectedMovement !== null && (
           <div className="route-bar" role="group" aria-label={`Route for ${moverName}`}>
@@ -2167,7 +2263,7 @@ export function BoardView({
                   routePlan?.ok !== true ||
                   (draft.exploreAfter !== undefined && routePlan.route.length + 1 > selectedMovement.remaining)
                 }
-                onClick={confirmRoute}
+                onClick={() => void confirmRoute()}
               >
                 {draft.exploreAfter === undefined ? 'Move' : 'Move and explore'}
               </button>

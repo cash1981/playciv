@@ -13,7 +13,7 @@ import { brandenburgForbiddenFor } from '../brandenburg.js'
 import { mapCellOf } from '../blockade.js'
 import { communismLocksOf } from '../communism.js'
 import { explorationSlotFor, exploreTargetsFrom, isExploredCell } from '../explore.js'
-import { activeGreatPerson, stackingLimitOf } from '../great-person-effects.js'
+import { stackingLimitOf } from '../great-person-effects.js'
 import { figureBelongsTo, figureMovementOptions, movementOf } from '../movement.js'
 import { columnLabel, slotOrigin, findPiece, locationOf } from '../board.js'
 import type { PieceMovement, Rotation } from '../board.js'
@@ -60,7 +60,6 @@ export function exploreSquare(state: GameState, input: ExploreSquareInput): Resu
     state.board,
     {
       ...player,
-      activeGreatPersonNames: activeGreatPerson(state, player, 'Henry Ford') ? ['Henry Ford'] : [],
       stackingLimit: stackingLimitOf(state, player),
     },
     piece,

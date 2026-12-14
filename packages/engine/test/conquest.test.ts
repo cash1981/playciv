@@ -202,15 +202,14 @@ describe('what an army move records as a pending conquest', () => {
   })
 
   it('records nothing for a scout, for another civ, for an own city or an empty square', () => {
-    // A scout cannot stand on a village or among another player's figures, so it goes to an empty city: it conquers nothing
-    const emptyCity = put(withAmerica(sotTurn({ civ: 'Romans', step: 9 })), KARANDRAS1, 'cities/bluecity2', C2.column, C2.row)
-    const scout = put(emptyCity, CASH1981, 'figures/redscout', C3.column, C3.row)
+    // A scout cannot stand on a village, among another player's figures or in another player's city, so it goes to an empty square
+    const scout = put(withAmerica(sotTurn({ civ: 'Romans', step: 9 })), CASH1981, 'figures/redscout', C3.column, C3.row)
     const scouted = march(scout, false, CASH1981, 'figures/redscout')
     expect(mapCellOf(scouted.board, pieceOf(scouted, 'figures/redscout'))).toEqual(C2)
     expect(scouted.pendingConquests).toBeUndefined()
-    // The Romans' own city
+    // The Romans' own city: a figure cannot stand on its centre, so the move is refused and records nothing
     const own = put(put(withAmerica(sotTurn({ civ: 'Romans', step: 9 })), CASH1981, 'cities/redcity2', C2.column, C2.row), CASH1981, 'figures/redarmy', C3.column, C3.row)
-    expect(march(own).pendingConquests).toBeUndefined()
+    expect(travelFigureCollecting(own, { playerId: CASH1981, pieceId: pieceOf(own, 'figures/redarmy').id, column: C2.column, row: C2.row }).ok).toBe(false)
     // An empty square
     const empty = put(withAmerica(sotTurn({ civ: 'Romans', step: 9 })), CASH1981, 'figures/redarmy', C3.column, C3.row)
     expect(march(empty).pendingConquests).toBeUndefined()

@@ -19,6 +19,7 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
 
 ## Privacy, projections and logs
 
+- **Log paging** (#410): live game responses carry only the newest 30 log lines (`log`, which the page does not read), replays keep their full logs; `/log/public` and `/log/private` return one page (`?page=&size=`, default 30, newest first, with the total) when `page` is given, otherwise the whole list. The Log panel pages on the server.
 - Only owners receive private hands, notes and logs; opponents see counts and revealed information.
 - Great Person placement exposes an anonymous slot, not the card name.
 - Public totals (coins, combat, culture limits) are derived from revealed information only, even for the owner, so a total
@@ -174,9 +175,30 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   ownership.
 - **Terrain coins** (human): the Terrain counter is the larger of its stored value and the printed coins the player controls
   (base p. 26): squares in their cities' outskirts and under their scouts, each once, none under an enemy figure. Only the
-  civilization tiles carry coin data so far, so the stored number covers the rest; the setup economy dial does not use it.
+  civilization tiles carry coin data so far, so the stored number covers the rest; the setup economy dial does not use it. The counter has no limit: every controlled coin square gives 1, so a hand-entered value may exceed 1.
 - Metropolis outskirts are the ten squares around both centres.
 - A Great Person with no tracked matching token is not assumed blockaded (compatibility with existing games).
+- **Great Person cards and blockade** (FAQ 2.0 p. 5; human, #418): a card's ability and passive bonuses work while the player
+  has at least one token of its type on the map that is not blockaded, and are off for every card of the type when all of them
+  are. The human adds that a player may hold only as many cards of a type as they have tokens of it, so with `c` cards in the hand,
+  `n` tokens on the map and `b` of them blockaded, `max(0, b - max(0, n - c))` cards are out of play (one card + one free
+  token: it works; two cards + one blockaded token of two: one card is out). The rulebook is silent on several cards of one type;
+  this pairing is the human's rule. Which card is picked is random (the game's seeded RNG, `state.rng`), stored as
+  `GreatPersonItem.blockaded` so it is stable between actions, replays and undos, and kept where possible when the count
+  changes (`reconcileGreatPersonBlockades`, run by the server after every action, a cancellation's rewind included, before
+  Henry Ford's Movement is reconciled). Every card in the hand counts, hidden ones too (human: the rule is about all the
+  cards a player holds), so a hidden card can be the one picked: it carries the mark, only its owner sees it (opponents' views
+  hold card counts, never types or marks), and the public log says what happened: a faceup card is named ("has Artist or Thinker Great Person card Valmiki disabled by a blockade",
+  and "enabled again"), a hidden one is not but its type is ("has a random hidden Artist or Thinker Great Person card disabled by a
+  blockade"; without "random" when every card of the type goes). A disabled card loses its abilities and bonuses alike. Trade-off, accepted by the
+  human: a public effect of the pick (a faceup card out, Henry Ford's Movement point) says that the player holds more than
+  one card of that type, which is what the rule implies. Marks are also settled before an action is checked and before a view
+  is built (a save from before the marks has none), and again after a card leaves the hand mid-action (Frida Kahlo), so a card
+  the blockade held out is back before the culture hand size is read. A mark is dropped when the card leaves the hand. A type
+  with no token on the map is untouched.
+  The player-facing text says the Great Person *tokens* are blockaded, not the figures. Every reader (card play, Twain, King,
+  Adam Smith, Valmiki, Susan B. Anthony, Pasteur, Archimedes, Kurosawa, Darwin, Giannini, Shakespeare,
+  Jim Henson, Sun Tzu, Zhukov, Henry Ford's Movement, the web hand and battle panels) asks `isGreatPersonBlockaded` / `activeGreatPerson`.
 - **Defended city** (base p. 23, F&F p. 7 and 9; human): a battle is for a city when an attacking army stands on a centre of
   the defender's city. The defender adds +6 city or +12 capital (a metropolis is the capital), +4 walled, +2 metropolis and
   +2 fortification. End battle removes the fortification whoever won (human); Undo end battle restores it. The +3 hand size
@@ -259,6 +281,8 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 ## Arena and card handling
 
 - Arena turn indicators are advisory; participation and edits have their own permissions. Do not enforce them.
+- **Arena placement** (#409): a unit from the hand goes only on the player's own row (a barbarian unit on the barbarians' row); a drop on the other row is ignored and the row does not light up.
+- **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. It is log only: nothing is emptied or turned face up, so each player keeps their units. A later Reveal battlehand also names the units End battle discarded as killed, once and only while they are on the discard pile; drawing a new battlehand leaves the old dead out. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
 - Kills are reversible flags during the battle. End battle discards the cards of the players' killed units, unless saved,
   each with a public discard line (human, #373). Killed barbarians stay with their controller (Discard barbarians). Loot
   stays manual.
@@ -676,7 +700,7 @@ Great Person from the hand asks first: it does not use the card, and a killed Gr
 - **Mother Teresa:** stays faceup; once per turn moves a chosen coin token to the named player and makes a free culture
   advance; both undo together.
 - **Marie Curie:** arms a chosen resource as the next Uranium spend; returning the token restores the arm.
-- **Captain James Cook and Henry Ford** change travel speed (see Figure movement).
+- **Captain James Cook and Henry Ford** change travel speed (see Figure movement; Ford's point is written into Movement).
 - **Frank Lloyd Wright** counts building pieces in the outskirts of the player's own cities; trade is capped at the track
   ceiling, as for Marco Polo, and undo clamps at zero.
 - **Albert Einstein** converts a chosen amount either way; culture into trade only up to the ceiling. Undo is refused when
@@ -734,9 +758,18 @@ its lead army is on the square. The board Undo of the move calls the battle off 
 
 - **Speed** (human): the base is the larger of the typed Movement base and the best revealed tech speed (Horseback Riding 3,
   Sailing 4, Steam Power 5, Flight 6; they do not add up), so a higher typed base wins; typed `+` terms are bonuses on top.
-  Natural Religion, Henry Ford (+1 while faceup) and Captain James Cook (doubles it for the turn) apply on top of the tech
-  speed. Spain's +1 is part of its base but stays above a tech speed (Spain with Sailing travels 5). The sidebar shows a
+  Natural Religion and Captain James Cook (doubles it for the turn) apply on top of the tech
+  speed; Henry Ford's point is in the typed Movement (below). Spain's +1 is part of its base but stays above a tech speed (Spain with Sailing travels 5). The sidebar shows a
   tech speed above the typed value.
+  - **Henry Ford** (human): his +1 is part of the typed Movement, not added on top, and it follows whether he is active (card
+    faceup and not put out of play by a blockade, see "Great Person cards and blockade"). `reconcileHenryFordMovement` (applied by the server after every action, so it
+    follows the card and the board however they change) moves the first term of Movement by 1 when he becomes active (reveal,
+    Undo of a discard, a blockade ends) or stops being (discard, killed, an enemy figure now stands on every Builder or
+    Inventor token), with a public line. `stats.henryFordInMovement` is `written` or `blockaded` (faceup, point out): only a
+    written point is taken off a tech speed's base or subtracted, and a cancellation's snapshot rewind restores card,
+    Movement and marker together. Saves from before this change carry no marker and are left as typed: a player who has
+    Henry Ford revealed and never typed his point must add it by hand, and one who typed it must take it off by hand when he
+    is blockaded or goes. The sidebar's Movement tooltip lists what the number contains.
   - Revealed Natural Religion gives an army +1 outside Anarchy unless Movement already has a `+` term; while it is active
     any `+` term is read as its bonus, so a scout with a typed `+1` loses a point. Its first reveal, not under Anarchy,
     writes the bonus into Movement (`2` becomes `2+1`; a typed `+` is left alone).
@@ -820,7 +853,9 @@ its lead army is on the square. The board Undo of the move calls the battle off 
 - **Brandenburg Gate** (rules 209–214, 333): the outskirts of the owner's cities (human) and held city-states cannot be an
   ending square for other players' figures; crossing is allowed, and the centre is not outskirts. No effect when disabled,
   unowned or blockaded. Not modelled: the Spy exception (rule 214) and the obligation to leave.
-- **Disbanding** (F&F p. 7–8, human): travel onto an own city centre asks first, then removes the figure and puts a
+- **Disbanding** (F&F p. 7–8, human; mandatory since 2026-12-14): no figure stands on the centre of a city (a metropolis has two
+  centres). Travel onto an own city centre asks Disband or Cancel (Cancel moves nothing) and the engine refuses the move without
+  `disband`. It then removes the figure and puts a
   fortification (army) or caravan (scout) there. One marker per city of either kind; the shared pool of 15 is not limited.
 - **Hut and village tokens** (#364): `tile-icons.json` records each exploration tile's hut and village squares, read by eye.
   A tile laid on a map slot gets a token on each, once; tokens move and turn with their tile. Board Undo takes the tokens
@@ -1018,6 +1053,29 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   since the ender undoes alone. Each Great Person gained through an assisted gain gives 2 free unit credits, modelled like
   Attila's Village (the public line names the type, the private line the card); undoing a use is refused once the card left
   the hand or the Great Person behind it was undone.
+- **Russian sacrifice** (human 2026-12-14): a Russian army or scout that enters another player's city is asked in a dialog with
+  Steal a tech first (it has the focus), Attack (armies only) and Cancel. Cancel sends nothing, so the figure stays where it stands.
+  Attack is the ordinary move (a battle against the defenders). Steal moves it there without a battle, removes it to the supply and
+  gives a free tech limited to the revealed techs of the city's owner that the Russians have not revealed. Steal is only offered in
+  Movement, once per turn and while there is something to steal (the web checks; the engine refuses otherwise); a scout with nothing
+  to steal does not move at all, an army just attacks. A scout never enters another player's city otherwise: other civs' scouts may
+  not, and a Russian scout only to be sacrificed (`movement.ts`, `travelFigureCollecting`). The tech is learned in the same popup as
+  Thomas Edison's and Think Tank's, only in the Movement phase of that turn (`TechGrant.phase` `MOVEMENT`; not in Research, not later).
+  Once per turn: the grant is the use. Board Undo takes the removal back first and the move second. If the tech was already learned,
+  the Undo removes it too (a tech held hidden before goes back to hidden, `TechGrant.heldHidden`) while the player is still in that
+  Movement phase and nothing but choosing and revealing that tech was logged since; otherwise it is refused. A group move cannot
+  sacrifice. Cancel (or Escape) in the tech popup of a sacrifice is a map Undo, two steps back: the figure returns to where it stood
+  before the move and the free tech is gone, so the player can choose again (human 2026-12-14). The card says "enemy army city"; any other player's city counts, as that is how the human described it.
+- **Attacking a city** (human 2026-12-14): nobody stands inside a city, so a city is never "defended by a figure on its square".
+  An army that enters the centre of another player's city attacks it: the move ends there (a city is not crossed, Flight apart) and
+  the battle starts against the city's owner, whoever else is on the square. A scout never attacks, so it does not enter. Only the
+  centre squares are meant: a Brandenburg Gate keeps figures from ending in the outskirts, but they can still be crossed, and the
+  centre can still be attacked.
+- **Village fight dialog** (human 2026-12-14): the question for an army on a village has three answers (Fight the barbarians,
+  Just move there, Cancel); Cancel no longer moves the army. In a city, "just move" is not an answer: it is Attack or Steal.
+- **Thomas Edison's list** (human 2026-12-14): taken when Play is pressed, techs of the chosen player that the player has not
+  revealed and has room for on the pyramid (no level limit); the card is unavailable when no player has one. A tech learned earlier
+  in the Start of Turn has made room by then.
 - **Germans:** the first reveal of a unit tech or Flight draws one free unit card per unit type it upgrades or unlocks, with
   no cap (human: Logistics gives three). The free market resource is only logged and taken by hand.
 - **Greeks:** a first reveal gives 1 culture per other player without the tech revealed, counted from public information
@@ -1069,6 +1127,9 @@ records an agreement only, and players settle with the existing trade controls.
 - An offer goes to one, several or all other players. With several, each acceptance means "I would" and the sender chooses
   among acceptors. A counteroffer is a new offer in the same thread.
 - Pending offers expire when a later turn is observed; accepted offers never expire.
+
+- **Automatic Research reveal** (#414, human): when the last player ends Research and the next turn starts, every tech chosen in that Research is revealed at once, in seat order, with no manual reveal. The reveal counts in the ending turn (so a government unlock stays direct in the next Start of Turn), spends no free-tech grant, and Archimedes pays after all reveals, so a tech two players researched together pays neither, and the Germans' and Greeks' reveal rewards come after every choice is face up, so the Greeks' count does not depend on seats. A Research reopened and ended again after the next turn started still reveals its choices (no second roll-over). Only choices made in Research are revealed this way; a free tech learned in Start of Turn still needs Reveal. A hidden tech chosen earlier or learned in Start of Turn is not touched. The reveal is final: un-marking Research afterwards does not hide a tech again, since the turn has already started.
+- **No research** (#414, human): the first thing in the Research tab is a choice between learning a tech and a "No research, keep N trade" button. It logs publicly "Turn N - X chose no research and retains N trade" and ends the viewer's Research in the same step, so End turn is not needed; Reopen Research takes it back. It shows only while Research is the viewer's open phase and no tech is chosen this turn; the engine (`markNoResearch`) refuses it after a choice or while an earlier phase is open. The hidden-tech list says that revealing is not needed (the Reveal button reads "Reveal now").
 
 **Trade number.** The Trade tab and Status share one value; Status is the master. The engine sets it at the rules' moments:
 

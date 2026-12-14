@@ -8,7 +8,9 @@
 
 import { describe, expect, it } from 'vitest'
 
+import { placePiece } from '../src/actions/board.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
+import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
 import { cultureCardsHeld, cultureHandSizeOf } from '../src/culture-hand.js'
@@ -84,6 +86,50 @@ const undoRejection = (state: GameState, requestId: string) => {
 const idsOf = (items: readonly Item[]): readonly string[] => items.map((item) => item.id)
 const deckIds = (state: GameState, sheetName: Item['sheetName']): readonly string[] =>
   idsOf(state.items.filter((item) => item.sheetName === sheetName))
+
+describe('Frida Kahlo with a blockaded Artist token (issue #418)', () => {
+  const put = (state: GameState, playerId: string, assetId: string, column: number, row: number): GameState => {
+    const asset = findBoardAsset(assetId)
+    if (asset === undefined) throw new Error(`no asset ${assetId}`)
+    return unwrap(placePiece(state, {
+      playerId,
+      assetId,
+      x: column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2,
+      y: mapTop(state.board) + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2,
+    }))
+  }
+
+  it('settles the marks before the draw: Frida leaves, the card the blockade held out comes back and raises the hand size first', () => {
+    const { state, fridaId } = scene()
+    const valmikiCard = state.items.find((item) => item.kind === 'greatperson' && item.name === 'Valmiki')
+    if (valmikiCard === undefined) throw new Error('no Valmiki')
+    // Two Artist tokens, an enemy on one of them; Valmiki and Frida both faceup, Valmiki the one picked as out of play
+    let board = put(put(state, CASH1981, 'great people/artist', 3, 3), CASH1981, 'great people/artist', 6, 6)
+    board = put(board, KARANDRAS1, 'figures/bluearmy', 3, 3)
+    const faceup = {
+      ...board,
+      items: board.items.filter((item) => item.id !== valmikiCard.id),
+      players: board.players.map((candidate) => {
+        if (candidate.playerId === KARANDRAS1) return { ...candidate, color: 'Blue' }
+        if (candidate.playerId !== CASH1981) return candidate
+        return {
+          ...candidate,
+          color: 'Red',
+          items: [
+            ...candidate.items.map((item) => (item.id === fridaId ? { ...item, hidden: false } : item)),
+            { ...valmikiCard, hidden: false, ownerId: CASH1981, blockaded: true },
+          ],
+        }
+      }),
+    } as GameState
+    // Valmiki is out of play, so the hand size is the base 2
+    expect(cultureHandSizeOf(faceup, me(faceup))).toBe(2)
+    const played = unwrap(play(faceup, fridaId))
+    // Frida left, so the one Artist card left has a free token: Valmiki is back (+2 hand size) before the draw fills the hand
+    expect(cultureHandSizeOf(played, me(played))).toBe(4)
+    expect(cultureCardsHeld(me(played))).toBe(4)
+  })
+})
 
 describe('Frida Kahlo', () => {
   it('lists the culture cards of the hand for the player to choose from', () => {

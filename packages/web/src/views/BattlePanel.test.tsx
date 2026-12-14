@@ -285,6 +285,22 @@ describe('BattlePanel mobile placement', () => {
     )
   })
 
+  it('takes a dragged unit only on the player\'s own row, never the opponent\'s (#409)', () => {
+    const { container, getByText } = render(<BattlePanel gameId="game" busy={false} run={run} view={view} />)
+    fireEvent.click(getByText('Battle'))
+    const card = container.querySelector('li.card') as HTMLElement
+    fireEvent.dragStart(card, { dataTransfer: { setData: () => undefined, effectAllowed: '' } })
+
+    const rows = container.querySelectorAll('.arena-row')
+    const own = rows[0]?.querySelector('.arena-slot') as HTMLElement
+    const opponent = rows[1]?.querySelector('.arena-slot') as HTMLElement
+    fireEvent.drop(opponent)
+    expect(vi.mocked(api.placeUnitInArena)).not.toHaveBeenCalled()
+
+    fireEvent.drop(own)
+    expect(vi.mocked(api.placeUnitInArena)).toHaveBeenCalledWith('game', 'unit-1', 'attacker', 0, 1, 3, 4)
+  })
+
   it('drags a selected arena unit to another front with touch pointers', () => {
     const arenaUnit = {
       id: 'arena-1', side: 'attacker', position: 0, unit: { ...infantry, inBattle: true },
@@ -553,7 +569,7 @@ describe('BattlePanel battle cards', () => {
     expect((getByText('Pass with Sun Tzu (3 trade)') as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('disables the Sun Tzu pass while every General figure is blockaded', () => {
+  it('disables the Sun Tzu pass while every General token is blockaded', () => {
     const { getByText } = render(
       <BattlePanel
         gameId="game"
@@ -566,6 +582,15 @@ describe('BattlePanel battle cards', () => {
     const button = getByText('Pass with Sun Tzu (3 trade)') as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(button.title).toContain('blockaded')
+  })
+
+  it('disables the Sun Tzu pass for a card the game marked blockaded, though the General type still has a free token', () => {
+    const marked = { ...sunTzu, blockaded: true }
+    const { getByText } = render(
+      <BattlePanel gameId="game" busy={false} run={run} view={battleView(attacking, { items: [marked], stats: { trade: 5 } })} />,
+    )
+    fireEvent.click(getByText('Battle'))
+    expect((getByText('Pass with Sun Tzu (3 trade)') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('lists a saved unit that another unit replaced on its front', () => {
@@ -628,9 +653,19 @@ describe('BattlePanel Zhukov', () => {
     expect(api.zhukovWound).toHaveBeenCalledWith('game', 'd1', 4)
   })
 
-  it('disables the wounds while every General figure is blockaded', () => {
+  it('disables the wounds while every General token is blockaded', () => {
     const blockaded = { ...zhukovView([entry], true), you: { ...zhukovView([entry], true).you, blockadedGreatPersonTypes: ['General'] } } as unknown as PlayerView
     const { getByText, queryAllByText } = render(<BattlePanel gameId="game" busy={false} run={run} view={blockaded} />)
+    fireEvent.click(getByText('Battle'))
+    expect((queryAllByText(/^Wound /)[0] as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('disables the wounds when the Zhukov card itself is marked blockaded', () => {
+    const base = zhukovView([entry], true)
+    const zhukov = { id: 'gp-zhukov', kind: 'greatperson', name: 'Georgy Zhukov', type: 'General', hidden: false, blockaded: true }
+    const items = [...(base.you?.items ?? []), zhukov]
+    const marked = { ...base, you: { ...base.you, items } } as unknown as PlayerView
+    const { getByText, queryAllByText } = render(<BattlePanel gameId="game" busy={false} run={run} view={marked} />)
     fireEvent.click(getByText('Battle'))
     expect((queryAllByText(/^Wound /)[0] as HTMLButtonElement).disabled).toBe(true)
   })
@@ -960,6 +995,17 @@ describe('BattlePanel End battle and the Chinese save', () => {
     vi.clearAllMocks()
     vi.mocked(api.endBattleArena).mockResolvedValue(view)
     vi.mocked(api.chineseSave).mockResolvedValue(view)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+
+  it('asks before ending the battle and sends nothing when the player says no (#415)', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const v = { ...view, battle: killedArena } as unknown as PlayerView
+    const rendered = render(<BattlePanel gameId="game" busy={false} run={run} view={v} />)
+    fireEvent.click(rendered.getByText('Battle'))
+    fireEvent.click(rendered.getByText('End battle'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('revealed in the log'))
+    expect(api.endBattleArena).not.toHaveBeenCalled()
   })
 
   const killedArena = {

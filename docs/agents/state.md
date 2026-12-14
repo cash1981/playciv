@@ -46,6 +46,8 @@ deployment reports do not establish present health.
 - Great Person automation: Archimedes, Shakespeare, Pasteur, Michelangelo,
   Edison, Mother Teresa, Marie Curie, Cook, Ford, Frank Lloyd Wright, Einstein, Carnegie, Jim Henson, Jacques Cousteau, Jerry Garcia, Ada Lovelace, Akira
   Kurosawa, Charles Darwin, A. P. Giannini, Frida Kahlo, Zheng He, Leonidas, Joan of Arc, Florence Nightingale, Sun Tzu, Georgy Zhukov and Gustavus Adolphus apply through the engine.
+- Russian sacrifice (#368): a Russian army or scout that enters another player's city is asked Steal a tech / Attack / Cancel
+  (Cancel moves nothing); a stolen tech is learned in the free-tech popup in Movement only, once per turn.
 - Setup (#374): a Setup tab first in "Your actions" until turn 1 (capital, figures, policy, American great person, starting trade, Egypt's wonder); Start of Turn is refused until it is done. French policy and the cap are #378.
 - Trade: free-text trade offers (#265); trade resets to coins at turn start for
   a player who researched, and city trade is collected once when Trade starts.
@@ -64,7 +66,9 @@ deployment reports do not establish present health.
   a battle for a city counts its defence bonus. Battle resolution, loot and
   removal stay manual by the human's choice. Hut and village tokens (#364): a tile laid on the map gets a token on each hut or
   village icon, turning with the tile; a figure that ends its move on one is asked whether to draw it, and Undo returns the card.
-  Movement is previewed as a tapped route with waypoints and recorded in board history and the public log (#362); an army that ends on another player's figures starts the battle against them; Defection, Mass and Wholesale Defection are played from the map: the squares in reach (4, 6 or none) that hold figures of other players are highlighted, and the chosen figures are taken off the board. Sabotage, Catastrophe and Disaster work the same way on buildings of other players, which return to the market. Duty and Honor, Nationalism and Patriotism, played in a battle that has started by a player who fights in it, draw the chosen free unit cards into the hand.
+  Nobody stands on a city centre: a figure arriving on its own centre is disbanded there (asked), and an army entering another
+  player's city is asked first, then attacks it (the move ends and the owner fights); scouts may not enter other players'
+  cities (a Russian one only to be sacrificed). Movement is previewed as a tapped route with waypoints and recorded in board history and the public log (#362); an army that ends on another player's figures starts the battle against them; Defection, Mass and Wholesale Defection are played from the map: the squares in reach (4, 6 or none) that hold figures of other players are highlighted, and the chosen figures are taken off the board. Sabotage, Catastrophe and Disaster work the same way on buildings of other players, which return to the market. Duty and Honor, Nationalism and Patriotism, played in a battle that has started by a player who fights in it, draw the chosen free unit cards into the hand.
   Fog out of reach can be explored by walking next to it ("Move and explore"); figures arriving on a square take separate spots; figures on one
   square travel, explore and undo as a group (Movement phase; stack selection by tapping the selected figure again).
 

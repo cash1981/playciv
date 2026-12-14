@@ -16,6 +16,7 @@
  * through `announceManualBoardChange`.
  */
 
+import { sacrificeGrantId } from '../russian-sacrifice.js'
 import { spanishCreditsOf, spanishGrantAt, withoutSpanishGrant } from '../spanish-credit.js'
 import type {
   Board,
@@ -49,11 +50,11 @@ import {
   START_PLAYER_ID,
   whiteFigureCivilization,
 } from '../board.js'
-import { cityFootprintsOf, mapCellOf } from '../blockade.js'
+import { cityFootprintsOf, mapCellOf, pieceColorOf } from '../blockade.js'
 import { replaySheet, replaySheetApplied, sheetChangesOf, withSheetChanges } from '../coin-marker.js'
 import type { SheetChange } from '../coin-marker.js'
 import type { Cell } from '../blockade.js'
-import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, disbandOfferAt, figureKindOf } from '../disband.js'
+import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, disbandOfferAt, enemyCityCentredAt, figureKindOf } from '../disband.js'
 import type { DisbandOffer } from '../disband.js'
 import type { EngineError } from '../errors.js'
 import { MAX_PRODUCTION_OVERRIDE } from '../limits.js'
@@ -66,10 +67,10 @@ import { err, ok } from '../result.js'
 import type { Item } from '../item.js'
 import type { EndedBattle, GameState, Playerhand, StartedBattle } from '../state.js'
 import { initiateBattle } from './arena.js'
-import { findPlayer, hasUserAccess } from '../state.js'
+import { findPlayer, hasUserAccess, withPlayer } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
-import { activeGreatPerson, stackingLimitOf } from '../great-person-effects.js'
+import { stackingLimitOf } from '../great-person-effects.js'
 import {
   checkRoute,
   destinationTo,
@@ -79,6 +80,8 @@ import {
   movementOf,
 } from '../movement.js'
 import type { MovementDestination } from '../movement.js'
+import { openPhaseOf } from '../sot.js'
+import { chooseTech, removeTech } from './player.js'
 import { startMarkerOf, startPlayerOf, turnStatus } from '../turn.js'
 import { carriedTileTokens, collectedTokenIds, returnCollectedCard, seedTileTokens, tileOnMap, turnedTileTokens } from './tile-tokens.js'
 
@@ -723,7 +726,6 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
   }
   const movementPlayer = {
     ...player,
-    activeGreatPersonNames: activeGreatPerson(state, player, 'Henry Ford') ? ['Henry Ford'] : [],
     stackingLimit: stackingLimitOf(state, player),
   }
   const options = figureMovementOptions(
@@ -765,7 +767,15 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
       reason: `That square is not a legal destination for ${piece.label} this turn.`,
     })
   }
-  const offer = input.disband === true ? disbandOfferAt(state.board, player.color, piece, destination) : undefined
+  const cityOffer = disbandOfferAt(state.board, player.color, piece, destination)
+  // Nobody stands on the centre of a city (human 2026-12-14): a figure that arrives on the centre of its own city is disbanded there
+  if (cityOffer !== undefined && input.disband !== true && destination.contact !== true) {
+    return err({
+      kind: 'FIGURE_MOVE_ILLEGAL',
+      reason: `${piece.label} cannot stand on the centre of ${cityOffer.cityLabel}: disband it there, for a ${cityOffer.marker} marker.`,
+    })
+  }
+  const offer = input.disband === true ? cityOffer : undefined
   if (input.disband === true && (offer === undefined || destination.contact === true)) {
     return err({
       kind: 'FIGURE_MOVE_ILLEGAL',
@@ -1555,6 +1565,11 @@ export function armyContactOpponent(state: GameState, moverId: string, playerId:
     const owner = state.players.find((candidate) => figureBelongsTo(candidate, piece))
     if (owner !== undefined && owner.playerId !== playerId) owners.add(owner.playerId)
   }
+  // Nobody stands inside a city: an army on the centre of another player's city is attacking the city, and its owner fights
+  const attacker = state.players.find((candidate) => candidate.playerId === playerId)
+  const city = attacker?.color == null ? undefined : enemyCityCentredAt(state.board, attacker.color, at)
+  const cityOwner = city === undefined ? undefined : state.players.find((candidate) => candidate.color?.toLowerCase() === pieceColorOf(city))
+  if (cityOwner !== undefined && cityOwner.playerId !== playerId) owners.add(cityOwner.playerId)
   return owners.size === 1 ? [...owners][0] : undefined
 }
 
@@ -1639,6 +1654,11 @@ function undoBoardEntry(state: GameState, playerId: string): ActionResult {
     )
   }
 
+  // A Russian sacrifice (the figure's removal): the figure comes back and the free tech goes, unless a tech was learned with it.
+  // No redo either, which would remove the figure again without the tech.
+  const sacrifice = undoSacrifice(state, last)
+  if (sacrifice !== undefined) return sacrifice
+
   // A tile that gave the Spanish a free building: taken back with it while the building is unbuilt, refused once it stands.
   // No redo either, which would lay the tile again without the credit.
   const grant = spanishGrantAt(state, last.id)
@@ -1677,6 +1697,57 @@ function undoBoardEntry(state: GameState, playerId: string): ActionResult {
   })
   // A simple change leaves no trace: its lines are deleted. Anything else says in the log that it was taken back (#406)
   return ok(last.announced === undefined ? announceTravelUndone(state, result, last) : withoutLines(result, last.announced))
+}
+
+/**
+ * The Undo of the removal that a Russian sacrifice made (`russian-sacrifice.ts`), or `undefined` for any other entry: the figure goes
+ * back to the square it stood on and the free tech grant is taken away. Refused once a tech was learned with the grant.
+ */
+function undoSacrifice(state: GameState, last: BoardHistoryEntry): ActionResult | undefined {
+  if (last.change.kind !== 'remove') return undefined
+  const id = sacrificeGrantId(last.id)
+  const holder = state.players.find((candidate) => candidate.techGrants.some((grant) => grant.id === id))
+  const grant = holder?.techGrants.find((candidate) => candidate.id === id)
+  if (holder === undefined || grant === undefined) return undefined
+  // The tech learned with the grant goes too, so the player can do something else: while they are still in Movement of that turn
+  // (the board Undo only reaches this entry when nobody has made a board change since). Later, the tech has to be removed by hand.
+  let current = state
+  if (grant.usedFor !== undefined) {
+    const turn = turnStatus(state).currentTurn
+    if (openPhaseOf(state, holder.playerId) !== 'MOVEMENT' || grant.turnNumber !== turn || holder.techRevealTurns[grant.usedFor] !== turn) {
+      return err({ kind: 'BOARD_UNDO_SACRIFICE_TECH_LEARNED' })
+    }
+    // Only the choice and the reveal of that tech may have been done since: any other action stays, so the Undo is refused
+    const done = state.log.slice(last.logLength).some((entry) => entry.assistedActionId !== undefined || (entry.logType !== null && !['TECH', 'REVEAL'].includes(entry.logType)))
+    if (done) return err({ kind: 'BOARD_UNDO_SACRIFICE_TECH_LEARNED' })
+    const removed = removeTech(state, { playerId: holder.playerId, techName: grant.usedFor })
+    if (!removed.ok) return removed
+    current = removed.value
+    // A tech the player held hidden before goes back to hidden, not away
+    if (grant.heldHidden?.includes(grant.usedFor) === true) {
+      const hidden = chooseTech(current, { playerId: holder.playerId, techName: grant.usedFor })
+      if (hidden.ok) current = hidden.value
+    }
+  }
+  const holderNow = findPlayer(current, holder.playerId) ?? holder
+  const back = replaySheet(
+    withBoard(current, {
+      ...state.board,
+      pieces: revertChange(state.board.pieces, last.change),
+      history: state.board.history.slice(0, -1),
+      redo: [],
+    }),
+    last.sheet,
+    -1,
+  )
+  const without = withPlayer(back, { ...holderNow, techGrants: holderNow.techGrants.filter((candidate) => candidate.id !== id) })
+  return ok(
+    appendLog(without, {
+      username: holder.username,
+      playerId: holder.playerId,
+      publicLog: `${holder.username} took back the sacrifice of ${last.change.piece.label}: the free tech is gone and the figure is back`,
+    }),
+  )
 }
 
 /** The game log without the given lines. */

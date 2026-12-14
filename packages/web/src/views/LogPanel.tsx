@@ -21,6 +21,7 @@ import { formatTimestamp } from '../lib/formatTimestamp.js'
 import { revealPanel } from '../lib/reveal.js'
 import { showToast } from '../lib/toasts.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
+import { Pager } from './Pager.js'
 
 interface Props {
   readonly gameId: string
@@ -36,11 +37,17 @@ interface Props {
 type Tab = 'public' | 'private'
 
 const VOTES_ID = 'undo-votes'
+/** Log lines per page; the server sends one page at a time (#410). */
+export const LOG_PAGE_SIZE = 30
 
 export function LogPanel({ gameId, busy, run, reloadCount, historical = null, readOnly = false, view }: Props): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('public')
   const [publicLog, setPublicLog] = useState<readonly LogEntryDto[]>([])
   const [privateLog, setPrivateLog] = useState<readonly LogEntryDto[]>([])
+  const [publicTotal, setPublicTotal] = useState(0)
+  const [privateTotal, setPrivateTotal] = useState(0)
+  const [publicPage, setPublicPage] = useState(1)
+  const [privatePage, setPrivatePage] = useState(1)
   const [pending, setPending] = useState<readonly PendingUndoDto[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const requestEpoch = useRef(0)
@@ -89,20 +96,26 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
     const epoch = ++requestEpoch.current
     try {
       if (historical !== null) {
-        setPublicLog(historical.publicLog)
-        setPrivateLog(historical.privateLog)
+        const slice = (all: readonly LogEntryDto[], page: number) =>
+          all.slice((page - 1) * LOG_PAGE_SIZE, page * LOG_PAGE_SIZE)
+        setPublicLog(slice(historical.publicLog, publicPage))
+        setPrivateLog(slice(historical.privateLog, privatePage))
+        setPublicTotal(historical.publicLog.length)
+        setPrivateTotal(historical.privateLog.length)
         setPending([])
         setLoadError(null)
         return
       }
       const [pub, priv, undos] = await Promise.all([
-        api.publicLog(gameId),
-        api.privateLog(gameId),
+        api.publicLog(gameId, publicPage, LOG_PAGE_SIZE),
+        api.privateLog(gameId, privatePage, LOG_PAGE_SIZE),
         api.pendingUndos(gameId),
       ])
       if (epoch !== requestEpoch.current) return
-      setPublicLog(pub)
-      setPrivateLog(priv)
+      setPublicLog(pub.entries)
+      setPrivateLog(priv.entries)
+      setPublicTotal(pub.total)
+      setPrivateTotal(priv.total)
       setPending(undos)
       setLoadError(null)
       // Once per page load: a vote that waits for this player is easy to miss
@@ -118,13 +131,25 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
       if (epoch !== requestEpoch.current) return
       setLoadError(errorMessage(caught))
     }
-  }, [gameId, historical])
+  }, [gameId, historical, publicPage, privatePage])
 
   useEffect(() => {
     void load()
   }, [load, reloadCount])
 
   const entries = tab === 'public' ? publicLog : privateLog
+  const total = tab === 'public' ? publicTotal : privateTotal
+  const pageCount = Math.max(1, Math.ceil(total / LOG_PAGE_SIZE))
+  const page = tab === 'public' ? publicPage : privatePage
+  // A revision or another game starts again at the newest lines
+  useEffect(() => {
+    setPublicPage(1)
+    setPrivatePage(1)
+  }, [gameId, historical])
+  // The log can shrink under the pager (an undo, a compaction): never stay on an empty page
+  useEffect(() => {
+    if (page > pageCount) (tab === 'public' ? setPublicPage : setPrivatePage)(pageCount)
+  }, [page, pageCount, tab])
 
   return (
     <CollapsiblePanel id="log" title="Log" defaultOpen>
@@ -156,6 +181,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
           <span>
             Cancel with {cancelPick.name}: choose the action to cancel below.
             {cancellable.size === 0 && ' No action in the log can be cancelled with it.'}
+            {cancellable.size > 0 && !entries.some((entry) => cancellable.has(entry.id)) && ' The action may be on another page of the log.'}
           </span>
           <button className="small" onClick={() => stopCancelPick()}>
             Stop
@@ -215,6 +241,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
         ))}
         {entries.length === 0 && <li className="muted">Nothing here yet.</li>}
       </ul>
+      <Pager page={page} pageCount={pageCount} onPage={tab === 'public' ? setPublicPage : setPrivatePage} />
 
       <h3 id={VOTES_ID} style={{ marginTop: '1rem' }}>Undo waiting for your vote</h3>
       <ul className={pending.length > 0 ? 'list vote-needed' : 'list'}>

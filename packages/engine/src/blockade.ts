@@ -502,19 +502,84 @@ export function blockadedGreatPersonTypes(
   state: BlockadeScene,
   player: Pick<Playerhand, 'color'>,
 ): readonly string[] {
-  if (player.color === null) return []
+  const counts = greatPersonTokenCounts(state, player)
+  return GREAT_PERSON_CARD_TYPES.flatMap(([, cardType]) => {
+    const { tokens, blockaded } = counts[cardType] ?? { tokens: 0, blockaded: 0 }
+    return tokens > 0 && blockaded === tokens ? [cardType] : []
+  })
+}
+
+/** How many of a player's Great Person tokens of one card type stand on the map, and how many of those are blockaded. */
+export interface GreatPersonTokenCount {
+  readonly tokens: number
+  readonly blockaded: number
+}
+
+/**
+ * The player's tokens on the map per card type, and how many of them have an enemy figure on them. A token in a player area
+ * or off the map is not counted. Derived from the public board and the player's colour only.
+ */
+export function greatPersonTokenCounts(
+  state: BlockadeScene,
+  player: Pick<Playerhand, 'color'>,
+): Readonly<Record<string, GreatPersonTokenCount>> {
+  if (player.color === null) return {}
   const colour = player.color.toLowerCase()
   const index = new BlockadeIndex(state)
-
-  return GREAT_PERSON_CARD_TYPES.filter(([assetId]) => {
+  const counts: Record<string, GreatPersonTokenCount> = {}
+  for (const [assetId, cardType] of GREAT_PERSON_CARD_TYPES) {
     const tokens = state.board.pieces.filter(
       (piece) =>
         piece.assetId === assetId &&
         mapCellOf(state.board, piece) !== null &&
         index.ownerColor(piece) === colour,
     )
-    return tokens.length > 0 && tokens.every((piece) => index.isBlockaded(piece))
-  }).map(([, cardType]) => cardType)
+    counts[cardType] = { tokens: tokens.length, blockaded: tokens.filter((piece) => index.isBlockaded(piece)).length }
+  }
+  return counts
+}
+
+/** How many of the `cards` of a type in a hand (hidden ones too) are out of play, given the player's tokens of it on the map. */
+export function cardsOutOfPlay(cards: number, tokens: number, blockaded: number): number {
+  if (tokens === 0 || cards === 0) return 0
+  if (blockaded === tokens) return cards
+  return Math.min(cards, Math.max(0, blockaded - Math.max(0, tokens - cards)))
+}
+
+/** The part of a card the blockade tests read: its type and the mark `reconcileGreatPersonBlockades` gave it. */
+interface BlockadeCard {
+  readonly type: string | null
+  readonly blockaded?: boolean
+}
+
+/**
+ * Whether this Great Person card is out of play because of a blockade: every token of its type is blockaded (FAQ 2.0, p. 5:
+ * one free token keeps the ability usable), or the card was picked by `reconcileGreatPersonBlockades` because the player holds
+ * more cards of the type than free tokens (issue #418). Pass the types when the caller has them already.
+ */
+export function isGreatPersonBlockaded(
+  state: BlockadeScene,
+  player: Pick<Playerhand, 'color'>,
+  card: BlockadeCard,
+  blockadedTypes: readonly string[] = card.type === null || card.blockaded === true ? [] : blockadedGreatPersonTypes(state, player),
+): boolean {
+  return greatPersonCardBlockaded(card, blockadedTypes)
+}
+
+/** Why a card cannot be used, for the refusals: the whole type is blockaded, or this card was picked by the blockade. */
+export function greatPersonBlockadeReason(card: BlockadeCard, name: string): string {
+  const type = card.type ?? 'Great Person'
+  return card.blockaded === true
+    ? `An enemy figure blockades one of your ${type} Great Person tokens and ${name} is the card that is out of play, so it cannot be used.`
+    : `Your ${type} Great Person tokens are blockaded, so ${name} cannot be used.`
+}
+
+/** The same test from what a view carries: the card's own mark and the types the blockade covers entirely. */
+export function greatPersonCardBlockaded(
+  card: BlockadeCard,
+  blockadedTypes: readonly string[],
+): boolean {
+  return card.blockaded === true || (card.type !== null && blockadedTypes.includes(card.type))
 }
 
 /**

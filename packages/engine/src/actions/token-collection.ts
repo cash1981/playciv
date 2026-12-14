@@ -16,16 +16,17 @@ import { mapCellOf } from '../blockade.js'
 import { squareLabel } from '../build-options.js'
 import type { EngineError } from '../errors.js'
 import type { Result } from '../result.js'
-import { ok } from '../result.js'
+import { err, ok } from '../result.js'
 import type { GameState } from '../state.js'
-import { findPlayer } from '../state.js'
+import { findPlayer, withPlayer } from '../state.js'
+import { planSacrifice, sacrificeGrant } from '../russian-sacrifice.js'
 import { appendPublicLog } from '../log.js'
 import { figureBelongsTo } from '../movement.js'
 import { mapTokensOf } from '../zheng-he.js'
 import { armyContactOpponent, removePiece, tagStartedBattle, travelFigure } from './board.js'
 import { collectMapToken } from './collect-token.js'
 import { conquestCivOf, pendingConquestOf, withPendingConquest } from '../conquest.js'
-import { figureKindOf } from '../disband.js'
+import { enemyCityCentredAt, figureKindOf } from '../disband.js'
 import { initiateBattle } from './arena.js'
 import type { TravelFigureInput } from './board.js'
 
@@ -43,6 +44,11 @@ export interface TravelCollectingInput extends TravelFigureInput {
    * for every figure but the lead, so the one battle starts once, when the army that leads the group is on the square.
    */
   readonly noContactBattle?: boolean
+  /**
+   * The Russians' sacrifice (`russian-sacrifice.ts`): the figure moves onto the centre of another player's city and is sacrificed
+   * there, for a free tech of the city's owner, instead of attacking. No battle starts. Only for a single figure, not a disbanding move.
+   */
+  readonly sacrifice?: boolean
 }
 
 /** What the owner gains by removing a relic marker (Fame and Fortune p. 9, Wisdom and Warfare). */
@@ -85,6 +91,12 @@ function relicForArmyAt(state: GameState, input: TravelCollectingInput) {
  * there may turn into an offer (`conquest.ts`).
  */
 export function travelFigureCollecting(state: GameState, input: TravelCollectingInput): Result<GameState, EngineError> {
+  if (input.sacrifice === true) return sacrificeInCity(state, input)
+  const scout = state.board.pieces.find((candidate) => candidate.id === input.pieceId)
+  const owner = findPlayer(state, input.playerId)
+  if (scout !== undefined && figureKindOf(scout) === 'scout' && owner?.color != null && enemyCityCentredAt(state.board, owner.color, { column: input.column, row: input.row }) !== undefined) {
+    return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: "A scout does not enter another player's city: only a Russian scout does, to be sacrificed there for a tech." })
+  }
   const fights = fightsForVillage(state, input)
   const moved = travelAndCollect(state, fights ? { ...input, collectToken: false } : input)
   if (!moved.ok || input.disband === true) return moved
@@ -106,6 +118,38 @@ export function travelFigureCollecting(state: GameState, input: TravelCollecting
   }
   // The army stands on the village: the fight for it starts at once, against the barbarians
   return initiateBattle(recorded, { initiatorId: input.playerId, opponentId: 'barbarians' })
+}
+
+/**
+ * The Russian sacrifice: the move, then the figure's removal as the next board entry, then the free tech. The entries are undone
+ * one at a time (`undoSacrifice` in `board.ts` takes the removal and the tech back first). Refused before anything is changed.
+ */
+function sacrificeInCity(state: GameState, input: TravelCollectingInput): Result<GameState, EngineError> {
+  const player = findPlayer(state, input.playerId)
+  const piece = state.board.pieces.find((candidate) => candidate.id === input.pieceId)
+  if (player === undefined || piece === undefined) return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId })
+  if (input.disband === true || state.battle !== null) {
+    return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: 'A figure cannot be sacrificed while disbanding or while a battle is on.' })
+  }
+  const plan = planSacrifice(state, player, piece, { column: input.column, row: input.row })
+  if (!plan.ok) return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: plan.reason })
+  const moved = travelFigure(state, input)
+  if (!moved.ok) return moved
+  const removed = removePiece(moved.value, { playerId: input.playerId, pieceId: input.pieceId, ...(input.at === undefined ? {} : { at: input.at }) })
+  if (!removed.ok) return removed
+  const historyId = removed.value.board.history.at(-1)?.id
+  const holder = findPlayer(removed.value, input.playerId)
+  if (historyId === undefined || holder === undefined) return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId })
+  const granted = withPlayer(removed.value, { ...holder, techGrants: [...holder.techGrants, sacrificeGrant(removed.value, holder, historyId, plan.techNames)] })
+  const logged = appendPublicLog(
+      granted,
+      player.username,
+      player.playerId,
+      `sacrificed ${piece.label} in ${plan.owner.username}'s city on ${squareLabel({ column: input.column, row: input.row })} to research a tech of ${plan.owner.username}'s for free (${plan.techNames.join(', ')})`,
+    )
+  // The log is counted into the removal's entry, so the Undo can tell what has been done since
+  const last = logged.board.history.at(-1)
+  return ok(last === undefined ? logged : { ...logged, board: { ...logged.board, history: [...logged.board.history.slice(0, -1), { ...last, logLength: logged.log.length }] } })
 }
 
 const villageTokenAt = (state: GameState, input: TravelCollectingInput): boolean =>

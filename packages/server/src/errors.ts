@@ -90,6 +90,7 @@ export function statusFor(error: EngineError): number {
     case 'SETUP_REFUSED':
       return 400
     case 'SETUP_INCOMPLETE':
+    case 'NO_RESEARCH_REFUSED':
     case 'FIGURES_NOT_PLACED':
     case 'CIV_REVEAL_SETUP_STARTED':
       return 409
@@ -101,6 +102,7 @@ export function statusFor(error: EngineError): number {
     case 'BOARD_UNDO_TOKEN_CARD_GONE':
     case 'BOARD_UNDO_TOKEN_CULTURE_SPENT':
     case 'BOARD_UNDO_SPANISH_BUILDING_USED':
+    case 'BOARD_UNDO_SACRIFICE_TECH_LEARNED':
       return 409
     case 'NO_BATTLE_ACTIVE':
     case 'ARENA_UNIT_NOT_FOUND':
