@@ -130,10 +130,10 @@ describe('disbanding by travel', () => {
     )
   })
 
-  it('without the request the figure just moves onto the centre', () => {
-    const after = unwrap(travel(scene(), 'figures/redscout', 3, 3))
-    expect(piecesOf(after, 'figures/redscout')).toHaveLength(1)
-    expect(piecesOf(after, CARAVAN_ASSET_ID)).toEqual([])
+  it('without the request the figure may not stand on the centre of its own city', () => {
+    const refused = travel(scene(), 'figures/redscout', 3, 3)
+    expect(describeError(unwrapErr(refused))).toMatch(/cannot stand on the centre.*disband it there/)
+    expect(piecesOf(scene(), CARAVAN_ASSET_ID)).toEqual([])
   })
 
   it('refuses on the outskirts, on another player\'s city and on open ground, and changes nothing', () => {

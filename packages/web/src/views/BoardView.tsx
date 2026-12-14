@@ -1116,18 +1116,25 @@ export function BoardView({
     }
     // Fame and Fortune p. 7: arriving on a centre of an own city, the figure may be disbanded there
     const offer = cell.contact === true ? undefined : disbandOfferAt(board, viewerColor, mover, cell)
-    const disband =
-      offer !== undefined &&
-      window.confirm(
-        offer.existing === undefined
-          ? `Disband ${moving ? 'the group' : who} in ${offer.cityLabel} for a ${offer.marker} marker${moving ? ' (a city holds one marker, so the others add none)' : ''}? ` +
+    // Nobody stands on the centre of a city: a figure that arrives on its own city's centre is disbanded there, or does not go
+    let disband = false
+    if (offer !== undefined) {
+      const answer = await askMove({
+        title: 'Disband in the city',
+        text:
+          offer.existing === undefined
+            ? `${moving ? 'The group' : who} cannot stand in ${offer.cityLabel}: it is disbanded there for a ${offer.marker} marker${moving ? ' (a city holds one marker, so the others add none)' : ''}. ` +
               (offer.marker === 'caravan'
                 ? 'The caravan adds 2 production to the next Build there. '
                 : 'The fortification adds 2 to the combat bonus when the city is defended. ') +
-              `OK disbands ${moving ? 'them' : 'it'}; Cancel just moves there.`
-          : `${offer.cityLabel} already has a ${offer.existing.assetId === CARAVAN_ASSET_ID ? 'caravan' : 'fortification'}, so disbanding ${moving ? 'the group' : who} there gains nothing. ` +
-              `Disband ${moving ? 'them' : 'it'} anyway? OK disbands ${moving ? 'them' : 'it'}; Cancel just moves there.`,
-      )
+              'Cancel: nothing moves.'
+            : `${offer.cityLabel} already has a ${offer.existing.assetId === CARAVAN_ASSET_ID ? 'caravan' : 'fortification'}, so disbanding ${moving ? 'the group' : who} there gains nothing. ` +
+              'A figure cannot stand in the city. Cancel: nothing moves.',
+        okLabel: 'Disband',
+      })
+      if (answer !== 'ok') return
+      disband = true
+    }
     // A hut or village on the square: the figure's move ends there, and the token can be drawn at once
     const token =
       cell.contact === true || disband || sacrifice

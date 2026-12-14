@@ -1304,8 +1304,14 @@ describe('BoardView mobile placement', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /Route Red army to B3/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/^Disband Red army in City B3 for a fortification marker\?/))
-    await waitFor(() => expect(travel).toHaveBeenCalledWith('game', 'army-1', 1, 2, disband, false, false, [{ column: 1, row: 2 }]))
+    // A figure cannot stand in a city: Disband, or Cancel, which moves nothing
+    expect(await screen.findByText(/Red army cannot stand in City B3: it is disbanded there for a fortification marker/)).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: disband ? 'Disband' : 'Cancel' }))
+    if (disband) await waitFor(() => expect(travel).toHaveBeenCalledWith('game', 'army-1', 1, 2, true, false, false, [{ column: 1, row: 2 }]))
+    else {
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(travel).not.toHaveBeenCalled()
+    }
 
     // Elsewhere nothing is asked
     confirm.mockClear()
@@ -1799,8 +1805,9 @@ describe('BoardView mobile placement', () => {
     scout.dispatchEvent(event)
     fireEvent.click(await screen.findByRole('button', { name: /Route 2 figures to B3/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
-    expect(confirm).toHaveBeenCalledTimes(1)
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/^Disband the group in City B3 for a fortification marker/))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(await screen.findByText(/The group cannot stand in City B3: it is disbanded there for a fortification marker/)).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disband' }))
     await waitFor(() =>
       expect(group).toHaveBeenCalledWith('game', ['scout-1', 'army-1'], 1, 2, [{ column: 1, row: 2 }], { disband: true, collectToken: false, fightVillage: false }),
     )

@@ -163,3 +163,18 @@ describe('Brandenburg Gate in movement', () => {
     expect(without.some((cell) => cell.column === 0 && cell.row === 0)).toBe(false)
   })
 })
+
+describe('Brandenburg Gate and an attack on the city', () => {
+  it('only keeps figures from ending in the outskirts: the city centre can still be attacked and the outskirts crossed', () => {
+    // The gate's city is at 8,8 (a metropolis): an army from the west crosses the outskirts and may end on the centre
+    const state = place(withGate(), 'figures/redarmy', 5, 8)
+    const options = figureMovementOptions(state.board, playerOf(state), army(state), 1, [], brandenburgForbiddenFor(state, CASH1981))
+    if (options === null) throw new Error('expected options')
+    expect(options.destinations.find((cell) => cell.column === 8 && cell.row === 8)).toMatchObject({ contact: true, ends: true })
+    expect(options.destinations.some((cell) => cell.column === 7 && cell.row === 8)).toBe(false)
+    // A row past the city's outskirts is reached across them
+    const north = place(withGate(), 'figures/redarmy', 5, 7)
+    const northOptions = figureMovementOptions(north.board, playerOf(north), army(north), 1, [], brandenburgForbiddenFor(north, CASH1981))
+    expect(northOptions?.destinations.some((cell) => cell.column === 10 && cell.row === 7)).toBe(true)
+  })
+})

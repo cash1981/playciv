@@ -767,7 +767,15 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
       reason: `That square is not a legal destination for ${piece.label} this turn.`,
     })
   }
-  const offer = input.disband === true ? disbandOfferAt(state.board, player.color, piece, destination) : undefined
+  const cityOffer = disbandOfferAt(state.board, player.color, piece, destination)
+  // Nobody stands on the centre of a city (human 2026-12-14): a figure that arrives on the centre of its own city is disbanded there
+  if (cityOffer !== undefined && input.disband !== true && destination.contact !== true) {
+    return err({
+      kind: 'FIGURE_MOVE_ILLEGAL',
+      reason: `${piece.label} cannot stand on the centre of ${cityOffer.cityLabel}: disband it there, for a ${cityOffer.marker} marker.`,
+    })
+  }
+  const offer = input.disband === true ? cityOffer : undefined
   if (input.disband === true && (offer === undefined || destination.contact === true)) {
     return err({
       kind: 'FIGURE_MOVE_ILLEGAL',

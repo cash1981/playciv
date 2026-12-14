@@ -836,7 +836,9 @@ its lead army is on the square. The board Undo of the move calls the battle off 
 - **Brandenburg Gate** (rules 209–214, 333): the outskirts of the owner's cities (human) and held city-states cannot be an
   ending square for other players' figures; crossing is allowed, and the centre is not outskirts. No effect when disabled,
   unowned or blockaded. Not modelled: the Spy exception (rule 214) and the obligation to leave.
-- **Disbanding** (F&F p. 7–8, human): travel onto an own city centre asks first, then removes the figure and puts a
+- **Disbanding** (F&F p. 7–8, human; mandatory since 2026-12-14): no figure stands on the centre of a city (a metropolis has two
+  centres). Travel onto an own city centre asks Disband or Cancel (Cancel moves nothing) and the engine refuses the move without
+  `disband`. It then removes the figure and puts a
   fortification (army) or caravan (scout) there. One marker per city of either kind; the shared pool of 15 is not limited.
 - **Hut and village tokens** (#364): `tile-icons.json` records each exploration tile's hut and village squares, read by eye.
   A tile laid on a map slot gets a token on each, once; tokens move and turn with their tile. Board Undo takes the tokens
@@ -1048,7 +1050,9 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   sacrifice. The card says "enemy army city"; any other player's city counts, as that is how the human described it.
 - **Attacking a city** (human 2026-12-14): nobody stands inside a city, so a city is never "defended by a figure on its square".
   An army that enters the centre of another player's city attacks it: the move ends there (a city is not crossed, Flight apart) and
-  the battle starts against the city's owner, whoever else is on the square. A scout never attacks, so it does not enter.
+  the battle starts against the city's owner, whoever else is on the square. A scout never attacks, so it does not enter. Only the
+  centre squares are meant: a Brandenburg Gate keeps figures from ending in the outskirts, but they can still be crossed, and the
+  centre can still be attacked.
 - **Village fight dialog** (human 2026-12-14): the question for an army on a village has three answers (Fight the barbarians,
   Just move there, Cancel); Cancel no longer moves the army. In a city, "just move" is not an answer: it is Attack or Steal.
 - **Thomas Edison's list** (human 2026-12-14): taken when Play is pressed, techs of the chosen player that the player has not
