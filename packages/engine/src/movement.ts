@@ -19,6 +19,7 @@ import type { Cell } from './blockade.js'
 import type { Board, BoardPiece, PieceMovement } from './board.js'
 import { columnLabel, isMapCell, mapTop, whiteFigureCivilization } from './board.js'
 import { WATER_TECHS } from './build-options.js'
+import { enemyCityCentres } from './disband.js'
 import { terrainAt } from './terrain.js'
 import { isEmptySquare } from './empty-square.js'
 import { exploreTargetsFrom, isUnexploredCell } from './explore.js'
@@ -406,14 +407,19 @@ function figureRulesOf(
   const attacker = isArmy(piece)
   const hasRoom = (key: string): boolean => (occupancy.own.get(key) ?? 0) < limit
   const mustStop = hutAndVillageSquares(board)
-  const scoutForbidden = attacker ? new Set<string>() : scoutForbiddenSquares(board, player)
+  // A scout may not enter another player's city, but a Russian one may, to be sacrificed there: the move ends on the centre,
+  // whoever stands in it (`russian-sacrifice.ts`)
+  const cityKeys = attacker ? new Set<string>() : new Set(enemyCityCentres(board, player.color).map(keyOf))
+  const russian = player.civilization?.name === 'Russians'
+  const sacrificeKeys = russian ? cityKeys : new Set<string>()
+  const scoutForbidden = attacker ? new Set<string>() : new Set([...scoutForbiddenSquares(board, player), ...(russian ? [] : cityKeys)])
 
   return {
     canEnter: (next) => {
       if (!isMapCell(board, next.column, next.row)) return false
       // A scout never attacks, so it does not enter another player's square at all without Flight.
       // A square at the stacking limit cannot be crossed either.
-      if (occupancy.foreign.has(keyOf(next)) && !flight && !attacker) return false
+      if (occupancy.foreign.has(keyOf(next)) && !flight && !attacker && !sacrificeKeys.has(keyOf(next))) return false
       if (scoutForbidden.has(keyOf(next))) return false
       if (!hasRoom(keyOf(next))) return false
       // Fog is not walked onto: it is explored first, from the square next to it.
@@ -428,6 +434,7 @@ function figureRulesOf(
       // there instead: that ends the move like any landing. Ruling 283 (cross but never end) belongs to the
       // Migrants, Colonists and Immigrants cards, whose moves are `cardMoveDestinations`, not to ordinary travel.
       if (!flight && mustStop.has(keyOf(cell))) return false
+      if (sacrificeKeys.has(keyOf(cell))) return false
       // Landing on another player's figures ends the move unless Flight flies over them (rule 52)
       return flight || !occupancy.foreign.has(keyOf(cell))
     },
@@ -440,7 +447,7 @@ function figureRulesOf(
       const key = keyOf(cell)
       if (
         !mayEndHere ||
-        !(attacker || !occupancy.foreign.has(key)) ||
+        !(attacker || !occupancy.foreign.has(key) || sacrificeKeys.has(key)) ||
         forbiddenKeys.has(key) ||
         !hasRoom(key)
       ) {
@@ -452,7 +459,7 @@ function figureRulesOf(
         label: `${columnLabel(cell.column)}${cell.row + 1}`,
         distance,
         ...(occupancy.foreignArmies.has(key) ? { contact: true } : {}),
-        ...(occupancy.foreign.has(key) || mustStop.has(key) ? { ends: true } : {}),
+        ...(occupancy.foreign.has(key) || mustStop.has(key) || sacrificeKeys.has(key) ? { ends: true } : {}),
       }
     },
   }

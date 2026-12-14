@@ -26,7 +26,7 @@ import { mapTokensOf } from '../zheng-he.js'
 import { armyContactOpponent, removePiece, tagStartedBattle, travelFigure } from './board.js'
 import { collectMapToken } from './collect-token.js'
 import { conquestCivOf, pendingConquestOf, withPendingConquest } from '../conquest.js'
-import { figureKindOf } from '../disband.js'
+import { enemyCityCentredAt, figureKindOf } from '../disband.js'
 import { initiateBattle } from './arena.js'
 import type { TravelFigureInput } from './board.js'
 
@@ -92,6 +92,11 @@ function relicForArmyAt(state: GameState, input: TravelCollectingInput) {
  */
 export function travelFigureCollecting(state: GameState, input: TravelCollectingInput): Result<GameState, EngineError> {
   if (input.sacrifice === true) return sacrificeInCity(state, input)
+  const scout = state.board.pieces.find((candidate) => candidate.id === input.pieceId)
+  const owner = findPlayer(state, input.playerId)
+  if (scout !== undefined && figureKindOf(scout) === 'scout' && owner?.color != null && enemyCityCentredAt(state.board, owner.color, { column: input.column, row: input.row }) !== undefined) {
+    return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: "A scout does not enter another player's city: only a Russian scout does, to be sacrificed there for a tech." })
+  }
   const fights = fightsForVillage(state, input)
   const moved = travelAndCollect(state, fights ? { ...input, collectToken: false } : input)
   if (!moved.ok || input.disband === true) return moved
@@ -135,15 +140,16 @@ function sacrificeInCity(state: GameState, input: TravelCollectingInput): Result
   const historyId = removed.value.board.history.at(-1)?.id
   const holder = findPlayer(removed.value, input.playerId)
   if (historyId === undefined || holder === undefined) return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId })
-  const granted = withPlayer(removed.value, { ...holder, techGrants: [...holder.techGrants, sacrificeGrant(removed.value, historyId, plan.techNames)] })
-  return ok(
-    appendPublicLog(
+  const granted = withPlayer(removed.value, { ...holder, techGrants: [...holder.techGrants, sacrificeGrant(removed.value, holder, historyId, plan.techNames)] })
+  const logged = appendPublicLog(
       granted,
       player.username,
       player.playerId,
       `sacrificed ${piece.label} in ${plan.owner.username}'s city on ${squareLabel({ column: input.column, row: input.row })} to research a tech of ${plan.owner.username}'s for free (${plan.techNames.join(', ')})`,
-    ),
-  )
+    )
+  // The log is counted into the removal's entry, so the Undo can tell what has been done since
+  const last = logged.board.history.at(-1)
+  return ok(last === undefined ? logged : { ...logged, board: { ...logged.board, history: [...logged.board.history.slice(0, -1), { ...last, logLength: logged.log.length }] } })
 }
 
 const villageTokenAt = (state: GameState, input: TravelCollectingInput): boolean =>

@@ -75,6 +75,29 @@ export function cityCentredAt(board: Board, colour: string, cell: Cell): BoardPi
 }
 
 /**
+ * The centre squares of every city of another colour than `ownColour`, from the public board alone (the web asks the question
+ * before it sends the move, and scouts may not enter them but for the Russians' sacrifice).
+ */
+export function enemyCityCentres(board: Board, ownColour: string | null | undefined): readonly Cell[] {
+  const own = ownColour?.toLowerCase()
+  return board.pieces.flatMap((piece) => {
+    if (piece.category !== 'city') return []
+    const colour = pieceColorOf(piece)
+    return colour === undefined || colour === own ? [] : (cityCenterCells(board, piece) ?? [])
+  })
+}
+
+/** The city of another colour that has a centre on `cell`, or `undefined` (no city, or one of `ownColour`). */
+export function enemyCityCentredAt(board: Board, ownColour: string, cell: Cell): BoardPiece | undefined {
+  const own = ownColour.toLowerCase()
+  return board.pieces.find((piece) => {
+    if (piece.category !== 'city') return false
+    const colour = pieceColorOf(piece)
+    return colour !== undefined && colour !== own && (cityCenterCells(board, piece) ?? []).some((centre) => centre.column === cell.column && centre.row === cell.row)
+  })
+}
+
+/**
  * Whether a used-up fortification or caravan may go back where it stood: not when the
  * city whose centre it was on has received another marker since (one per city). An
  * undo then leaves it off the board.

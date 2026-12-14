@@ -7,11 +7,13 @@ import { describe, expect, it } from 'vitest'
 
 import { undoLastBoardChange } from '../src/actions/board.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
+import { travelFigure } from '../src/actions/board.js'
 import { travelFigureCollecting } from '../src/actions/token-collection.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { mapCellOf } from '../src/blockade.js'
 import { describeError } from '../src/errors.js'
-import { enemyCityCentredAt, sacrificedThisTurn } from '../src/russian-sacrifice.js'
+import { enemyCityCentredAt } from '../src/disband.js'
+import { sacrificedThisTurn } from '../src/russian-sacrifice.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { BoardPiece } from '../src/board.js'
 import type { GameState } from '../src/state.js'
@@ -24,7 +26,7 @@ const C2 = { column: 2, row: 1 }
 const C3 = { column: 2, row: 2 }
 
 /** Blue (karandras1) has revealed `techs`; cash1981 is a Russian in the Movement phase with an army on C3 and a scout on D3. */
-function scene(options: { readonly civ?: string; readonly techs?: readonly string[]; readonly defended?: boolean } = {}): GameState {
+function scene(options: { readonly civ?: string; readonly techs?: readonly string[]; readonly defended?: boolean; readonly phase?: 'SOT' | 'MOVEMENT' } = {}): GameState {
   let state = withAmerica(sotTurn({ civ: options.civ ?? 'Russians', step: 9 }))
   for (const techName of options.techs ?? ['Pottery']) {
     state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName }))
@@ -33,7 +35,7 @@ function scene(options: { readonly civ?: string; readonly techs?: readonly strin
   state = put(state, KARANDRAS1, 'cities/bluecity2', C2.column, C2.row)
   if (options.defended === true) state = put(state, KARANDRAS1, 'figures/bluearmy', C2.column, C2.row)
   state = put(state, CASH1981, 'figures/redarmy', C3.column, C3.row)
-  return unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'CM' }))
+  return options.phase === 'SOT' ? state : unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'CM' }))
 }
 
 const army = (state: GameState): BoardPiece | undefined => state.board.pieces.find((piece) => piece.assetId === 'figures/redarmy')
@@ -128,6 +130,39 @@ describe('the Russian sacrifice', () => {
     expect(toPlayerView(later, CASH1981).you?.startOfTurn?.techGrants[0]?.usableNow).toBe(false)
     const unused = unwrap(revealTech(unwrap(chooseTech(later, { playerId: CASH1981, techName: 'Pottery' })), { playerId: CASH1981, techName: 'Pottery' }))
     expect(me(unused).techGrants[0]?.usedFor).toBeUndefined()
+  })
+
+  it('is refused outside the Movement phase and changes nothing', () => {
+    const early = scene({ phase: 'SOT' })
+    expect(describeError(unwrapErr(sacrifice(early)))).toContain('Movement phase')
+    expect(army(early)).toBeDefined()
+  })
+
+  it('lets a Russian scout into a defended enemy city only to be sacrificed, and no other civ’s scout into any enemy city', () => {
+    const russian = put(scene({ defended: true }), CASH1981, 'figures/redscout', C3.column, C3.row)
+    const scout = russian.board.pieces.find((piece) => piece.assetId === 'figures/redscout') as BoardPiece
+    const plain = unwrapErr(travelFigureCollecting(russian, { playerId: CASH1981, pieceId: scout.id, column: C2.column, row: C2.row }))
+    expect(describeError(plain)).toContain('only a Russian scout')
+    const stolen = unwrap(travelFigureCollecting(russian, { playerId: CASH1981, pieceId: scout.id, column: C2.column, row: C2.row, sacrifice: true }))
+    expect(me(stolen).techGrants).toHaveLength(1)
+    const roman = put(scene({ civ: 'Romans', defended: true }), CASH1981, 'figures/redscout', C3.column, C3.row)
+    const romanScout = roman.board.pieces.find((piece) => piece.assetId === 'figures/redscout') as BoardPiece
+    expect(unwrapErr(travelFigure(roman, { playerId: CASH1981, pieceId: romanScout.id, column: C2.column, row: C2.row })).kind).toBe('FIGURE_MOVE_ILLEGAL')
+    const undefended = put(scene({ civ: 'Romans' }), CASH1981, 'figures/redscout', C3.column, C3.row)
+    const other = undefended.board.pieces.find((piece) => piece.assetId === 'figures/redscout') as BoardPiece
+    expect(unwrapErr(travelFigure(undefended, { playerId: CASH1981, pieceId: other.id, column: C2.column, row: C2.row })).kind).toBe('FIGURE_MOVE_ILLEGAL')
+  })
+
+  it('does not take the learned tech back once something else was done, and hides a tech held hidden again', () => {
+    const held = unwrap(chooseTech(scene(), { playerId: CASH1981, techName: 'Pottery' }))
+    const done = unwrap(sacrifice(held))
+    expect(me(done).techGrants[0]?.heldHidden).toEqual(['Pottery'])
+    const learned = unwrap(revealTech(done, { playerId: CASH1981, techName: 'Pottery' }))
+    const undone = unwrap(undoLastBoardChange(learned, CASH1981))
+    expect(me(undone).techsChosen.find((tech) => tech.name === 'Pottery')?.hidden).toBe(true)
+    // An action that is not the tech's own choice or reveal stops the Undo
+    const acted = { ...learned, log: [...learned.log, { ...learned.log.at(-1)!, id: 'later', assistedActionId: 'x' }] }
+    expect(unwrapErr(undoLastBoardChange(acted, CASH1981)).kind).toBe('BOARD_UNDO_SACRIFICE_TECH_LEARNED')
   })
 
   it('finds the other player’s city from the public board for the question the web asks', () => {

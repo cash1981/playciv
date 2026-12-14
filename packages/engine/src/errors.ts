@@ -329,7 +329,7 @@ export function describeError(error: EngineError): string {
     case 'BOARD_UNDO_SPANISH_BUILDING_USED':
       return 'The free building that tile gave has been used, so exploring it cannot be undone. Undo the building first'
     case 'BOARD_UNDO_SACRIFICE_TECH_LEARNED':
-      return 'A tech was learned with the free tech that sacrifice gave, and it can only be taken back during that Movement phase. Remove the tech first, then undo the sacrifice'
+      return 'A tech was learned with the free tech that sacrifice gave, and it can only be taken back during that Movement phase, before anything else is done. Remove the tech first, then undo the sacrifice'
     case 'NOTHING_TO_REDO_ON_BOARD':
       return 'There is no undone board change to redo'
     case 'GAME_NOT_STARTED':

@@ -62,6 +62,7 @@ import {
   mapHeight,
   mapTop,
   nearestSlotOrigin,
+  pieceColorOf,
   piecesReplacedByGreatPerson,
   planGroupRoute,
   planRoute,
@@ -153,6 +154,8 @@ interface Props {
   readonly movementTurn?: number | null
   /** The id of the battle that is on now, if any: a move that starts a battle brings the Battle panel into view, one that finds it on does not. */
   readonly battleId?: string | null
+  /** For a Russian viewer in Movement who has not sacrificed yet: the techs each other colour's city owner has that they may steal (lowercase colour). Empty or absent: no steal. */
+  readonly stealableByColour?: Readonly<Record<string, readonly string[]>>
   /** Squares locked by Communism for this turn. */
   readonly movementLocks?: readonly { readonly column: number; readonly row: number }[]
   /** Squares the viewer's figures may not end a move on: the outskirts of another player's Brandenburg Gate. */
@@ -401,6 +404,7 @@ export function BoardView({
   movementPlayer = null,
   movementTurn = null,
   battleId = null,
+  stealableByColour,
   movementLocks = [],
   movementForbidden = [],
   movementOverlay = true,
@@ -1070,17 +1074,28 @@ export function BoardView({
     let sacrifice = false
     let attacks = false
     if (enemyCity !== undefined) {
-      const answer = await askMove({
-        title: 'Enter an enemy city',
-        text:
-          `${who} enters an enemy city on ${cell.label}. Steal a tech: the figure is sacrificed there for a free tech of the city owner, learned now in Movement ` +
-          `(once per turn; it does not attack). Attack: an ordinary move, with a battle if armies defend the city. Cancel: nothing moves.`,
-        okLabel: 'Steal a tech',
-        otherLabel: 'Attack',
-      })
-      if (answer === 'cancel') return
-      sacrifice = answer === 'ok'
-      attacks = answer === 'other'
+      const owner = pieceColorOf(enemyCity)
+      const techs = owner === undefined ? [] : (stealableByColour?.[owner] ?? [])
+      const isArmy = mover.assetId.endsWith('army')
+      if (techs.length === 0 && !isArmy) {
+        // A scout enters the city only to be sacrificed: with nothing to steal, it does not move
+        void run(() => Promise.reject(new Error('Nothing to steal there now: a scout enters an enemy city only to be sacrificed, in the Movement phase, once per turn, for a tech you have not revealed.')))
+        return
+      }
+      if (techs.length > 0) {
+        const answer = await askMove({
+          title: 'Enter an enemy city',
+          text:
+            `${who} enters an enemy city on ${cell.label}. Steal a tech: the figure is sacrificed there for a free tech of the city owner (${techs.join(', ')}), learned now in Movement; once per turn, and it does not attack. ` +
+            (isArmy ? 'Attack: the army fights if armies defend the city. ' : '') +
+            'Cancel: nothing moves.',
+          okLabel: 'Steal a tech',
+          ...(isArmy ? { otherLabel: 'Attack' } : {}),
+        })
+        if (answer === 'cancel') return
+        sacrifice = answer === 'ok'
+        attacks = answer === 'other'
+      }
     }
     if (
       cell.contact === true &&

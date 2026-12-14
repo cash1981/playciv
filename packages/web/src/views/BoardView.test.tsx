@@ -1320,10 +1320,12 @@ describe('BoardView mobile placement', () => {
   })
 
   it.each([
-    ['Steal a tech', true],
-    ['Attack', false],
-    ['Cancel', null],
-  ] as const)('asks a Russian army that enters another player’s city to steal a tech, attack or cancel (issue #368): %s', async (answer, sacrifices) => {
+    ['figures/redarmy', 'Steal a tech', true],
+    ['figures/redarmy', 'Attack', false],
+    ['figures/redarmy', 'Cancel', null],
+    ['figures/redscout', 'Steal a tech', true],
+    ['figures/redscout', 'Cancel', null],
+  ] as const)('asks a Russian figure that enters another player’s city to steal a tech, attack (army) or cancel (issue #368): %s %s', async (figure, answer, sacrifices) => {
     vi.spyOn(api, 'boardAssets').mockResolvedValue([])
     const travel = vi.spyOn(api, 'travelFigure').mockResolvedValue({} as PlayerView)
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -1347,7 +1349,7 @@ describe('BoardView mobile placement', () => {
     }
     const tileBack = { ...at('tiles/tileback', 'tile-back', 0, 0), x: 0, y: top }
     const city = at('cities/bluecity2', 'city-1', 1, 2)
-    const army = at('figures/redarmy', 'army-1', 1, 1)
+    const army = at(figure, 'army-1', 1, 1)
     const movementPlayer: MovementPlayer = {
       color: 'Red',
       civilization: { name: 'Russians' },
@@ -1366,6 +1368,7 @@ describe('BoardView mobile placement', () => {
         busy={false}
         viewerColor="Red"
         viewerCivilization="Russians"
+        stealableByColour={{ blue: ['Pottery'] }}
         movementPlayer={movementPlayer}
         movementTurn={1}
         run={async action => { await action() }}
@@ -1379,10 +1382,14 @@ describe('BoardView mobile placement', () => {
     })) Object.defineProperty(event, name, { value })
     tile.dispatchEvent(event)
 
-    fireEvent.click(await screen.findByRole('button', { name: /Route Red army to B3/ }))
+    fireEvent.click(await screen.findByRole('button', { name: figure === 'figures/redarmy' ? /Route Red army to B3/ : /Route Red scout to B3/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
     expect(await screen.findByText(/enters an enemy city on B3/)).toBeTruthy()
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: answer }))
+    const dialog = within(screen.getByRole('dialog'))
+    // A scout cannot attack, so it is only offered the steal; the primary answer has the focus
+    expect(dialog.queryByRole('button', { name: 'Attack' }) !== null).toBe(figure === 'figures/redarmy')
+    expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Steal a tech' }))
+    fireEvent.click(dialog.getByRole('button', { name: answer }))
     // Cancel moves nothing; Attack is an ordinary move, which fights if armies defend the city
     if (sacrifices === null) {
       await waitFor(() => expect(screen.queryByText(/enters an enemy city on B3/)).toBeNull())

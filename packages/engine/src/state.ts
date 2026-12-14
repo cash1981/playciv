@@ -317,6 +317,8 @@ export interface TechGrant {
    * without it is spent by a reveal in the Start of Turn.
    */
   readonly phase?: 'CM' | 'MOVEMENT'
+  /** The names on `allowedTechNames` the player already held hidden when the grant was given (the Russian sacrifice), so an undo hides them again instead of removing them. */
+  readonly heldHidden?: readonly string[]
   /**
    * The tech that was learned with it, once one was. The grant stays on the player so that removing that
    * tech (or taking its reveal back by vote) gives the free tech back, and so the action that granted

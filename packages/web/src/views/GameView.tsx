@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
+import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, stealableTechNames, usedSacrificeIn, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
 import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, PlayableCard, SheetName } from '@civ/engine'
 
 import { errorMessage, isUnauthorized } from '../App.js'
@@ -586,6 +586,14 @@ export function GameView({
   const you = displayedView.you
   const movementPlayer = you
   const movementForbidden = you === null ? [] : brandenburgForbiddenCells(displayedView.brandenburgZones, you.playerId)
+  // The Russians' sacrifice: what each other player's city offers, while the viewer is in Movement and has not used it this turn
+  const stealableByColour: Record<string, readonly string[]> = {}
+  if (you !== null && you.civilization?.name === 'Russians' && currentPhaseOf(displayedView) === 'MOVEMENT' && !usedSacrificeIn(you, displayedView.activeTurn?.turnNumber ?? 0)) {
+    for (const other of displayedView.opponents) {
+      const techs = other.color === null ? [] : stealableTechNames(other.revealedTechs, you)
+      if (techs.length > 0 && other.color !== null) stealableByColour[other.color.toLowerCase()] = techs
+    }
+  }
   const activePlayer = activePlayerOf(displayedView)
   const chatAuthors = chatAuthorsOf(displayedView)
   const buildPlan = buildFlow.plan
@@ -712,6 +720,7 @@ export function GameView({
         movementPlayer={movementPlayer}
         movementTurn={displayedView.activeTurn?.turnNumber ?? null}
         battleId={displayedView.battle?.id ?? null}
+        stealableByColour={stealableByColour}
         movementLocks={displayedView.communismLocks}
         movementForbidden={movementForbidden}
         movementOverlay={currentPhaseOf(displayedView) === 'MOVEMENT'}

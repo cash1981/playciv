@@ -81,7 +81,7 @@ import {
 } from '../movement.js'
 import type { MovementDestination } from '../movement.js'
 import { openPhaseOf } from '../sot.js'
-import { removeTech } from './player.js'
+import { chooseTech, removeTech } from './player.js'
 import { startMarkerOf, startPlayerOf, turnStatus } from '../turn.js'
 import { carriedTileTokens, collectedTokenIds, returnCollectedCard, seedTileTokens, tileOnMap, turnedTileTokens } from './tile-tokens.js'
 
@@ -1704,9 +1704,17 @@ function undoSacrifice(state: GameState, last: BoardHistoryEntry): ActionResult 
     if (openPhaseOf(state, holder.playerId) !== 'MOVEMENT' || grant.turnNumber !== turn || holder.techRevealTurns[grant.usedFor] !== turn) {
       return err({ kind: 'BOARD_UNDO_SACRIFICE_TECH_LEARNED' })
     }
+    // Only the choice and the reveal of that tech may have been done since: any other action stays, so the Undo is refused
+    const done = state.log.slice(last.logLength).some((entry) => entry.assistedActionId !== undefined || (entry.logType !== null && !['TECH', 'REVEAL'].includes(entry.logType)))
+    if (done) return err({ kind: 'BOARD_UNDO_SACRIFICE_TECH_LEARNED' })
     const removed = removeTech(state, { playerId: holder.playerId, techName: grant.usedFor })
     if (!removed.ok) return removed
     current = removed.value
+    // A tech the player held hidden before goes back to hidden, not away
+    if (grant.heldHidden?.includes(grant.usedFor) === true) {
+      const hidden = chooseTech(current, { playerId: holder.playerId, techName: grant.usedFor })
+      if (hidden.ok) current = hidden.value
+    }
   }
   const holderNow = findPlayer(current, holder.playerId) ?? holder
   const back = replaySheet(
