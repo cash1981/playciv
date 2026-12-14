@@ -85,7 +85,8 @@ import {
   planCardRoute,
 } from './movement.js'
 import type { CardCrossing, WaterAllowed } from './movement.js'
-import { blockadedGreatPersonTypes } from './blockade.js'
+import { blockadedGreatPersonTypes, greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
+import { reconcileGreatPersonBlockades } from './great-person-blockade.js'
 import { buildingsInCitiesOf, revealedTechNamesOfOthers, stackingLimitOf } from './great-person-effects.js'
 import {
   READY,
@@ -283,6 +284,16 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
         },
       ]
     }
+    // A card the blockade puts out of play is neither playable nor "in effect", faceup and kept or not
+    if (item.kind === 'greatperson' && isGreatPersonBlockaded(state, player, item, blockaded)) {
+      return [
+        {
+          ...base,
+          status: 'unavailable',
+          reason: greatPersonBlockadeReason(item, name),
+        },
+      ]
+    }
     // A kept Great Person is used once: the faceup card stays and its effect stands. Shakespeare has no
     // button effect at all, his skip is a choice of the advance, so showing him faceup is using him.
     const usedAlready =
@@ -309,15 +320,6 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
             name === 'William Shakespeare'
               ? 'William Shakespeare is faceup. Skip occupied spaces with the advance buttons on the culture track.'
               : `${name} has been used and stays faceup.`,
-        },
-      ]
-    }
-    if (item.kind === 'greatperson' && item.type !== null && blockaded.includes(item.type)) {
-      return [
-        {
-          ...base,
-          status: 'unavailable',
-          reason: `Every ${item.type} figure of yours is blockaded, so ${name} cannot be used.`,
         },
       ]
     }
@@ -950,11 +952,12 @@ function automate(
       if (thrown.some((card) => card === undefined)) return err('Choose only culture cards from your own hand to discard.')
       const discarding = thrown.filter((card): card is Item => card !== undefined)
 
-      const holder: Playerhand = { ...player, items: player.items.filter((card) => !wanted.includes(card.id)) }
-      const discarded: GameState = {
-        ...withPlayerHand(state, holder),
+      const holderBefore: Playerhand = { ...player, items: player.items.filter((card) => !wanted.includes(card.id)) }
+      const discarded: GameState = reconcileGreatPersonBlockades({
+        ...withPlayerHand(state, holderBefore),
         discardedItems: [...state.discardedItems, ...discarding.map((card) => ({ ...card, hidden: true }))],
-      }
+      })
+      const holder: Playerhand = playerOf(discarded, player.playerId) ?? holderBefore
       const room = Math.max(0, cultureHandSizeOf(discarded, holder) - cultureCardsHeld(holder))
       // A discard is open information: the public line names each card in full with its item number
       const fullName = (card: Item): string => `${itemName(card)} item number #${card.itemNumber}`
@@ -1635,11 +1638,12 @@ export const playCard: AssistedActionDefinition = {
         : CARD_TIMING_TEXT[now ?? 'SOT']
 
     // The card leaves the hand: to the discard pile, or faceup in place for a Great Person that stays
+    // A card that leaves the hand can free a blockaded card of its type, so the marks are settled before an effect reads them
     const moved: GameState = card.discards
-      ? {
+      ? reconcileGreatPersonBlockades({
           ...withPlayerHand(state, { ...player, items: player.items.filter((candidate) => candidate.id !== item.id) }),
           discardedItems: [...state.discardedItems, { ...item, hidden: true }],
-        }
+        })
       : withPlayerHand(state, {
           ...player,
           items: player.items.map((candidate) => (candidate.id === item.id ? { ...candidate, hidden: false } : candidate)),

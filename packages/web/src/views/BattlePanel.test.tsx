@@ -569,7 +569,7 @@ describe('BattlePanel battle cards', () => {
     expect((getByText('Pass with Sun Tzu (3 trade)') as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('disables the Sun Tzu pass while every General figure is blockaded', () => {
+  it('disables the Sun Tzu pass while every General token is blockaded', () => {
     const { getByText } = render(
       <BattlePanel
         gameId="game"
@@ -582,6 +582,15 @@ describe('BattlePanel battle cards', () => {
     const button = getByText('Pass with Sun Tzu (3 trade)') as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(button.title).toContain('blockaded')
+  })
+
+  it('disables the Sun Tzu pass for a card the game marked blockaded, though the General type still has a free token', () => {
+    const marked = { ...sunTzu, blockaded: true }
+    const { getByText } = render(
+      <BattlePanel gameId="game" busy={false} run={run} view={battleView(attacking, { items: [marked], stats: { trade: 5 } })} />,
+    )
+    fireEvent.click(getByText('Battle'))
+    expect((getByText('Pass with Sun Tzu (3 trade)') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('lists a saved unit that another unit replaced on its front', () => {
@@ -644,9 +653,19 @@ describe('BattlePanel Zhukov', () => {
     expect(api.zhukovWound).toHaveBeenCalledWith('game', 'd1', 4)
   })
 
-  it('disables the wounds while every General figure is blockaded', () => {
+  it('disables the wounds while every General token is blockaded', () => {
     const blockaded = { ...zhukovView([entry], true), you: { ...zhukovView([entry], true).you, blockadedGreatPersonTypes: ['General'] } } as unknown as PlayerView
     const { getByText, queryAllByText } = render(<BattlePanel gameId="game" busy={false} run={run} view={blockaded} />)
+    fireEvent.click(getByText('Battle'))
+    expect((queryAllByText(/^Wound /)[0] as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('disables the wounds when the Zhukov card itself is marked blockaded', () => {
+    const base = zhukovView([entry], true)
+    const zhukov = { id: 'gp-zhukov', kind: 'greatperson', name: 'Georgy Zhukov', type: 'General', hidden: false, blockaded: true }
+    const items = [...(base.you?.items ?? []), zhukov]
+    const marked = { ...base, you: { ...base.you, items } } as unknown as PlayerView
+    const { getByText, queryAllByText } = render(<BattlePanel gameId="game" busy={false} run={run} view={marked} />)
     fireEvent.click(getByText('Battle'))
     expect((queryAllByText(/^Wound /)[0] as HTMLButtonElement).disabled).toBe(true)
   })

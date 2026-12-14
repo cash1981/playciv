@@ -161,6 +161,27 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   civilization tiles carry coin data so far, so the stored number covers the rest; the setup economy dial does not use it. The counter has no limit: every controlled coin square gives 1, so a hand-entered value may exceed 1.
 - Metropolis outskirts are the ten squares around both centres.
 - A Great Person with no tracked matching token is not assumed blockaded (compatibility with existing games).
+- **Great Person cards and blockade** (FAQ 2.0 p. 5; human, #418): a card's ability and passive bonuses work while the player
+  has at least one token of its type on the map that is not blockaded, and are off for every card of the type when all of them
+  are. The human adds that a player may hold only as many cards of a type as they have tokens of it, so with `c` cards in the hand,
+  `n` tokens on the map and `b` of them blockaded, `max(0, b - max(0, n - c))` cards are out of play (one card + one free
+  token: it works; two cards + one blockaded token of two: one card is out). The rulebook is silent on several cards of one type;
+  this pairing is the human's rule. Which card is picked is random (the game's seeded RNG, `state.rng`), stored as
+  `GreatPersonItem.blockaded` so it is stable between actions, replays and undos, and kept where possible when the count
+  changes (`reconcileGreatPersonBlockades`, run by the server after every action, a cancellation's rewind included, before
+  Henry Ford's Movement is reconciled). Every card in the hand counts, hidden ones too (human: the rule is about all the
+  cards a player holds), so a hidden card can be the one picked: it carries the mark, only its owner sees it (opponents' views
+  hold card counts, never types or marks), and the public log says what happened: a faceup card is named ("has Artist or Thinker Great Person card Valmiki disabled by a blockade",
+  and "enabled again"), a hidden one is not but its type is ("has a random hidden Artist or Thinker Great Person card disabled by a
+  blockade"; without "random" when every card of the type goes). A disabled card loses its abilities and bonuses alike. Trade-off, accepted by the
+  human: a public effect of the pick (a faceup card out, Henry Ford's Movement point) says that the player holds more than
+  one card of that type, which is what the rule implies. Marks are also settled before an action is checked and before a view
+  is built (a save from before the marks has none), and again after a card leaves the hand mid-action (Frida Kahlo), so a card
+  the blockade held out is back before the culture hand size is read. A mark is dropped when the card leaves the hand. A type
+  with no token on the map is untouched.
+  The player-facing text says the Great Person *tokens* are blockaded, not the figures. Every reader (card play, Twain, King,
+  Adam Smith, Valmiki, Susan B. Anthony, Pasteur, Archimedes, Kurosawa, Darwin, Giannini, Shakespeare,
+  Jim Henson, Sun Tzu, Zhukov, Henry Ford's Movement, the web hand and battle panels) asks `isGreatPersonBlockaded` / `activeGreatPerson`.
 - **Defended city** (base p. 23, F&F p. 7 and 9; human): a battle is for a city when an attacking army stands on a centre of
   the defender's city. The defender adds +6 city or +12 capital (a metropolis is the capital), +4 walled, +2 metropolis and
   +2 fortification. End battle removes the fortification whoever won (human); Undo end battle restores it. The +3 hand size
@@ -724,7 +745,7 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   speed; Henry Ford's point is in the typed Movement (below). Spain's +1 is part of its base but stays above a tech speed (Spain with Sailing travels 5). The sidebar shows a
   tech speed above the typed value.
   - **Henry Ford** (human): his +1 is part of the typed Movement, not added on top, and it follows whether he is active (card
-    faceup and his type not blockaded, FAQ 2.0). `reconcileHenryFordMovement` (applied by the server after every action, so it
+    faceup and not put out of play by a blockade, see "Great Person cards and blockade"). `reconcileHenryFordMovement` (applied by the server after every action, so it
     follows the card and the board however they change) moves the first term of Movement by 1 when he becomes active (reveal,
     Undo of a discard, a blockade ends) or stops being (discard, killed, an enemy figure now stands on every Builder or
     Inventor token), with a public line. `stats.henryFordInMovement` is `written` or `blockaded` (faceup, point out): only a

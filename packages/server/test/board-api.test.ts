@@ -8,7 +8,8 @@
 import type { App } from '../src/app.js'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { mapTop } from '@civ/engine'
+import { SQUARE_SIZE, findBoardAsset, mapTop, placePiece, unwrap } from '@civ/engine'
+import type { GameState, GreatPersonItem } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
@@ -948,5 +949,140 @@ describe('rotation over HTTP', () => {
       payload: { rotation: 45 },
     })
     expect(turned.status).toBe(400)
+  })
+})
+
+describe('Great Person blockade over HTTP (issue #418)', () => {
+  it('marks one of two faceup Builder cards when an enemy figure stands on a token, and gives it back when the figure goes', async () => {
+    const { gameId, starter, waiting, starterName } = await startedGame('GpBlock')
+    let state = await repo.findGame(gameId)
+    if (state === undefined) throw new Error('game missing')
+    const mine = state.players.find((player) => player.username === starterName)
+    const theirs = state.players.find((player) => player.username !== starterName)
+    if (mine === undefined || theirs === undefined) throw new Error('no players')
+    const card = (name: string): GreatPersonItem => ({
+      id: `gp-${name}`, itemNumber: name.length, kind: 'greatperson', sheetName: 'GREAT_PERSON', name, type: 'Builder or Inventor',
+      description: null, used: false, hidden: false, ownerId: mine.playerId,
+    })
+    state = {
+      ...state,
+      players: state.players.map((player) => (player.playerId === mine.playerId
+        ? { ...player, color: 'Red', items: [...player.items, card('Henry Ford'), card('Frank Lloyd Wright')] }
+        : player.playerId === theirs.playerId ? { ...player, color: 'Blue' } : player)),
+    }
+    const square = (column: number, row: number, assetId: string): { x: number; y: number } => {
+      const asset = findBoardAsset(assetId)
+      if (asset === undefined) throw new Error(`no asset ${assetId}`)
+      return { x: column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2, y: mapTop(state?.board as GameState['board']) + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2 }
+    }
+    for (const [column, row] of [[3, 3], [6, 6]] as const) {
+      state = unwrap(placePiece(state, { playerId: mine.playerId, assetId: 'great people/builder', ...square(column, row, 'great people/builder') }))
+    }
+    await repo.saveGame(state)
+
+    const at = square(3, 3, 'figures/bluearmy')
+    const placed = await place(gameId, waiting, 'figures/bluearmy', at.x, at.y)
+    expect(placed.status).toBe(200)
+    const marks = async (): Promise<string[]> =>
+      ((await repo.findGame(gameId))?.players.find((player) => player.playerId === mine.playerId)?.items ?? [])
+        .flatMap((item) => (item.kind === 'greatperson' && item.blockaded === true ? [item.name] : []))
+    expect(await marks()).toHaveLength(1)
+
+    // Any later action leaves the same card out
+    const before = await marks()
+    expect((await inject(app, { method: 'POST', url: `/api/games/${gameId}/note`, headers: bearer(starter), payload: { note: 'x' } })).status).toBe(200)
+    expect(await marks()).toEqual(before)
+
+    const piece = (await repo.findGame(gameId))?.board.pieces.find((candidate) => candidate.assetId === 'figures/bluearmy')
+    const removed = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece?.id}/remove`, headers: bearer(waiting), payload: {} })
+    expect(removed.status).toBe(200)
+    expect(await marks()).toEqual([])
+  })
+
+  it('draws the marks for a save that has none before the view is built', async () => {
+    const { gameId, starter, starterName } = await startedGame('GpStale')
+    let state = await repo.findGame(gameId)
+    if (state === undefined) throw new Error('game missing')
+    const mine = state.players.find((player) => player.username === starterName)
+    const theirs = state.players.find((player) => player.username !== starterName)
+    if (mine === undefined || theirs === undefined) throw new Error('no players')
+    const card = (name: string): GreatPersonItem => ({
+      id: `gp-${name}`, itemNumber: name.length, kind: 'greatperson', sheetName: 'GREAT_PERSON', name, type: 'Builder or Inventor',
+      description: null, used: false, hidden: false, ownerId: mine.playerId,
+    })
+    state = {
+      ...state,
+      players: state.players.map((player) => (player.playerId === mine.playerId
+        ? { ...player, color: 'Red', items: [...player.items, card('Henry Ford'), card('Frank Lloyd Wright')] }
+        : player.playerId === theirs.playerId ? { ...player, color: 'Blue' } : player)),
+    }
+    const at = (column: number, row: number, assetId: string): { x: number; y: number } => {
+      const asset = findBoardAsset(assetId)
+      if (asset === undefined) throw new Error(`no asset ${assetId}`)
+      return { x: column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2, y: mapTop(state?.board as GameState['board']) + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2 }
+    }
+    for (const [owner, asset, column, row] of [[mine.playerId, 'great people/builder', 3, 3], [mine.playerId, 'great people/builder', 6, 6], [theirs.playerId, 'figures/bluearmy', 3, 3]] as const) {
+      state = unwrap(placePiece(state, { playerId: owner, assetId: asset, ...at(column, row, asset) }))
+    }
+    await repo.saveGame(state)
+
+    const view = await inject(app, { method: 'GET', url: `/api/games/${gameId}`, headers: bearer(starter) })
+    const items = (await view.json() as { you: { items: { kind: string; blockaded?: boolean }[] } }).you.items
+    expect(items.filter((item) => item.kind === 'greatperson' && item.blockaded === true)).toHaveLength(1)
+    // Nothing was written by the read
+    const stored = (await repo.findGame(gameId))?.players.find((player) => player.playerId === mine.playerId)?.items ?? []
+    expect(stored.some((item) => item.kind === 'greatperson' && item.blockaded === true)).toBe(false)
+  })
+
+  it('refuses a card the blockade picked on a save that has no marks yet', async () => {
+    const { gameId, starter, starterName } = await startedGame('GpPlay')
+    let state = await repo.findGame(gameId)
+    if (state === undefined) throw new Error('game missing')
+    const mine = state.players.find((player) => player.username === starterName)
+    const theirs = state.players.find((player) => player.username !== starterName)
+    if (mine === undefined || theirs === undefined) throw new Error('no players')
+    const cards = ['Valmiki', 'Jerry Garcia'].map((name) => {
+      const card = state?.items.find((item) => item.kind === 'greatperson' && item.name === name)
+      if (card === undefined) throw new Error(`no ${name} in the deck`)
+      return card
+    })
+    const ids = new Set(cards.map((card) => card.id))
+    state = {
+      ...state,
+      items: state.items.filter((item) => !ids.has(item.id)),
+      players: state.players.map((player) => {
+        if (player.playerId === theirs.playerId) return { ...player, color: 'Blue' }
+        if (player.playerId !== mine.playerId) return player
+        return { ...player, color: 'Red', items: [...player.items, ...cards.map((card) => ({ ...card, hidden: true, ownerId: mine.playerId }))] }
+      }),
+    }
+    const at = (column: number, row: number, assetId: string): { x: number; y: number } => {
+      const asset = findBoardAsset(assetId)
+      if (asset === undefined) throw new Error(`no asset ${assetId}`)
+      return { x: column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2, y: mapTop(state?.board as GameState['board']) + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2 }
+    }
+    // Two Artist tokens, an enemy army on one, two Artist cards: one card is out, and this save has no marks yet
+    for (const [owner, asset, column, row] of [[mine.playerId, 'great people/artist', 3, 3], [mine.playerId, 'great people/artist', 6, 6], [theirs.playerId, 'figures/bluearmy', 3, 3]] as const) {
+      state = unwrap(placePiece(state, { playerId: owner, assetId: asset, ...at(column, row, asset) }))
+    }
+    await repo.saveGame(state)
+
+    interface PlayView { rev: number; you: { playableCards: { itemId: string; name: string; status: string }[] } }
+    const read = async (): Promise<PlayView> => (await inject(app, { url: `/api/games/${gameId}`, headers: bearer(starter) })).json<PlayView>()
+    const listed = (await read()).you.playableCards.filter((card) => card.name === 'Valmiki' || card.name === 'Jerry Garcia')
+    const out = listed.find((card) => card.status === 'unavailable')
+    const free = listed.find((card) => card.status !== 'unavailable')
+    expect(listed).toHaveLength(2)
+    if (out === undefined || free === undefined) throw new Error('one card should be out of play')
+
+    const play = async (itemId: string, requestId: string) =>
+      inject(app, { method: 'POST', url: `/api/games/${gameId}/actions`, headers: bearer(starter), payload: { action: 'playCard', requestId, rev: (await read()).rev, args: { itemId, targets: [] } } })
+    // The out card is refused for the blockade (not for the phase), whichever of the two the seeded pick took
+    const refused = await play(out.itemId, 'gp-out')
+    expect(refused.status).not.toBe(200)
+    expect(await refused.text()).toContain('blockades one of your Artist or Thinker Great Person tokens')
+    const stored = (await repo.findGame(gameId))?.players.find((player) => player.playerId === mine.playerId)?.items ?? []
+    expect(stored.find((item) => item.id === out.itemId)?.hidden).toBe(true)
+    expect(free.status).not.toBe('unavailable')
   })
 })

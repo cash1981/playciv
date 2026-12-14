@@ -118,6 +118,7 @@ export type {
 } from './assisted-core.js'
 export * from './trade-offers.js'
 export * from './henry-ford.js'
+export * from './great-person-blockade.js'
 export * from './trade-estimate.js'
 export * from './gamedata.js'
 export * from './create-game.js'

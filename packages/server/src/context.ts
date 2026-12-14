@@ -4,7 +4,7 @@
  */
 
 import type { EngineError, GameState, PlayerView, Playerhand } from '@civ/engine'
-import { expireTradeOffers, reconcileHenryFordMovement, toPlayerView } from '@civ/engine'
+import { expireTradeOffers, reconcileGreatPersonBlockades, reconcileHenryFordMovement, toPlayerView } from '@civ/engine'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
@@ -271,7 +271,7 @@ export async function applyToGame(
       const retryState = game.logSecret === '' ? { ...game, logSecret: newId() } : game
       const retry = action(retryState)
       if (retry.ok && retry.value === retryState) {
-        return c.json(liveView(game, currentPlayer(c).id))
+        return c.json(liveView(settleBlockades(game), currentPlayer(c).id))
       }
     }
     return sendError(
@@ -285,7 +285,11 @@ export async function applyToGame(
   // A game saved before public item numbers were keyed has an empty key. Give
   // it a random one before anything is logged, or the numbers stay guessable.
   // The object the action gets, so "unchanged" can be told by identity below
-  const given = game.logSecret === '' ? { ...game, logSecret: newId() } : game
+  // A save from before per-card blockade marks has none yet: they are drawn before the action is checked, so a card the
+  // blockade puts out of play cannot be played from an unmarked hand (the draw is seeded, so it is the one the view showed)
+  const keyed = game.logSecret === '' ? { ...game, logSecret: newId() } : game
+  // (not for a private note: it must stay a note, and a note changes no board)
+  const given = options.record === false ? keyed : settleBlockades(keyed)
   const result = action(given)
   if (!result.ok) return sendEngineError(c, result.error)
 
@@ -296,19 +300,26 @@ export async function applyToGame(
       (result.value.cancellations?.events.length ?? 0) > (game.cancellations?.events.length ?? 0)) {
     // Only whether the checkpoint is there: rebuilding its state would read a keyframe and its deltas on every action
     if (!(await context.repo.hasGameRevision(gameId, game.rev))) {
-      const baselineSaved = await context.repo.saveGameWithRevision(game,
-        createGameRevision(game, game, currentPlayer(c), new Date().toISOString(), 'Before assisted action'),
+      // The checkpoint keeps the picks just drawn: a cancellation later reads this hand to see which card could react
+      const baselineSaved = await context.repo.saveGameWithRevision(given,
+        createGameRevision(given, given, currentPlayer(c), new Date().toISOString(), 'Before assisted action'),
         game.rev)
       if (!baselineSaved) return sendError(c, 409, 'CONFLICT', 'Game changed before the action. Reload and retry.')
     }
   }
 
   const now = new Date().toISOString()
-  // Henry Ford's +1 lives in the typed Movement while his card is faceup: follow the card whatever action moved it (not after a snapshot rewind)
-  const reconciled = expireTradeOffers(options.snapshotRewind === true ? result.value : reconcileHenryFordMovement(given, result.value), now)
+  // Which Great Person cards a blockade puts out of play follows the resulting state after every action, a cancellation's rewind
+  // included: it reads the board and the cards as they stand and changes nothing when they already agree. Henry Ford's +1 in
+  // the typed Movement follows his card too, except after a snapshot rewind (see `snapshotRewind`).
+  const greatPersonsReconciled = options.record === false ? result.value : reconcileGreatPersonBlockades(result.value)
+  const reconciled = expireTradeOffers(
+    options.snapshotRewind === true ? greatPersonsReconciled : reconcileHenryFordMovement(given, greatPersonsReconciled),
+    now,
+  )
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
-    return c.json(liveView(game, currentPlayer(c).id))
+    return c.json(liveView(given, currentPlayer(c).id))
   }
 
   // Private notes do not create replay checkpoints, but they still advance the
@@ -402,7 +413,17 @@ export async function readGame(
  */
 export const LIVE_LOG_LINES = 30
 
-/** The player's view for a live game response: `toPlayerView` with a bounded `log`. */
+/**
+ * A save from before the per-card Great Person marks has none: draw them, then bring Henry Ford's Movement in line with the
+ * result (a card put out of play takes his point out). Seeded, so a view and the next write agree. Nothing is saved by a read.
+ */
+export const settleBlockades = (state: GameState): GameState =>
+  reconcileHenryFordMovement(state, reconcileGreatPersonBlockades(state))
+
+/**
+ * The player's view for a live game response: `toPlayerView` with a bounded `log`. The state is already reconciled when it comes
+ * from an action; the GET routes settle it first (`settleBlockades`).
+ */
 export const liveView = (state: GameState, viewerId: string): PlayerView =>
   toPlayerView(state, viewerId, { logLimit: LIVE_LOG_LINES })
 

@@ -1,6 +1,6 @@
 /** Twain's card-specific eligibility. The cancellation itself lives in cancellation.ts, never in a card play. */
 import { LOVELACE_NAME, cityActionOf, massMediaShield, resourceAbilityOf } from './assisted-core.js'
-import { blockadedGreatPersonTypes } from './blockade.js'
+import { greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
 import type { AssistedActionRecord, GameState, Playerhand } from './state.js'
 import { turnStatus } from './turn.js'
 
@@ -18,14 +18,13 @@ export interface TwainTarget {
 
 export const holdsFaceupKing = (state: GameState, player: Playerhand): boolean =>
   player.items.some((item) => item.kind === 'greatperson' && item.name === KING_NAME && !item.hidden &&
-    !player.pendingRewards.some((r) => r.candidateIds.includes(item.id))) &&
-  !blockadedGreatPersonTypes(state, player).includes('Humanitarian')
+    !player.pendingRewards.some((r) => r.candidateIds.includes(item.id)) &&
+    !isGreatPersonBlockaded(state, player, item))
 
 /** Private historical eligibility, not a public response hint. */
 export function availableKingId(state: GameState, player: Playerhand): string | null {
-  if (blockadedGreatPersonTypes(state, player).includes('Humanitarian')) return null
   return player.items.find((i) => i.kind === 'greatperson' && i.name === KING_NAME &&
-    !player.pendingRewards.some((r) => r.candidateIds.includes(i.id)))?.id ?? null
+    !player.pendingRewards.some((r) => r.candidateIds.includes(i.id)) && !isGreatPersonBlockaded(state, player, i))?.id ?? null
 }
 
 /** Intentional printed exclusions. */
@@ -57,8 +56,8 @@ export function twainBlock(state: GameState, holder: Playerhand): string | undef
   const card = holder.items.find((i) => i.kind === 'greatperson' && i.name === TWAIN_NAME &&
     !holder.pendingRewards.some((r) => r.candidateIds.includes(i.id)))
   if (card === undefined) return 'Mark Twain is not in your hand.'
-  if (card.kind === 'greatperson' && card.type !== null && blockadedGreatPersonTypes(state, holder).includes(card.type)) {
-    return `Every ${card.type} figure of yours is blockaded, so ${TWAIN_NAME} cannot be used.`
+  if (card.kind === 'greatperson' && isGreatPersonBlockaded(state, holder, card)) {
+    return greatPersonBlockadeReason(card, TWAIN_NAME)
   }
   return undefined
 }

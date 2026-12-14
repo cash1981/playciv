@@ -9,7 +9,7 @@
  */
 
 import {
-  blockadedGreatPersonTypes,
+  isGreatPersonBlockaded,
   blockadedPieceIds,
   cityFootprintsOf,
   cityStateHolderColour,
@@ -144,14 +144,13 @@ const MARTIN_LUTHER_KING = 'Dr. Martin Luther King'
 
 /**
  * Whether the player never needs Anarchy: they own the Pyramids, or they hold a revealed
- * Dr. Martin Luther King whose Humanitarian figures are not all blockaded (F&F p. 5).
+ * Dr. Martin Luther King whose Humanitarian tokens are not all blockaded (F&F p. 5).
  */
 export function isImmuneToAnarchy(state: GameState, player: Playerhand): boolean {
   if (hasUsablePyramids(state, player)) return true
-  const king = player.items.some(
-    (item) => item.kind === 'greatperson' && item.name === MARTIN_LUTHER_KING && !item.hidden,
+  return player.items.some(
+    (item) => item.kind === 'greatperson' && item.name === MARTIN_LUTHER_KING && !item.hidden && !isGreatPersonBlockaded(state, player, item),
   )
-  return king && !blockadedGreatPersonTypes(state, player).includes('Humanitarian')
 }
 
 /** The governments the player has unlocked: Despotism, and one for each revealed tech that gives one. */

@@ -29,7 +29,7 @@
  * is blockaded or unowned.
  */
 
-import { blockadedGreatPersonTypes, greatPersonCoinsOf, isBlockaded, isOwnWonderBlockaded, pieceCityOwnerColor } from './blockade.js'
+import { greatPersonCoinsOf, isBlockaded, isGreatPersonBlockaded, isOwnWonderBlockaded, pieceCityOwnerColor } from './blockade.js'
 import { isMapCell } from './board.js'
 import type { BoardPiece } from './board.js'
 import { cityFootprintsOf, enemyFigureAtCheckFor, mapCellOf } from './blockade.js'
@@ -273,8 +273,8 @@ export function coinSourcesOf(state: GameState, player: Playerhand): CoinSources
         !isBlockaded(state, piece),
       ).length
   const smithIsUsable = player.items.some(
-    (item) => item.kind === 'greatperson' && item.name === 'Adam Smith' && !item.hidden,
-  ) && !blockadedGreatPersonTypes(state, player).includes('Merchant or Explorer')
+    (item) => item.kind === 'greatperson' && item.name === 'Adam Smith' && !item.hidden && !isGreatPersonBlockaded(state, player, item),
+  )
   return {
     ...player.stats.coinSources,
     bank: Math.max(player.stats.coinSources.bank, banks),

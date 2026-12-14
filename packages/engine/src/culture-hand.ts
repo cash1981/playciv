@@ -7,7 +7,7 @@
  * since the old status sheet was typed in by hand.
  */
 
-import { blockadedGreatPersonTypes, isOwnWonderBlockaded } from './blockade.js'
+import { isGreatPersonBlockaded, isOwnWonderBlockaded } from './blockade.js'
 import { coinSourcesOf, totalCoins } from './coins.js'
 import type { GameState, Playerhand } from './state.js'
 
@@ -62,12 +62,12 @@ export function cultureHandSizeOf(state: GameState, player: Playerhand): number 
   }
 
   const valmiki = player.items.some(
-    (item) => item.kind === 'greatperson' && item.name === VALMIKI && !item.hidden,
+    (item) => item.kind === 'greatperson' && item.name === VALMIKI && !item.hidden && !isGreatPersonBlockaded(state, player, item),
   )
   // Like the other Great Person abilities, a tracked Artist or Thinker token
   // keeps Valmiki usable unless every such token is blockaded. With no tracked
   // token, retain the existing compatibility behavior (issue #241).
-  if (valmiki && !blockadedGreatPersonTypes(state, player).includes('Artist or Thinker')) {
+  if (valmiki) {
     size += VALMIKI_BONUS
   }
 
