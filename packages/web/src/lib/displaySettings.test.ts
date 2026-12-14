@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BOARD_HEIGHT_RANGE,
   DEFAULT_DISPLAY_SETTINGS,
+  DISPLAY_SETTINGS_EVENT,
   DISPLAY_SETTINGS_KEY,
   ICON_SCALE_RANGE,
   MAP_ZOOM_RANGE,
@@ -16,6 +17,7 @@ import {
   loadDisplaySettings,
   pageMaxWidthCss,
   parseDisplaySettings,
+  resolvePanelLayout,
   saveDisplaySettings,
   serialiseDisplaySettings,
 } from './displaySettings.js'
@@ -34,6 +36,7 @@ describe('display settings ranges and defaults', () => {
       pageWidth: 'auto',
       boardHeight: 'auto',
       fitHeight: false,
+      panelLayout: 'auto',
     })
     expect(PAGE_WIDTH_RANGE).toEqual({ min: 60, max: 100, step: 1 })
     expect(BOARD_HEIGHT_RANGE).toEqual({ min: 50, max: 100, step: 5 })
@@ -65,6 +68,7 @@ describe('parseDisplaySettings', () => {
       pageWidth: 98,
       boardHeight: 95,
       fitHeight: true,
+      panelLayout: 'tabs',
     } as const
     expect(parseDisplaySettings(serialiseDisplaySettings(settings))).toEqual(settings)
     expect(parseDisplaySettings(serialiseDisplaySettings(DEFAULT_DISPLAY_SETTINGS))).toEqual(DEFAULT_DISPLAY_SETTINGS)
@@ -86,6 +90,7 @@ describe('parseDisplaySettings', () => {
       pageWidth: 'auto',
       boardHeight: 'auto',
       fitHeight: false,
+      panelLayout: 'auto',
     })
   })
 
@@ -175,13 +180,43 @@ describe('layout settings', () => {
   })
 })
 
+describe('panel layout setting', () => {
+  it('reads stacked, tabs and auto, and anything else (or a save from before it existed) as auto', () => {
+    for (const layout of ['auto', 'stacked', 'tabs'] as const) {
+      expect(parseDisplaySettings(`{"panelLayout":"${layout}"}`).panelLayout).toBe(layout)
+    }
+    for (const garbage of ['"grid"', '1', 'null', 'true', '[]', '{}']) {
+      expect(parseDisplaySettings(`{"panelLayout":${garbage},"pageWidth":97}`)).toMatchObject({ panelLayout: 'auto', pageWidth: 97 })
+    }
+    expect(parseDisplaySettings('{"mapZoom":0.5}').panelLayout).toBe('auto')
+  })
+
+  it('resolves Auto by the window width, and falls back to the stack without matchMedia', () => {
+    expect(resolvePanelLayout('auto', false)).toBe('tabs')
+    expect(resolvePanelLayout('auto', true)).toBe('stacked')
+    expect(resolvePanelLayout('auto', null)).toBe('stacked')
+    for (const narrow of [true, false, null]) {
+      expect(resolvePanelLayout('tabs', narrow)).toBe('tabs')
+      expect(resolvePanelLayout('stacked', narrow)).toBe('stacked')
+    }
+  })
+
+  it('tells the page when the settings are saved', () => {
+    const heard = vi.fn()
+    window.addEventListener(DISPLAY_SETTINGS_EVENT, heard)
+    saveDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, panelLayout: 'tabs' })
+    window.removeEventListener(DISPLAY_SETTINGS_EVENT, heard)
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('loadDisplaySettings and saveDisplaySettings', () => {
   it('start from the defaults when nothing is stored, and read back what was saved', () => {
     expect(loadDisplaySettings()).toEqual(DEFAULT_DISPLAY_SETTINGS)
     const saved = { ...DEFAULT_DISPLAY_SETTINGS, mapZoom: 0.5, iconScale: 0.9, sidebarWidth: 15, showLabels: false }
     saveDisplaySettings(saved)
     expect(localStorage.getItem(DISPLAY_SETTINGS_KEY)).toBe(
-      '{"mapZoom":0.5,"iconScale":0.9,"sidebarWidth":15,"sidebarColumns":"auto","showLabels":false,"pageWidth":"auto","boardHeight":"auto","fitHeight":false}',
+      '{"mapZoom":0.5,"iconScale":0.9,"sidebarWidth":15,"sidebarColumns":"auto","showLabels":false,"pageWidth":"auto","boardHeight":"auto","fitHeight":false,"panelLayout":"auto"}',
     )
     expect(loadDisplaySettings()).toEqual(saved)
   })

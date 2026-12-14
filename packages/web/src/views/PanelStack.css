@@ -1,0 +1,45 @@
+/* Tabs instead of the vertical stack of panels (#423). One row on a wide window, wrapping if it must; on a
+   narrow one the row scrolls sideways and every tab is a finger-sized target. */
+.panel-stack-tabs {
+  gap: 0;
+}
+
+.panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+}
+
+.panel-tab {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.panel-tab.active {
+  font-weight: 700;
+}
+
+/* A hidden panel must stay hidden whatever display the panel's own rule sets. */
+.panel-stack-tabs [role='tabpanel'][hidden] {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .panel-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .panel-tab {
+    flex: 0 0 auto;
+    min-height: 2.75rem;
+  }
+}
+
+/* A shortcut or a keyboard move lands with the row in view */
+.panel-stack-tabs {
+  scroll-margin-top: 0.5rem;
+}

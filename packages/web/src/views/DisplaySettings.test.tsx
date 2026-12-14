@@ -570,4 +570,37 @@ describe('DisplaySettings', () => {
     fireEvent.change(within(openPanel()).getByLabelText('Status icon size'), { target: { value: '1.5' } })
     expect(shown()).toMatchObject({ iconScale: 1.5 })
   })
+
+  it('Panel layout is Auto, Stacked or Tabs; it is Auto by default, saves, tells the page and is reset', () => {
+    render(<Harness />)
+    const dialog = within(openPanel())
+    const group = dialog.getByRole('group', { name: 'Panel layout' })
+    const radios = within(group).getAllByRole('radio') as HTMLInputElement[]
+    expect(radios.map((radio) => radio.value)).toEqual(['auto', 'stacked', 'tabs'])
+    expect(radios.map((radio) => radio.checked)).toEqual([true, false, false])
+    expect(group.textContent).toContain('Auto is tabs on a wide window and the stack at 900 px and below')
+
+    const heard = vi.fn()
+    window.addEventListener('playciv:display-settings', heard)
+    fireEvent.click(within(group).getByRole('radio', { name: 'Tabs' }))
+    window.removeEventListener('playciv:display-settings', heard)
+    expect(shown()).toMatchObject({ panelLayout: 'tabs' })
+    expect(stored()).toMatchObject({ panelLayout: 'tabs' })
+    expect(heard).toHaveBeenCalled()
+    expect((within(group).getByRole('radio', { name: 'Tabs' }) as HTMLInputElement).checked).toBe(true)
+    // The other settings are kept
+    expect(stored()).toMatchObject({ mapZoom: 'auto', showLabels: true })
+
+    fireEvent.click(within(group).getByRole('radio', { name: 'Stacked' }))
+    expect(stored()).toMatchObject({ panelLayout: 'stacked' })
+    fireEvent.click(dialog.getByRole('button', { name: 'Reset to defaults' }))
+    expect(stored()).toMatchObject({ panelLayout: 'auto' })
+  })
+
+  it('reads the panel layout an earlier visit saved', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, panelLayout: 'tabs' }))
+    render(<Harness />)
+    const group = within(openPanel()).getByRole('group', { name: 'Panel layout' })
+    expect((within(group).getByRole('radio', { name: 'Tabs' }) as HTMLInputElement).checked).toBe(true)
+  })
 })

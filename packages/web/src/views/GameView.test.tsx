@@ -723,7 +723,8 @@ describe('game page shortcuts', () => {
 
   it('offers Board, Actions, Your cards and Tech tree to a player who has Your actions', async () => {
     await renderOrder(withCity())
-    expect(shortcutLabels()).toEqual(['Board', 'Actions', 'Your cards', 'Tech tree'])
+    // Stacked (the default where `matchMedia` is missing): every panel on the page has its button after the four main ones
+    expect(shortcutLabels()).toEqual(['Board', 'Actions', 'Your cards', 'Tech tree', 'Battle'])
   })
 
   it('scrolls Your actions into view and focuses its heading button', async () => {
@@ -736,18 +737,18 @@ describe('game page shortcuts', () => {
 
   it('offers no Actions button to a spectator, who has no Your actions panel', async () => {
     await renderOrder(orderView(), null)
-    expect(shortcutLabels()).toEqual(['Board', 'Your cards', 'Tech tree'])
+    expect(shortcutLabels()).toEqual(['Board', 'Your cards', 'Tech tree', 'Battle'])
     cleanup()
 
     // Signed in but not seated in the game: the view has no `you`.
     await renderOrder(orderView())
-    expect(shortcutLabels()).toEqual(['Board', 'Your cards', 'Tech tree'])
+    expect(shortcutLabels()).toEqual(['Board', 'Your cards', 'Tech tree', 'Battle'])
   })
 
   it('offers no Actions button to a player with nothing in Your actions yet, before the game has a turn', async () => {
     await renderOrder(orderView({ you: { playerId: 'p1', username: 'viewer', items: [], pendingRewards: [], cities: [] } }))
     expect(screen.queryByRole('heading', { name: 'Your actions' })).toBeNull()
-    expect(shortcutLabels()).toEqual(['Board', 'Your cards', 'Tech tree'])
+    expect(shortcutLabels()).toEqual(['Board', 'Your cards', 'Tech tree', 'Battle'])
   })
 
   it('the card choice button still goes to Your actions', async () => {

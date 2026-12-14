@@ -9,6 +9,15 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 
 ## Live claims
 
+### panel-tabs
+
+- **Owner:** Claude (Sonnet 5.5)
+- **Branch:** `claude/tabs-vertical-panels-bac379`
+- **Brief:** `docs/agents/tasks/panel-tabs.md`
+- **Status:** in progress
+- **Claimed paths:** `packages/web/src/views/{CollapsiblePanel,PanelStack,PhaseSummary,DisplaySettings,TechPanel,GameView}.tsx`, `packages/web/src/lib/displaySettings.ts`, `packages/web/src/styles.css`
+- **Notes:** builds on PR 392 (`feat/board-layout-settings`, display settings); merge after it.
+
 ## Format
 
 ```markdown

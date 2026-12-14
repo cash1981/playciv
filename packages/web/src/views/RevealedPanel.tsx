@@ -108,7 +108,7 @@ export function RevealedPanel({ gameId, reloadCount, historical = null }: Props)
   const capped = atCap && items.length < total
 
   return (
-    <CollapsiblePanel id="revealed" title={`Revealed and Discarded Items (${total})`} defaultOpen={false}>
+    <CollapsiblePanel id="revealed" title={`Revealed and Discarded Items (${total})`} tabTitle={`Revealed (${total})`} defaultOpen={false}>
       {loadError !== null && <div className="error">{loadError}</div>}
 
       <ul className="card-grid scroll">

@@ -22,11 +22,13 @@ import {
   DEFAULT_DISPLAY_SETTINGS,
   ICON_SCALE_RANGE,
   MAP_ZOOM_RANGE,
+  PANEL_LAYOUT_SETTINGS,
   PAGE_MIN_WIDTH_PX,
   PAGE_WIDTH_RANGE,
   PHONE_QUERY,
   SIDEBAR_COLUMNS_RANGE,
   SIDEBAR_WIDTH_RANGE,
+  STACKED_MAX_WIDTH_PX,
   STACKED_QUERY,
   applyPageWidth,
   clampToRange,
@@ -81,6 +83,8 @@ export const formatZoom = (zoom: number): string => `${Math.round(zoom * 100)} %
 const formatScale = (scale: number): string => `${Math.round(scale * 100)} %`
 const formatWidth = (rem: number): string => `${rem} rem`
 const formatPercent = (percent: number): string => `${percent} %`
+
+const PANEL_LAYOUT_LABEL: Record<Settings['panelLayout'], string> = { auto: 'Auto', stacked: 'Stacked', tabs: 'Tabs' }
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
@@ -448,6 +452,27 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
               {...(narrowPage ? { note: `A window narrower than ${PAGE_MIN_WIDTH_PX} px always uses its full width, so this has no effect.` } : {})}
               onChange={(pageWidth) => onChange({ ...settings, pageWidth })}
             />
+
+            <fieldset className="ds-choice">
+              <legend>Panel layout</legend>
+              {PANEL_LAYOUT_SETTINGS.map((layout) => (
+                <label key={layout} className="ds-choice-option">
+                  <input
+                    type="radio"
+                    name={`${idPrefix}-panel-layout`}
+                    value={layout}
+                    checked={settings.panelLayout === layout}
+                    aria-describedby={`${idPrefix}-panel-layout-note`}
+                    onChange={() => onChange({ ...settings, panelLayout: layout })}
+                  />
+                  <span>{PANEL_LAYOUT_LABEL[layout]}</span>
+                </label>
+              ))}
+              <span id={`${idPrefix}-panel-layout-note`} className="ds-note">
+                The panels under Your actions: one long stack, or tabs that show one at a time. Auto is tabs on a wide
+                window and the stack at {STACKED_MAX_WIDTH_PX} px and below.
+              </span>
+            </fieldset>
 
             <h3 className="ds-section">Status panel</h3>
             <SliderRow

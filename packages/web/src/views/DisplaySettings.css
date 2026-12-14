@@ -211,3 +211,30 @@
     width: 100%;
   }
 }
+
+/* Panel layout: three radios in a row, each a finger-sized target (#423) */
+.ds-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.ds-choice legend {
+  padding: 0;
+  margin-bottom: 0.2rem;
+}
+
+.ds-choice-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+}
+
+.ds-choice .ds-note {
+  flex-basis: 100%;
+}

@@ -149,6 +149,18 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
     scroll and is put back at its scroll position. Escape leaves it, except an Escape that closes Display settings or any
     `aria-modal` dialog, cancels a pick or route, or belongs to a field. It cannot be entered while a square is being picked (the
     Build bar sits under the panel), and a pick that starts leaves it.
+- **Panel layout / tabs (#423):** the panels under Your actions (Your cards, Draw, Techs for a spectator, Chat and orders, Other
+  players' hands, Battle, Social policy, Coins, Wonders in play, Log, Revealed and Discarded Items) are either the vertical
+  stack or one row of tabs showing one panel at a time (human). Display settings has *Panel layout*: Auto, Stacked or Tabs.
+  Auto is tabs on a wide window and the stack at 900px and below and where `matchMedia` is missing; saves from before it
+  existed load as Auto. Board and Your actions stay above the stack and are never tabs.
+  - Panels register as tabs (`usePanelTab`) from inside `PanelStack`; the row follows `PANEL_TAB_ORDER`, a panel that is not
+    on the page has no tab, and a remembered tab that is missing falls back to the first without being forgotten
+    (`civ.panel-tab`). Hidden panels stay mounted, and both layouts share one element tree, so a draft survives a change of
+    layout or tab. In tabs mode the collapse toggle is hidden and the content is open.
+  - Every `goToPanel` / `goToHandItem` (shortcuts, "go to the hand" links, Social policy and Research prompts) selects the
+    tab first, then scrolls to the row of tabs and focuses the tab. With the stack, the page shortcuts also get a button for each
+    panel on the page; with tabs the tab row is the way to them.
 - **Hand-made board changes are logged** (human, #406): placing, moving between squares or areas, turning and removing a piece,
   clearing a wonder's owner and typing a city's production each write a public line naming the player as "username - civilization", and an Undo or Redo of one says so. A nudge
   or re-drop that leaves a piece on its square, in its area or on its culture space, and front/back order, stay out of the log.

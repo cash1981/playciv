@@ -30,7 +30,12 @@ export interface DisplaySettings {
   readonly boardHeight: number | 'auto'
   /** With Auto zoom: also fit the board to the height of its box, not only to its width. */
   readonly fitHeight: boolean
+  /** The panels under Your actions: one long stack, a row of tabs, or `auto` (tabs on a wide window, a stack at {@link STACKED_QUERY}). */
+  readonly panelLayout: PanelLayoutSetting
 }
+
+export type PanelLayoutSetting = 'auto' | 'stacked' | 'tabs'
+export const PANEL_LAYOUT_SETTINGS: readonly PanelLayoutSetting[] = ['auto', 'stacked', 'tabs']
 
 export interface SettingRange {
   readonly min: number
@@ -57,7 +62,8 @@ export const AUTO_PAGE_WIDTH_CAP_PX = 2200
 export const AUTO_BOARD_HEIGHT = 80
 
 /** At or below this window width the status sidebar goes under the map (see `.board-main` in styles.css). */
-export const STACKED_QUERY = '(max-width: 900px)'
+export const STACKED_MAX_WIDTH_PX = 900
+export const STACKED_QUERY = `(max-width: ${STACKED_MAX_WIDTH_PX}px)`
 /** A phone, or a landscape phone: the board box keeps its own, smaller height there (see `.board-scroll` in styles.css). */
 export const PHONE_QUERY = '(max-width: 700px), (max-height: 500px) and (orientation: landscape)'
 /** The page never gets narrower than this (see `.app`), so a page width has no effect on a window below it. */
@@ -72,6 +78,7 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   pageWidth: 'auto',
   boardHeight: 'auto',
   fitHeight: false,
+  panelLayout: 'auto',
 }
 
 /** Clamps into the range and snaps to its step, so a stored value is always one the slider can show. */
@@ -109,7 +116,7 @@ export function parseDisplaySettings(raw: string | null): DisplaySettings {
     return DEFAULT_DISPLAY_SETTINGS
   }
   if (!isRecord(parsed)) return DEFAULT_DISPLAY_SETTINGS
-  const { mapZoom, showLabels, sidebarColumns, pageWidth, boardHeight, fitHeight } = parsed
+  const { mapZoom, showLabels, sidebarColumns, pageWidth, boardHeight, fitHeight, panelLayout } = parsed
   return {
     // Anything but a finite number or 'auto' is the default, which is auto.
     mapZoom: typeof mapZoom === 'number' && Number.isFinite(mapZoom) ? clampToRange(mapZoom, MAP_ZOOM_RANGE) : 'auto',
@@ -124,6 +131,8 @@ export function parseDisplaySettings(raw: string | null): DisplaySettings {
     pageWidth: autoOrNumberIn(pageWidth, PAGE_WIDTH_RANGE),
     boardHeight: autoOrNumberIn(boardHeight, BOARD_HEIGHT_RANGE),
     fitHeight: typeof fitHeight === 'boolean' ? fitHeight : DEFAULT_DISPLAY_SETTINGS.fitHeight,
+    // Settings saved before the panel layout existed, and anything unknown, load as Auto.
+    panelLayout: PANEL_LAYOUT_SETTINGS.find((layout) => layout === panelLayout) ?? DEFAULT_DISPLAY_SETTINGS.panelLayout,
   }
 }
 
@@ -139,10 +148,25 @@ export function loadDisplaySettings(): DisplaySettings {
   }
 }
 
+/** Fired on `window` after the settings are saved, so a part of the page that only reads them (the panel stack) stays current. */
+export const DISPLAY_SETTINGS_EVENT = 'playciv:display-settings'
+
 export function saveDisplaySettings(settings: DisplaySettings): void {
   try {
     localStorage.setItem(DISPLAY_SETTINGS_KEY, serialiseDisplaySettings(settings))
   } catch {}
+  try {
+    window.dispatchEvent(new Event(DISPLAY_SETTINGS_EVENT))
+  } catch {}
+}
+
+/**
+ * How the panels under Your actions are laid out for a setting: `auto` is tabs unless the window is narrow
+ * ({@link STACKED_QUERY}). Without `matchMedia` (an old browser, a test DOM) Auto is the stack, the layout from before tabs.
+ */
+export function resolvePanelLayout(setting: PanelLayoutSetting, narrow: boolean | null): 'stacked' | 'tabs' {
+  if (setting !== 'auto') return setting
+  return narrow === false ? 'tabs' : 'stacked'
 }
 
 /**

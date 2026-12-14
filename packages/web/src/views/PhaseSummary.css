@@ -62,4 +62,15 @@
   .page-shortcuts button {
     min-height: 2.75rem;
   }
+
+  /* Up to a dozen buttons (a button for every panel when they are stacked): one row that scrolls sideways, not four rows of them */
+  .page-shortcuts {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .page-shortcuts button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
 }

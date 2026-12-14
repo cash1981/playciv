@@ -7,10 +7,13 @@
  * server. A spectator gets the round and who is waited for, no resources.
  */
 
+import { useLayoutEffect, useState } from 'react'
+
 import { TURN_PHASE_LABEL } from '@civ/engine'
 import type { TurnPhase } from '@civ/engine'
 
 import type { PlayerView } from '../lib/api.js'
+import { usePanelLayout } from './PanelStack.js'
 import { earliestOthers } from './turnFocus.js'
 import './PhaseSummary.css'
 
@@ -96,8 +99,23 @@ function findPanel(key: string): { readonly section: HTMLElement; readonly focus
   const section =
     document.getElementById(`${key}-content`)?.closest('section') ?? document.getElementById(key)
   if (section === null) return null
+  // With tabs (#423) the toggle is hidden: focus goes to the panel's tab, and the scroll lands on the row of tabs above it.
+  const tab = document.getElementById(`${key}-tab`)
+  const tabs = tab?.getAttribute('role') === 'tab' ? tab.closest<HTMLElement>('.panel-stack-tabs') : null
+  if (tabs !== null && tab !== null) return { section: tabs, focus: tab }
   const toggle = section.querySelector<HTMLElement>(`[aria-controls="${key}-content"]`)
   return { section, focus: toggle ?? section }
+}
+
+/**
+ * When the panel stack shows tabs, selects the tab of a panel. `true` when a tab was clicked, so the panel is
+ * only visible after the next render and the caller defers its scroll, as for the Research tab.
+ */
+function selectPanelTab(key: string): boolean {
+  const tab = document.getElementById(`${key}-tab`)
+  if (tab === null || tab.getAttribute('role') !== 'tab' || tab.getAttribute('aria-selected') === 'true') return false
+  tab.click()
+  return true
 }
 
 /**
@@ -138,6 +156,10 @@ function scrollToPanel(key: string, open: boolean): void {
 export const SELECT_PIECE_EVENT = 'playciv:select-piece'
 
 export function goToPanel(key: string, open = false): void {
+  if (selectPanelTab(key)) {
+    window.setTimeout(() => scrollToPanel(key, open), 0)
+    return
+  }
   if (key === 'techs') {
     // The Tech content can only be shown inside Your actions, so open that first.
     const actions = findPanel('actions')
@@ -175,6 +197,8 @@ export const handItemId = (itemId: string): string => `hand-item-${itemId}`
  * when it is collapsed, so the card is not hidden behind the panel toggle.
  */
 export function goToHandItem(itemId: string): void {
+  // With tabs the hand is a tab: select it first, the cards are only on the page once it is shown.
+  const tabSelected = selectPanelTab('hand')
   const panel = findPanel('hand')
   if (panel === null) return
   const content = document.getElementById('hand-content')
@@ -189,7 +213,7 @@ export function goToHandItem(itemId: string): void {
     })
     item.focus({ preventScroll: true })
   }
-  if (wasClosed) window.setTimeout(reveal, 0)
+  if (wasClosed || tabSelected) window.setTimeout(reveal, 0)
   else reveal()
 }
 
@@ -202,14 +226,51 @@ const SHORTCUTS: readonly { readonly key: string; readonly label: string; readon
 ]
 
 /**
- * Buttons that jump to the main parts of the page. Chat and History are left out on purpose, for now.
+ * The other panels of the stack (#423), in page order. Only the ones on the page get a button: the Social policy
+ * panel, for one, is not there for everybody. Shown when the panels are stacked; with tabs, the tab row is the way
+ * to them.
+ */
+const PANEL_SHORTCUTS: readonly { readonly key: string; readonly label: string }[] = [
+  { key: 'chat-orders', label: 'Chat and orders' },
+  { key: 'opponent-hands', label: "Other players' hands" },
+  { key: 'battle', label: 'Battle' },
+  { key: 'social-policy', label: 'Social policy' },
+  { key: 'coins', label: 'Coins' },
+  { key: 'wonders', label: 'Wonders' },
+  { key: 'log', label: 'Log' },
+  { key: 'revealed', label: 'Revealed' },
+]
+
+/** The keys of the {@link PANEL_SHORTCUTS} whose panel is on the page now, read after every render. */
+function usePresentPanels(enabled: boolean): readonly string[] {
+  const [present, setPresent] = useState('')
+  useLayoutEffect(() => {
+    const next = enabled
+      ? PANEL_SHORTCUTS.filter(({ key }) => document.getElementById(`${key}-content`) !== null)
+          .map(({ key }) => key)
+          .join(',')
+      : ''
+    setPresent((previous) => (previous === next ? previous : next))
+  })
+  return present === '' ? [] : present.split(',')
+}
+
+/**
+ * Buttons that jump to the main parts of the page. With the panels stacked there is one for each panel on the page
+ * too; with tabs the tab row has them.
  * `actions` says whether "Your actions" is on the page (a spectator has none, and a
  * player with nothing to do there has none either), so the button is never dead.
  */
 export function PageShortcuts({ actions }: { readonly actions: boolean }): React.JSX.Element {
+  const stacked = usePanelLayout() === 'stacked'
+  const present = usePresentPanels(stacked)
+  const shown = [
+    ...SHORTCUTS.filter((shortcut) => actions || shortcut.onlyWithActions !== true),
+    ...PANEL_SHORTCUTS.filter((shortcut) => present.includes(shortcut.key)),
+  ]
   return (
     <nav className="page-shortcuts" aria-label="Go to">
-      {SHORTCUTS.filter((shortcut) => actions || shortcut.onlyWithActions !== true).map((shortcut) => (
+      {shown.map((shortcut) => (
         <button
           key={shortcut.key}
           type="button"
