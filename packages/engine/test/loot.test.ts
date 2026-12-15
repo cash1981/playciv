@@ -175,6 +175,19 @@ describe('the Mongols', () => {
     expect(onlyClaim(claimTwo('Mongols'))).toMatchObject({ total: 3, mongolBonus: true })
   })
 
+  it('make a claim when something costing 2 can be taken with the total, where a winner with 1 gets none', () => {
+    // Karandras1 holds only a Culture I card and a revealed tech: both cost 2
+    const loser = (civ?: string): GameState => {
+      let state = withAmerica(sotTurn(civ === undefined ? {} : { civ }))
+      state = withStats(state, { trade: 0, culture: 0 }, KARANDRAS1)
+      return withRevealedTech(giveCards(state, KARANDRAS1, 'CULTURE_1'), KARANDRAS1, 'Pottery')
+    }
+    expect(claimsOf(ended(fight(loser(), KARANDRAS1), 'attacker'))).toEqual([])
+    const mongol = ended(fight(loser('Mongols'), KARANDRAS1), 'attacker')
+    expect(onlyClaim(mongol)).toMatchObject({ total: 2, remaining: 2, mongolBonus: true })
+    expect(lootAvailability(mongol, onlyClaim(mongol)).map((option) => option.kind).sort()).toEqual(['cultureCard', 'tech'])
+  })
+
   it('get no bonus when they defend', () => {
     // Karandras1 is Mongol and wins as the defender
     let state = richLoser()
@@ -251,14 +264,18 @@ describe('what the winner can take', () => {
     expect(refusal(none, { kind: 'resource', item: 'hut' })).toMatch(/no hut/)
   })
 
-  it('picks a random card of the kind from several, and the same one again after an undo', () => {
+  it('picks a random card of the kind from several, and the winner keeps it: a hidden taking is never taken back', () => {
     const base = giveCards(claimOne(), KARANDRAS1, 'HUTS', 3)
     const claim = onlyClaim(base)
     const first = take(base, { kind: 'resource', item: 'hut' })
     const gone = (state: GameState): string[] => hand(state, CASH1981).items.filter((item) => item.kind === 'hut').map((item) => item.id)
     expect(gone(first)).toHaveLength(1)
-    const back = unwrap(undoLootTaking(first, { playerId: CASH1981, claimId: claim.id }))
-    expect(gone(take(back, { kind: 'resource', item: 'hut' }))).toEqual(gone(first))
+    // No peek and no re-roll: the undo is refused, and the item stays with the winner
+    const refused = unwrapErr(undoLootTaking(first, { playerId: CASH1981, claimId: claim.id }))
+    expect(refused.kind).toBe('LOOT_UNDO_BLOCKED')
+    expect(describeError(refused)).toMatch(/has been seen by the winner: it cannot be taken back/)
+    expect(gone(first)).toHaveLength(1)
+    expect(onlyClaim(first).remaining).toBe(0)
   })
 
   it('makes the loser discard a coin of the source the winner names, and gives the winner nothing', () => {
@@ -364,12 +381,53 @@ describe('undo and dismiss', () => {
     { kind: 'coinSteal', source: 'pottery' },
   ]
 
-  it.each(effects.map((effect) => [effect.kind, effect] as const))('taking %s back restores the state exactly', (_name, effect) => {
+  const undoable = effects.filter((effect) => effect.kind !== 'resource' && effect.kind !== 'cultureCard')
+
+  it.each(undoable.map((effect) => [effect.kind, effect] as const))('taking %s back restores the state exactly', (_name, effect) => {
     const before = claimTwo()
     const taken = take(before, effect)
     const undone = unwrap(undoLootTaking(taken, { playerId: CASH1981, claimId: onlyClaim(before).id }))
     expect(bare(undone)).toEqual(bare(before))
     expect(lines(undone).at(-1)).toMatch(/^cash1981 takes back /)
+  })
+
+  it.each([
+    ['a village', { kind: 'resource', item: 'village' }],
+    ['a culture card', { kind: 'cultureCard', level: 'cultureI' }],
+  ] as const)('refuses to take back %s, which the winner has seen, and changes nothing', (_name, effect) => {
+    const taken = take(claimTwo(), effect)
+    const refused = undoLootTaking(taken, { playerId: CASH1981, claimId: onlyClaim(taken).id })
+    expect(unwrapErr(refused).kind).toBe('LOOT_UNDO_BLOCKED')
+    expect(describeError(unwrapErr(refused))).toMatch(/has been seen by the winner/)
+    // The claim says so, so the panel can disable its button
+    expect(toPlayerView(taken, CASH1981).you?.lootClaims[0]?.taken).toEqual([{ effect: effect.kind, cost: effect.kind === 'resource' ? 1 : 2, final: true }])
+  })
+
+  it('refuses every earlier taking too once a hidden one is the last: the undo is last taking first', () => {
+    const trade = take(claimTwo(), { kind: 'trade', amount: 2 })
+    const hidden = take(trade, { kind: 'resource', item: 'hut' })
+    expect(unwrapErr(undoLootTaking(hidden, { playerId: CASH1981, claimId: onlyClaim(hidden).id })).kind).toBe('LOOT_UNDO_BLOCKED')
+    expect(hand(hidden, CASH1981).stats.trade).toBe(me(trade).stats.trade)
+    expect(toPlayerView(hidden, CASH1981).you?.lootClaims[0]?.taken.map((taking) => taking.final)).toEqual([false, true])
+    // A hidden taking first and a trade after it: the trade can be taken back, the hidden item stays
+    const hiddenFirst = take(take(claimTwo(), { kind: 'resource', item: 'hut' }), { kind: 'trade', amount: 2 })
+    const back = unwrap(undoLootTaking(hiddenFirst, { playerId: CASH1981, claimId: onlyClaim(hiddenFirst).id }))
+    expect(onlyClaim(back).taken.map((taking) => taking.effect)).toEqual(['resource'])
+    expect(unwrapErr(undoLootTaking(back, { playerId: CASH1981, claimId: onlyClaim(back).id })).kind).toBe('LOOT_UNDO_BLOCKED')
+  })
+
+  it('is refused for a trade taking when the loser has gained trade up to the ceiling since', () => {
+    const taken = take(claimOne(), { kind: 'trade', amount: 3 })
+    const claimId = onlyClaim(taken).id
+    // Karandras1 has the ceiling of 27: 3 given back must fit
+    const full = withStats(taken, { trade: 25 }, KARANDRAS1)
+    const refused = unwrapErr(undoLootTaking(full, { playerId: CASH1981, claimId }))
+    expect(refused.kind).toBe('LOOT_UNDO_BLOCKED')
+    expect(describeError(refused)).toMatch(/Karandras1 has gained trade since/)
+    expect(hand(full, KARANDRAS1).stats.trade).toBe(25)
+    // At the ceiling exactly it still fits
+    const fits = unwrap(undoLootTaking(withStats(taken, { trade: 24 }, KARANDRAS1), { playerId: CASH1981, claimId }))
+    expect(hand(fits, KARANDRAS1).stats.trade).toBe(27)
   })
 
   it('undoes only the last taking and gives its loot back', () => {
@@ -426,6 +484,34 @@ describe('undo and dismiss', () => {
     // Taking it back, then undoing the end, works
     const empty = unwrap(undoLootTaking(taken, { playerId: CASH1981, claimId: onlyClaim(taken).id }))
     expect(claimsOf(unwrap(undoEndBattle(empty, { playerId: CASH1981 })))).toEqual([])
+  })
+
+  it('keeps a used-up claim while the end of its battle can be undone, so the undo stays refused after another claim', () => {
+    const taken = take(claimOne(), { kind: 'trade', amount: 1 })
+    const first = onlyClaim(taken)
+    expect(first.remaining).toBe(0)
+    // Another claim is made while the battle is still the one that can be undone (a scout kill)
+    const other = createLootClaim(taken, { winnerId: CASH1981, loserId: KARANDRAS1, source: 'scouts', square: 'E4' })
+    expect(other.claimId).not.toBeNull()
+    expect(claimsOf(other.state).map((claim) => claim.id)).toEqual([first.id, other.claimId])
+    const refused = unwrapErr(undoEndBattle(other.state, { playerId: CASH1981 }))
+    expect(refused.kind).toBe('ASSISTED_UNDO_BLOCKED')
+    expect(describeError(refused)).toMatch(/taken some of the loot/)
+    // Closed after takings is kept the same way
+    const partly = take(claimTwo(), { kind: 'trade', amount: 1 })
+    const closed = unwrap(dismissLoot(partly, { playerId: CASH1981, claimId: onlyClaim(partly).id }))
+    const more = createLootClaim(closed, { winnerId: CASH1981, loserId: KARANDRAS1, source: 'scouts', square: 'E4' })
+    expect(claimsOf(more.state)).toHaveLength(2)
+    expect(unwrapErr(undoEndBattle(more.state, { playerId: CASH1981 })).kind).toBe('ASSISTED_UNDO_BLOCKED')
+  })
+
+  it('drops the used-up claim of an earlier battle once a new battle has ended', () => {
+    const first = take(claimOne(), { kind: 'trade', amount: 1 })
+    const firstId = onlyClaim(first).id
+    const second = ended(fight(first, KARANDRAS1), 'attacker')
+    expect(claimsOf(second).map((claim) => claim.id)).not.toContain(firstId)
+    expect(claimsOf(second)).toHaveLength(1)
+    expect(second.endedBattle?.lootClaimId).toBe(onlyClaim(second).id)
   })
 
   it('a claim made by a scout kill is a plain claim of 1 (phase 2 calls it)', () => {

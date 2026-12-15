@@ -1145,7 +1145,7 @@ describe('figures arriving on a stack and moving as a group', () => {
     const moved = unwrap(travelGroup(enemy, { playerId: CASH1981, pieceIds: [x.id, y.id], column: 2, row: 1, route: [cell(2, 1)] }))
     // The group line is written first; the battle the move starts follows it
     expect(moved.log.at(-2)?.publicLog).toBe(
-      "cash1981 moved Red army and Red army together B2 → C2 (1 square), onto another player's figures: a battle starts",
+      "cash1981 moved Red army and Red army together B2 → C2 (1 square), onto another player's figures",
     )
     expect(moved.log.at(-1)?.publicLog).toContain('has initiated a battle against')
     expect(moved.board.history.at(-1)?.logLength).toBe(moved.log.length)

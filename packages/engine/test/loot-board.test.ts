@@ -118,14 +118,29 @@ describe('an army that arrives where enemy scouts stand alone', () => {
     expect(after.startedLoot).toBeUndefined()
   })
 
-  it('makes no claim for a move onto an empty square, and kills nothing while a battle is on', () => {
+  it('makes no claim for a move onto an empty square', () => {
     const empty = unwrap(travelFigureCollecting(put(base(), CASH1981, 'figures/redarmy', 1, 1), { playerId: CASH1981, pieceId: find(put(base(), CASH1981, 'figures/redarmy', 1, 1), 'figures/redarmy').id, column: 2, row: 1 }))
     expect(claimsOf(empty)).toEqual([])
-    // A battle between two others is on: the move is made and nothing dies
+  })
+
+  it('kills scouts alone although a battle between anyone is on: they need no battle', () => {
     const busy = unwrap(initiateBattle(scoutScene(), { initiatorId: KARANDRAS1, opponentId: ITCHI }))
     const after = unwrap(march(busy))
-    expect(count(after, 'figures/bluescout')).toBe(1)
-    expect(claimsOf(after)).toEqual([])
+    expect(count(after, 'figures/bluescout')).toBe(0)
+    expect(after.battle?.attacker).toMatchObject({ playerId: KARANDRAS1 })
+    expect(claimsOf(after)).toHaveLength(1)
+    expect(claimsOf(after)[0]).toMatchObject({ winnerId: CASH1981, loserId: KARANDRAS1, source: 'scouts' })
+    expect(after.startedLoot).toHaveLength(1)
+  })
+
+  it('kills them again on a Redo while a battle is on, as the move did', () => {
+    const killed = unwrap(march(scoutScene()))
+    const undone = unwrap(undoLastBoardChange(killed, CASH1981))
+    const busy = unwrap(initiateBattle(undone, { initiatorId: KARANDRAS1, opponentId: ITCHI }))
+    const redone = unwrap(redoLastBoardChange(busy, CASH1981))
+    expect(count(redone, 'figures/bluescout')).toBe(0)
+    expect(claimsOf(redone)).toHaveLength(1)
+    expect(redone.battle).not.toBeNull()
   })
 
   it('kills them for the lead army of a group, and only once', () => {
@@ -189,6 +204,29 @@ describe('the Undo and Redo of a move that killed scouts', () => {
     // A claim that was given up after a taking stays and refuses too
     const dismissed = unwrap(dismissLoot(taken, { playerId: CASH1981, claimId: claim.id }))
     expect(undoLastBoardChange(dismissed, CASH1981).ok).toBe(false)
+  })
+
+  it('keeps refusing the Undo of a kill whose claim was used up, after a later kill made another claim', () => {
+    // Two kills by two armies; the first claim is taken in full, the second kill is undone, and the first still refuses
+    const scene = put(put(scoutScene(), CASH1981, 'figures/redarmy', 1, 3), KARANDRAS1, 'figures/bluescout', 2, 3)
+    // `march` moves the first red army; the second one is moved by hand below
+    const firstArmy = find(scene, 'figures/redarmy')
+    const first = unwrap(march(scene))
+    const firstClaim = claimsOf(first)[0] as LootClaim
+    const taken = unwrap(takeLoot(first, { playerId: CASH1981, claimId: firstClaim.id, effect: { kind: 'trade', amount: 1 } }))
+    expect(claimsOf(taken)[0]?.remaining).toBe(0)
+    const secondArmy = taken.board.pieces.find((piece) => piece.assetId === 'figures/redarmy' && piece.id !== firstArmy.id) as BoardPiece
+    const second = unwrap(travelFigureCollecting(taken, { playerId: CASH1981, pieceId: secondArmy.id, column: 2, row: 3 }))
+    // The used-up claim is still there next to the new one
+    expect(claimsOf(second).map((claim) => claim.id)).toContain(firstClaim.id)
+    expect(claimsOf(second)).toHaveLength(2)
+    // The second kill has nothing taken: its Undo works and takes its claim away; the first claim stays
+    const secondUndone = unwrap(undoLastBoardChange(second, CASH1981))
+    expect(claimsOf(secondUndone).map((claim) => claim.id)).toEqual([firstClaim.id])
+    const refused = unwrapErr(undoLastBoardChange(secondUndone, CASH1981))
+    expect(refused.kind).toBe('ASSISTED_UNDO_BLOCKED')
+    expect(describeError(refused)).toMatch(/taken some of the loot/)
+    expect(count(secondUndone, 'figures/bluescout')).toBe(1)
   })
 
   it('takes a group move back together and brings it all again on a Redo', () => {
@@ -309,6 +347,21 @@ describe('the loser\'s figures at the end of a battle', () => {
     expect(lines(back).at(-1)).toContain('undoes ending the battle and puts back the killed figures')
   })
 
+  it('cannot be taken back one by one with the board Undo: only the undo of the end of the battle puts them back', () => {
+    const before = fight(field(), KARANDRAS1, { at: true })
+    const state = ended(before, 'attacker')
+    const killedIds = (state.endedBattle?.killedFigures ?? []).map((removed) => removed.historyId)
+    expect(killedIds).toHaveLength(2)
+    expect(state.board.history.at(-1)?.id).toBe(killedIds.at(-1))
+    // The ender (also the winner) and the loser are refused, and nothing changes
+    expect(unwrapErr(undoLastBoardChange(state, CASH1981)).kind).toBe('BOARD_UNDO_ASSISTED')
+    expect(undoLastBoardChange(state, KARANDRAS1).ok).toBe(false)
+    expect(state.board.pieces.map((piece) => piece.id)).not.toContain(state.endedBattle?.killedFigures?.[0]?.piece.id)
+    // The undo of the end of the battle restores them exactly
+    const back = unwrap(undoEndBattle(state, { playerId: CASH1981 }))
+    expect(back.board.pieces.map((piece) => piece.id).sort()).toEqual(before.board.pieces.map((piece) => piece.id).sort())
+  })
+
   it('kill the attacker\'s figures when the defender wins', () => {
     const state = ended(fight(field(), KARANDRAS1, { at: true }), 'defender')
     expect(count(state, 'figures/redarmy')).toBe(0)
@@ -404,6 +457,26 @@ describe('a city that is not the capital when its defender loses', () => {
     expect(count(back, CITY)).toBe(1)
     expect(count(back, FORTIFICATION_ASSET_ID)).toBe(1)
     expect(back.board.pieces.map((piece) => piece.id).sort()).toEqual(before.board.pieces.map((piece) => piece.id).sort())
+  })
+
+  it('cannot be taken back piece by piece with the board Undo, and the end of the battle still undoes whole', () => {
+    const { before, after } = razed()
+    let state = after
+    const razedIds = new Set((after.endedBattle?.razed?.removed ?? []).map((removed) => removed.historyId))
+    const killedIds = new Set((after.endedBattle?.killedFigures ?? []).map((removed) => removed.historyId))
+    expect(razedIds.size).toBeGreaterThan(1)
+    // Every history entry the end made is refused in turn from the ender's side, so none can be reached one by one
+    for (const id of [...killedIds, ...razedIds]) expect(after.board.history.some((entry) => entry.id === id)).toBe(true)
+    const refused = unwrapErr(undoLastBoardChange(state, CASH1981))
+    expect(refused.kind).toBe('BOARD_UNDO_ASSISTED')
+    expect(undoLastBoardChange(state, KARANDRAS1).ok).toBe(false)
+    expect(state).toBe(after)
+    expect(count(state, CITY)).toBe(0)
+    state = unwrap(undoEndBattle(after, { playerId: CASH1981 }))
+    expect(state.board.pieces.map((piece) => piece.id).sort()).toEqual(before.board.pieces.map((piece) => piece.id).sort())
+    for (const asset of [CITY, 'buildings/library', 'wonders/stonehenge', 'great people/scientist', 'markers/caravan', 'figures/bluescout']) {
+      expect(find(state, asset)).toEqual(find(before, asset))
+    }
   })
 
   it('is refused to undo when another city now stands on the razed centre', () => {

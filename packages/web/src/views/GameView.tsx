@@ -1130,6 +1130,12 @@ const LOOT_LEVEL_NAMES: Readonly<Record<LootCultureLevel, string>> = {
 
 const lootCoinName = (key: string): string => COIN_SOURCES.find((source) => source.key === key)?.label ?? key
 
+/** The question before a hidden item is taken: the winner sees it at once and cannot give it back. */
+const isHiddenLootEffect = (effect: LootEffect): boolean => effect.kind === 'resource' || effect.kind === 'cultureCard'
+
+export const hiddenLootQuestion = (effect: LootEffect, loser: string): string =>
+  `${effect.kind === 'resource' ? (effect.item === 'hut' ? 'A hut' : 'A village') : 'A culture card'} is taken at random from ${loser}. The winner sees it at once and it cannot be taken back. Take it?`
+
 /** "Loot from Karandras1: 1 left of 2 (+1 Mongols)": what the winner sees above the effects. */
 export const lootHeading = (claim: Pick<LootClaimOfYou, 'loser' | 'remaining' | 'total' | 'mongolBonus'>): string =>
   `Loot from ${claim.loser}: ${claim.remaining} left of ${claim.total}${claim.mongolBonus ? ' (+1 Mongols)' : ''}`
@@ -1265,7 +1271,9 @@ function LootOptionControl({
  * The loot of a won battle (Fame and Fortune p. 7). The winner has received it and takes it here, one effect at a time:
  * `view.you.lootClaims` says what is open, so the panel offers exactly that, grouped by what it costs. A taking can be undone
  * until the end of the battle is undone or the winner has used what was taken. Everyone else reads one line from the public
- * `view.lootClaims`: who has how much from whom. Nothing is shown when there is no loot.
+ * `view.lootClaims`: who has how much from whom. Nothing is shown when there is no loot. A hidden item (a hut, a village, a culture
+ * card) is seen by the winner at once, so it is asked for first and its taking is final: Undo last is off while it is the last
+ * one (and so are the takings before it).
  */
 export function LootPanel({
   gameId,
@@ -1288,7 +1296,9 @@ export function LootPanel({
 
   return (
     <section aria-label="Loot" className="assisted-conquest" style={{ marginBottom: '1rem' }}>
-      {own.map((claim) => (
+      {own.map((claim) => {
+        const lastIsFinal = claim.taken.at(-1)?.final === true
+        return (
         <div key={claim.id} className="assisted-conquest-offer" aria-label={`Loot from ${claim.loser}`}>
           <p className="assisted-conquest-text">
             <strong>{lootHeading(claim)}</strong>
@@ -1302,7 +1312,8 @@ export function LootPanel({
               <button
                 type="button"
                 className="small"
-                disabled={frozen}
+                disabled={frozen || lastIsFinal}
+                title={lastIsFinal ? 'The last taking is a hidden item the winner has seen: it cannot be taken back' : undefined}
                 onClick={() => void run(() => api.undoLoot(gameId, claim.id))}
               >
                 Undo last
@@ -1322,7 +1333,10 @@ export function LootPanel({
                       option={option}
                       loser={claim.loser}
                       disabled={frozen || option.cost > claim.remaining}
-                      onTake={(effect) => void run(() => api.takeLoot(gameId, claim.id, effect))}
+                      onTake={(effect) => {
+                        if (isHiddenLootEffect(effect) && !window.confirm(hiddenLootQuestion(effect, claim.loser))) return
+                        void run(() => api.takeLoot(gameId, claim.id, effect))
+                      }}
                     />
                   ))}
                 </div>
@@ -1345,7 +1359,8 @@ export function LootPanel({
             </div>
           )}
         </div>
-      ))}
+        )
+      })}
       {others.map((claim) => (
         <p key={claim.id} className="muted" style={{ margin: 0 }}>{lootNotice(claim)}</p>
       ))}

@@ -7,17 +7,19 @@
  *
  * - Amount: 1; 2 when the loser (the defender) lost a battle defending a city that is not the capital. An attacker who beats a
  *   defended capital wins the game by military victory instead (a line of its own, not loot), a defender who wins at the capital
- *   gets 1 (human). The barbarians neither get nor give loot. The Mongols get 1 more when they attack and gain loot.
+ *   gets 1 (human). The barbarians neither get nor give loot. The Mongols get 1 more when they attack and gain loot: the claim is made when something can be taken with the
+ *   total (the base and the bonus), so a Mongol attacker can take a 2-loot item that a 1-loot winner could not.
  * - 1 loot: up to 3 trade, up to 3 culture, one resource token (a hut or a village from the hand, the item picked at random),
  *   or the loser discards one coin token of the winner's choice.
  * - 2 loot: a tech the loser has revealed and the winner has not (free, learned with a tech grant), a culture card (random of
  *   the level named), or a coin token moved to the winner's sheet.
  * - With 2 loot: two 1-loot effects (the same one twice is allowed) or one 2-loot effect.
  *
- * Every taking records what its undo needs. The hidden item of a random pick is chosen with a generator of the claim's own
- * (`LootClaim.rng`) that an undo winds back, so taking back and taking again picks the same item: the winner cannot re-roll.
- * The public lines never name a hut, a village or a culture card; the winner's and the loser's private lines do, like the old
- * `loot()`'s.
+ * Every taking records what its undo needs. The hidden item of a random pick (a hut, a village, a culture card) is chosen with a
+ * generator of the claim's own (`LootClaim.rng`) and the winner sees it at once, so that taking is FINAL: it cannot be taken
+ * back, which closes both the re-roll and the peek (take, read, undo). The other takings can be undone, last first, so a final
+ * taking also holds back every taking before it. The public lines never name a hut, a village or a culture card; the winner's
+ * and the loser's private lines do, like the old `loot()`'s.
  *
  * Not modelled: a resource token that lies in the loser's player area (a piece on the board). Only a hut or a village in the hand.
  */
@@ -73,6 +75,10 @@ export type LootEffect =
 
 export type LootEffectKind = LootEffect['kind']
 
+/** The kinds of effect that show the winner a hidden item at once, so they are never taken back. */
+export const FINAL_LOOT_EFFECTS: readonly LootEffectKind[] = ['resource', 'cultureCard']
+export const isFinalLootEffect = (kind: LootEffectKind): boolean => FINAL_LOOT_EFFECTS.includes(kind)
+
 const COSTS: Readonly<Record<LootEffectKind, 1 | 2>> = {
   trade: 1,
   culture: 1,
@@ -101,15 +107,13 @@ export type LootTaking = {
   readonly cost: 1 | 2
   /** The id of the public log line that told of it. */
   readonly logId: string
-  /** The claim's generator before the taking, wound back by the undo. */
-  readonly rngBefore: Rng
 } & (
   | { readonly effect: 'trade'; readonly amount: number; readonly gained: number }
   | { readonly effect: 'culture'; readonly amount: number }
-  | { readonly effect: 'resource'; readonly item: Item; readonly index: number }
+  | { readonly effect: 'resource'; readonly item: Item }
   | { readonly effect: 'coinDiscard'; readonly source: LootableCoinSource }
   | { readonly effect: 'tech'; readonly name: string; readonly grantId: string }
-  | { readonly effect: 'cultureCard'; readonly item: Item; readonly index: number }
+  | { readonly effect: 'cultureCard'; readonly item: Item }
   | { readonly effect: 'coinSteal'; readonly source: LootableCoinSource }
 )
 
@@ -146,6 +150,16 @@ const replaceClaim = (state: GameState, claim: LootClaim): GameState =>
 
 /** Whether the winner may still take from the claim. */
 export const isLootOpen = (claim: LootClaim): boolean => claim.remaining > 0 && claim.closed !== true
+
+/**
+ * Whether a claim that is used up or closed must stay because its source can still be undone: the end of the battle that made it
+ * (`endedBattle`, undone by `undoEndBattle`), or the scout kill of a move that is not taken back (`startedLoot`, undone by the
+ * Undo of the move). Both refuse while the claim holds takings, so such a claim must not be dropped.
+ */
+export function lootClaimStillUndoable(state: GameState, claim: LootClaim): boolean {
+  if (claim.source === 'battle') return state.endedBattle?.lootClaimId === claim.id
+  return (state.startedLoot ?? []).some((record) => record.undone !== true && record.claimIds.includes(claim.id))
+}
 
 /** A claim the end of a battle made, if it is still in the game. */
 export const lootClaimOf = (state: GameState, claimId: string): LootClaim | undefined =>
@@ -226,7 +240,9 @@ function baseAmountOf(state: GameState, input: CreateLootInput): number {
 
 /**
  * Makes the winner's loot claim, and tells its id (`null` when none is made: the barbarians are a side, the capital fell to its
- * attacker, or the loser has nothing to take, in which case nothing is logged). Claims that are used up or given up are dropped.
+ * attacker, or the loser has nothing to take, in which case nothing is logged). Claims that are used up or given up are dropped,
+ * unless the battle or the scout kill that made them can still be undone (`lootClaimStillUndoable`): they hold takings that
+ * keep that undo refused.
  */
 export function createLootClaim(state: GameState, input: CreateLootInput): { readonly state: GameState; readonly claimId: string | null } {
   const none = { state, claimId: null }
@@ -234,11 +250,13 @@ export function createLootClaim(state: GameState, input: CreateLootInput): { rea
   const loser = findPlayer(state, input.loserId)
   if (winner === undefined || loser === undefined || winner.playerId === loser.playerId) return none
   const base = baseAmountOf(state, input)
-  if (base <= 0 || optionsAgainst(state, winner, loser, base).length === 0) return none
+  if (base <= 0) return none
   // The Mongols gain 1 extra when they attack and gain loot: a scout kill is always the attacker's
   const attacking = input.battle === undefined ? true : input.battle.attacker.playerId === input.winnerId
   const mongolBonus = attacking && winner.civilization?.name === MONGOLS
   const total = base + (mongolBonus ? 1 : 0)
+  // Judged on the total: a Mongol attacker with 2 can take what costs 2 where another winner with 1 could not
+  if (optionsAgainst(state, winner, loser, total).length === 0) return none
   const [id, rng] = nextId(state.rng)
   const claim: LootClaim = {
     id,
@@ -252,7 +270,7 @@ export function createLootClaim(state: GameState, input: CreateLootInput): { rea
     taken: [],
     rng: seedFrom(`${id}:loot`),
   }
-  const kept = (state.lootClaims ?? []).filter(isLootOpen)
+  const kept = (state.lootClaims ?? []).filter((claim) => isLootOpen(claim) || lootClaimStillUndoable(state, claim))
   const where = input.square === '' ? '' : ` on ${input.square}`
   const bonus = mongolBonus ? ' (1 of it is the Mongols\' bonus for attacking)' : ''
   const next = appendPublicLog(
@@ -299,7 +317,7 @@ const coinLabel = (key: LootableCoinSource): string => findCoinSource(key)?.labe
 /** A taking that moves nothing but numbers or coin counters, to add the log lines to. */
 interface Done {
   readonly state: GameState
-  readonly taking: Omit<LootTaking, 'cost' | 'logId' | 'rngBefore'>
+  readonly taking: Omit<LootTaking, 'cost' | 'logId'>
   /** What the public line says after "takes". */
   readonly said: string
   /** The hidden item named in full, for the two private lines. */
@@ -390,12 +408,11 @@ function pickItem(
   if (candidates.length === 0) return refuse(`${loser.username} has nothing of that kind to take.`)
   const [shuffled, rng] = shuffle(candidates, claim.rng)
   const picked = shuffled[0] as Item
-  const index = loser.items.findIndex((item) => item.id === picked.id)
   const withLoser = withPlayer(state, { ...loser, items: loser.items.filter((item) => item.id !== picked.id) })
   const next = withPlayer(withLoser, { ...winner, items: [...winner.items, { ...picked, ownerId: winner.playerId }] })
   return ok({
     state: next,
-    taking: { effect, item: picked, index },
+    taking: { effect, item: picked },
     said: `${publicName} from ${loser.username}`,
     named: numberedFor(state, loser, picked),
     rng,
@@ -428,7 +445,7 @@ export function takeLoot(state: GameState, input: TakeLootInput): Result<GameSta
   }
   next = appendPublicLog(next, winner.username, winner.playerId, `takes ${said} as loot (${claim.remaining - cost} left)`)
   const logId = next.log.at(-1)?.id ?? ''
-  const entry = { ...taking, cost, logId, rngBefore: claim.rng } as LootTaking
+  const entry = { ...taking, cost, logId } as LootTaking
   const updated: LootClaim = { ...claim, remaining: claim.remaining - cost, taken: [...claim.taken, entry], rng: applied.value.rng ?? claim.rng }
   return ok(replaceClaim(next, updated))
 }
@@ -444,23 +461,16 @@ export interface LootClaimInput {
 
 const blockedUndo = (reason: string): Result<never, EngineError> => err({ kind: 'LOOT_UNDO_BLOCKED', reason })
 
-/** Where `item` goes back into a hand: its old place, or the end. */
-const insertAt = (items: readonly Item[], item: Item, index: number): readonly Item[] => {
-  const at = Math.min(Math.max(index, 0), items.length)
-  return [...items.slice(0, at), item, ...items.slice(at)]
-}
+/** A taking that can be undone: everything but the hidden items. */
+type UndoableTaking = Exclude<LootTaking, { readonly effect: 'resource' | 'cultureCard' }>
 
 /** The text a taking is called in the lines that undo it. */
-function describeTaking(taking: LootTaking, loser: Playerhand): string {
+function describeTaking(taking: UndoableTaking, loser: Playerhand): string {
   switch (taking.effect) {
     case 'trade':
       return `${taking.amount} trade`
     case 'culture':
       return `${taking.amount} culture`
-    case 'resource':
-      return taking.item.kind === 'hut' ? 'a hut' : 'a village'
-    case 'cultureCard':
-      return 'a culture card'
     case 'coinDiscard':
     case 'coinSteal':
       return `a coin from ${coinLabel(taking.source)} of ${loser.username}`
@@ -470,9 +480,12 @@ function describeTaking(taking: LootTaking, loser: Playerhand): string {
 }
 
 /**
- * The winner takes back their last taking, while the claim is in the game. Everything it moved goes back as it was (the item to
- * its place in the loser's hand, the claim's generator wound back so the same item is picked again). Refused with
- * `LOOT_UNDO_BLOCKED` when the winner has used what they took (spent the trade, played the card, learned the tech): nothing changes then.
+ * The winner takes back their last taking, while the claim is in the game. Everything it moved goes back as it was. Refused with
+ * `LOOT_UNDO_BLOCKED`, changing nothing, when
+ * - the last taking is a hidden item (a hut, a village, a culture card): the winner has seen it, so it is final, and as the undo
+ *   goes last taking first, nothing taken before it can be taken back either;
+ * - the winner has used what they took (spent the trade, played the card, learned the tech);
+ * - the loser holds more than the taking left them (a trade ceiling, a coin counter's maximum).
  */
 export function undoLootTaking(state: GameState, input: LootClaimInput): Result<GameState, EngineError> {
   const found = claimFor(state, input.playerId, input.claimId)
@@ -480,11 +493,16 @@ export function undoLootTaking(state: GameState, input: LootClaimInput): Result<
   const { claim, winner, loser } = found.value
   const taking = claim.taken.at(-1)
   if (taking === undefined) return blockedUndo('Nothing has been taken from this loot yet.')
+  if (taking.effect === 'resource' || taking.effect === 'cultureCard') {
+    const what = taking.effect === 'resource' ? (taking.item.kind === 'hut' ? 'The hut' : 'The village') : 'The culture card'
+    return blockedUndo(`${what} has been seen by the winner: it cannot be taken back, and neither can what was taken before it.`)
+  }
 
   let next: GameState = state
   switch (taking.effect) {
     case 'trade': {
       if (winner.stats.trade < taking.gained) return blockedUndo(`You no longer hold the ${taking.gained} trade you took, so it cannot be given back.`)
+      if (loser.stats.trade + taking.amount > tradeCeilingOf(loser.civilization?.name)) return blockedUndo(`${loser.username} has gained trade since, so ${taking.amount} trade cannot be given back.`)
       next = withPlayer(next, { ...loser, stats: { ...loser.stats, trade: loser.stats.trade + taking.amount } })
       next = withPlayer(next, { ...winner, stats: { ...winner.stats, trade: winner.stats.trade - taking.gained } })
       break
@@ -493,14 +511,6 @@ export function undoLootTaking(state: GameState, input: LootClaimInput): Result<
       if (winner.stats.culture < taking.amount) return blockedUndo(`You no longer hold the ${taking.amount} culture you took, so it cannot be given back.`)
       next = withPlayer(next, { ...loser, stats: { ...loser.stats, culture: loser.stats.culture + taking.amount } })
       next = withPlayer(next, { ...winner, stats: { ...winner.stats, culture: winner.stats.culture - taking.amount } })
-      break
-    }
-    case 'resource':
-    case 'cultureCard': {
-      const held = winner.items.find((item) => item.id === taking.item.id)
-      if (held === undefined) return blockedUndo('You no longer hold the card you took, so it cannot be given back.')
-      next = withPlayer(next, { ...winner, items: winner.items.filter((item) => item.id !== taking.item.id) })
-      next = withPlayer(next, { ...loser, items: insertAt(loser.items, taking.item, taking.index) })
       break
     }
     case 'coinDiscard':
@@ -524,13 +534,8 @@ export function undoLootTaking(state: GameState, input: LootClaimInput): Result<
   }
 
   const { closed: _closed, ...open } = claim
-  const restored: LootClaim = { ...open, remaining: claim.remaining + taking.cost, taken: claim.taken.slice(0, -1), rng: taking.rngBefore }
+  const restored: LootClaim = { ...open, remaining: claim.remaining + taking.cost, taken: claim.taken.slice(0, -1) }
   const what = describeTaking(taking, loser)
-  // The private lines first, so that the last line is the public one, as for a taking
-  if (taking.effect === 'resource' || taking.effect === 'cultureCard') {
-    next = appendPrivateLog(next, winner.username, winner.playerId, `gives back ${numberedFor(state, loser, taking.item)} to ${loser.username}`)
-    next = appendPrivateLog(next, loser.username, loser.playerId, `gets back ${numberedFor(state, loser, taking.item)} from ${winner.username}`)
-  }
   next = appendPublicLog(next, winner.username, winner.playerId, `takes back ${what} from the loot of ${loser.username}`)
   return ok(replaceClaim(next, restored))
 }
@@ -579,7 +584,8 @@ export interface LootClaimSummary {
 export interface LootClaimView extends LootClaimSummary {
   readonly open: boolean
   readonly options: readonly LootOption[]
-  readonly taken: readonly { readonly effect: LootEffectKind; readonly cost: 1 | 2 }[]
+  /** `final`: a hidden item the winner has seen, which cannot be taken back (nor can the takings before it). */
+  readonly taken: readonly { readonly effect: LootEffectKind; readonly cost: 1 | 2; readonly final: boolean }[]
 }
 
 const summaryOf = (state: GameState, claim: LootClaim): LootClaimSummary => ({
@@ -606,6 +612,6 @@ export function lootClaimViewsOf(state: GameState, player: Playerhand): readonly
       ...summaryOf(state, claim),
       open: isLootOpen(claim),
       options: lootAvailability(state, claim),
-      taken: claim.taken.map((taking) => ({ effect: taking.effect, cost: taking.cost })),
+      taken: claim.taken.map((taking) => ({ effect: taking.effect, cost: taking.cost, final: isFinalLootEffect(taking.effect) })),
     }))
 }

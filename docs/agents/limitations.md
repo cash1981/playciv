@@ -31,6 +31,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   rulebook). A battle with several candidate squares or no map context has no board effects (no figures removed, no razing, 1 loot).
   The figures in a razed city's outskirts are not killed. A scout of a civilization nobody plays (the white scout) is not killed.
   The coin counters that can be taken are an assumption (`LOOTABLE_COIN_SOURCES`).
+  A hidden item taken as loot cannot be taken back (the winner has seen it), and no earlier taking of that claim either.
 - **Civilization abilities not automated:**
   - Not modelled: Zulu metropolis hut exploring. The Russian sacrifice takes any other player's city (the card says "army city") and a single figure, not a group move. The German free
     resource is a log line only.

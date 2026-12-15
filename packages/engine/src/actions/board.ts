@@ -185,7 +185,7 @@ export function travelSentence(
       : [from, ...route.map(squareName)].join(' → ')
   return (
     `moved ${label} ${path} (${squares})` +
-    (destination.contact === true ? ', onto another player\'s figures: a battle starts' : '')
+    (destination.contact === true ? ', onto another player\'s figures' : '')
   )
 }
 
@@ -1392,6 +1392,9 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
   const { change } = entry
   // What a cancellation spent again after its rewind (a cancelled ability's resource, a tech's Spy) was taken off the map by it: not the board Undo's to give back
   if (state.cancellations?.events.some((event) => event.keptHistoryIds?.includes(entry.id) === true) === true) return true
+  // What the end of a battle took off the board (the loser's figures, a razed city and its buildings) goes back only with the undo of the end of the battle
+  const ended = state.endedBattle
+  if (ended !== null && [...(ended.killedFigures ?? []), ...(ended.razed?.removed ?? [])].some((removed) => removed.historyId === entry.id)) return true
   // The capital, figures and wonder setup placed, and their takebacks: only setup's own undo may take them back (issue #374)
   if (state.players.some((player) => player.setup?.historyIds.includes(entry.id) === true)) return true
   return state.assistedActions.some((record) => {

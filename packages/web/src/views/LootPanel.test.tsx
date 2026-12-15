@@ -105,6 +105,7 @@ describe('the loot panel of the winner', () => {
 
   it('sends the choice of each kind of effect', () => {
     const take = vi.spyOn(api, 'takeLoot').mockResolvedValue({} as PlayerView)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderPanel(viewWith([claim()]))
 
     fireEvent.click(screen.getByRole('button', { name: 'Take 1 culture' }))
@@ -131,9 +132,47 @@ describe('the loot panel of the winner', () => {
     expect(take).toHaveBeenLastCalledWith('game-1', 'claim-1', { kind: 'coinSteal', source: 'sheet' })
   })
 
+  it('asks before a hidden item is taken, and takes nothing when the winner declines', () => {
+    const take = vi.spyOn(api, 'takeLoot').mockResolvedValue({} as PlayerView)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPanel(viewWith([claim()]))
+    fireEvent.click(screen.getByRole('button', { name: 'Take a hut' }))
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/A hut is taken at random from Bob\. The winner sees it at once and it cannot be taken back\. Take it\?/))
+    fireEvent.click(screen.getByRole('button', { name: 'Steal a culture card' }))
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/A culture card is taken at random from Bob.*cannot be taken back/))
+    expect(take).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Take a hut' }))
+    expect(take).toHaveBeenCalledWith('game-1', 'claim-1', { kind: 'resource', item: 'hut' })
+  })
+
+  it('asks nothing for the other effects', () => {
+    const take = vi.spyOn(api, 'takeLoot').mockResolvedValue({} as PlayerView)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPanel(viewWith([claim()]))
+    fireEvent.click(screen.getByRole('button', { name: 'Take 1 trade' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Steal a coin' }))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(take).toHaveBeenCalledTimes(2)
+  })
+
+  it('disables Undo last, with a reason, while the last taking is a hidden item', () => {
+    const undo = vi.spyOn(api, 'undoLoot').mockResolvedValue({} as PlayerView)
+    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'trade', cost: 1, final: false }, { effect: 'resource', cost: 1, final: true }] })]))
+    const button = screen.getByRole('button', { name: 'Undo last' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.title).toMatch(/hidden item the winner has seen/)
+    fireEvent.click(button)
+    expect(undo).not.toHaveBeenCalled()
+    cleanup()
+    // A hidden item taken first does not stop the undo of a trade after it
+    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'resource', cost: 1, final: true }, { effect: 'trade', cost: 1, final: false }] })]))
+    expect((screen.getByRole('button', { name: 'Undo last' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('lists what was taken, with Undo last', () => {
     const undo = vi.spyOn(api, 'undoLoot').mockResolvedValue({} as PlayerView)
-    renderPanel(viewWith([claim({ remaining: 1, taken: [{ effect: 'trade', cost: 1 }] })]))
+    renderPanel(viewWith([claim({ remaining: 1, taken: [{ effect: 'trade', cost: 1, final: false }] })]))
     expect(screen.getByText('Taken: Trade')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Undo last' }))
     expect(undo).toHaveBeenCalledWith('game-1', 'claim-1')
@@ -148,7 +187,7 @@ describe('the loot panel of the winner', () => {
   })
 
   it('keeps a used-up claim that holds takings for the undo, without effects or Done', () => {
-    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'tech', cost: 2 }] })]))
+    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'tech', cost: 2, final: false }] })]))
     expect(screen.getByText('Loot from Bob: 0 left of 2')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Undo last' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull()
@@ -156,7 +195,7 @@ describe('the loot panel of the winner', () => {
   })
 
   it('disables every button while busy or read-only', () => {
-    renderPanel(viewWith([claim({ taken: [{ effect: 'trade', cost: 1 }] })]), { busy: true })
+    renderPanel(viewWith([claim({ taken: [{ effect: 'trade', cost: 1, final: false }] })]), { busy: true })
     for (const button of screen.getAllByRole('button')) expect((button as HTMLButtonElement).disabled).toBe(true)
     cleanup()
     renderPanel(viewWith([claim()]), { readOnly: true })

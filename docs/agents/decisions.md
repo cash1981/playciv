@@ -379,7 +379,9 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   takes it as effects, one at a time, or gives up the rest ("Done"). Nothing to take from the loser means no claim and no line.
   Barbarians neither give nor get loot.
 - **Amount.** 1 loot. 2 when the attacker beats the defender of a city that is not the capital. A defender who wins at the
-  capital gets 1. The Mongols get 1 more when they attack and gain loot (#368); a battle with no square known gives 1.
+  capital gets 1. The Mongols get 1 more when they attack and gain loot (#368); a battle with no square known gives 1. A claim
+  is made when something can be taken with the total (base and Mongol bonus): a Mongol attacker with 2 can take a revealed tech
+  or a culture card from a loser who has nothing else, a winner with 1 gets no claim then.
 - **Effects.** 1 loot: up to 3 trade from the loser's dial, up to 3 culture, one resource token (a hut or village from the
   loser's hand, picked at random: the winner never sees which), or the loser discards one coin token of the winner's choice
   (never an investment). 2 loot: a tech the loser has revealed and the winner has not (free: a tech grant with phase `ANY`, so
@@ -390,15 +392,20 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
 - **Scouts alone** (#420): an army that ends its move on a square with only another player's scouts ends the move there, the
   scouts are killed at once (one board entry each, no battle) and the army's player gets 1 loot per owner. A square with an army
   keeps the battle, and the loser's scouts die with the armies. The Undo of the move puts the scouts back and takes the claim away.
+  The kill needs no battle, so a battle that is on (between anyone) does not stop it, on the move or on a Redo.
 - **Capital.** An attacker who beats a defended capital wins by a military victory: a public line and a banner, no loot, and the
   game is not ended (the human ends it from the game menu, like the Culture and Tech victory).
 - **The loser's figures** in the square are killed when the battle ends, and a defended city that is not the capital is razed:
   its marker goes back to its owner's sheet, its buildings to the market, its wonders and Great Persons out of the game. Both
   are automatic (human) and need no prompt.
-- **Taking back.** A taking can be undone, last first, until the winner has used what was taken (spent the trade, played the
-  card, learned the tech): then it is refused and nothing changes. Undoing the end of the battle (or the board Undo of the
-  scout move) is refused while any taking stands; it removes the claim, the figures' removal and the razing with it. A random
-  pick uses the claim's own seeded generator that an undo winds back, so taking back and again cannot re-roll.
+- **Taking back.** A taking of trade, culture, a coin or a tech can be undone, last first, until the winner has used what was
+  taken (spent the trade, played the card, learned the tech) or the loser has gained trade up to the ceiling again: then it is
+  refused and nothing changes. A taking of a hidden item (a hut, village or culture card) is FINAL: the winner has seen it, so
+  taking it back would allow a peek and a re-roll; it is refused, and as the undo is last first, so is every taking before it.
+  The panel asks before such a taking. Undoing the end of the battle (or the board Undo of the scout move) is refused while any
+  taking stands, also after the claim was used up or closed and after another claim was made (`lootClaimStillUndoable`); it
+  removes the claim, the figures' removal and the razing with it. The figures and the razed city's pieces that the end took off
+  the board are not given back one by one by the board Undo (`BOARD_UNDO_ASSISTED`), only by undoing the end of the battle.
 - **Privacy.** The public view of a claim names who has how much from whom and how much is left (`lootClaims`); the options and
   what was taken are the winner's (`you.lootClaims`) and the loser's items are named only in the winner's and the loser's
   private lines. A hut, village or culture card is never named in a public line.

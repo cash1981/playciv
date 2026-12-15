@@ -113,9 +113,10 @@ export function travelFigureCollecting(state: GameState, input: TravelCollecting
   if (!fights) {
     // An army that has ended its move on another player's figures is in a battle with them, started at once
     const opponentId = input.noContactBattle === true ? undefined : contactBattleOpponent(state, recorded, input)
-    // An army that ends alone with enemy scouts kills them at once, with no battle, and gets their loot (`loot-board.ts`)
+    // An army that ends alone with enemy scouts kills them at once, with no battle, and gets their loot (`loot-board.ts`). It
+    // needs no battle, so a battle that is on (between anyone) does not stop it; a move of a group's other figures does not kill
     if (opponentId === undefined) {
-      const lootable = input.noContactBattle !== true && state.battle === null
+      const lootable = input.noContactBattle !== true
       return ok(lootable ? killScoutsAlone(recorded, { playerId: input.playerId, pieceId: input.pieceId, historyBefore, at: input.at }) : recorded)
     }
     const started = initiateBattle(recorded, { initiatorId: input.playerId, opponentId })
