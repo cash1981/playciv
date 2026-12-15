@@ -367,11 +367,11 @@ function applyEffect(state: GameState, claim: LootClaim, winner: Playerhand, los
         level: null,
         turnNumber: turnStatus(state).currentTurn,
         allowedTechNames: [effect.name],
-        phase: 'MOVEMENT',
+        phase: 'ANY',
         ...(heldHidden.length === 0 ? {} : { heldHidden }),
       }
       const next = withPlayer(state, { ...winner, techGrants: [...winner.techGrants, grant] })
-      return ok({ state: next, taking: { effect: 'tech', name: effect.name, grantId }, said: `the tech ${effect.name} from ${who}: they may learn it free in the Movement phase` })
+      return ok({ state: next, taking: { effect: 'tech', name: effect.name, grantId }, said: `the tech ${effect.name} from ${who}: they may learn it free at once` })
     }
   }
 }

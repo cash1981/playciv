@@ -273,10 +273,10 @@ describe('what the winner can take', () => {
     expect(refusal(state, { kind: 'coinDiscard', source: 'bank' as never })).toMatch(/no coin/)
   })
 
-  it('takes a tech the loser has revealed and the winner has not, as a free grant in Movement', () => {
+  it('takes a tech the loser has revealed and the winner has not, as a free grant usable at once', () => {
     const state = take(claimTwo(), { kind: 'tech', name: 'Pottery' })
     expect(hand(state, CASH1981).techGrants).toEqual([
-      expect.objectContaining({ source: 'Loot', phase: 'MOVEMENT', allowedTechNames: ['Pottery'], level: null }),
+      expect.objectContaining({ source: 'Loot', phase: 'ANY', allowedTechNames: ['Pottery'], level: null }),
     ])
     expect(onlyClaim(state).remaining).toBe(0)
     expect(refusal(claimTwo(), { kind: 'tech', name: 'Bronze Working' })).toMatch(/not a tech/)

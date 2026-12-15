@@ -67,6 +67,7 @@ import { err, ok } from '../result.js'
 import type { Item } from '../item.js'
 import type { EndedBattle, GameState, Playerhand, StartedBattle } from '../state.js'
 import { initiateBattle } from './arena.js'
+import { redoScoutKill, scoutKillUndoBlock, undoScoutKill, undoneScoutKillEndingAt } from '../loot-board.js'
 import { findPlayer, hasUserAccess, withPlayer } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
@@ -1537,8 +1538,15 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
  * bring it straight back.
  */
 function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
-  const undone = undoBoardEntry(state, playerId)
   const last = state.board.history.at(-1)
+  // The move of an army that killed scouts on arrival: the claim of their loot goes with it, and is refused while any of it was taken
+  const killed = last === undefined ? undefined : state.startedLoot?.find((candidate) => candidate.historyId === last.id && candidate.undone !== true)
+  if (killed !== undefined) {
+    const block = scoutKillUndoBlock(state, killed)
+    if (block !== undefined) return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: block.logId, reason: block.reason })
+  }
+  const undone = undoBoardEntry(state, playerId)
+  if (killed !== undefined && undone.ok) return ok(undoScoutKill(undone.value, killed, playerId))
   const started = last === undefined ? undefined : state.startedBattles?.find((candidate) => candidate.historyId === last.id)
   if (!undone.ok || last === undefined || started === undefined) return undone
   const ended = endStartedBattle(undone.value, started, last.logLength)
@@ -1969,7 +1977,12 @@ function undoWholeGroup(state: GameState, playerId: string): ActionResult {
 
 /** Brings back the most recently undone change, and the rest of its group (see `undoLastBoardChange`). */
 export function redoLastBoardChange(state: GameState, playerId: string): ActionResult {
-  const redone = redoBoardChanges(state, playerId)
+  const redoneEntries = redoBoardChanges(state, playerId)
+  if (!redoneEntries.ok) return redoneEntries
+  // A move that killed scouts on arrival kills them again (the entries came back) and gives their loot again
+  const lastEntry = redoneEntries.value.board.history.at(-1)
+  const killedAgain = lastEntry === undefined ? undefined : undoneScoutKillEndingAt(redoneEntries.value, lastEntry.id)
+  const redone: ActionResult = ok(killedAgain === undefined ? redoneEntries.value : redoScoutKill(redoneEntries.value, killedAgain))
   if (!redone.ok) return redone
   // A move whose battle the Undo called off starts it again: the army stands on the figures it met
   const last = redone.value.board.history.at(-1)

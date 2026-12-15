@@ -251,7 +251,7 @@ export function revealTech(
   const turnNumber = endingTurn ?? turnStatus(state).currentTurn
   const openPhase = openPhaseOf(state, player.playerId)
   const grant =
-    endingTurn === undefined && tech.hidden && openPhase !== null
+    endingTurn === undefined && tech.hidden
       ? player.techGrants.find(
           (candidate) =>
             // A grant is spent in the Start of Turn, or in the phase it says (Education: City Management; Russia: Movement)

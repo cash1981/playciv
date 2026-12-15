@@ -257,13 +257,14 @@ describe('the defended city', () => {
     const fortification = only(state, FORTIFICATION_ASSET_ID)
     const ended = unwrap(endBattleAction(state, { playerId: KARANDRAS1 }))
     expect(piecesOf(ended, FORTIFICATION_ASSET_ID)).toEqual([])
-    expect(ended.board.history.at(-1)?.change).toMatchObject({ kind: 'remove', piece: { id: fortification.id } })
-    expect(ended.log.at(-1)?.publicLog).toContain('removes the fortification of City D4')
+    // The loser's figures on the square die after it (loot claims: the attacking army lost), so it is not the last entry
+    expect(ended.board.history.find((entry) => entry.change.kind === 'remove' && entry.change.piece.id === fortification.id)).toBeDefined()
+    expect(ended.log.some((entry) => entry.publicLog.includes('removes the fortification of City D4'))).toBe(true)
     expect(ended.endedBattle?.fortification).toEqual(fortification)
 
     const back = unwrap(undoEndBattle(ended, { playerId: KARANDRAS1 }))
     expect(piecesOf(back, FORTIFICATION_ASSET_ID)).toEqual([fortification])
-    expect(back.log.at(-1)?.publicLog).toMatch(/undoes ending the battle and puts the fortification back$/)
+    expect(back.log.at(-1)?.publicLog).toMatch(/undoes ending the battle and puts back the killed figures and the fortification$/)
     expect(back.battle).not.toBeNull()
 
     // A board Undo that already put it back is not doubled by the battle undo
@@ -278,7 +279,7 @@ describe('the defended city', () => {
     const refortified = place(ended, FORTIFICATION_ASSET_ID, 3, 3)
     const back = unwrap(undoEndBattle(refortified, { playerId: KARANDRAS1 }))
     expect(piecesOf(back, FORTIFICATION_ASSET_ID)).toHaveLength(1)
-    expect(back.log.at(-1)?.publicLog).toMatch(/undoes ending the battle$/)
+    expect(back.log.at(-1)?.publicLog).toMatch(/undoes ending the battle and puts back the killed figures$/)
   })
 
   it('a battle that is not for a fortified city removes no marker', () => {

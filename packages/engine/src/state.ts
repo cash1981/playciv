@@ -59,6 +59,7 @@ import type { ResourcePaymentOption } from './assisted-resources.js'
 import { livePendingRewards } from './assisted-culture.js'
 import { conquestOfferViewsOf } from './assisted-conquest.js'
 import { lootClaimViewsOf, publicLootClaimsOf } from './loot.js'
+import type { RemovedPiece } from './card-removal.js'
 import type { LootClaim, LootClaimSummary, LootClaimView } from './loot.js'
 import { chineseSaveViewOf } from './chinese-save.js'
 import type { ChineseSaveView } from './chinese-save.js'
@@ -316,9 +317,10 @@ export interface TechGrant {
   readonly allowedTechNames?: readonly string[]
   /**
    * The phase the free tech is learned in, when it is not the Start of Turn (Education: City Management). A grant
-   * without it is spent by a reveal in the Start of Turn.
+   * without it is spent by a reveal in the Start of Turn. `ANY` is a tech won as loot (`loot.ts`): its holder may learn it at once, in
+   * whatever phase they are in and whoever's turn it is (a defender who wins in the attacker's turn has no Movement phase open).
    */
-  readonly phase?: 'CM' | 'MOVEMENT'
+  readonly phase?: 'CM' | 'MOVEMENT' | 'ANY'
   /** The names on `allowedTechNames` the player already held hidden when the grant was given (the Russian sacrifice), so an undo hides them again instead of removing them. */
   readonly heldHidden?: readonly string[]
   /**
@@ -1494,6 +1496,29 @@ export interface StartedBattle {
   readonly calledOff?: true
 }
 
+/**
+ * The scouts an army's move killed on arrival (they stood alone on the square) and the loot claims it made, so the board Undo of
+ * the move can bring the scouts back and remove the claims, and a Redo can do both again. Server only, never projected: it names
+ * the killed figures' board entries.
+ */
+export interface StartedLoot {
+  /** The board history entry of the army's move: the Undo that takes it back also takes the claims away. */
+  readonly historyId: string
+  /** The army that made the move and its player, so a Redo can check that it still stands alone with the scouts' square. */
+  readonly moverId: string
+  readonly attackerId: string
+  /** The square the scouts stood on ("E4"). */
+  readonly square: string
+  /** Each owner whose scouts were killed, with the pieces. */
+  readonly kills: readonly { readonly loserId: string; readonly pieceIds: readonly string[] }[]
+  /** The scouts as taken off the board, one board entry each. */
+  readonly removed: readonly RemovedPiece[]
+  /** The claims the kill made (one per owner that had something to lose). */
+  readonly claimIds: readonly string[]
+  /** The Undo of the move took the kill back: a Redo of the move kills and gives the claims again. */
+  readonly undone?: true
+}
+
 /** One hut or village a figure collected: the token's move into the player's area, and the card it gave. Server only. */
 export interface TokenCollection {
   /** The board history entry that moved the token into the player's area. */
@@ -1719,6 +1744,8 @@ export interface GameState {
    * only, never projected: `endedBefore` is the ended battle the new one replaced, with the real unit cards of its arena.
    */
   readonly startedBattles?: readonly StartedBattle[]
+  /** The scout kills of moves (`loot.ts`, `StartedLoot`): server only, never projected. */
+  readonly startedLoot?: readonly StartedLoot[]
   /**
    * The barbarian units each player's last Discard put on the discard pile, so a player who discarded them by mistake can take
    * them back (`undoDiscardBarbarians`): one record per player, with the turn and the battle phase it was made in.
@@ -1881,6 +1908,12 @@ export interface EndedBattle {
   readonly conquest?: { readonly offerIds: readonly string[]; readonly pending: readonly PendingConquest[] }
   /** The loot claim this end made for the winner. Undoing the end removes it, and is refused once anything was taken from it. */
   readonly lootClaimId?: string
+  /** Set when the attacker beat a defended capital: the attacker's player id. A military victory is a line and a banner, never the end of the game. */
+  readonly militaryVictory?: string
+  /** The loser's figures on the battle square that the end killed, taken off the board; an undo puts them back. */
+  readonly killedFigures?: readonly RemovedPiece[]
+  /** The city this end razed (the defender lost a non-capital city) with what it took along, in the order removed; an undo puts them back. */
+  readonly razed?: { readonly cityLabel: string; readonly removed: readonly RemovedPiece[] }
 }
 
 // ---------------------------------------------------------------------------
@@ -2329,7 +2362,7 @@ export interface StartOfTurnView {
     readonly level: 1 | 2 | 3 | 4 | 5 | null
     readonly allowedTechNames?: readonly string[]
     /** `CM` for a free tech learned in City Management (Education), `MOVEMENT` for the Russian sacrifice; absent for the Start of Turn. */
-    readonly phase?: 'CM' | 'MOVEMENT'
+    readonly phase?: 'CM' | 'MOVEMENT' | 'ANY'
     /** Whether revealing a tech now uses it up: the player's open phase is the phase it is learned in. */
     readonly usableNow: boolean
   }[]
@@ -2505,6 +2538,8 @@ export interface LastBattleView {
   readonly arena: readonly ArenaUnit[]
   /** The units Florence Nightingale saved that another unit had replaced on their front, so none is in the arena. */
   readonly savedDeparted: readonly ArenaUnit[]
+  /** The player id of the attacker who beat a defended capital: a military victory. Public (a line says so too). Absent otherwise. */
+  readonly militaryVictory?: string
 }
 
 /** The winner by remaining HP plus combat bonus; a draw goes to the defender. */
@@ -2535,6 +2570,7 @@ function lastBattleOf(state: GameState): LastBattleView | null {
         const id = `${u.side}-departed-${index}`
         return { ...u, id, unit: { ...u.unit, id, itemNumber: 0 }, arrival: null }
       }),
+    ...(ended.militaryVictory === undefined ? {} : { militaryVictory: ended.militaryVictory }),
   }
 }
 

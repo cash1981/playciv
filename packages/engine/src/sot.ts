@@ -72,6 +72,8 @@ export function grantsAfterTechRemoved(
  * names none). The Russian sacrifice, made in Movement, is learned in Movement and never in Research (human 2026-12-14).
  */
 export function grantUsableIn(grant: Pick<TechGrant, 'phase'>, open: TurnPhase | null): boolean {
+  // A tech won as loot is learned at once, whatever the phase (even one the player has finished) and whoever's turn it is
+  if (grant.phase === 'ANY') return true
   if (open === null) return false
   const phase = grant.phase ?? 'SOT'
   return open === phase
