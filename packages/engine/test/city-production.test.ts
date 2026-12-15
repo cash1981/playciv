@@ -34,6 +34,7 @@ import {
   revealTech,
   setPlayerStat,
 } from '../src/actions/player.js'
+import { markPhasesDone } from '../src/actions/turn.js'
 import { cityFootprintsOf, mapCellOf } from '../src/blockade.js'
 import {
   SQUARE_SIZE,
@@ -323,6 +324,56 @@ const tradeSquaresOf = (city: CityProduction) =>
   [...city.trade.detail].sort((a, b) => a.square.localeCompare(b.square)).map((entry) => [entry.square, entry.source, entry.amount])
 
 describe('trade', () => {
+  describe('The Great Lighthouse', () => {
+    const withLighthouse = (state: GameState, ownerId = CASH1981): GameState => {
+      const placed = put(state, CASH1981, 'wonders/greatlighthouse', 2, 1)
+      return unwrap(setWonderOwner(placed, { playerId: CASH1981, pieceId: lastPiece(placed).id, ownerId }))
+    }
+
+    it('adds one per empty water square in every city and collects the estimate only once', () => {
+      // B2 has A1–A3. E2 also reaches D1 and D2, outside the first city.
+      const base = put(scene(), CASH1981, 'cities/redcapital2', 4, 1)
+      const state = withLighthouse(base)
+      const before = tradeEstimateOf(base, cash(base))
+      const estimate = tradeEstimateOf(state, cash(state))
+      expect(estimate.cities).toBe(before.cities + 5)
+      expect(citiesOf(state).map((city) => city.trade.outskirts)).toEqual(
+        citiesOf(base).map((city) => city.trade.outskirts + (city.label.startsWith('Capital') ? 2 : 3)),
+      )
+      const collected = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'SOT', at: AT }))
+      expect(cash(collected).stats.trade).toBe(estimate.total)
+      const done = unwrap(markPhasesDone(collected, { playerId: CASH1981, turnNumber: 1, upToPhase: 'TRADE', at: AT }))
+      expect(cash(done).stats.trade).toBe(estimate.total)
+    })
+
+    it('keeps one entry per square and excludes occupied water', () => {
+      const harbor = put(withLighthouse(scene()), CASH1981, 'buildings/harbor', 0, 0)
+      const city = only(put(harbor, CASH1981, 'figures/redarmy', 0, 1))
+      expect(tradeSquaresOf(city)).toEqual([
+        ['A1', 'Harbor', 2],
+        ['A2', 'map icon', 1],
+        ['A3', 'map icon + The Great Lighthouse', 2],
+      ])
+      expect(city.trade.outskirts).toBe(5)
+    })
+
+    it('uses the current terrain and gives no bonus for enemy-occupied water', () => {
+      const water = put(withLighthouse(scene()), CASH1981, 'disasters/water', 1, 2)
+      const forest = put(water, CASH1981, 'disasters/forest', 0, 0)
+      const city = only(put(forest, KARANDRAS1, 'figures/bluearmy', 0, 1))
+      expect(city.trade.outskirts).toBe(4) // A3 and the new water on B3
+      expect(tradeSquaresOf(city)).toContainEqual(['B3', 'disaster token + The Great Lighthouse', 2])
+    })
+
+    it('requires ownership and stops in every city when the wonder is blockaded', () => {
+      expect(only(withLighthouse(scene(), KARANDRAS1)).trade.outskirts).toBe(3)
+      const base = put(scene(), CASH1981, 'cities/redcapital2', 4, 1)
+      const blocked = put(withLighthouse(base), KARANDRAS1, 'figures/bluearmy', 2, 1)
+      expect(tradeEstimateOf(blocked, cash(blocked)).cities).toBe(tradeEstimateOf(base, cash(base)).cities)
+      expect(citiesOf(blocked).every((city) => city.trade.notes.some((note) => note.includes('Lighthouse is blockaded')))).toBe(true)
+    })
+  })
+
   it('counts the trade icons printed on the outskirts squares, and the city centre not at all', () => {
     const city = only(scene())
     expect(city.trade.outskirts).toBe(3)

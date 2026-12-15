@@ -21,6 +21,7 @@ import type { Cell } from './blockade.js'
 import { columnLabel, isMapCell, mapTop, squareOf } from './board.js'
 import type { Board, BoardPiece } from './board.js'
 import { coinSourcesOf, totalCoins } from './coins.js'
+import { isEmptySquare } from './empty-square.js'
 import { capitalOf, figuresOnMap, scoutDestinationsOf } from './sot.js'
 import { turnStatus } from './turn.js'
 import type { GameState, Playerhand } from './state.js'
@@ -55,7 +56,7 @@ export interface CityModifier {
 /** One square of a city's outskirts that gives trade. */
 export interface TradeSquare {
   readonly square: string
-  /** A building's label, or "map icon" for the trade icon printed on the square. */
+  /** What gives the trade, including any Great Lighthouse bonus on this square. */
   readonly source: string
   /** Trade counted for the square. 0 when it is blockaded. */
   readonly amount: number
@@ -63,10 +64,10 @@ export interface TradeSquare {
 }
 
 /**
- * The trade around one city: the trade icons in its outskirts, with a building
- * replacing the icons of its square, plus the trade of squares a scout sends to
- * the city from outside its outskirts. What the Trade phase collects is this
- * summed over the cities; it is an estimate, and `notes` names what it leaves out.
+ * One city's trade includes its outskirts, the Great Lighthouse bonus on
+ * empty water and squares sent by scouts. Buildings replace printed icons.
+ * The Trade phase collects the sum across cities. This is an estimate and
+ * `notes` lists what it leaves out.
  */
 export interface CityTrade {
   /** The trade around the city: its outskirts plus the squares its scouts send from outside them. */
@@ -384,8 +385,12 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
   if (player.socialPolicies.some((policy) => policy.name === 'Urban Development' && !policy.hidden)) {
     playerNotes.push('Urban Development is revealed. Its extra production is not counted.')
   }
-  if (state.board.pieces.some((piece) => piece.assetId === GREAT_LIGHTHOUSE_ASSET_ID && piece.ownerId === player.playerId)) {
-    playerNotes.push('The Great Lighthouse is owned. Any effect on production is not counted.')
+  const ownsLighthouse = board.pieces.some(
+    (piece) => piece.assetId === GREAT_LIGHTHOUSE_ASSET_ID && piece.ownerId === player.playerId,
+  )
+  const lighthouseActive = ownsLighthouse && !isOwnWonderBlockaded(state, player, GREAT_LIGHTHOUSE_ASSET_ID)
+  if (ownsLighthouse) {
+    playerNotes.push('The Great Lighthouse affects trade only. See the trade breakdown for its bonus.')
   }
   const assignments = scoutDestinationsOf(state, player)
   const cityLabels = new Map(
@@ -480,9 +485,13 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
       }
 
       const bare = bareSquareTrade(board, cell)
-      addTrade(square, bare.source, bare.amount, blockaded)
-
       const terrain = terrainOfCell(board, cell)
+      if (lighthouseActive && terrain === 'water' && isEmptySquare(board, cell)) {
+        addTrade(square, `${bare.source} + The Great Lighthouse`, bare.amount + 1, blockaded)
+      } else {
+        addTrade(square, bare.source, bare.amount, blockaded)
+      }
+
       if (terrain === null) {
         unknownSquares.push(square)
         detail.push({ square, source: 'unknown terrain', amount: 0, blockaded })
@@ -576,8 +585,15 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
     notes.push(...playerNotes)
 
     const tradeNotes = [
-      'Not a complete count: only the trade icons printed on the map and in the building table. Trade from governments, techs, social policies, wonders, the abilities of Great Person cards and event cards is not counted, and neither is any limit on how much trade is collected.',
+      'Not a complete count: trade from governments, techs, social policies, wonders other than The Great Lighthouse, Great Person card abilities and event cards is not counted here. The trade track limit applies at collection.',
     ]
+    if (ownsLighthouse) {
+      tradeNotes.push(
+        lighthouseActive
+          ? 'The Great Lighthouse adds 1 trade to each empty water square in the outskirts of all your cities.'
+          : 'The Great Lighthouse is blockaded and adds no trade.',
+      )
+    }
     if (tradeUnknownSquares.length > 0) {
       tradeNotes.push(
         `${listSquares(tradeUnknownSquares)} hold${tradeUnknownSquares.length === 1 ? 's' : ''} a wonder, whose trade is not in the data and counts as 0.`,

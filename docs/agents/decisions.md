@@ -1168,8 +1168,10 @@ records an agreement only, and players settle with the existing trade controls.
 
 **Trade around cities** uses the production walk of the outskirts: printed trade icons, read by eye, or a building's or
 Great Person marker's trade in their place; nothing for a blockaded or wonder square. A scout's sent square counts for the
-receiving city (#292), never twice. It is never a complete count: governments, techs, policies, wonders and card abilities
-are not counted, and the notes say so.
+receiving city (#292), never twice. **The Great Lighthouse** (Wonders sheet) adds 1 trade per empty water square in
+the outskirts of every city of its owner, unless the wonder is blockaded. Use current terrain and the shared empty-square
+rule: even a friendly figure occupies a square. The bonus is part of normal Trade collection. Governments, techs,
+policies, other wonders and card abilities are not counted here.
 
 Source: `packages/engine/src/trade-offers.ts`, `trade-collection.ts`, `trade-estimate.ts`, `city-production.ts`,
 `limits.ts`, `actions/new-turn.ts`, `web/src/views/TradeOffers.tsx`.
@@ -1182,7 +1184,7 @@ and a hand-set production (any player, board-undoable) always wins.
 - Outskirts: forest 2, mountain 1, else 0 (human; forest matches base p. 26). A building replaces every icon on its square
   (p. 16) with the human's table; a Great Person marker replaces terrain; a wonder square counts 0. Enemy figures blockade.
 - Per city: Infrastructure (max 3), Despotism +1, Chichen Itza +3, Susan B. Anthony +2, Military Science +1 per 3 coins. A
-  Building Program marker doubles only the outskirts (W&W p. 7). Communism, Urban Development, Great Lighthouse and
+  Building Program marker doubles only the outskirts (W&W p. 7). Communism, Urban Development and
   one-turn cards are noted, not computed.
 - A square in two own cities counts for each, noted (legacy data; new cities cannot overlap).
 
