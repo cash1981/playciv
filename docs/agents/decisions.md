@@ -90,7 +90,7 @@ Worker migrations.
 - **Reopen** marks the viewer's latest ended phase of the active turn not done. It does not cascade: later ended phases stay
   ended and the waiting list follows from the done flags. Only the active turn is offered, since reopening a finished
   Research would pull the game back.
-- Only the timeline is height-capped: a cap on the thread let the composer overflow and hide End turn and Send. Guarded by
+- Only the timeline is height-capped: a cap on the thread let the composer overflow and hide Send. Guarded by
   `ChatOrdersPanel.test.tsx`.
 
 Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `packages/web/src/views/ChatOrdersPanel.tsx`.
@@ -149,7 +149,14 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
     scroll and is put back at its scroll position. Escape leaves it, except an Escape that closes Display settings or any
     `aria-modal` dialog, cancels a pick or route, or belongs to a field. It cannot be entered while a square is being picked (the
     Build bar sits under the panel), and a pick that starts leaves it.
-- **Panel layout / tabs (#423):** the panels under Your actions (Your cards, Draw, Techs for a spectator, Chat and orders, Other
+- **The Order mode of the chat panel is gone (human, #279):** the panel is titled Chat and sends chat only. Ending or reopening a
+  phase is End turn and Reopen in Your actions, so the Order composer, its Turn and Phase pickers, its End turn / Not done
+  button and the Orders filter are removed. Orders written earlier stay in the All timeline with their turn and phase tag
+  (`replaced` still marks superseded ones). What the old panel could do and Your actions cannot: end phases of your *next* turn
+  before the others finish the current one, mark or unmark a phase of an earlier turn, unmark a phase that is not the latest
+  ended, and end a phase out of order. The engine still accepts all of these. The server's order route and the engine's `postOrder` stay for saved games and
+  other clients; the web no longer calls them. Test: `ChatOrdersPanel.test.tsx` ("no Order mode").
+- **Panel layout / tabs (#423):** the panels under Your actions (Your cards, Draw, Techs for a spectator, Chat, Other
   players' hands, Battle, Social policy, Coins, Wonders in play, Log, Revealed and Discarded Items) are either the vertical
   stack or one row of tabs showing one panel at a time (human). Display settings has *Panel layout*: Auto, Stacked or Tabs.
   Auto is tabs on a wide window and the stack at 900px and below and where `matchMedia` is missing; saves from before it

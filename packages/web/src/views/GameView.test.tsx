@@ -69,7 +69,7 @@ vi.mock('./BoardView.js', () => ({
 // Only the panel is replaced; the helpers GameView uses stay real
 vi.mock('./ChatOrdersPanel.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ChatOrdersPanel.js')>()),
-  ChatOrdersPanel: () => <section><h2>Chat and orders</h2></section>,
+  ChatOrdersPanel: () => <section><h2>Chat</h2></section>,
 }))
 vi.mock('./LogPanel.js', () => ({ LogPanel: () => <section><h2>Log</h2></section> }))
 vi.mock('./OpponentHandPanel.js', () => ({ OpponentHandPanel: () => <section><h2>Other players' hands</h2></section> }))
@@ -520,7 +520,7 @@ describe('primary game panel order', () => {
       'Your actions',
       'Your hand (0)',
       'Draw',
-      'Chat and orders',
+      'Chat',
       "Other players' hands",
       'Battle',
       'Social policy',
@@ -570,7 +570,7 @@ describe('primary game panel order', () => {
       'Your actions',
       'Your hand (0)',
       'Draw',
-      'Chat and orders',
+      'Chat',
       "Other players' hands",
       'Battle',
       'Social policy',
@@ -677,7 +677,7 @@ describe('primary game panel order', () => {
 
   it('leaves the chat panel out for a spectator without an account, and keeps the shortcuts', async () => {
     const { container } = await renderOrder(orderView(), null)
-    expect(pageOrder(container)).not.toContain('Chat and orders')
+    expect(pageOrder(container)).not.toContain('Chat')
     expect(screen.getByRole('navigation', { name: 'Go to' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Chat' })).toBeNull()
   })
@@ -1445,7 +1445,7 @@ describe('the game page (issue #215)', () => {
       expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
         "Turn 4 · Bob's turn — start of turn phase",
       )
-      expect(screen.getByRole('heading', { name: 'Chat and orders' })).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'Chat' })).toBeTruthy()
       // The log stays
       expect(screen.getByRole('heading', { name: 'Log' })).toBeTruthy()
       expect(screen.getByRole('list', { name: 'Turn progress' }).textContent).toContain('BobSOT')
@@ -1490,7 +1490,7 @@ describe('the game page (issue #215)', () => {
     it('shows a signed-out spectator the log but not the timeline, which needs a player', async () => {
       await renderGame({ ...chatView('Bob'), you: null } as unknown as PlayerView, 'user', false)
 
-      expect(screen.queryByRole('heading', { name: 'Chat and orders' })).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Chat' })).toBeNull()
       expect(screen.getByRole('heading', { name: 'Log' })).toBeTruthy()
       expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Turn 4')
     })

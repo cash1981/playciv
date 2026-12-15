@@ -243,7 +243,7 @@ const SHORTCUTS: readonly { readonly key: string; readonly label: string; readon
  */
 const PANEL_SHORTCUTS: readonly { readonly key: string; readonly label: string }[] = [
   { key: 'draw', label: 'Draw' },
-  { key: 'chat-orders', label: 'Chat and orders' },
+  { key: 'chat-orders', label: 'Chat' },
   { key: 'opponent-hands', label: "Other players' hands" },
   { key: 'battle', label: 'Battle' },
   { key: 'social-policy', label: 'Social policy' },

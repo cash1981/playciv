@@ -368,7 +368,7 @@ describe('the page shortcuts for the panels', () => {
     <>
       <PageShortcuts actions={false} />
       <PanelStack>
-        <CollapsiblePanel id="chat-orders" title="Chat and orders"><p>chat</p></CollapsiblePanel>
+        <CollapsiblePanel id="chat-orders" title="Chat"><p>chat</p></CollapsiblePanel>
         <CollapsiblePanel id="battle" title="Battle"><p>b</p></CollapsiblePanel>
         <CollapsiblePanel id="log" title="Log"><p>log</p></CollapsiblePanel>
         <CollapsiblePanel id="revealed" title="Revealed and Discarded Items (0)"><p>r</p></CollapsiblePanel>
@@ -378,14 +378,14 @@ describe('the page shortcuts for the panels', () => {
 
   it('add a button for each panel that is on the page when the panels are stacked', () => {
     render(page)
-    expect(buttons()).toEqual(['Board', 'Your cards', 'Tech tree', 'Chat and orders', 'Battle', 'Log', 'Revealed'])
+    expect(buttons()).toEqual(['Board', 'Your cards', 'Tech tree', 'Chat', 'Battle', 'Log', 'Revealed'])
   })
 
   it('leave the panels to the tab row when there are tabs', () => {
     setLayout('tabs')
     render(page)
     expect(buttons()).toEqual(['Board', 'Your cards', 'Tech tree'])
-    expect(tabLabels()).toEqual(['Chat and orders', 'Battle', 'Log', 'Revealed and Discarded Items (0)'])
+    expect(tabLabels()).toEqual(['Chat', 'Battle', 'Log', 'Revealed and Discarded Items (0)'])
   })
 
   it('go to the panel, opening a collapsed one first', () => {

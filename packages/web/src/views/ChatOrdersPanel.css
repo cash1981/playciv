@@ -1,5 +1,5 @@
 /*
- * The chat and orders timeline (issue #215). Mobile first: everything fits a 375 px
+ * The chat timeline (issue #215). Mobile first: everything fits a 375 px
  * screen with no sideways scroll, controls are at least 44 px high, and the
  * composer sits under the timeline in the page flow, never over another panel.
  * Colours come from the theme variables, so the dark and light themes both work.
@@ -13,8 +13,7 @@
 .chat-orders-chip,
 .chat-orders-more,
 .chat-orders-actions button,
-.chat-orders-save,
-.chat-orders-fields select {
+.chat-orders-save {
   min-height: 44px;
 }
 
@@ -30,8 +29,7 @@
   margin-bottom: 0;
 }
 
-.chat-orders-filters,
-.chat-orders-mode {
+.chat-orders-filters {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
@@ -52,14 +50,13 @@
 
 /* The timeline and the composer sit in one column. Only the timeline is capped,
    and it scrolls inside. The thread itself has no height cap: the composer is
-   taller in Order mode and with the trade offer form, and a cap on the thread let
-   it spill out under the next panel, hiding End turn and Send. Now a taller
-   composer only lengthens the page.
-   The timeline gets the screen minus room for the composer (about 40rem in Chat
-   mode with the trade offer form, measured; retune it if the composer changes),
+   taller with the trade offer form, and a cap on the thread let it spill out
+   under the next panel, hiding Send. Now a taller composer only lengthens the
+   page.
+   The timeline gets the screen minus room for the composer (about 40rem with the
+   trade offer form, measured; retune it if the composer changes),
    between 8rem and 32rem, so where the screen allows, timeline and composer fit in
-   one screen. Order mode adds the Turn and Phase row and runs a little past one
-   screen (935 px at 900 px); the page just scrolls.
+   one screen.
    (A sticky composer kept it in reach but covered the last messages on a phone.) */
 .chat-orders-thread {
   display: flex;
@@ -196,17 +193,6 @@
 .chat-orders-composer .milkdown .milkdown-top-bar .top-bar-inner .top-bar-item.active svg {
   color: var(--accent);
   fill: var(--accent);
-}
-
-.chat-orders-fields {
-  display: flex;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-
-.chat-orders-fields label {
-  flex: 1 1 0;
-  min-width: 0;
 }
 
 .chat-orders-actions {

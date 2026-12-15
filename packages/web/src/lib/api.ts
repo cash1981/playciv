@@ -805,13 +805,8 @@ export const api = {
       targetPlayerId,
     }),
 
-  // Orders and done marks (issue #215). The turn defaults to the current one on the server.
-  postOrder: (gameId: string, phase: TurnPhase, markdown: string, turnNumber?: number) =>
-    post<PlayerView>(`/api/games/${gameId}/turns/order`, {
-      phase,
-      markdown,
-      ...(turnNumber === undefined ? {} : { turnNumber }),
-    }),
+  // Done marks (issue #215). The turn defaults to the current one on the server. Writing an order from the web is gone
+  // (#279); the server route stays for orders already in saved games and for other clients.
   markDone: (gameId: string, phase: TurnPhase, turnNumber?: number, noResearch = false) =>
     post<PlayerView>(`/api/games/${gameId}/turns/done`, {
       phase,

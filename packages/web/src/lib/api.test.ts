@@ -217,28 +217,21 @@ describe('api timeline and admin calls (issue #215)', () => {
     expect(lastCall(pass)).toEqual({ path: '/api/games/g1/setup', body: { step: 'pass', requestId: 'req-6', rev: 12 } })
   })
 
-  it('sends the turn only when it is given', async () => {
-    const fetchMock = respondWith(200, '{}')
-    await api.postOrder('g1', 'TRADE', 'Buy iron')
-    expect(lastCall(fetchMock)).toEqual({
-      path: '/api/games/g1/turns/order',
-      body: { phase: 'TRADE', markdown: 'Buy iron' },
-    })
-
-    const second = respondWith(200, '{}')
+  it('sends the turn of a done mark, and the revision of an undo only when it is given', async () => {
+    const first = respondWith(200, '{}')
     await api.markDone('g1', 'CM', 4)
-    expect(lastCall(second)).toEqual({
+    expect(lastCall(first)).toEqual({
       path: '/api/games/g1/turns/done',
       body: { phase: 'CM', turnNumber: 4 },
     })
 
-    const third = respondWith(200, '{}')
+    const second = respondWith(200, '{}')
     await api.unmarkDone('g1', 'CM', 4)
-    expect(lastCall(third).path).toBe('/api/games/g1/turns/undone')
+    expect(lastCall(second).path).toBe('/api/games/g1/turns/undone')
 
-    const fourth = respondWith(200, '{}')
+    const third = respondWith(200, '{}')
     await api.unmarkDone('g1', 'CM', 4, 17)
-    expect(lastCall(fourth)).toEqual({
+    expect(lastCall(third)).toEqual({
       path: '/api/games/g1/turns/undone',
       body: { phase: 'CM', turnNumber: 4, rev: 17 },
     })

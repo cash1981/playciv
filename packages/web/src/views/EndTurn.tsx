@@ -1,8 +1,8 @@
 /**
- * End turn in "Your actions": the first order panel control to move over.
+ * End turn in "Your actions": it replaced the End turn button of the old Order tab (#279).
  *
- * It marks the viewer's own earliest open phase in the active turn done, the
- * same request the Order tab's End turn button sends (`api.markDone`). The turn
+ * It marks the viewer's own earliest open phase in the active turn done
+ * (`api.markDone`). The turn
  * and the phase are read from the waiting list the engine derives from the done
  * marks, and they go in the request, so a press ends the phase the viewer saw
  * even if the turn has moved on since. Ending Research is the last press of a

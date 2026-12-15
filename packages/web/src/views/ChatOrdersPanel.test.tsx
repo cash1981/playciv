@@ -13,9 +13,6 @@ import type { ChatPageDto, PlayerView, TimelineMessageDto } from '../lib/api.js'
 import {
   ChatOrdersPanel,
   turnTitle,
-  firstOpenPhase,
-  strikeThrough,
-  viewerTurn,
   mergeTimeline,
   outOfTurnQuestion,
   replacedOrderIds,
@@ -29,9 +26,6 @@ vi.mock('../lib/api.js', async (importOriginal) => ({
   api: {
     chatPage: vi.fn(),
     sendChat: vi.fn(),
-    postOrder: vi.fn(),
-    markDone: vi.fn(),
-    unmarkDone: vi.fn(),
     saveNote: vi.fn(),
     sendTradeOffer: vi.fn(),
     transitionTradeOffer: vi.fn(),
@@ -41,9 +35,6 @@ vi.mock('../lib/api.js', async (importOriginal) => ({
 
 const chatPage = vi.mocked(api.chatPage)
 const sendChat = vi.mocked(api.sendChat)
-const postOrder = vi.mocked(api.postOrder)
-const markDone = vi.mocked(api.markDone)
-const unmarkDone = vi.mocked(api.unmarkDone)
 const saveNote = vi.mocked(api.saveNote)
 const sendTradeOffer = vi.mocked(api.sendTradeOffer)
 const transitionTradeOffer = vi.mocked(api.transitionTradeOffer)
@@ -199,9 +190,6 @@ beforeEach(() => {
   localStorage.setItem('civ.panel.chat-orders', 'true')
   chatPage.mockResolvedValue(page([]))
   sendChat.mockResolvedValue({ id: 'sent', username: 'Alice', message: '', createdAt: '' })
-  postOrder.mockResolvedValue(makeView())
-  markDone.mockResolvedValue(makeView())
-  unmarkDone.mockResolvedValue(makeView())
   saveNote.mockResolvedValue(makeView())
   sendTradeOffer.mockResolvedValue(makeView())
   transitionTradeOffer.mockResolvedValue(makeView())
@@ -372,10 +360,9 @@ describe('the row that starts a turn', () => {
     expect(container.querySelector('.chat-orders-divider')).toBeNull()
   })
 
-  it('shows under Orders and All but not under Chat', async () => {
+  it('shows under All but not under Chat', async () => {
     chatPage.mockResolvedValue(page([divider, message('ccc', { message: 'hello' })]))
     const { container } = await renderPanel(makeView())
-    await click(filterChip('Orders'))
     expect(container.querySelector('.chat-orders-divider')).not.toBeNull()
     await click(filterChip('Chat'))
     expect(container.querySelector('.chat-orders-divider')).toBeNull()
@@ -411,15 +398,19 @@ describe('filter chips', () => {
     message('ccc', { kind: 'system', message: 'Bob marked Trade done' }),
   ]
 
-  it('shows everything under All, and orders with their system lines under Orders', async () => {
+  it('shows everything under All, the orders written before and the system lines included', async () => {
     chatPage.mockResolvedValue(page(mixed))
     const { container } = await renderPanel(makeView())
     expect(rows(container)).toHaveLength(3)
-
-    await click(filterChip('Orders'))
-    expect(container.textContent).not.toContain('just talking')
     expect(container.textContent).toContain('trade order')
     expect(container.textContent).toContain('Bob marked Trade done')
+  })
+
+  it('has All, Chat, Trade deals and Private, and no Orders filter', async () => {
+    await renderPanel(makeView())
+    expect(within(screen.getByRole('tablist', { name: 'Show' })).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'All', 'Chat', 'Trade deals', 'Private',
+    ])
   })
 
   it('shows only plain chat under Chat', async () => {
@@ -487,7 +478,6 @@ describe('the composer', () => {
     await click(screen.getByRole('button', { name: 'Send' }))
 
     expect(sendChat).toHaveBeenCalledExactlyOnceWith('game', 'hello there')
-    expect(postOrder).not.toHaveBeenCalled()
     expect((screen.getByLabelText('Chat message') as HTMLTextAreaElement).value).toBe('')
   })
 
@@ -496,131 +486,14 @@ describe('the composer', () => {
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('defaults an order to the current turn and the first phase not done', async () => {
-    await renderPanel(makeView())
-
-    await click(screen.getByRole('button', { name: 'Order' }))
-
-    expect((screen.getByLabelText('Turn') as HTMLSelectElement).value).toBe('4')
-    // Start of turn and Trade are done in turn 4, so City management is next
-    expect((screen.getByLabelText('Phase') as HTMLSelectElement).value).toBe('CM')
-    await type('Order', 'Move the army')
-    await click(screen.getByRole('button', { name: 'Send' }))
-    expect(postOrder).toHaveBeenCalledExactlyOnceWith('game', 'CM', 'Move the army', 4)
-    expect(sendChat).not.toHaveBeenCalled()
-  })
-
-  it('offers only the turns that have started, however far back one is picked', async () => {
-    await renderPanel(makeView())
-    await click(screen.getByRole('button', { name: 'Order' }))
-    const turns = (): string[] =>
-      Array.from((screen.getByLabelText('Turn') as HTMLSelectElement).options).map((option) => option.textContent ?? '')
-
-    // The fixture is in turn 4, so there is no turn 5 yet
-    expect(turns()).toEqual(['Turn 1', 'Turn 2', 'Turn 3', 'Turn 4'])
-    await act(async () => { fireEvent.change(screen.getByLabelText('Turn'), { target: { value: '2' } }) })
-    expect(turns()).toEqual(['Turn 1', 'Turn 2', 'Turn 3', 'Turn 4'])
-    await act(async () => { fireEvent.change(screen.getByLabelText('Turn'), { target: { value: '4' } }) })
-    expect(turns()).toEqual(['Turn 1', 'Turn 2', 'Turn 3', 'Turn 4'])
-  })
-
-  it('moves the viewer on to the next turn once Research is done, without waiting for the others', async () => {
-    const finished = makeView({
-      you: seat('Alice', 1, {
-        playerTurns: [
-          { turnNumber: 3, done: doneUpTo('RESEARCH') },
-          { turnNumber: 4, done: doneUpTo('RESEARCH') },
-        ],
-      }),
-    })
-    // The game is still on turn 4: Bob has not finished it
-    expect(finished.activeTurn?.turnNumber).toBe(4)
-    expect(viewerTurn(finished)).toBe(5)
-
-    await renderPanel(finished)
-    await click(screen.getByRole('button', { name: 'Order' }))
-
-    expect((screen.getByLabelText('Turn') as HTMLSelectElement).value).toBe('5')
-    expect((screen.getByLabelText('Phase') as HTMLSelectElement).value).toBe('SOT')
-    const turns = Array.from((screen.getByLabelText('Turn') as HTMLSelectElement).options).map((option) => option.textContent)
-    expect(turns).toEqual(['Turn 1', 'Turn 2', 'Turn 3', 'Turn 4', 'Turn 5'])
-  })
-
-  it('does not move the viewer on while a phase of the turn is still open', () => {
-    expect(viewerTurn(makeView())).toBe(4)
-    const researchOpen = makeView({
-      you: seat('Alice', 1, { playerTurns: [{ turnNumber: 4, done: doneUpTo('MOVEMENT') }] }),
-    })
-    expect(viewerTurn(researchOpen)).toBe(4)
-    // A spectator, or a player with no records, stays on the game's turn
-    expect(viewerTurn(makeView({ you: null }))).toBe(4)
-  })
-
   it('gives the composer the simple formatting bar, and the private log the default one', async () => {
     await renderPanel(makeView())
 
     expect(screen.getByLabelText('Chat message').getAttribute('data-toolbar')).toBe('simple')
-    await click(screen.getByRole('button', { name: 'Order' }))
-    expect(screen.getByLabelText('Order').getAttribute('data-toolbar')).toBe('simple')
 
     // The private log asks for nothing, so the editor's own default (the full bar) applies
     await click(filterChip('Private'))
     expect(screen.getByLabelText('Private log').hasAttribute('data-toolbar')).toBe(false)
-  })
-
-  it('never offers a turn the viewer has skipped over, or one before the game\'s own', () => {
-    // Turn 4 is the game's. The viewer finished 4, and also 6 (writing ahead)
-    const ahead = makeView({
-      you: seat('Alice', 1, {
-        playerTurns: [
-          { turnNumber: 3, done: doneUpTo('RESEARCH') },
-          { turnNumber: 4, done: doneUpTo('RESEARCH') },
-          { turnNumber: 6, done: doneUpTo('RESEARCH') },
-        ],
-      }),
-    })
-    expect(viewerTurn(ahead)).toBe(5)
-  })
-
-  it('lets the turn and the phase be changed before sending', async () => {
-    await renderPanel(makeView())
-    await click(screen.getByRole('button', { name: 'Order' }))
-
-    await act(async () => { fireEvent.change(screen.getByLabelText('Turn'), { target: { value: '3' } }) })
-    await act(async () => { fireEvent.change(screen.getByLabelText('Phase'), { target: { value: 'RESEARCH' } }) })
-    await type('Order', 'Go back')
-    await click(screen.getByRole('button', { name: 'Send' }))
-
-    expect(postOrder).toHaveBeenCalledExactlyOnceWith('game', 'RESEARCH', 'Go back', 3)
-  })
-
-  it('follows the viewer to the next phase once one is marked done, unless they picked one', async () => {
-    const { rerender } = await renderPanel(makeView())
-    await click(screen.getByRole('button', { name: 'Order' }))
-    expect((screen.getByLabelText('Phase') as HTMLSelectElement).value).toBe('CM')
-
-    const further = makeView({
-      you: seat('Alice', 1, { playerTurns: [{ turnNumber: 4, done: doneUpTo('CM') }] }),
-    })
-    await act(async () => {
-      rerender(
-        <ChatOrdersPanel
-          gameId="game" view={further} busy={false} readOnly={false} run={run}
-          reloadCount={0} autoRefresh={false} editorComponent={FakeEditor}
-        />,
-      )
-    })
-
-    expect((screen.getByLabelText('Phase') as HTMLSelectElement).value).toBe('MOVEMENT')
-  })
-
-  it('falls back to Research when every phase is done', () => {
-    const view = makeView({
-      you: seat('Alice', 1, { playerTurns: [{ turnNumber: 4, done: doneUpTo('RESEARCH') }] }),
-    })
-    expect(firstOpenPhase(view, 4)).toBe('RESEARCH')
-    // No record for the turn yet: everything is open
-    expect(firstOpenPhase(view, 9)).toBe('SOT')
   })
 
   it('is absent for a spectator and while the game is read-only', async () => {
@@ -637,7 +510,7 @@ describe('the composer', () => {
 })
 
 describe('Admin without a seat', () => {
-  it('can send chat but not orders', async () => {
+  it('can send chat without a seat', async () => {
     chatPage.mockResolvedValue(page([message('a')]))
     sendChat.mockResolvedValue(undefined as never)
     const { container } = await renderPanel(makeView({ you: null }), { isAdmin: true })
@@ -779,22 +652,22 @@ describe('the filter tabs by keyboard', () => {
     await renderPanel(makeView())
 
     const tabs = within(screen.getByRole('tablist', { name: 'Show' })).getAllByRole('tab')
-    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1, -1])
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1])
     const panel = screen.getByRole('tabpanel')
     expect(filterChip('All').getAttribute('aria-controls')).toBe(panel.id)
     expect(filterChip('Chat').getAttribute('aria-controls')).toBe(panel.id)
     // The Private tab controls the other panel, which exists once it is selected
     await click(filterChip('Private'))
     expect(filterChip('Private').getAttribute('aria-controls')).toBe(screen.getByRole('tabpanel').id)
-    expect(within(screen.getByRole('tablist', { name: 'Show' })).getAllByRole('tab').map((tab) => tab.tabIndex)).toEqual([-1, -1, -1, -1, 0])
+    expect(within(screen.getByRole('tablist', { name: 'Show' })).getAllByRole('tab').map((tab) => tab.tabIndex)).toEqual([-1, -1, -1, 0])
   })
 
   it('moves with the arrow keys, wrapping at both ends, and with Home and End', async () => {
     await renderPanel(makeView())
 
     await press(filterChip('All'), 'ArrowRight')
-    expect(selected()).toBe('Orders')
-    await press(filterChip('Orders'), 'End')
+    expect(selected()).toBe('Chat')
+    await press(filterChip('Chat'), 'End')
     expect(selected()).toBe('Private')
     await press(filterChip('Private'), 'ArrowRight')
     expect(selected()).toBe('All')
@@ -818,7 +691,7 @@ describe('the selected chip', () => {
   it('does not rely on a class that no rule styles', async () => {
     await renderPanel(makeView())
     expect(filterChip('All').className).toBe('chat-orders-chip')
-    expect(screen.getByRole('button', { name: 'Chat' }).className).toBe('chat-orders-chip')
+    expect(filterChip('Chat').className).toBe('chat-orders-chip')
   })
 })
 
@@ -831,8 +704,8 @@ describe('the thread layout', () => {
       .map((match) => match[2] ?? '')
 
   // jsdom has no layout, so the stylesheet is the contract. A height cap on the
-  // thread let the composer overflow it (Order mode, the trade offer form) and slide
-  // under the next panel, hiding End turn and Send.
+  // thread let the composer overflow it (the trade offer form) and slide
+  // under the next panel, hiding Send.
   it('caps the timeline only, so a tall composer lengthens the page instead of overflowing', () => {
     const css = readFileSync('src/views/ChatOrdersPanel.css', 'utf8').replaceAll('\r\n', '\n')
     const thread = [...bodies(css, 'chat-orders-thread'), ...bodies(css, 'chat-orders-timeline-panel')]
@@ -857,8 +730,8 @@ describe('tabs and replay', () => {
 
     const panel = screen.getByRole('tabpanel')
     expect(panel.getAttribute('aria-labelledby')).toBe(filterChip('All').id)
-    await click(filterChip('Orders'))
-    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(filterChip('Orders').id)
+    await click(filterChip('Chat'))
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(filterChip('Chat').id)
     await click(filterChip('Private'))
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(filterChip('Private').id)
   })
@@ -881,122 +754,29 @@ describe('tabs and replay', () => {
   })
 })
 
-describe('the Done button', () => {
-  const optionTexts = (): string[] =>
-    Array.from((screen.getByLabelText('Phase') as HTMLSelectElement).options).map((option) => option.textContent ?? '')
-
-  it('is only there for an order, where the turn and the phase are chosen', async () => {
+describe('no Order mode (#279)', () => {
+  it('has no way to write an order, choose a turn and phase or end a turn from the chat panel', async () => {
     await renderPanel(makeView())
-
-    expect(screen.queryByRole('button', { name: /as done$/ })).toBeNull()
-    await click(screen.getByRole('button', { name: 'Order' }))
-    const button = screen.getByRole('button', { name: 'End turn: mark City management as done' })
-    expect(button.textContent).toBe('End turn')
-    // The accessible name starts with the visible label (WCAG 2.5.3)
-    expect(button.getAttribute('aria-label')?.startsWith(button.textContent ?? '')).toBe(true)
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  describe('while the setup before turn 1 is not finished (#374)', () => {
-    const GATE = 'Finish your setup before Start of Turn can be marked done: still to do: capital. Open the Setup tab.'
-    const heldView = (blocksTurn: string | null, extra: Record<string, unknown> = {}): PlayerView => {
-      const view = makeView()
-      return { ...view, you: { ...(view.you as object), setup: { steps: [], blocksTurn }, ...extra } } as unknown as PlayerView
-    }
-
-    it('disables End turn and says why, and sends nothing', async () => {
-      await renderPanel(heldView(GATE))
-      await click(screen.getByRole('button', { name: 'Order' }))
-
-      const button = screen.getByRole('button', { name: 'End turn: mark City management as done' }) as HTMLButtonElement
-      expect(button.disabled).toBe(true)
-      expect(button.getAttribute('title')).toBe(GATE)
-      const reason = screen.getByRole('status')
-      expect(reason.textContent).toBe(GATE)
-      expect(button.getAttribute('aria-describedby')).toBe(reason.id)
-      await click(button)
-      expect(markDone).not.toHaveBeenCalled()
-    })
-
-    it('still lets a phase that is done be taken back, which is not End turn', async () => {
-      await renderPanel(heldView(GATE))
-      await click(screen.getByRole('button', { name: 'Order' }))
-      await act(async () => { fireEvent.change(screen.getByLabelText('Phase'), { target: { value: 'TRADE' } }) })
-
-      const undo = screen.getByRole('button', { name: 'Not done: unmark Trade as done' }) as HTMLButtonElement
-      expect(undo.disabled).toBe(false)
-      expect(screen.queryByRole('status')).toBeNull()
-    })
-
-    it('works as before when setup lets it through, and for a player without a setup', async () => {
-      const open = await renderPanel(heldView(null))
-      await click(screen.getByRole('button', { name: 'Order' }))
-      expect((screen.getByRole('button', { name: 'End turn: mark City management as done' }) as HTMLButtonElement).disabled).toBe(false)
-      expect(screen.queryByRole('status')).toBeNull()
-      open.unmount()
-
-      await renderPanel(makeView())
-      await click(screen.getByRole('button', { name: 'Order' }))
-      await click(screen.getByRole('button', { name: 'End turn: mark City management as done' }))
-      expect(markDone).toHaveBeenCalledExactlyOnceWith('game', 'CM', 4)
-    })
-  })
-
-  it('marks the default turn and phase done', async () => {
-    await renderPanel(makeView())
-    await click(screen.getByRole('button', { name: 'Order' }))
-
-    await click(screen.getByRole('button', { name: 'End turn: mark City management as done' }))
-
-    expect(markDone).toHaveBeenCalledExactlyOnceWith('game', 'CM', 4)
-    expect(unmarkDone).not.toHaveBeenCalled()
-  })
-
-  it('marks the phase and the turn that were picked, not the defaults', async () => {
-    await renderPanel(makeView())
-    await click(screen.getByRole('button', { name: 'Order' }))
-
-    await act(async () => { fireEvent.change(screen.getByLabelText('Phase'), { target: { value: 'MOVEMENT' } }) })
-    await click(screen.getByRole('button', { name: 'End turn: mark Movement as done' }))
-
-    expect(markDone).toHaveBeenCalledExactlyOnceWith('game', 'MOVEMENT', 4)
-  })
-
-  it('strikes through the phases that are done, in the turn that is chosen', async () => {
-    await renderPanel(makeView())
-    await click(screen.getByRole('button', { name: 'Order' }))
-
-    // Start of turn and Trade are done in turn 4
-    expect(optionTexts()).toEqual([strikeThrough('Start of turn'), strikeThrough('Trade'), 'City management', 'Movement', 'Research'])
-    await act(async () => { fireEvent.change(screen.getByLabelText('Turn'), { target: { value: '3' } }) })
-    // Turn 3 was finished
-    expect(optionTexts().every((text) => text.includes('\u0336'))).toBe(true)
-    await act(async () => { fireEvent.change(screen.getByLabelText('Turn'), { target: { value: '4' } }) })
-    expect(optionTexts().filter((text) => text.includes('\u0336'))).toHaveLength(2)
-  })
-
-  it('on a phase that is done, offers to undo it, and an order can still be written there', async () => {
-    await renderPanel(makeView())
-    await click(screen.getByRole('button', { name: 'Order' }))
-    await act(async () => { fireEvent.change(screen.getByLabelText('Phase'), { target: { value: 'TRADE' } }) })
-
-    expect(screen.queryByRole('button', { name: /^End turn/ })).toBeNull()
-    await type('Order', 'Trade again')
-    await click(screen.getByRole('button', { name: 'Send' }))
-    expect(postOrder).toHaveBeenCalledExactlyOnceWith('game', 'TRADE', 'Trade again', 4)
-
-    const undo = screen.getByRole('button', { name: 'Not done: unmark Trade as done' })
-    expect(undo.textContent).toBe('Not done')
-    await click(undo)
-    expect(unmarkDone).toHaveBeenCalledExactlyOnceWith('game', 'TRADE', 4)
-    expect(markDone).not.toHaveBeenCalled()
-  })
-
-  it('is not there when the viewer cannot write', async () => {
-    await renderPanel(makeView(), { readOnly: true })
 
     expect(screen.queryByRole('button', { name: 'Order' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /as done$/ })).toBeNull()
+    expect(screen.queryByLabelText('Turn')).toBeNull()
+    expect(screen.queryByLabelText('Phase')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^End turn/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Not done/ })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Orders' })).toBeNull()
+    // Chat is all that is left to send (the composer test above sends it)
+    expect(screen.getByRole('button', { name: 'Send' })).not.toBeNull()
+  })
+
+  it('still shows the orders written before, in the whole timeline, with their turn and phase', async () => {
+    chatPage.mockResolvedValue(page([
+      message('a', { kind: 'order', turnNumber: 2, phase: 'MOVEMENT', message: 'old order' }),
+      message('bb', { message: 'old chat' }),
+    ]))
+    const { container } = await renderPanel(makeView())
+
+    expect(rows(container)).toEqual(['old order', 'old chat'])
+    expect(container.querySelector('[data-kind="order"] .tag.turn')?.textContent).toBe('T2 · Movement')
   })
 })
 
@@ -1027,7 +807,7 @@ describe('the Private tab', () => {
     chatPage.mockResolvedValue(page([message('a')]))
     const { container } = await renderPanel(makeView())
     expect(container.textContent).not.toContain('my private plan')
-    await click(filterChip('Orders'))
+    await click(filterChip('Chat'))
     expect(container.textContent).not.toContain('my private plan')
   })
 
