@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
-import { LootPanel, MilitaryVictoryBanner, lootHeading, lootNotice } from './GameView.js'
+import { MilitaryVictoryBanner } from './GameView.js'
+import { LootPanel, lootHeading, lootNotice } from './LootPanel.js'
 import type { Run } from './GameView.js'
 
 afterEach(() => {
@@ -116,6 +117,34 @@ describe('the loot panel of the winner', () => {
     render(<LootPanel gameId="game-1" view={view} busy={false} run={run} noticesOnly />)
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByLabelText(/Amount of/)).toBeNull()
+  })
+
+  it('offers the open resource pieces in the loser\'s area, one button for each kind, and takes the one picked', () => {
+    const take = vi.spyOn(api, 'takeLoot').mockResolvedValue({} as PlayerView)
+    const pieces = [{ id: 'p1', label: 'Wheat' }, { id: 'p2', label: 'Wheat' }, { id: 'p3', label: 'Incense' }]
+    renderPanel(viewWith([claim({ options: [{ kind: 'resourcePiece', cost: 1, pieces }] })]))
+    expect(screen.getAllByRole('button', { name: 'Take Wheat' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Take Incense' }))
+    expect(take).toHaveBeenLastCalledWith('game-1', 'claim-1', { kind: 'resourcePiece', pieceId: 'p3' })
+  })
+
+  it('lets the winner clear the amount and type another without it snapping back', () => {
+    renderPanel(viewWith([claim()]))
+    const amount = screen.getByLabelText('Amount of trade to take') as HTMLInputElement
+    fireEvent.change(amount, { target: { value: '' } })
+    expect(amount.value).toBe('')
+    fireEvent.change(amount, { target: { value: '2' } })
+    expect(amount.value).toBe('2')
+    expect(screen.getByRole('button', { name: 'Take 2 trade' })).toBeTruthy()
+  })
+
+  it('starts the trade amount at what the winner has room for under the ceiling', () => {
+    const view = viewWith([claim()]) as unknown as { you: Record<string, unknown> }
+    view.you['tradeEstimate'] = { ceiling: 27 }
+    view.you['stats'] = { trade: 26 }
+    renderPanel(view as unknown as PlayerView)
+    expect((screen.getByLabelText('Amount of trade to take') as HTMLInputElement).value).toBe('1')
+    expect(screen.getByRole('button', { name: 'Take 1 trade' })).toBeTruthy()
   })
 
   it('takes trade with the amount from the stepper, never over what is open', () => {

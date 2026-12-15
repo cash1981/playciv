@@ -383,7 +383,9 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   is made when something can be taken with the total (base and Mongol bonus): a Mongol attacker with 2 can take a revealed tech
   or a culture card from a loser who has nothing else, a winner with 1 gets no claim then.
 - **Effects.** 1 loot: up to 3 trade from the loser's dial, up to 3 culture, one resource token (a hut or village from the
-  loser's hand, picked at random: the winner never sees which), or the loser discards one coin token of the winner's choice
+  loser's hand, picked at random: the winner never sees which), or an open resource piece (wheat, incense ... lying in the
+  loser's player area, which the winner picks; it moves to the winner's area, and the undo moves it back while it lies in either
+  player's area; human 2026-12-15), or the loser discards one coin token of the winner's choice
   (never an investment). 2 loot: a tech the loser has revealed and the winner has not (free: a button "Learn a free tech" gives a tech
   grant with phase `ANY` limited to those techs, and the usual free tech dialog opens, with the room on the tech pyramid judged
   there, as for Knowledge Shared (human 2026-12-15); it can be learned at once in any phase), a culture card of a level named (random, the winner sees only the back), or a coin

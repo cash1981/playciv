@@ -1994,8 +1994,7 @@ export function redoLastBoardChange(state: GameState, playerId: string): ActionR
   // A move that killed scouts on arrival kills them again (the entries came back) and gives their loot again
   const lastEntry = redoneEntries.value.board.history.at(-1)
   const killedAgain = lastEntry === undefined ? undefined : undoneScoutKillEndingAt(redoneEntries.value, lastEntry.id)
-  const redone: ActionResult = ok(killedAgain === undefined ? redoneEntries.value : redoScoutKill(redoneEntries.value, killedAgain))
-  if (!redone.ok) return redone
+  const redone: Extract<ActionResult, { readonly ok: true }> = ok(killedAgain === undefined ? redoneEntries.value : redoScoutKill(redoneEntries.value, killedAgain))
   // A move whose battle the Undo called off starts it again: the army stands on the figures it met
   const last = redone.value.board.history.at(-1)
   const called = last === undefined ? undefined : redone.value.startedBattles?.find((candidate) => candidate.historyId === last.id && candidate.calledOff === true)

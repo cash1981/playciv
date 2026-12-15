@@ -425,6 +425,10 @@ function parseLootEffect(raw: unknown): LootEffect | undefined {
       const item = LOOT_RESOURCE_KINDS.find((kind) => kind === effect['item'])
       return item === undefined ? undefined : { kind: 'resource', item }
     }
+    case 'resourcePiece': {
+      const pieceId = effect['pieceId']
+      return typeof pieceId === 'string' && pieceId !== '' ? { kind: 'resourcePiece', pieceId } : undefined
+    }
     case 'coinDiscard':
     case 'coinSteal': {
       const source = LOOTABLE_COIN_SOURCES.find((key) => key === effect['source'])
@@ -558,7 +562,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
     const body = asRecord(await c.req.json().catch(() => ({})))
     const effect = parseLootEffect(body['effect'])
     if (effect === undefined) {
-      return sendError(c, 400, 'BAD_REQUEST', 'effect must be a loot effect: trade or culture with an amount, resource with hut or village, coinDiscard or coinSteal with a source, tech with a name, cultureCard with a level')
+      return sendError(c, 400, 'BAD_REQUEST', 'effect must be a loot effect: trade or culture with an amount, resource with hut or village, resourcePiece with a pieceId, coinDiscard or coinSteal with a source, tech, cultureCard with a level')
     }
     return applyToGame(context, c, gameId, (state) => takeLoot(state, { playerId: currentPlayer(c).id, claimId, effect }))
   })

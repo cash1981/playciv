@@ -24,6 +24,8 @@
  * Not modelled: a resource token that lies in the loser's player area (a piece on the board). Only a hut or a village in the hand.
  */
 
+import { areaAt, areaSlotRegion, nextFreeSlot, playerAreas } from './board.js'
+import type { BoardPiece } from './board.js'
 import { cityDefenceOf, isCapital } from './city-defence.js'
 import type { Battle } from './battle.js'
 import { coinSourcesOf, findCoinSource } from './coins.js'
@@ -42,6 +44,7 @@ import { err, ok } from './result.js'
 import type { EndedBattle, GameState, Playerhand, TechGrant } from './state.js'
 import { findPlayer, withPlayer } from './state.js'
 import { grantUndoBlock, waitingCardIds } from './assisted-core.js'
+import { movePieceUnchecked } from './actions/board.js'
 import { turnStatus } from './turn.js'
 
 /** The civilization whose attacks gain 1 extra loot. */
@@ -68,6 +71,8 @@ export type LootEffect =
   | { readonly kind: 'trade'; readonly amount: number }
   | { readonly kind: 'culture'; readonly amount: number }
   | { readonly kind: 'resource'; readonly item: LootResourceKind }
+  /** An open resource piece (wheat, incense ...) lying in the loser's player area, chosen by the winner. */
+  | { readonly kind: 'resourcePiece'; readonly pieceId: string }
   | { readonly kind: 'coinDiscard'; readonly source: LootableCoinSource }
   /** A free tech from the ones the loser has revealed: the winner picks which one in the usual free tech dialog. */
   | { readonly kind: 'tech' }
@@ -84,6 +89,7 @@ const COSTS: Readonly<Record<LootEffectKind, 1 | 2>> = {
   trade: 1,
   culture: 1,
   resource: 1,
+  resourcePiece: 1,
   coinDiscard: 1,
   tech: 2,
   cultureCard: 2,
@@ -98,6 +104,7 @@ export type LootOption =
   | { readonly kind: 'trade'; readonly cost: 1; readonly max: number }
   | { readonly kind: 'culture'; readonly cost: 1; readonly max: number }
   | { readonly kind: 'resource'; readonly cost: 1; readonly items: readonly LootResourceKind[] }
+  | { readonly kind: 'resourcePiece'; readonly cost: 1; readonly pieces: readonly { readonly id: string; readonly label: string }[] }
   | { readonly kind: 'coinDiscard'; readonly cost: 1; readonly sources: readonly LootableCoinSource[] }
   | { readonly kind: 'tech'; readonly cost: 2; readonly names: readonly string[] }
   | { readonly kind: 'cultureCard'; readonly cost: 2; readonly levels: readonly LootCultureLevel[] }
@@ -112,6 +119,8 @@ export type LootTaking = {
   | { readonly effect: 'trade'; readonly amount: number; readonly gained: number }
   | { readonly effect: 'culture'; readonly amount: number }
   | { readonly effect: 'resource'; readonly item: Item }
+  /** The piece moved from the loser's area to the winner's; `from` is where it lay, for the undo. */
+  | { readonly effect: 'resourcePiece'; readonly pieceId: string; readonly label: string; readonly from: { readonly x: number; readonly y: number } }
   | { readonly effect: 'coinDiscard'; readonly source: LootableCoinSource }
   | { readonly effect: 'tech'; readonly names: readonly string[]; readonly grantId: string }
   | { readonly effect: 'cultureCard'; readonly item: Item }
@@ -206,6 +215,24 @@ function lootableItems(loser: Playerhand, test: (item: Item) => boolean): readon
   return loser.items.filter((item) => item.ownerId === loser.playerId && !item.used && !waiting.has(item.id) && test(item))
 }
 
+/**
+ * The open resource pieces (wheat, incense, iron ...) lying in the loser's own area, which the winner may take: the centre of the
+ * piece is inside the area. The hut and village icons stand for the items in the hand (taken as `resource`), and a token still
+ * covering a village or hut square is bound to the map.
+ */
+function lootablePieces(state: GameState, loser: Playerhand): readonly BoardPiece[] {
+  const areas = playerAreas(state.board, state.players)
+  const bound = new Set((state.underTokens ?? []).map((token) => token.pieceId))
+  return state.board.pieces.filter(
+    (piece) =>
+      piece.category === 'resource' &&
+      piece.assetId !== 'resources/hut' &&
+      piece.assetId !== 'resources/village' &&
+      !bound.has(piece.id) &&
+      areaAt(areas, piece.x + piece.width / 2, piece.y + piece.height / 2)?.playerId === loser.playerId,
+  )
+}
+
 /** The effects the winner could take from the loser now that fit in `remaining`: empty when there is nothing to take. */
 function optionsAgainst(state: GameState, winner: Playerhand, loser: Playerhand, remaining: number): readonly LootOption[] {
   const options: LootOption[] = []
@@ -216,6 +243,8 @@ function optionsAgainst(state: GameState, winner: Playerhand, loser: Playerhand,
     if (culture > 0) options.push({ kind: 'culture', cost: 1, max: culture })
     const items = LOOT_RESOURCE_KINDS.filter((kind) => lootableItems(loser, (item) => item.kind === kind).length > 0)
     if (items.length > 0) options.push({ kind: 'resource', cost: 1, items })
+    const pieces = lootablePieces(state, loser)
+    if (pieces.length > 0) options.push({ kind: 'resourcePiece', cost: 1, pieces: pieces.map((piece) => ({ id: piece.id, label: piece.label })) })
   }
   const coins = coinSourcesOf(state, loser)
   const sources = LOOTABLE_COIN_SOURCES.filter((key) => coins[key] > 0 && loser.stats.coinSources[key] > 0)
@@ -385,6 +414,23 @@ function applyEffect(state: GameState, claim: LootClaim, winner: Playerhand, los
       if (option?.kind !== 'resource' || !option.items.includes(effect.item)) return refuse(`${who} has no ${effect.item} to take.`)
       return pickItem(state, claim, winner, loser, (item) => item.kind === effect.item, 'resource', effect.item === 'hut' ? 'a hut' : 'a village')
     }
+    case 'resourcePiece': {
+      const offered = option?.kind === 'resourcePiece' ? option.pieces.find((candidate) => candidate.id === effect.pieceId) : undefined
+      const piece = offered === undefined ? undefined : state.board.pieces.find((candidate) => candidate.id === effect.pieceId)
+      if (offered === undefined || piece === undefined) return refuse(`That resource does not lie in ${who}'s area, so it cannot be taken.`)
+      const area = playerAreas(state.board, state.players).find((candidate) => candidate.playerId === winner.playerId)
+      if (area === undefined) return refuse('You have no area to put the resource in.')
+      // As a token a figure collects: at the first free place of the winner's area (a full area still takes it)
+      const region = areaSlotRegion(area)
+      const [x, y] = nextFreeSlot(state.board, area, state.board.pieces, { x: region.x, y: region.y })
+      const moved = movePieceUnchecked(state, { playerId: winner.playerId, pieceId: piece.id, x, y, snap: false })
+      if (moved === undefined) return refuse('The resource could not be moved.')
+      return ok({
+        state: moved,
+        taking: { effect: 'resourcePiece', pieceId: piece.id, label: piece.label, from: { x: piece.x, y: piece.y } },
+        said: `the ${piece.label} resource from ${who}`,
+      })
+    }
     case 'cultureCard': {
       if (isCultureHandOver(state, winner)) {
         return err({ kind: 'CULTURE_HAND_OVER', playerId: winner.playerId, held: cultureCardsHeld(winner), size: cultureHandSizeOf(state, winner) })
@@ -504,6 +550,8 @@ function describeTaking(taking: UndoableTaking, loser: Playerhand): string {
       return `${taking.amount} trade`
     case 'culture':
       return `${taking.amount} culture`
+    case 'resourcePiece':
+      return `the ${taking.label} resource`
     case 'coinDiscard':
     case 'coinSteal':
       return `a coin from ${coinLabel(taking.source)} of ${loser.username}`
@@ -556,6 +604,21 @@ export function undoLootTaking(state: GameState, input: LootClaimInput): Result<
       }
       const current = findPlayer(next, loser.playerId) ?? loser
       next = withPlayer(next, { ...current, stats: { ...current.stats, coinSources: { ...current.stats.coinSources, [taking.source]: current.stats.coinSources[taking.source] + 1 } } })
+      break
+    }
+    case 'resourcePiece': {
+      const piece = state.board.pieces.find((candidate) => candidate.id === taking.pieceId)
+      const areas = playerAreas(state.board, state.players)
+      const holder = piece === undefined ? undefined : areaAt(areas, piece.x + piece.width / 2, piece.y + piece.height / 2)?.playerId
+      if (piece === undefined || holder === undefined || (holder !== winner.playerId && holder !== loser.playerId)) {
+        return blockedUndo(`The ${taking.label} you took is no longer in your area, so it cannot be given back.`)
+      }
+      // A board Undo or a drag may have put it back already: then only the loot is given back
+      if (holder === winner.playerId) {
+        const returned = movePieceUnchecked(next, { playerId: winner.playerId, pieceId: taking.pieceId, x: taking.from.x, y: taking.from.y, snap: false })
+        if (returned === undefined) return blockedUndo(`The ${taking.label} could not be given back.`)
+        next = returned
+      }
       break
     }
     case 'tech': {

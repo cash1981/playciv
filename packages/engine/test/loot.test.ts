@@ -7,8 +7,10 @@
 import { describe, expect, it } from 'vitest'
 
 import { endBattleAction, initiateBattle, killArenaUnit, placeUnitInArena, undoEndBattle } from '../src/actions/arena.js'
+import { undoLastBoardChange } from '../src/actions/board.js'
 import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
+import { areaAt, playerAreas } from '../src/board.js'
 import { EMPTY_COIN_SOURCES } from '../src/coins.js'
 import { describeError } from '../src/errors.js'
 import { itemName } from '../src/item.js'
@@ -18,6 +20,7 @@ import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, Playerhand } from '../src/state.js'
 import { findPlayer, toPlayerView } from '../src/state.js'
 
+import { withPieceInArea } from './assisted-fixture.js'
 import { withStats } from './culture-advance-fixture.js'
 import { CASH1981, ITCHI, KARANDRAS1 } from './fixture.js'
 import { me, put, sotTurn, withAmerica } from './sot-fixture.js'
@@ -308,6 +311,42 @@ describe('what the winner can take', () => {
     const undone = unwrap(undoLootTaking(state, { playerId: CASH1981, claimId: onlyClaim(state).id }))
     expect(hand(undone, CASH1981).techGrants).toEqual([])
     expect(onlyClaim(undone).remaining).toBe(2)
+  })
+
+  it('takes an open resource piece the loser has in their own area, which the winner picks, and puts it in the winner\'s area', () => {
+    const { state: placed, piece } = withPieceInArea(claimOne(), 'resources/wheat', KARANDRAS1)
+    const options = lootAvailability(placed, onlyClaim(placed))
+    expect(options.find((option) => option.kind === 'resourcePiece')).toMatchObject({ cost: 1, pieces: [{ id: piece.id, label: piece.label }] })
+    const taken = take(placed, { kind: 'resourcePiece', pieceId: piece.id })
+    const areas = playerAreas(taken.board, taken.players)
+    const moved = taken.board.pieces.find((candidate) => candidate.id === piece.id)
+    expect(areaAt(areas, (moved?.x ?? 0) + (moved?.width ?? 0) / 2, (moved?.y ?? 0) + (moved?.height ?? 0) / 2)?.playerId).toBe(CASH1981)
+    expect(onlyClaim(taken).remaining).toBe(0)
+    expect(lines(taken).some((line) => line.includes('takes the') && line.includes('resource from Karandras1 as loot'))).toBe(true)
+  })
+
+  it('offers no hut or village icon, and no resource piece that is not in the loser\'s area', () => {
+    let state = withPieceInArea(claimOne(), 'resources/hut', KARANDRAS1).state
+    state = withPieceInArea(state, 'resources/wheat', CASH1981).state
+    expect(lootAvailability(state, onlyClaim(state)).some((option) => option.kind === 'resourcePiece')).toBe(false)
+    const wheat = state.board.pieces.find((candidate) => candidate.assetId === 'resources/wheat')
+    expect(refusal(state, { kind: 'resourcePiece', pieceId: wheat?.id ?? '' })).toMatch(/does not lie in Karandras1's area/)
+  })
+
+  it('gives the resource piece back with the undo, where it lay, and takes it back when it was moved by hand already', () => {
+    const { state: placed, piece } = withPieceInArea(claimOne(), 'resources/wheat', KARANDRAS1)
+    const taken = take(placed, { kind: 'resourcePiece', pieceId: piece.id })
+    const claimId = onlyClaim(taken).id
+    const back = unwrap(undoLootTaking(taken, { playerId: CASH1981, claimId }))
+    const home = back.board.pieces.find((candidate) => candidate.id === piece.id)
+    expect({ x: home?.x, y: home?.y }).toEqual({ x: piece.x, y: piece.y })
+    expect(onlyClaim(back).remaining).toBe(1)
+    // The board Undo of the move put it back already: the loot is given back all the same
+    const byBoardUndo = unwrap(undoLastBoardChange(taken, CASH1981))
+    expect(unwrap(undoLootTaking(byBoardUndo, { playerId: CASH1981, claimId })).lootClaims?.[0]?.remaining).toBe(1)
+    // Spent or removed: refused, and nothing changes
+    const gone = { ...taken, board: { ...taken.board, pieces: taken.board.pieces.filter((candidate) => candidate.id !== piece.id) } }
+    expect(unwrapErr(undoLootTaking(gone, { playerId: CASH1981, claimId })).kind).toBe('LOOT_UNDO_BLOCKED')
   })
 
   it('does not offer a tech the loser holds hidden', () => {
