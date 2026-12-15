@@ -237,8 +237,8 @@ export interface BattleSquare {
 /**
  * The square of a battle between two players, read off the board (a battle has no square of its own): the centre of the
  * defender's city an army of the attacker stands on, else the one square where an army of the attacker stands with figures of the
- * defender. `undefined` when there is none, or more than one (a battle started by hand, without that map context): then nothing
- * is done to the board for it.
+ * defender. `undefined` when there is none, or more than one of either (a battle started by hand, without that map context): then
+ * nothing is done to the board for it.
  */
 export function battleSquareOf(state: GameState, battle: Battle): BattleSquare | undefined {
   if (battle.attacker.kind !== 'player' || battle.defender.kind !== 'player') return undefined
@@ -252,15 +252,25 @@ export function battleSquareOf(state: GameState, battle: Battle): BattleSquare |
     const cell = mapCellOf(state.board, piece)
     if (cell !== null && !cells.some((known) => sameCell(known, cell))) cells.push(cell)
   }
-  const city = colour === undefined ? undefined : cells.find((cell) => cityCentredAt(state.board, colour, cell) !== undefined)
-  if (city !== undefined) return { cell: city, label: squareLabel(city) }
-  const shared = cells.filter((cell) =>
+  const defended = (cell: Cell): boolean =>
     state.board.pieces.some((piece) => {
       if (piece.category !== 'figure' || !figureBelongsTo(defender, piece)) return false
       const at = mapCellOf(state.board, piece)
       return at !== null && sameCell(at, cell)
-    }),
-  )
+    })
+  // The centres an army of the attacker stands on, city by city: both centres of a metropolis are one city, but armies on the
+  // centres of two of the defender's cities are as ambiguous as two shared squares, and nothing is done to either
+  const byCity = new Map<string, Cell[]>()
+  for (const cell of colour === undefined ? [] : cells) {
+    const city = cityCentredAt(state.board, colour ?? '', cell)
+    if (city !== undefined) byCity.set(city.id, [...(byCity.get(city.id) ?? []), cell])
+  }
+  if (byCity.size > 1) return undefined
+  const centres = [...byCity.values()][0]
+  // The centre the defender's figures stand on, as their figures there are the ones killed
+  const city = centres === undefined ? undefined : centres.find(defended) ?? centres[0]
+  if (city !== undefined) return { cell: city, label: squareLabel(city) }
+  const shared = cells.filter(defended)
   const only = shared.length === 1 ? shared[0] : undefined
   return only === undefined ? undefined : { cell: only, label: squareLabel(only) }
 }
@@ -336,7 +346,7 @@ export function applyBattleBoardEffects(state: GameState, input: BattleBoardInpu
     }
   }
   return {
-    state: working,
+    state: markBattleEnd(working, [...(killedFigures ?? []), ...(razed?.removed ?? [])].map((removed) => removed.historyId)),
     ...(militaryVictory === undefined ? {} : { militaryVictory }),
     ...(killedFigures === undefined ? {} : { killedFigures }),
     ...(razed === undefined ? {} : { razed }),
@@ -389,11 +399,27 @@ export function endedBattleRestoreBlock(
   return putBackBlock(state, all)
 }
 
-/** Puts back what an end of battle took off the board: the razed city first (it went last), then the killed figures. */
+/**
+ * Marks the board entries `historyIds` as the end of a battle's (`BoardHistoryEntry.battleEnd`): the board Undo never takes them
+ * back alone, whatever becomes of the battle's record.
+ */
+function markBattleEnd(state: GameState, historyIds: readonly string[]): GameState {
+  if (historyIds.length === 0) return state
+  const ids = new Set(historyIds)
+  const history = state.board.history.map((entry) => (ids.has(entry.id) && entry.battleEnd !== true ? { ...entry, battleEnd: true as const } : entry))
+  return { ...state, board: { ...state.board, history } }
+}
+
+/**
+ * Puts back what an end of battle took off the board: the razed city first (it went last), then the killed figures. The entries
+ * that put them back are the battle's as well: the board Undo cannot take them off again apart from the battle.
+ */
 export function restoreEndedBattleBoard(
   state: GameState,
   ended: { readonly killedFigures?: readonly RemovedPiece[] | undefined; readonly razed?: { readonly removed: readonly RemovedPiece[] } | undefined },
   by: { readonly playerId: string; readonly at?: string },
 ): GameState {
-  return putBackOnBoard(putBackOnBoard(state, ended.razed?.removed, by), ended.killedFigures, by)
+  const before = state.board.history.length
+  const restored = putBackOnBoard(putBackOnBoard(state, ended.razed?.removed, by), ended.killedFigures, by)
+  return markBattleEnd(restored, restored.board.history.slice(before).map((entry) => entry.id))
 }

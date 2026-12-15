@@ -408,8 +408,11 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   still on has replaced (`endedBattlesInPlay`: `startedBattles[].endedBefore`, the Roaming Horde record), which the Undo of the
   new battle's move or card restores; for a scout kill it is a move the board Undo can still take back (not `phaseEnded`, above
   the undo floor). The undo of the end removes the claim, the figures' removal and the razing with it. The figures and the razed
-  city's pieces that the end took off the board are not given back one by one by the board Undo (`BOARD_UNDO_BATTLE_END`, also
-  while a new battle replaced the ended one), only by undoing the end of the battle.
+  city's pieces that the end took off the board are not given back one by one by the board Undo (`BOARD_UNDO_BATTLE_END`), only
+  by undoing the end of the battle; nor are the entries that undo made to put them back. The mark is on the history entry
+  (`BoardHistoryEntry.battleEnd`), so it holds also after a battle started by hand has discarded the ended one's record.
+  Armies of the attacker on two of the defender's city centres make the square unknown: no city is defended (no city bonus,
+  no military victory, the loot of a battle with no known square) and nothing is done to the board.
 - **Privacy.** The public view of a claim names who has how much from whom and how much is left (`lootClaims`); the options and
   what was taken are the winner's (`you.lootClaims`) and the loser's items are named only in the winner's and the loser's
   private lines. A hut, village or culture card is never named in a public line.

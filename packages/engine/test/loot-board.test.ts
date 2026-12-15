@@ -27,6 +27,8 @@ import { withStats } from './culture-advance-fixture.js'
 import { CASH1981, ITCHI, KARANDRAS1 } from './fixture.js'
 import { me, put, sotTurn } from './sot-fixture.js'
 import { FORTIFICATION_ASSET_ID } from '../src/disband.js'
+import { cityDefenceOf } from '../src/city-defence.js'
+import { cityCenterCells } from '../src/blockade.js'
 
 /** The loser holds this, so there is something to loot unless a test empties it. */
 const LOSER_TRADE = 6
@@ -425,6 +427,37 @@ describe('the loser\'s figures at the end of a battle', () => {
     expect(opened.board.history.at(-1)?.id).toBe(killed?.killedFigures?.at(-1)?.historyId)
   })
 
+  it('stay protected from the board Undo after a battle started by hand has discarded the ended one with no record', () => {
+    const state = ended(fight(field(), KARANDRAS1, { at: true }), 'attacker')
+    const killed = state.endedBattle?.killedFigures ?? []
+    expect(killed).toHaveLength(2)
+    // A battle started by hand clears `endedBattle` and keeps no record of it: nothing can undo that end any more
+    const opened = unwrap(initiateBattle(state, { initiatorId: KARANDRAS1, opponentId: CASH1981 }))
+    expect(endedBattlesInPlay(opened)).toEqual([])
+    expect(opened.board.history.at(-1)?.id).toBe(killed.at(-1)?.historyId)
+    // The killed figures still cannot come back one by one, while the loot may have been taken
+    expect(unwrapErr(undoLastBoardChange(opened, CASH1981)).kind).toBe('BOARD_UNDO_BATTLE_END')
+    for (const removed of killed) expect(opened.board.history.find((entry) => entry.id === removed.historyId)?.battleEnd).toBe(true)
+  })
+
+  it('cannot be taken off again one by one with the board Undo once the undo of the end has put them back', () => {
+    const state = ended(fight(field(), KARANDRAS1, { at: true }), 'attacker')
+    const back = unwrap(undoEndBattle(state, { playerId: CASH1981 }))
+    expect(back.battle).not.toBeNull()
+    const restored = back.board.history.slice(state.board.history.length)
+    expect(restored).toHaveLength(2)
+    for (const entry of restored) expect(entry.battleEnd).toBe(true)
+    expect(unwrapErr(undoLastBoardChange(back, CASH1981)).kind).toBe('BOARD_UNDO_BATTLE_END')
+  })
+
+  it('leave an ordinary move made after the end of the battle to the board Undo', () => {
+    const state = ended(fight(field(), KARANDRAS1, { at: true }), 'attacker')
+    const moved = put(state, CASH1981, 'figures/redarmy', 7, 7)
+    expect(moved.board.history.at(-1)?.battleEnd).toBeUndefined()
+    const undone = unwrap(undoLastBoardChange(moved, CASH1981))
+    expect(undone.board.pieces).toEqual(state.board.pieces)
+  })
+
   it('count the ended battle a replacing battle saved also after that battle has itself ended', () => {
     const first = ended(fight(field(), KARANDRAS1, { at: true }), 'attacker')
     const a = first.endedBattle
@@ -555,6 +588,39 @@ describe('a city that is not the capital when its defender loses', () => {
     }
   })
 
+  it('is not razed when armies of the attacker stand on the centres of two of the defender\'s cities: the square is not known', () => {
+    const before = fight(put(put(walled(), KARANDRAS1, CITY, 6, 6), CASH1981, 'figures/redarmy', 6, 6), KARANDRAS1, { city: CITY })
+    const after = ended(before, 'attacker')
+    expect(count(after, CITY)).toBe(2)
+    expect(after.endedBattle?.razed).toBeUndefined()
+    expect(after.endedBattle?.killedFigures).toBeUndefined()
+    expect(after.board.pieces.map((piece) => piece.id).sort()).toEqual(before.board.pieces.map((piece) => piece.id).sort())
+    // Nor is either city the one defended: no city bonus, and the loot of a battle with no known square
+    expect(cityDefenceOf(before, before.battle as NonNullable<typeof before.battle>)).toBeNull()
+    expect(claimsOf(after)[0]).toMatchObject({ total: 1, square: '' })
+  })
+
+  it('gives no military victory and plain loot when one of the two cities the attacker stands on is the capital', () => {
+    const before = fight(put(put(walled(), KARANDRAS1, 'cities/bluecapital2', 6, 6), CASH1981, 'figures/redarmy', 6, 6), KARANDRAS1, { city: CITY })
+    const after = ended(before, 'attacker')
+    expect(after.endedBattle?.militaryVictory).toBeUndefined()
+    expect(count(after, 'cities/bluecapital2')).toBe(1)
+    expect(count(after, CITY)).toBe(1)
+    expect(claimsOf(after)[0]).toMatchObject({ total: 1, square: '' })
+  })
+
+  it('cannot be taken off again piece by piece once the undo of the end has put it back', () => {
+    const { after } = razed()
+    const back = unwrap(undoEndBattle(after, { playerId: CASH1981 }))
+    expect(count(back, CITY)).toBe(1)
+    expect(unwrapErr(undoLastBoardChange(back, CASH1981)).kind).toBe('BOARD_UNDO_BATTLE_END')
+    // Ended again, the end still undoes whole over the marked entries of the first end and its undo
+    const again = ended(back, 'attacker')
+    expect(count(again, CITY)).toBe(0)
+    const backAgain = unwrap(undoEndBattle(again, { playerId: CASH1981 }))
+    expect(backAgain.board.pieces.map((piece) => piece.id).sort()).toEqual(back.board.pieces.map((piece) => piece.id).sort())
+  })
+
   it('is refused to undo when another city now stands on the razed centre', () => {
     const { after } = razed()
     const rebuilt = put(after, ITCHI, 'cities/greencity2', cell.column, cell.row)
@@ -593,6 +659,16 @@ describe('a capital that falls', () => {
     const back = unwrap(undoEndBattle(state, { playerId: CASH1981 }))
     expect(back.endedBattle).toBeNull()
     expect(lines(back).at(-1)).toContain('the military victory is withdrawn')
+  })
+
+  it('is a military victory when armies of the attacker stand on both centres of a metropolis: one city, not two', () => {
+    let state = put(base(), KARANDRAS1, 'cities/bluemetropolis2', 6, 6)
+    const centres = cityCenterCells(state.board, find(state, 'cities/bluemetropolis2')) ?? []
+    expect(centres).toHaveLength(2)
+    for (const centre of centres) state = put(state, CASH1981, 'figures/redarmy', centre.column, centre.row)
+    const after = ended(fight(state, KARANDRAS1, {}), 'attacker')
+    expect(after.endedBattle?.militaryVictory).toBe(CASH1981)
+    expect(count(after, 'cities/bluemetropolis2')).toBe(1)
   })
 
   it('gives the defender who wins 1 loot, and kills the attacker\'s figures', () => {

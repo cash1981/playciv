@@ -321,7 +321,7 @@ export function describeError(error: EngineError): string {
     case 'BOARD_UNDO_ASSISTED':
       return 'The last board change was made by an assisted action. Ask for an undo vote on its log line instead'
     case 'BOARD_UNDO_BATTLE_END':
-      return 'That piece was taken off the board when a battle ended: use Undo end battle to bring it back (if a battle has begun since, take that back first)'
+      return 'That piece was taken off or put back by the end of a battle or its undo: it moves only with the end of its battle or the undo of that end, not with the board Undo'
     case 'BOARD_UNDO_PHASE_ENDED':
       return 'That change was made in a phase you have ended, so it can no longer be undone'
     case 'BOARD_UNDO_LOGGED':

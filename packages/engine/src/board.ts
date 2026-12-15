@@ -506,6 +506,12 @@ export interface BoardHistoryEntry {
   readonly announced?: readonly { readonly id: string; readonly line: string; readonly system?: true }[]
   /** Set on every entry a player made before ending a phase: their Undo cannot take it back any more (#406). */
   readonly phaseEnded?: true
+  /**
+   * Set on every entry the end of a battle made (the loser's figures and a razed city taken off) and on every entry the undo of that
+   * end made (the same pieces put back): only the end of the battle and its undo move them, never the board Undo
+   * (`BOARD_UNDO_BATTLE_END`), also once the battle's record is gone.
+   */
+  readonly battleEnd?: true
 }
 
 /**
