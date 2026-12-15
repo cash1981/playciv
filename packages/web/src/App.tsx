@@ -111,6 +111,13 @@ export function App(): React.JSX.Element {
     storeToken(null)
     setPlayer(null)
     setShowLogin(false)
+    // Every other page can be read signed out, so the visitor stays on it. Admin
+    // cannot: leave it for the lobby rather than show the lobby under /admin.
+    if (screenFromPath(window.location.pathname).name === 'admin') {
+      window.history.replaceState(null, '', '/')
+      lastPathRef.current = '/'
+      setScreen({ name: 'lobby' })
+    }
   }, [])
 
   const openGame = useCallback((gameId: string) => {

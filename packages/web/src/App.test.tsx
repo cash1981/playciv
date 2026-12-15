@@ -251,13 +251,13 @@ describe('App sign-out keeps current page', () => {
     expect(await screen.findByText('game:g1:anon:mount-2')).not.toBeNull()
   })
 
-  it('unmounts AdminView on /admin sign-out without redirecting, and restores it if an admin signs back in', async () => {
+  it('leaves /admin for the lobby on sign-out, since a signed-out visitor cannot see Admin', async () => {
     await renderSignedIn('/admin', adminPlayer)
     expect(screen.getByText('Admin screen')).not.toBeNull()
 
     openMenuSignOut()
 
-    expect(window.location.pathname).toBe('/admin')
+    expect(window.location.pathname).toBe('/')
     expect(screen.queryByText('Admin screen')).toBeNull()
     expect(screen.getByText('Lobby screen')).not.toBeNull()
 
@@ -265,8 +265,8 @@ describe('App sign-out keeps current page', () => {
     openMenuSignIn()
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
 
-    expect(window.location.pathname).toBe('/admin')
-    expect(screen.getByText('Admin screen')).not.toBeNull()
+    expect(window.location.pathname).toBe('/')
+    expect(screen.getByText('Lobby screen for admin1')).not.toBeNull()
   })
 
   it('aborts sign-out when the navigation guard vetoes it', async () => {
