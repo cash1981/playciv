@@ -576,6 +576,48 @@ describe('huts and villages', () => {
   })
 })
 
+describe('relics', () => {
+  const RELIC = 'relics/ark_of_the_covenant'
+  const cell = (column: number, row: number) => ({ column, row })
+  const withSpeed = (state: GameState, mvmt: string): GameState =>
+    withPlayer(state, { ...playerOf(state), stats: { ...playerOf(state).stats, mvmt } })
+  const check = (state: GameState, route: ReturnType<typeof cell>[]) =>
+    checkRoute(state.board, playerOf(state), figure(state), 1, route)
+  const reach = (state: GameState, assetId = 'figures/redarmy') => {
+    const piece = state.board.pieces.find((candidate) => candidate.assetId === assetId)
+    if (piece === undefined) throw new Error(`no ${assetId}`)
+    const options = figureMovementOptions(state.board, playerOf(state), piece, 1)
+    if (options === null) throw new Error('expected movement options')
+    return options.destinations
+  }
+
+  it('stops an army on a relic: it may land there but not walk past it without Flight', () => {
+    let state = withSpeed(place(game(), 'figures/redarmy', 1, 1), '5')
+    state = place(state, RELIC, 2, 1)
+    const destinations = reach(state)
+    expect(destinations).toContainEqual(expect.objectContaining({ column: 2, row: 1, distance: 1 }))
+    // D2 can only be reached round the relic (4 squares), never through it (2)
+    expect(destinations.find((found) => found.column === 3 && found.row === 1)?.distance).toBe(4)
+    expect(check(state, [cell(2, 1), cell(3, 1)])).toMatchObject({ ok: false, reason: expect.stringContaining('carry on') })
+    expect(
+      unwrapErr(travelFigure(state, { playerId: CASH1981, pieceId: figure(state).id, column: 3, row: 1, route: [cell(2, 1), cell(3, 1)] })).kind,
+    ).toBe('FIGURE_MOVE_ILLEGAL')
+  })
+
+  it('lets Flight fly over a relic, and an army that starts on one move away', () => {
+    const flying = withTech(withSpeed(place(place(game(), 'figures/redarmy', 1, 1), RELIC, 2, 1), '5'), 'Flight')
+    expect(reach(flying)).toContainEqual(expect.objectContaining({ column: 3, row: 1, distance: 2 }))
+    const standing = place(place(game(), 'figures/redarmy', 2, 1), RELIC, 2, 1)
+    expect(reach(standing)).toContainEqual(expect.objectContaining({ column: 3, row: 1, distance: 1 }))
+  })
+
+  it('does not stop a scout that stands with an army on the relic square', () => {
+    let state = withSpeed(place(game(), 'figures/redscout', 1, 1), '5')
+    state = place(place(state, 'figures/redarmy', 2, 1), RELIC, 2, 1)
+    expect(reach(state, 'figures/redscout')).toContainEqual(expect.objectContaining({ column: 3, row: 1 }))
+  })
+})
+
 describe('water', () => {
   it('does not offer a water square without a water tech', () => {
     const state = waterGame()
