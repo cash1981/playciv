@@ -172,7 +172,7 @@ export function TechPanel({
   const active = tabs.find((tab) => tab.playerId === selectedPlayerId) ?? tabs[0]
   const assistedAction = detailTech === null ? undefined : ASSISTED_TECH_ACTIONS.get(detailTech.name)
   // The spectator's Techs panel is a tab when the panel stack shows tabs; its section id stays `techs`.
-  const tab = usePanelTab('techs', 'Techs', 'techs')
+  const tab = usePanelTab('techs', 'Techs', 'techs', standalone)
   const tabbed = standalone && tab.tabbed
 
   return (

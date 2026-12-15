@@ -365,6 +365,21 @@ describe('Reopen in Your actions', () => {
     expect(screen.getByRole('button', { name: 'End turn: mark City management as done' })).toBeTruthy()
   })
 
+  it('is not held back by the setup before turn 1: the gate holds End turn only (#374)', async () => {
+    const unmarkDone = vi.spyOn(api, 'unmarkDone').mockResolvedValue({} as PlayerView)
+    const view = withDone(activeTurn(1, [alice('TRADE')]), 1, { SOT: true })
+    const held = {
+      ...view,
+      you: { ...(view.you as object), setup: { steps: [], blocksTurn: 'Finish your setup before Start of Turn can be marked done.' } },
+    } as unknown as PlayerView
+    renderPanel(held)
+
+    const button = screen.getByRole('button', { name: /^Reopen/ }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    await waitFor(() => expect(unmarkDone).toHaveBeenCalledExactlyOnceWith('game-1', 'SOT', 1, 5))
+  })
+
   it('offers the ended phase without a note on a normal turn, and nothing when none is ended', () => {
     renderPanel(withDone(activeTurn(4, [alice('CM')]), 4, { SOT: true }))
 

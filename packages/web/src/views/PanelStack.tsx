@@ -96,8 +96,11 @@ export function usePanelTab(
   id: string,
   title: string,
   panelId: string = defaultTabPanelId(id),
+  enabled = true,
 ): { readonly tabbed: boolean; readonly active: boolean } {
-  const tabs = useContext(PanelTabsContext)
+  const context = useContext(PanelTabsContext)
+  // A panel that is not a tab panel here (the embedded Techs panel) never registers
+  const tabs = enabled ? context : null
   const register = tabs?.register
   const unregister = tabs?.unregister
   useLayoutEffect(() => {

@@ -11,7 +11,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { TURN_PHASE_LABEL } from '@civ/engine'
-import type { TurnPhase } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
 import { api } from '../lib/api.js'
@@ -27,6 +26,7 @@ import { PrivateLogWorkspace } from './PrivateLogWorkspace.js'
 import type { SaveStatus } from './PrivateLogWorkspace.js'
 import { handleTabKeyDown } from './tabKeys.js'
 import { TradeDealsPanel } from './TradeDealsPanel.js'
+import { PHASE_SHORT } from './tradeDeals.js'
 import { focusPlayer } from './turnFocus.js'
 import './ChatOrdersPanel.css'
 
@@ -54,20 +54,11 @@ const SafeMarkdown = lazy(() =>
     .catch(() => ({ default: PlainMarkdown })),
 )
 
-/** Short names for the tag on an order and the waiting line in the title. */
-const PHASE_SHORT: Readonly<Record<TurnPhase, string>> = {
-  SOT: 'SOT',
-  TRADE: 'Trade',
-  CM: 'CM',
-  MOVEMENT: 'Movement',
-  RESEARCH: 'Research',
-}
-
 type Filter = 'all' | 'chat' | 'deals' | 'private'
 
 const FILTERS: readonly { readonly filter: Filter; readonly label: string }[] = [
   { filter: 'all', label: 'All' },
-  { filter: 'chat', label: 'Chat' },
+  { filter: 'chat', label: 'Messages' },
   { filter: 'deals', label: 'Trade deals' },
   { filter: 'private', label: 'Private' },
 ]
@@ -295,6 +286,8 @@ export function ChatOrdersPanel({
   const stickToBottom = useRef(true)
   // scrollHeight before older rows went in, so the view stays where it was
   const prependFrom = useRef<number | null>(null)
+  // The last scrollTop seen while the box was shown: a hidden box (another panel tab) loses its position
+  const shownScrollTop = useRef(0)
   const composerEditorRef = useRef<MarkdownEditorHandle | null>(null)
   const privateEditorRef = useRef<MarkdownEditorHandle | null>(null)
   const privateDirtyRef = useRef(false)
@@ -387,7 +380,10 @@ export function ChatOrdersPanel({
     const element = scrollRef.current
     if (element === null || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
+      if (element.clientHeight === 0) return
       if (stickToBottom.current) element.scrollTop = element.scrollHeight
+      // Shown again after being hidden, and the reader was not at the bottom: back to where they were
+      else if (element.scrollTop === 0 && shownScrollTop.current > 0) element.scrollTop = shownScrollTop.current
     })
     observer.observe(element)
     return () => observer.disconnect()
@@ -525,6 +521,7 @@ export function ChatOrdersPanel({
             aria-label="Timeline"
             onScroll={(event) => {
               const element = event.currentTarget
+              if (element.clientHeight > 0) shownScrollTop.current = element.scrollTop
               stickToBottom.current =
                 element.scrollHeight - element.scrollTop - element.clientHeight < 80
             }}

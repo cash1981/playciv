@@ -364,7 +364,7 @@ describe('the row that starts a turn', () => {
     chatPage.mockResolvedValue(page([divider, message('ccc', { message: 'hello' })]))
     const { container } = await renderPanel(makeView())
     expect(container.querySelector('.chat-orders-divider')).not.toBeNull()
-    await click(filterChip('Chat'))
+    await click(filterChip('Messages'))
     expect(container.querySelector('.chat-orders-divider')).toBeNull()
   })
 })
@@ -409,7 +409,7 @@ describe('filter chips', () => {
   it('has All, Chat, Trade deals and Private, and no Orders filter', async () => {
     await renderPanel(makeView())
     expect(within(screen.getByRole('tablist', { name: 'Show' })).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'All', 'Chat', 'Trade deals', 'Private',
+      'All', 'Messages', 'Trade deals', 'Private',
     ])
   })
 
@@ -417,10 +417,10 @@ describe('filter chips', () => {
     chatPage.mockResolvedValue(page(mixed))
     const { container } = await renderPanel(makeView())
 
-    await click(filterChip('Chat'))
+    await click(filterChip('Messages'))
 
     expect(rows(container)).toEqual(['just talking'])
-    expect(filterChip('Chat').getAttribute('aria-selected')).toBe('true')
+    expect(filterChip('Messages').getAttribute('aria-selected')).toBe('true')
   })
 })
 
@@ -655,7 +655,7 @@ describe('the filter tabs by keyboard', () => {
     expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1])
     const panel = screen.getByRole('tabpanel')
     expect(filterChip('All').getAttribute('aria-controls')).toBe(panel.id)
-    expect(filterChip('Chat').getAttribute('aria-controls')).toBe(panel.id)
+    expect(filterChip('Messages').getAttribute('aria-controls')).toBe(panel.id)
     // The Private tab controls the other panel, which exists once it is selected
     await click(filterChip('Private'))
     expect(filterChip('Private').getAttribute('aria-controls')).toBe(screen.getByRole('tabpanel').id)
@@ -666,8 +666,8 @@ describe('the filter tabs by keyboard', () => {
     await renderPanel(makeView())
 
     await press(filterChip('All'), 'ArrowRight')
-    expect(selected()).toBe('Chat')
-    await press(filterChip('Chat'), 'End')
+    expect(selected()).toBe('Messages')
+    await press(filterChip('Messages'), 'End')
     expect(selected()).toBe('Private')
     await press(filterChip('Private'), 'ArrowRight')
     expect(selected()).toBe('All')
@@ -691,7 +691,7 @@ describe('the selected chip', () => {
   it('does not rely on a class that no rule styles', async () => {
     await renderPanel(makeView())
     expect(filterChip('All').className).toBe('chat-orders-chip')
-    expect(filterChip('Chat').className).toBe('chat-orders-chip')
+    expect(filterChip('Messages').className).toBe('chat-orders-chip')
   })
 })
 
@@ -730,8 +730,8 @@ describe('tabs and replay', () => {
 
     const panel = screen.getByRole('tabpanel')
     expect(panel.getAttribute('aria-labelledby')).toBe(filterChip('All').id)
-    await click(filterChip('Chat'))
-    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(filterChip('Chat').id)
+    await click(filterChip('Messages'))
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(filterChip('Messages').id)
     await click(filterChip('Private'))
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(filterChip('Private').id)
   })
@@ -807,7 +807,7 @@ describe('the Private tab', () => {
     chatPage.mockResolvedValue(page([message('a')]))
     const { container } = await renderPanel(makeView())
     expect(container.textContent).not.toContain('my private plan')
-    await click(filterChip('Chat'))
+    await click(filterChip('Messages'))
     expect(container.textContent).not.toContain('my private plan')
   })
 
