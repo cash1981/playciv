@@ -403,9 +403,13 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   refused and nothing changes. A taking of a hidden item (a hut, village or culture card) is FINAL: the winner has seen it, so
   taking it back would allow a peek and a re-roll; it is refused, and as the undo is last first, so is every taking before it.
   The panel asks before such a taking. Undoing the end of the battle (or the board Undo of the scout move) is refused while any
-  taking stands, also after the claim was used up or closed and after another claim was made (`lootClaimStillUndoable`); it
-  removes the claim, the figures' removal and the razing with it. The figures and the razed city's pieces that the end took off
-  the board are not given back one by one by the board Undo (`BOARD_UNDO_ASSISTED`), only by undoing the end of the battle.
+  taking stands, also after the claim was used up or closed and after another claim was made: a finished claim lives until its
+  battle or move can no longer be undone (`lootClaimStillUndoable`). For a battle that is the ended battle, or the one a battle
+  still on has replaced (`endedBattlesInPlay`: `startedBattles[].endedBefore`, the Roaming Horde record), which the Undo of the
+  new battle's move or card restores; for a scout kill it is a move the board Undo can still take back (not `phaseEnded`, above
+  the undo floor). The undo of the end removes the claim, the figures' removal and the razing with it. The figures and the razed
+  city's pieces that the end took off the board are not given back one by one by the board Undo (`BOARD_UNDO_BATTLE_END`, also
+  while a new battle replaced the ended one), only by undoing the end of the battle.
 - **Privacy.** The public view of a claim names who has how much from whom and how much is left (`lootClaims`); the options and
   what was taken are the winner's (`you.lootClaims`) and the loser's items are named only in the winner's and the loser's
   private lines. A hut, village or culture card is never named in a public line.

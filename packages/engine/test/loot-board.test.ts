@@ -229,6 +229,56 @@ describe('the Undo and Redo of a move that killed scouts', () => {
     expect(count(secondUndone, 'figures/bluescout')).toBe(1)
   })
 
+  it('keeps the claim of an earlier battle while a battle that replaced it is on, so undoing the new battle\'s move cannot lift the refusal', () => {
+    // Battle A is won and its loot is taken in full
+    const fought = ended(fight(base(), KARANDRAS1, { at: true }), 'attacker')
+    const claimA = claimsOf(fought)[0] as LootClaim
+    const taken = unwrap(takeLoot(fought, { playerId: CASH1981, claimId: claimA.id, effect: { kind: 'trade', amount: 1 } }))
+    expect(claimsOf(taken)[0]?.remaining).toBe(0)
+    // A red army moves onto a blue army: battle B starts and replaces the ended battle A
+    let scene = put(put(taken, CASH1981, 'figures/redarmy', 4, 4), KARANDRAS1, 'figures/bluearmy', 5, 4)
+    scene = put(put(scene, CASH1981, 'figures/redarmy', 4, 6), ITCHI, 'figures/greenscout', 5, 6)
+    scene = withStats(scene, { trade: 3, culture: 0 }, ITCHI)
+    const mover = scene.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy').at(-2) as BoardPiece
+    const killer = scene.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy').at(-1) as BoardPiece
+    const battleB = unwrap(travelFigureCollecting(scene, { playerId: CASH1981, pieceId: mover.id, column: 5, row: 4 }))
+    expect(battleB.battle).not.toBeNull()
+    expect(battleB.endedBattle).toBeNull()
+    // While B is on, another army kills lone scouts: a claim is made, and the used-up claim of A must not be pruned
+    const killed = unwrap(travelFigureCollecting(battleB, { playerId: CASH1981, pieceId: killer.id, column: 5, row: 6 }))
+    expect(claimsOf(killed).map((claim) => claim.loserId).sort()).toEqual([ITCHI, KARANDRAS1].sort())
+    // Undo the scout move, then the move that started B: the ended battle A is back and its undo is still refused
+    const scoutsBack = unwrap(undoLastBoardChange(killed, CASH1981))
+    const callOff = unwrap(undoLastBoardChange(scoutsBack, CASH1981))
+    expect(callOff.battle).toBeNull()
+    expect(callOff.endedBattle?.lootClaimId).toBe(claimA.id)
+    const refused = unwrapErr(undoEndBattle(callOff, { playerId: CASH1981 }))
+    expect(refused.kind).toBe('ASSISTED_UNDO_BLOCKED')
+    expect(describeError(refused)).toMatch(/taken some of the loot/)
+  })
+
+  it('drops the claim of a scout kill whose move can no longer be undone (its phase ended) when another claim is made', () => {
+    const first = unwrap(march(scoutScene()))
+    const claim = claimsOf(first)[0] as LootClaim
+    const taken = unwrap(takeLoot(first, { playerId: CASH1981, claimId: claim.id, effect: { kind: 'trade', amount: 1 } }))
+    // While the move can be undone the used-up claim stays, next to a new one
+    const second = put(put(taken, CASH1981, 'figures/redarmy', 1, 3), ITCHI, 'figures/greenscout', 2, 3)
+    const itchi = withStats(second, { trade: 2 }, ITCHI)
+    const army = itchi.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy').at(-1) as BoardPiece
+    const kept = unwrap(travelFigureCollecting(itchi, { playerId: CASH1981, pieceId: army.id, column: 2, row: 3 }))
+    expect(claimsOf(kept).map((c) => c.id)).toContain(claim.id)
+    // The phase ends: the board Undo can no longer take the first kill back, so its claim goes when another is made
+    const sealed = unwrap(markPhasesDone(taken, { playerId: CASH1981, turnNumber: 1, upToPhase: 'MOVEMENT' }))
+    expect(sealed.board.history.at(-1)?.phaseEnded).toBe(true)
+    const later = put(put(sealed, CASH1981, 'figures/redarmy', 1, 3), ITCHI, 'figures/greenscout', 2, 3)
+    const laterArmy = later.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy').at(-1) as BoardPiece
+    const after = unwrap(travelFigureCollecting(withStats(later, { trade: 2 }, ITCHI), { playerId: CASH1981, pieceId: laterArmy.id, column: 2, row: 3 }))
+    expect(claimsOf(after).map((c) => c.id)).not.toContain(claim.id)
+    expect(claimsOf(after)).toHaveLength(1)
+    expect(toPlayerView(after, CASH1981).you?.lootClaims.map((c) => c.id)).not.toContain(claim.id)
+    expect(after.startedLoot?.some((record) => record.claimIds.includes(claim.id))).toBe(false)
+  })
+
   it('takes a group move back together and brings it all again on a Redo', () => {
     const state = put(scoutScene(), CASH1981, 'figures/redarmy', 1, 1)
     const [first, second] = state.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy') as [BoardPiece, BoardPiece]
@@ -354,12 +404,25 @@ describe('the loser\'s figures at the end of a battle', () => {
     expect(killedIds).toHaveLength(2)
     expect(state.board.history.at(-1)?.id).toBe(killedIds.at(-1))
     // The ender (also the winner) and the loser are refused, and nothing changes
-    expect(unwrapErr(undoLastBoardChange(state, CASH1981)).kind).toBe('BOARD_UNDO_ASSISTED')
+    expect(unwrapErr(undoLastBoardChange(state, CASH1981)).kind).toBe('BOARD_UNDO_BATTLE_END')
     expect(undoLastBoardChange(state, KARANDRAS1).ok).toBe(false)
     expect(state.board.pieces.map((piece) => piece.id)).not.toContain(state.endedBattle?.killedFigures?.[0]?.piece.id)
     // The undo of the end of the battle restores them exactly
     const back = unwrap(undoEndBattle(state, { playerId: CASH1981 }))
     expect(back.board.pieces.map((piece) => piece.id).sort()).toEqual(before.board.pieces.map((piece) => piece.id).sort())
+  })
+
+  it('stay protected from the board Undo while a new battle that replaced the ended one is on', () => {
+    const state = ended(fight(field(), KARANDRAS1, { at: true }), 'attacker')
+    const killed = state.endedBattle
+    expect(killed?.killedFigures).toHaveLength(2)
+    // A new battle (a Roaming Horde card opens one without a board entry) clears `endedBattle`: the record keeps the old one
+    const opened = unwrap(initiateBattle(state, { initiatorId: KARANDRAS1, opponentId: CASH1981 }))
+    expect(opened.endedBattle).toBeNull()
+    const record = { historyId: 'move', battleId: opened.battle?.id ?? '', endedBefore: killed ?? null, attackerId: KARANDRAS1, opponentId: CASH1981, moverId: 'none' }
+    const refused = unwrapErr(undoLastBoardChange({ ...opened, startedBattles: [record] }, CASH1981))
+    expect(refused.kind).toBe('BOARD_UNDO_BATTLE_END')
+    expect(opened.board.history.at(-1)?.id).toBe(killed?.killedFigures?.at(-1)?.historyId)
   })
 
   it('kill the attacker\'s figures when the defender wins', () => {
@@ -468,7 +531,7 @@ describe('a city that is not the capital when its defender loses', () => {
     // Every history entry the end made is refused in turn from the ender's side, so none can be reached one by one
     for (const id of [...killedIds, ...razedIds]) expect(after.board.history.some((entry) => entry.id === id)).toBe(true)
     const refused = unwrapErr(undoLastBoardChange(state, CASH1981))
-    expect(refused.kind).toBe('BOARD_UNDO_ASSISTED')
+    expect(refused.kind).toBe('BOARD_UNDO_BATTLE_END')
     expect(undoLastBoardChange(state, KARANDRAS1).ok).toBe(false)
     expect(state).toBe(after)
     expect(count(state, CITY)).toBe(0)

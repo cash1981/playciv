@@ -1134,7 +1134,7 @@ const lootCoinName = (key: string): string => COIN_SOURCES.find((source) => sour
 const isHiddenLootEffect = (effect: LootEffect): boolean => effect.kind === 'resource' || effect.kind === 'cultureCard'
 
 export const hiddenLootQuestion = (effect: LootEffect, loser: string): string =>
-  `${effect.kind === 'resource' ? (effect.item === 'hut' ? 'A hut' : 'A village') : 'A culture card'} is taken at random from ${loser}. The winner sees it at once and it cannot be taken back. Take it?`
+  `${effect.kind === 'resource' ? (effect.item === 'hut' ? 'A hut' : 'A village') : 'A culture card'} is taken at random from ${loser}. You see it at once and it cannot be taken back. Take it?`
 
 /** "Loot from Karandras1: 1 left of 2 (+1 Mongols)": what the winner sees above the effects. */
 export const lootHeading = (claim: Pick<LootClaimOfYou, 'loser' | 'remaining' | 'total' | 'mongolBonus'>): string =>

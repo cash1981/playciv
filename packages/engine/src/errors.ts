@@ -108,6 +108,8 @@ export type EngineError =
    * Only the undo vote on that action's log line may put it back.
    */
   | { readonly kind: 'BOARD_UNDO_ASSISTED' }
+  /** The change is a piece that the end of a battle took off the board: only undoing the end of the battle brings it back. */
+  | { readonly kind: 'BOARD_UNDO_BATTLE_END' }
   /** The change belongs to a phase its player has ended since, so Undo can no longer take it back (#406). */
   | { readonly kind: 'BOARD_UNDO_PHASE_ENDED' }
   /**
@@ -318,6 +320,8 @@ export function describeError(error: EngineError): string {
       return 'The last board change was made by someone else'
     case 'BOARD_UNDO_ASSISTED':
       return 'The last board change was made by an assisted action. Ask for an undo vote on its log line instead'
+    case 'BOARD_UNDO_BATTLE_END':
+      return 'That piece was taken off the board when a battle ended: use Undo end battle to bring it back'
     case 'BOARD_UNDO_PHASE_ENDED':
       return 'That change was made in a phase you have ended, so it can no longer be undone'
     case 'BOARD_UNDO_LOGGED':

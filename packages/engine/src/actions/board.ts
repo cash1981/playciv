@@ -67,6 +67,7 @@ import { err, ok } from '../result.js'
 import type { Item } from '../item.js'
 import type { EndedBattle, GameState, Playerhand, StartedBattle } from '../state.js'
 import { initiateBattle } from './arena.js'
+import { endedBattlesInPlay } from '../loot.js'
 import { redoScoutKill, scoutKillUndoBlock, undoScoutKill, undoneScoutKillEndingAt } from '../loot-board.js'
 import { findPlayer, hasUserAccess, withPlayer } from '../state.js'
 import { communismLocksOf } from '../communism.js'
@@ -1392,9 +1393,6 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
   const { change } = entry
   // What a cancellation spent again after its rewind (a cancelled ability's resource, a tech's Spy) was taken off the map by it: not the board Undo's to give back
   if (state.cancellations?.events.some((event) => event.keptHistoryIds?.includes(entry.id) === true) === true) return true
-  // What the end of a battle took off the board (the loser's figures, a razed city and its buildings) goes back only with the undo of the end of the battle
-  const ended = state.endedBattle
-  if (ended !== null && [...(ended.killedFigures ?? []), ...(ended.razed?.removed ?? [])].some((removed) => removed.historyId === entry.id)) return true
   // The capital, figures and wonder setup placed, and their takebacks: only setup's own undo may take them back (issue #374)
   if (state.players.some((player) => player.setup?.historyIds.includes(entry.id) === true)) return true
   return state.assistedActions.some((record) => {
@@ -1630,6 +1628,17 @@ function endStartedBattle(state: GameState, started: StartedBattle, logLength: n
       })
 }
 
+/**
+ * Whether the entry is a piece the end of a battle took off the board (the loser's figures, a razed city and what stood around it):
+ * those go back only with the undo of the end of the battle, also while a new battle has replaced it as `endedBattle` and the
+ * undo of that battle's move or card can still bring it back (`endedBattlesInPlay`).
+ */
+function isBattleEndRemoval(state: GameState, entry: BoardHistoryEntry): boolean {
+  return endedBattlesInPlay(state).some((ended) =>
+    [...(ended.killedFigures ?? []), ...(ended.razed?.removed ?? [])].some((removed) => removed.historyId === entry.id),
+  )
+}
+
 function undoBoardEntry(state: GameState, playerId: string): ActionResult {
   const denied = requireAccess(state, playerId)
   if (denied !== undefined) return err(denied)
@@ -1641,6 +1650,7 @@ function undoBoardEntry(state: GameState, playerId: string): ActionResult {
   if (last.playerId !== playerId) return err({ kind: 'BOARD_UNDO_NOT_YOURS' })
   // What was done in a phase the player has since ended stays (#406)
   if (last.phaseEnded === true) return err({ kind: 'BOARD_UNDO_PHASE_ENDED' })
+  if (isBattleEndRemoval(state, last)) return err({ kind: 'BOARD_UNDO_BATTLE_END' })
   if (isAssistedBoardChange(state, last)) return err({ kind: 'BOARD_UNDO_ASSISTED' })
 
   // A token a figure collected (issue #364): the card goes back with it. It is not offered for a redo,

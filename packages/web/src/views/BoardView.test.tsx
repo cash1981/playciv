@@ -2631,7 +2631,7 @@ describe('BoardView mobile placement', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Route Red army to C2/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('scouts stand alone on C2. Moving there ends the move: unless a battle is already on, the scouts are killed at once, with no battle'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('scouts stand alone on C2. Moving there ends the move: the scouts are killed at once, with no battle'))
     expect(confirm).toHaveBeenCalledTimes(1)
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(travel).toHaveBeenCalledTimes(answer ? 1 : 0)

@@ -268,7 +268,7 @@ describe('the defended city', () => {
     expect(back.battle).not.toBeNull()
 
     // The last board entry is the loser's figure the end killed: the board Undo cannot take the end back piece by piece
-    expect(unwrapErr(undoLastBoardChange(ended, KARANDRAS1)).kind).toBe('BOARD_UNDO_ASSISTED')
+    expect(unwrapErr(undoLastBoardChange(ended, KARANDRAS1)).kind).toBe('BOARD_UNDO_BATTLE_END')
 
     // A fortification that is already back on the board (the same piece) is not doubled by the battle undo
     const alreadyBack = { ...ended, board: { ...ended.board, pieces: [...ended.board.pieces, fortification] } }

@@ -137,7 +137,7 @@ describe('the loot panel of the winner', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPanel(viewWith([claim()]))
     fireEvent.click(screen.getByRole('button', { name: 'Take a hut' }))
-    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/A hut is taken at random from Bob\. The winner sees it at once and it cannot be taken back\. Take it\?/))
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/A hut is taken at random from Bob\. You see it at once and it cannot be taken back\. Take it\?/))
     fireEvent.click(screen.getByRole('button', { name: 'Steal a culture card' }))
     expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/A culture card is taken at random from Bob.*cannot be taken back/))
     expect(take).not.toHaveBeenCalled()

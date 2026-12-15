@@ -39,7 +39,7 @@ import { nextId, seedFrom, shuffle } from './random.js'
 import type { Rng } from './random.js'
 import type { Result } from './result.js'
 import { err, ok } from './result.js'
-import type { GameState, Playerhand, TechGrant } from './state.js'
+import type { EndedBattle, GameState, Playerhand, TechGrant } from './state.js'
 import { findPlayer, withPlayer } from './state.js'
 import { grantUndoBlock, waitingCardIds } from './assisted-core.js'
 import { turnStatus } from './turn.js'
@@ -157,8 +157,36 @@ export const isLootOpen = (claim: LootClaim): boolean => claim.remaining > 0 && 
  * Undo of the move). Both refuse while the claim holds takings, so such a claim must not be dropped.
  */
 export function lootClaimStillUndoable(state: GameState, claim: LootClaim): boolean {
-  if (claim.source === 'battle') return state.endedBattle?.lootClaimId === claim.id
-  return (state.startedLoot ?? []).some((record) => record.undone !== true && record.claimIds.includes(claim.id))
+  if (claim.source === 'battle') return endedBattlesInPlay(state).some((ended) => ended.lootClaimId === claim.id)
+  return (state.startedLoot ?? []).some((record) => record.undone !== true && record.claimIds.includes(claim.id) && boardEntryUndoable(state, record.historyId))
+}
+
+/**
+ * The ended battles an undo can still bring back as `endedBattle`: the current one, and the one that a battle still on has
+ * replaced (a move that started it keeps it in `startedBattles[].endedBefore`, a Roaming Horde card in its record), which the
+ * Undo of that move or card restores. Used for what must stay refused while it is possible.
+ */
+export function endedBattlesInPlay(state: GameState): readonly EndedBattle[] {
+  const found: EndedBattle[] = []
+  if (state.endedBattle !== null) found.push(state.endedBattle)
+  const onId = state.battle?.id
+  if (onId !== undefined) {
+    for (const started of state.startedBattles ?? []) {
+      if (started.battleId === onId && started.endedBefore !== null) found.push(started.endedBefore)
+    }
+    for (const record of state.assistedActions) {
+      const horde = record.status === 'applied' && 'horde' in record.effect ? record.effect.horde : undefined
+      if (horde !== undefined && horde.battleId === onId && horde.endedBefore !== undefined) found.push(horde.endedBefore)
+    }
+  }
+  return found
+}
+
+/** Whether the board Undo may still take back the history entry `historyId`: it is there, its phase is not ended and it is above the undo floor. */
+export function boardEntryUndoable(state: GameState, historyId: string): boolean {
+  const index = state.board.history.findIndex((entry) => entry.id === historyId)
+  const entry = state.board.history[index]
+  return entry !== undefined && entry.phaseEnded !== true && index >= (state.board.undoFloor ?? 0)
 }
 
 /** A claim the end of a battle made, if it is still in the game. */

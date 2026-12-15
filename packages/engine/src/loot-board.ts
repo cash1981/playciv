@@ -26,7 +26,7 @@ import type { RemovedPiece } from './card-removal.js'
 import { isCapital } from './city-defence.js'
 import type { CityDefence } from './city-defence.js'
 import { cityCentredAt, enemyCityCentredAt, figureKindOf } from './disband.js'
-import { createLootClaim, lootClaimOf, removeLootClaim } from './loot.js'
+import { boardEntryUndoable, createLootClaim, lootClaimOf, removeLootClaim } from './loot.js'
 import { appendLog, appendPublicLog } from './log.js'
 import { figureBelongsTo } from './movement.js'
 import type { GameState, Playerhand, StartedLoot } from './state.js'
@@ -141,9 +141,10 @@ export function killScoutsAlone(state: GameState, input: KillScoutsInput): GameS
     removed,
     claimIds,
   }
-  // Records of moves that are no longer on the board's history or redo stack can never be used again
+  // Records of moves that are no longer on the board's history or redo stack can never be used again, and nor can a kill the board
+  // Undo can no longer take back (its phase ended, below the floor): its claim is then no reason to refuse anything
   const known = new Set([...working.board.history, ...working.board.redo].map((entry) => entry.id))
-  const kept = (working.startedLoot ?? []).filter((candidate) => known.has(candidate.historyId))
+  const kept = (working.startedLoot ?? []).filter((candidate) => known.has(candidate.historyId) && (candidate.undone === true || boardEntryUndoable(working, candidate.historyId)))
   return { ...tagBoardGroup(withLogCounted(working), input.historyBefore), startedLoot: [...kept, record] }
 }
 
