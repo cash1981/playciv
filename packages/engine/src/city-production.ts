@@ -21,7 +21,7 @@ import type { Cell } from './blockade.js'
 import { columnLabel, isMapCell, mapTop, squareOf } from './board.js'
 import type { Board, BoardPiece } from './board.js'
 import { coinSourcesOf, totalCoins } from './coins.js'
-import { isEmptySquare } from './empty-square.js'
+import { blockingCells, blocksEmptySquare, isEmptySquare } from './empty-square.js'
 import { capitalOf, figuresOnMap, scoutDestinationsOf } from './sot.js'
 import { turnStatus } from './turn.js'
 import type { GameState, Playerhand } from './state.js'
@@ -251,6 +251,10 @@ function scoutSquareTrade(board: Board, cell: Cell): { readonly source: string; 
   return bareSquareTrade(board, cell)
 }
 
+/** The source label of a square that gets The Great Lighthouse bonus; a square without a printed icon shows the wonder only. */
+const lighthouseSource = (bare: { readonly source: string; readonly amount: number }): string =>
+  bare.amount > 0 ? `${bare.source} + The Great Lighthouse` : 'The Great Lighthouse'
+
 const squareLabel = (cell: Cell): string => `${columnLabel(cell.column)}${cell.row + 1}`
 
 const terrainOfCell = (board: Board, cell: Cell): Terrain | null =>
@@ -385,10 +389,19 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
   if (player.socialPolicies.some((policy) => policy.name === 'Urban Development' && !policy.hidden)) {
     playerNotes.push('Urban Development is revealed. Its extra production is not counted.')
   }
-  const ownsLighthouse = board.pieces.some(
+  // The Great Lighthouse helps only the city whose outskirts it stands in (Wonders sheet), and only
+  // while it stands on the map, is the player's own and is not blockaded.
+  const lighthousePieces = board.pieces.filter(
     (piece) => piece.assetId === GREAT_LIGHTHOUSE_ASSET_ID && piece.ownerId === player.playerId,
   )
-  const lighthouseActive = ownsLighthouse && !isOwnWonderBlockaded(state, player, GREAT_LIGHTHOUSE_ASSET_ID)
+  const ownsLighthouse = lighthousePieces.length > 0
+  const lighthouseCells = lighthousePieces.flatMap((piece) => {
+    const cell = mapCellOf(board, piece)
+    return cell === null ? [] : [cell]
+  })
+  const lighthouseOnMap = lighthouseCells.length > 0
+  const lighthouseBlockaded = ownsLighthouse && isOwnWonderBlockaded(state, player, GREAT_LIGHTHOUSE_ASSET_ID)
+  const lighthouseActive = lighthouseOnMap && !lighthouseBlockaded
   if (ownsLighthouse) {
     playerNotes.push('The Great Lighthouse affects trade only. See the trade breakdown for its bonus.')
   }
@@ -423,6 +436,21 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
     let unknownBuilding = false
 
     const otherOwn = footprints.filter((other) => other.piece.id !== piece.id)
+    const lighthouseHere =
+      lighthouseActive && lighthouseCells.some((wonder) => outskirts.some((cell) => sameCell(cell, wonder)))
+    // Rule 216 (unofficial rulings): a square a scout gathers counts as empty although the scout
+    // stands on it. Any other piece that fills a square still keeps the bonus away.
+    const lighthouseSquare = (cell: Cell): boolean =>
+      assignments.some((assignment) => sameCell(assignment, cell))
+        ? !board.pieces.some(
+            (other) =>
+              other.category !== 'figure' &&
+              blocksEmptySquare(other) &&
+              blockingCells(board, other).some((at) => sameCell(at, cell)),
+          )
+        : isEmptySquare(board, cell)
+    const lighthouseWater = (cell: Cell): boolean =>
+      terrainOfCell(board, cell) === 'water' && lighthouseSquare(cell)
 
     for (const cell of outskirts) {
       // A city at the edge has outskirts off the map, which are not squares at all.
@@ -486,8 +514,8 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
 
       const bare = bareSquareTrade(board, cell)
       const terrain = terrainOfCell(board, cell)
-      if (lighthouseActive && terrain === 'water' && isEmptySquare(board, cell)) {
-        addTrade(square, `${bare.source} + The Great Lighthouse`, bare.amount + 1, blockaded)
+      if (lighthouseHere && lighthouseWater(cell)) {
+        addTrade(square, lighthouseSource(bare), bare.amount + 1, blockaded)
       } else {
         addTrade(square, bare.source, bare.amount, blockaded)
       }
@@ -518,11 +546,12 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
       if (!scoutTradeSquares.has(scoutSquare)) {
         scoutTradeSquares.add(scoutSquare)
         const trade = scoutSquareTrade(board, assignment)
-        if (trade.amount > 0) {
+        const bonus = lighthouseHere && lighthouseWater(assignment) ? 1 : 0
+        if (trade.amount + bonus > 0) {
           tradeDetail.push({
             square: squareLabel(assignment),
-            source: `${trade.source}, sent by your scout`,
-            amount: trade.amount,
+            source: `${bonus > 0 ? lighthouseSource(trade) : trade.source}, sent by your scout`,
+            amount: trade.amount + bonus,
             blockaded: false,
           })
         }
@@ -589,9 +618,13 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
     ]
     if (ownsLighthouse) {
       tradeNotes.push(
-        lighthouseActive
-          ? 'The Great Lighthouse adds 1 trade to each empty water square in the outskirts of all your cities.'
-          : 'The Great Lighthouse is blockaded and adds no trade.',
+        !lighthouseOnMap
+          ? 'The Great Lighthouse is not on the map and adds no trade.'
+          : lighthouseBlockaded
+            ? 'The Great Lighthouse is blockaded and adds no trade.'
+            : lighthouseHere
+              ? 'The Great Lighthouse adds 1 trade to each empty water square in the outskirts of this city, and to a water square a scout sends here.'
+              : 'The Great Lighthouse adds trade only to the city it stands in.',
       )
     }
     if (tradeUnknownSquares.length > 0) {

@@ -325,28 +325,35 @@ const tradeSquaresOf = (city: CityProduction) =>
 
 describe('trade', () => {
   describe('The Great Lighthouse', () => {
-    const withLighthouse = (state: GameState, ownerId = CASH1981): GameState => {
-      const placed = put(state, CASH1981, 'wonders/greatlighthouse', 2, 1)
+    // The wonder stands on C2, in the outskirts of a city on B2 only (a capital on E2 reaches D1 and D2 instead).
+    const withLighthouse = (state: GameState, ownerId = CASH1981, column = 2, row = 1): GameState => {
+      const placed = put(state, CASH1981, 'wonders/greatlighthouse', column, row)
       return unwrap(setWonderOwner(placed, { playerId: CASH1981, pieceId: lastPiece(placed).id, ownerId }))
     }
+    const cityNamed = (state: GameState, prefix: string): CityProduction => {
+      const found = citiesOf(state).find((candidate) => candidate.label.startsWith(prefix))
+      if (found === undefined) throw new Error(`no ${prefix}`)
+      return found
+    }
 
-    it('adds one per empty water square in every city and collects the estimate only once', () => {
-      // B2 has A1–A3. E2 also reaches D1 and D2, outside the first city.
+    it('adds one per empty water square, only in the city it stands in, and collects the estimate once', () => {
+      // B2 has A1–A3 as water. E2 also reaches D1 and D2, but the wonder is not in its outskirts.
       const base = put(scene(), CASH1981, 'cities/redcapital2', 4, 1)
       const state = withLighthouse(base)
       const before = tradeEstimateOf(base, cash(base))
       const estimate = tradeEstimateOf(state, cash(state))
-      expect(estimate.cities).toBe(before.cities + 5)
-      expect(citiesOf(state).map((city) => city.trade.outskirts)).toEqual(
-        citiesOf(base).map((city) => city.trade.outskirts + (city.label.startsWith('Capital') ? 2 : 3)),
-      )
+      expect(estimate.cities).toBe(before.cities + 3)
+      expect(cityNamed(state, 'City').trade.outskirts).toBe(cityNamed(base, 'City').trade.outskirts + 3)
+      expect(cityNamed(state, 'Capital').trade.outskirts).toBe(cityNamed(base, 'Capital').trade.outskirts)
+      expect(cityNamed(state, 'Capital').trade.notes.some((note) => note.includes('only to the city it stands in'))).toBe(true)
       const collected = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'SOT', at: AT }))
       expect(cash(collected).stats.trade).toBe(estimate.total)
       const done = unwrap(markPhasesDone(collected, { playerId: CASH1981, turnNumber: 1, upToPhase: 'TRADE', at: AT }))
       expect(cash(done).stats.trade).toBe(estimate.total)
     })
 
-    it('keeps one entry per square and excludes occupied water', () => {
+    it('keeps one entry per square and excludes occupied water and a harbour', () => {
+      // Rulings 61 and 215: a figure or a Harbor fills the square, so it gets no bonus.
       const harbor = put(withLighthouse(scene()), CASH1981, 'buildings/harbor', 0, 0)
       const city = only(put(harbor, CASH1981, 'figures/redarmy', 0, 1))
       expect(tradeSquaresOf(city)).toEqual([
@@ -363,6 +370,7 @@ describe('trade', () => {
       const city = only(put(forest, KARANDRAS1, 'figures/bluearmy', 0, 1))
       expect(city.trade.outskirts).toBe(4) // A3 and the new water on B3
       expect(tradeSquaresOf(city)).toContainEqual(['B3', 'disaster token + The Great Lighthouse', 2])
+      expect(tradeSquaresOf(city)).toContainEqual(['A2', 'map icon', 0])
     })
 
     it('requires ownership and stops in every city when the wonder is blockaded', () => {
@@ -371,6 +379,30 @@ describe('trade', () => {
       const blocked = put(withLighthouse(base), KARANDRAS1, 'figures/bluearmy', 2, 1)
       expect(tradeEstimateOf(blocked, cash(blocked)).cities).toBe(tradeEstimateOf(base, cash(base)).cities)
       expect(citiesOf(blocked).every((city) => city.trade.notes.some((note) => note.includes('Lighthouse is blockaded')))).toBe(true)
+    })
+
+    it('adds nothing while the wonder lies in the player area and not on the map', () => {
+      // Egypt is dealt the wonder before it places it, so it must not count for the starting trade either.
+      const waiting = unwrap(placePiece(scene(), { playerId: CASH1981, assetId: 'wonders/greatlighthouse', x: 0, y: 0, rotation: 0 }))
+      const owned = unwrap(setWonderOwner(waiting, { playerId: CASH1981, pieceId: lastPiece(waiting).id, ownerId: CASH1981 }))
+      expect(only(owned).trade.outskirts).toBe(only(scene()).trade.outskirts)
+      expect(only(owned).trade.notes.some((note) => note.includes('not on the map'))).toBe(true)
+    })
+
+    it('counts a water square a scout stands on as empty (ruling 216)', () => {
+      // A2 is water with a trade icon in the outskirts of the capital on B2; the unsent scout goes there.
+      const capital = put(withEngland(game()), CASH1981, 'cities/redcapital2', 1, 1)
+      const city = only(put(withLighthouse(capital), CASH1981, 'figures/redscout', 0, 1))
+      expect(tradeSquaresOf(city).filter(([square]) => square === 'A2')).toEqual([['A2', 'map icon + The Great Lighthouse', 2]])
+    })
+
+    it('adds the bonus to a water square a scout sends from outside the outskirts, in the city it stands in', () => {
+      // D1 is water outside a city on B2. The unsent scout goes to the capital, and the wonder stands in its outskirts.
+      const capital = put(withEngland(game()), CASH1981, 'cities/redcapital2', 1, 1)
+      const city = only(put(withLighthouse(capital), CASH1981, 'figures/redscout', 3, 0))
+      expect(tradeSquaresOf(city)).toContainEqual(['D1', 'map icon + The Great Lighthouse, sent by your scout', 2])
+      // Without the wonder the same square gives its printed icon only
+      expect(tradeSquaresOf(only(put(capital, CASH1981, 'figures/redscout', 3, 0)))).toContainEqual(['D1', 'map icon, sent by your scout', 1])
     })
   })
 
