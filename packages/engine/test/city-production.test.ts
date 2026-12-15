@@ -411,7 +411,7 @@ describe('trade', () => {
     })
 
     it('counts the shared outskirts square for each city that has the wonder in its outskirts', () => {
-      // B2 and C2 side by side: the wonder on C3 lies in the outskirts of both, and A-less squares B1 and C1 are land.
+      // B2 and C2 side by side: the wonder on C3 lies in the outskirts of both, so both cities get the bonus.
       const state = withLighthouse(put(scene(), CASH1981, 'cities/redcity2', 2, 1), CASH1981, 2, 2)
       const [first, second] = citiesOf(state)
       for (const city of [first, second]) {
