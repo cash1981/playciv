@@ -162,22 +162,24 @@ export function lootClaimStillUndoable(state: GameState, claim: LootClaim): bool
 }
 
 /**
- * The ended battles an undo can still bring back as `endedBattle`: the current one, and the one that a battle still on has
- * replaced (a move that started it keeps it in `startedBattles[].endedBefore`, a Roaming Horde card in its record), which the
+ * The ended battles an undo can still bring back as `endedBattle`: the current one, and the one that a battle still on (or one
+ * that has ended since and can be undone back to on) has replaced (a move that started it keeps it in `startedBattles[].endedBefore`, a Roaming Horde card in its record), which the
  * Undo of that move or card restores. Used for what must stay refused while it is possible.
  */
 export function endedBattlesInPlay(state: GameState): readonly EndedBattle[] {
   const found: EndedBattle[] = []
   if (state.endedBattle !== null) found.push(state.endedBattle)
-  const onId = state.battle?.id
-  if (onId !== undefined) {
-    for (const started of state.startedBattles ?? []) {
-      if (started.battleId === onId && started.endedBefore !== null) found.push(started.endedBefore)
-    }
-    for (const record of state.assistedActions) {
-      const horde = record.status === 'applied' && 'horde' in record.effect ? record.effect.horde : undefined
-      if (horde !== undefined && horde.battleId === onId && horde.endedBefore !== undefined) found.push(horde.endedBefore)
-    }
+  // The battle that replaced an ended one may be on, or ended itself and still be undone back to on (`undoEndBattle`), after
+  // which the Undo of the move or card that started it brings the first ended battle back
+  const replacing = new Set<string>()
+  if (state.battle !== null) replacing.add(state.battle.id)
+  if (state.endedBattle !== null) replacing.add(state.endedBattle.battle.id)
+  for (const started of state.startedBattles ?? []) {
+    if (replacing.has(started.battleId) && started.endedBefore !== null) found.push(started.endedBefore)
+  }
+  for (const record of state.assistedActions) {
+    const horde = record.status === 'applied' && 'horde' in record.effect ? record.effect.horde : undefined
+    if (horde !== undefined && replacing.has(horde.battleId) && horde.endedBefore !== undefined) found.push(horde.endedBefore)
   }
   return found
 }

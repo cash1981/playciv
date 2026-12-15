@@ -15,7 +15,7 @@ import { travelGroup } from '../src/actions/travel-group.js'
 import type { BoardPiece } from '../src/board.js'
 import { describeError } from '../src/errors.js'
 import type { LootClaim } from '../src/loot.js'
-import { createLootClaim, dismissLoot, takeLoot, undoLootTaking } from '../src/loot.js'
+import { createLootClaim, dismissLoot, endedBattlesInPlay, takeLoot, undoLootTaking } from '../src/loot.js'
 import { openPhaseOf } from '../src/sot.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { unwrap, unwrapErr } from '../src/result.js'
@@ -423,6 +423,19 @@ describe('the loser\'s figures at the end of a battle', () => {
     const refused = unwrapErr(undoLastBoardChange({ ...opened, startedBattles: [record] }, CASH1981))
     expect(refused.kind).toBe('BOARD_UNDO_BATTLE_END')
     expect(opened.board.history.at(-1)?.id).toBe(killed?.killedFigures?.at(-1)?.historyId)
+  })
+
+  it('count the ended battle a replacing battle saved also after that battle has itself ended', () => {
+    const first = ended(fight(field(), KARANDRAS1, { at: true }), 'attacker')
+    const a = first.endedBattle
+    if (a === null) throw new Error('the first battle did not end')
+    // Battle B replaced A and ended in turn (its end can be undone back to on, and its move undone to call it off)
+    const b = { ...a, battle: { ...a.battle, id: 'battle-b' } }
+    const record = { historyId: 'move', battleId: 'battle-b', endedBefore: a, attackerId: KARANDRAS1, opponentId: CASH1981, moverId: 'none' }
+    const state = { ...first, endedBattle: b, startedBattles: [record] }
+    expect(endedBattlesInPlay(state)).toEqual([b, a])
+    // A record of some battle that is neither on nor the ended one keeps nothing alive
+    expect(endedBattlesInPlay({ ...state, startedBattles: [{ ...record, battleId: 'older' }] })).toEqual([b])
   })
 
   it('kill the attacker\'s figures when the defender wins', () => {

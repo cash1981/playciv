@@ -684,7 +684,7 @@ export function BoardView({
   /** What a move onto another player's figures does, said so that it is true whether or not a battle can start (one may be on already). */
   const contactNote = (cell: { readonly column: number; readonly row: number }): string =>
     viewerColor !== null && enemyCityCentredAt(board, viewerColor, cell) !== undefined
-      ? 'enemy city: the move ends and the city is attacked'
+      ? 'enemy city: the move ends and the city is attacked (no attack while a battle is on)'
       : 'onto another player’s figures: the move ends there'
 
   /**
