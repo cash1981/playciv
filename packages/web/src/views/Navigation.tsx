@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 
 import type { PlayerDto } from '../lib/api.js'
 import type { Theme } from '../theme.js'
+import { CultureCardsDialog } from './CultureCardsDialog.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { GreatPersonsDialog } from './GreatPersonsDialog.js'
+import { WondersDialog } from './WondersDialog.js'
 import './Navigation.css'
 
 /**
@@ -35,7 +37,8 @@ const ruleGroups = [
   },
 ] as const
 
-type Submenu = 'rules' | 'actions'
+type Submenu = 'docs' | 'rules' | 'actions'
+type ReferenceDialogKind = 'great-persons' | 'culture-cards' | 'wonders'
 
 /**
  * The game-scoped menu actions `GameView` exposes to this menu (issue #177):
@@ -92,7 +95,7 @@ export function Navigation({
   // One submenu open at a time keeps the sheet short on a phone.
   const [submenu, setSubmenu] = useState<Submenu | null>(null)
   // The dialogs live outside the menu so they survive it closing.
-  const [showGreatPersons, setShowGreatPersons] = useState(false)
+  const [referenceDialog, setReferenceDialog] = useState<ReferenceDialogKind | null>(null)
   const [showEndGame, setShowEndGame] = useState(false)
   // Focus returns to the hamburger: the opener sits in the menu, which is
   // unmounted (and cannot take focus) by the time a dialog closes.
@@ -200,9 +203,28 @@ export function Navigation({
                 <a className="nav-row" href="/highscore" onClick={(event) => navigate(event, '/highscore', onNavigate)}>
                   Highscore
                 </a>
-                <button type="button" className="nav-row" onClick={() => setShowGreatPersons(true)}>
-                  Great persons
+                <button
+                  type="button"
+                  className="nav-row nav-toggle"
+                  aria-expanded={submenu === 'docs'}
+                  onClick={() => toggleSubmenu('docs')}
+                >
+                  <span>Docs</span>
+                  <Chevron />
                 </button>
+                {submenu === 'docs' && (
+                  <div className="nav-submenu" id="nav-submenu-docs" role="group" aria-label="Docs">
+                    <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('great-persons')}>
+                      Great persons
+                    </button>
+                    <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('culture-cards')}>
+                      Culture cards
+                    </button>
+                    <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('wonders')}>
+                      Wonders
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   className="nav-row nav-toggle"
@@ -316,10 +338,22 @@ export function Navigation({
           </div>
         )}
       </div>
-      {showGreatPersons && (
+      {referenceDialog === 'great-persons' && (
         <GreatPersonsDialog
           returnFocusTo={menuButtonRef}
-          onClose={() => setShowGreatPersons(false)}
+          onClose={() => setReferenceDialog(null)}
+        />
+      )}
+      {referenceDialog === 'culture-cards' && (
+        <CultureCardsDialog
+          returnFocusTo={menuButtonRef}
+          onClose={() => setReferenceDialog(null)}
+        />
+      )}
+      {referenceDialog === 'wonders' && (
+        <WondersDialog
+          returnFocusTo={menuButtonRef}
+          onClose={() => setReferenceDialog(null)}
         />
       )}
       {showEndGame && game !== null && game.canEnd && (

@@ -9,6 +9,15 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 
 ## Live claims
 
+### docs-reference-submenu
+
+- **Owner:** seva (Antigravity)
+- **Branch:** `feat/docs-reference-submenu`
+- **Brief:** `docs/agents/tasks/docs-reference-submenu.md`
+- **Status:** in progress
+- **Claimed paths:** `packages/engine/src/gamedata.ts`, `packages/engine/src/create-game.ts`, `packages/engine/test/culture-event-reference.test.ts`, `packages/web/src/views/CultureCardsDialog.tsx`, `packages/web/src/views/CultureCardsDialog.test.tsx`, `packages/web/src/views/WondersDialog.tsx`, `packages/web/src/views/WondersDialog.test.tsx`, `packages/web/src/views/Navigation.tsx`, `packages/web/src/views/Navigation.test.tsx`, `docs/agents/decisions.md`
+- **Notes:** Issue #428 — Docs submenu with Great persons, Culture cards, and Wonders reference dialogs.
+
 ## Format
 
 ```markdown

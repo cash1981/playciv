@@ -476,6 +476,57 @@ export function greatPersonReference(data: GameDataFile): readonly GreatPersonRe
     .filter((entry) => entry.name !== '')
 }
 
+export type CultureEventStage = 1 | 2 | 3
+
+/** One unique culture event card's stage, name, printed text and full-deck copy count. */
+export interface CultureEventReference {
+  readonly stage: CultureEventStage
+  readonly name: string
+  readonly description: string
+  readonly count: number
+}
+
+const CULTURE_STAGES: readonly (readonly [CultureEventStage, string])[] = [
+  [1, SHEET_LABEL.CULTURE_1],
+  [2, SHEET_LABEL.CULTURE_2],
+  [3, SHEET_LABEL.CULTURE_3],
+]
+
+/**
+ * Every unique culture event card across stages I–III in print order, with the
+ * count of copies in the full deck. Reads whole rows so descriptions stay
+ * paired with their names and skips blank rows.
+ */
+export function cultureEventReference(data: GameDataFile): readonly CultureEventReference[] {
+  const entries: {
+    readonly stage: CultureEventStage
+    readonly name: string
+    description: string
+    count: number
+  }[] = []
+  const byKey = new Map<string, (typeof entries)[number]>()
+
+  for (const [stage, label] of CULTURE_STAGES) {
+    for (const row of sheetOf(data, label).slice(1)) {
+      const name = (row[0] ?? '').trim()
+      if (name === '') continue
+      const description = (row[1] ?? '').trim()
+      const key = `${stage}:${name}`
+      const existing = byKey.get(key)
+      if (existing === undefined) {
+        const entry = { stage, name, description, count: 1 }
+        byKey.set(key, entry)
+        entries.push(entry)
+      } else {
+        existing.count += 1
+        if (existing.description === '' && description !== '') existing.description = description
+      }
+    }
+  }
+
+  return entries
+}
+
 function readWonders(
   data: GameDataFile,
   build: ItemBuilder,
