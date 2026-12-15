@@ -406,7 +406,11 @@ function figureRulesOf(
   // figures cannot be crossed (rule 52), so the move ends on their square.
   const attacker = isArmy(piece)
   const hasRoom = (key: string): boolean => (occupancy.own.get(key) ?? 0) < limit
-  const mustStop = hutAndVillageSquares(board)
+  // An army also stops on a relic (Wisdom and Warfare): it takes the marker there, so it may not walk past it without Flight.
+  // A scout may only stand on a relic with an army of its player, so it is never stopped by one (`scoutForbiddenSquares`)
+  const resourceStops = hutAndVillageSquares(board)
+  // Landing on a relic does not end the move by itself: only the player's confirmation takes the marker (`travelFigureCollecting`)
+  const mustStop = attacker ? new Set([...resourceStops, ...pieceSquares(board, (piece) => piece.category === 'relic')]) : resourceStops
   // A scout may not enter another player's city, but a Russian one may, to be sacrificed there: the move ends on the centre,
   // whoever stands in it (`russian-sacrifice.ts`)
   // Nobody stands inside a city (human 2026-12-14): an army that enters another player's city attacks it, and the move ends there
@@ -430,7 +434,7 @@ function figureRulesOf(
     canLeave: (cell) => {
       // A figure may enter a Communism-locked square but never leave it.
       if (lockedKeys.has(keyOf(cell))) return false
-      // A hut or village ends the move: the figure may land there but not pass it.
+      // A hut, village or (for an army) relic ends the move: the figure may land there but not pass it.
       // A revealed Flight flies over, so it neither stops nor blocks the squares beyond. It may also land
       // there instead: that ends the move like any landing. Ruling 283 (cross but never end) belongs to the
       // Migrants, Colonists and Immigrants cards, whose moves are `cardMoveDestinations`, not to ordinary travel.
@@ -462,7 +466,7 @@ function figureRulesOf(
         distance,
         // A scout never attacks, so a city is a contact for an army only (a Russian scout is sacrificed there instead)
         ...(occupancy.foreignArmies.has(key) || (attacker && cityKeys.has(key)) ? { contact: true } : {}),
-        ...(occupancy.foreign.has(key) || mustStop.has(key) || cityKeys.has(key) ? { ends: true } : {}),
+        ...(occupancy.foreign.has(key) || resourceStops.has(key) || cityKeys.has(key) ? { ends: true } : {}),
       }
     },
   }

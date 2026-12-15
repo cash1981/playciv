@@ -304,7 +304,7 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 - **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. It is log only: nothing is emptied or turned face up, so each player keeps their units. A later Reveal battlehand also names the units End battle discarded as killed, once and only while they are on the discard pile; drawing a new battlehand leaves the old dead out. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
 - Kills are reversible flags during the battle. End battle discards the cards of the players' killed units, unless saved,
   each with a public discard line (human, #373). Killed barbarians stay with their controller (Discard barbarians). Loot
-  stays manual.
+  and the loser's figures follow the end of the battle (see "Loot").
 - Undo end battle returns those cards to their former places, locked, and supersedes their discard lines; a card that came
   back after End battle (the Chinese, Nightingale) supersedes its line too, so a vote undo cannot return it twice. Only the
   player who ended the battle may undo it, until another battle begins. Meanwhile everyone sees the final arena read-only,
@@ -368,6 +368,62 @@ returns.
 
 Source: `packages/engine/src/actions/arena.ts`, `actions/player.ts`, `actions/undo.ts`, arena tests and
 `undo-civ-reveal.test.ts`.
+
+### Loot (human 2026-12-15)
+
+The winner takes the loot (Fame and Fortune p. 7, Wisdom and Warfare p. 6, FAQ 2.0, issues #420 and #368). The old loser-side
+button, route and `loot()` that sent a random item are gone. Source: `engine/src/loot.ts`, `loot-board.ts`, `actions/arena.ts`,
+`web/src/views/GameView.tsx` (`LootPanel`).
+
+- **A claim, received at once.** A won battle between two players, or a scout kill, gives the winner a `LootClaim`; the winner
+  takes it as effects, one at a time, or gives up the rest ("Done"). Nothing to take from the loser means no claim and no line.
+  Barbarians neither give nor get loot.
+- **Amount.** 1 loot. 2 when the attacker beats the defender of a city that is not the capital. A defender who wins at the
+  capital gets 1. The Mongols get 1 more when they attack and gain loot (#368); a battle with no square known gives 1. A claim
+  is made when something can be taken with the total (base and Mongol bonus): a Mongol attacker with 2 can take a revealed tech
+  or a culture card from a loser who has nothing else, a winner with 1 gets no claim then.
+- **Effects.** 1 loot: up to 3 trade from the loser's dial, up to 3 culture, one resource token (a hut or village from the
+  loser's hand, picked at random: the winner never sees which), or an open resource piece (wheat, incense ... lying in the
+  loser's player area, which the winner picks; it moves to the winner's area, and the undo moves it back while it lies in either
+  player's area; human 2026-12-15), or the loser discards one coin token of the winner's choice
+  (never an investment). 2 loot: a tech the loser has revealed and the winner has not (free: a button "Learn a free tech" gives a tech
+  grant with phase `ANY` limited to those techs, and the usual free tech dialog opens, with the room on the tech pyramid judged
+  there, as for Knowledge Shared (human 2026-12-15); it can be learned at once in any phase), a culture card of a level named (random, the winner sees only the back), or a coin
+  token moved onto the winner's sheet. With 2 loot, two 1-loot effects (the same twice is allowed) or one 2-loot effect (human).
+  The lootable coin counters are one constant, `LOOTABLE_COIN_SOURCES` (assumption: the counters that hold earned tokens, never
+  the investments or the ones read from the board); to be confirmed.
+- **Scouts alone** (#420): an army that ends its move on a square with only another player's scouts ends the move there, the
+  scouts are killed at once (one board entry each, no battle) and the army's player gets 1 loot per owner. A square with an army
+  keeps the battle, and the loser's scouts die with the armies. The Undo of the move puts the scouts back and takes the claim away.
+  The kill needs no battle, so a battle that is on (between anyone) does not stop it, on the move or on a Redo.
+- **Capital.** An attacker who beats a defended capital wins by a military victory: a public line and a banner, no loot, and the
+  game is not ended (the human ends it from the game menu, like the Culture and Tech victory).
+- **The loser's figures** in the square are killed when the battle ends, and a defended city that is not the capital is razed:
+  its marker goes back to its owner's sheet, its buildings to the market, its wonders and Great Persons out of the game. Both
+  are automatic (human) and need no prompt.
+- **Taking back.** A taking of trade, culture, a coin or a tech can be undone, last first, until the winner has used what was
+  taken (spent the trade, played the card, learned the tech) or the loser has gained trade up to the ceiling again: then it is
+  refused and nothing changes. A taking of a hidden item (a hut, village or culture card) is FINAL: the winner has seen it, so
+  taking it back would allow a peek and a re-roll; it is refused, and as the undo is last first, so is every taking before it.
+  The panel asks before such a taking. Undoing the end of the battle (or the board Undo of the scout move) is refused while any
+  taking stands, also after the claim was used up or closed and after another claim was made: a finished claim lives until its
+  battle or move can no longer be undone (`lootClaimStillUndoable`). For a battle that is the ended battle, or the one a battle
+  still on has replaced (`endedBattlesInPlay`: `startedBattles[].endedBefore`, the Roaming Horde record), which the Undo of the
+  new battle's move or card restores; for a scout kill it is a move the board Undo can still take back (not `phaseEnded`, above
+  the undo floor). The undo of the end removes the claim, the figures' removal and the razing with it. The figures and the razed
+  city's pieces that the end took off the board are not given back one by one by the board Undo (`BOARD_UNDO_BATTLE_END`), only
+  by undoing the end of the battle; nor are the entries that undo made to put them back. The mark is on the history entry
+  (`BoardHistoryEntry.battleEnd`), so it holds also after a battle started by hand has discarded the ended one's record.
+  Armies of the attacker on two of the defender's city centres make the square unknown: no city is defended (no city bonus,
+  no military victory, the loot of a battle with no known square) and nothing is done to the board.
+- **Where the winner takes it** (human 2026-12-15): in "Your actions", above the tabs (not in "Your hand"), and an open claim
+  counts as a choice waiting in its title. A trade or culture amount starts at the most that may be taken, as nearly always all
+  of it is taken, and follows that maximum until the winner types another number. A page without "Your actions" reads only the
+  public line.
+- **Privacy.** The public view of a claim names who has how much from whom and how much is left (`lootClaims`); the options and
+  what was taken are the winner's (`you.lootClaims`) and the loser's items are named only in the winner's and the loser's
+  private lines. A hut, village or culture card is never named in a public line.
+- Roaming Horde battles give no loot (see "Civilization abilities", Roaming Horde).
 
 ## Assisted play
 
@@ -770,15 +826,14 @@ Source: `packages/engine/src/great-person-effects.ts`, `actions/player.ts`, `ass
 ### Figure movement (#302)
 
 Own map figures move by `travelFigure`, a walk up to the travel speed that checks path, water and ownership and writes
-position and spent movement in one board entry, so board Undo restores both. Loot stays manual (human), and so does figure
-removal. The battle is started by the move (human 2026-12-09, `travelFigureCollecting`): an army that ends on another player's
+position and spent movement in one board entry, so board Undo restores both. Loot and the removal of the loser's figures follow the battle ("Loot" under Arena and card handling). The battle is started by the move (human 2026-12-09, `travelFigureCollecting`): an army that ends on another player's
 figures is in a battle with them, attacker the mover, defender the owner, as the fight for a village starts one at once; the web
-opens the Battle panel. Scouts are killed and taken without a battle, so only armies on the square start one: scouts alone
+opens the Battle panel. Scouts alone on the square are killed at once without a battle ("Loot"), so only armies on the square start one: scouts alone
 start none, and a scout never starts a battle by attacking (human 2026-12-09). No battle starts for a disbanding move, while
 a battle is on, or when armies of two other players share the square (then the players start it by hand). A scout cannot
 enter such a square. A group move starts one battle, when
 its lead army is on the square. The board Undo of the move calls the battle off again while nothing has happened in it (empty arena, no unit departed, no battle card, wound, heal or pass, no assisted action logged since) and brings back the window of the battle that had just ended (`endedBattle`, kept server only in `startedBattles`, never projected), and a Redo of the move starts it again, but only while the army still meets exactly that player (the other army may have left, or another player's army may now stand there too); once the battle has begun it stays on, and so does a village fight's battle.
-    A square with only enemy scouts is no contact (`Occupancy.foreignArmies`): the move still ends there, but the village, hut and relic are offered as on any square, and an own city centre may be disbanded onto (the scout is taken without a battle and removed by hand; not confirmed by the human).
+    A square with only enemy scouts is no contact (`Occupancy.foreignArmies`): the move still ends there, but the village, hut and relic are offered as on any square, and an own city centre may be disbanded onto (an army's arrival kills them, "Loot").
 
 - **Speed** (human): the base is the larger of the typed Movement base and the best revealed tech speed (Horseback Riding 3,
   Sailing 4, Steam Power 5, Flight 6; they do not add up), so a higher typed base wins; typed `+` terms are bonuses on top.
@@ -837,12 +892,14 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   so does Navigation (human). Exception: a figure may stop in water that touches fog to explore, if it has movement left;
   its next move must take it to land, which is not enforced. An unknown square is not water.
 - **Huts and villages:** a move must stop on one; with Flight it may fly over or land on it, and landing ends the move
-  (human). Ruling 283 ("cross but not end on a hut or village with Flight") belongs to the Migrants, Colonists and
+  (human). An army may not walk past a relic without Flight either (human 2026-12-15: taking it ends the move); landing on
+  one still ends the move only when the player confirms the taking. A scout is never stopped by one, as it may only stand on a relic with an army of its player. The movement
+  culture cards (`cardRulesOf`) are not changed. Ruling 283 ("cross but not end on a hut or village with Flight") belongs to the Migrants, Colonists and
   Immigrants cards, not ordinary travel. Not automated: a village is entered only after winning a barbarian battle (the Zulu
   take villages free, ruling 113).
 - **Scouts** may not enter a hut or village square, not even crossing (base p. 15 and 20), except huts under a revealed
   Pacifism, nor a relic square unless one of the owner's armies stands there. A Republic makes no difference.
-- **Other players' figures** (human): an army may end on them, asked first, and the battle starts at once ("Figure movement" below), the loot is settled by hand; without Flight
+- **Other players' figures** (human): an army may end on them, asked first, and the battle starts at once ("Figure movement" below), the winner takes the loot ("Loot"); without Flight
   they cannot be crossed (rule 52). A scout never attacks (rule 431): it never lands on them and crosses only with Flight.
 - **Exploring:** fog is never walked onto nor a card destination. A figure next to fog spends 1 movement to draw the next
   tile and lay it with its arrow facing the side explored from; it can still be turned by hand. Exploring neither moves nor

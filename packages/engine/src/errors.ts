@@ -25,10 +25,6 @@ export type EngineError =
   | { readonly kind: 'BARBARIANS_NOT_DISCARDED'; readonly playerId: string }
   /** The barbarian units a player discarded cannot be taken back (anymore); `reason` is a sentence for the player. */
   | { readonly kind: 'BARBARIAN_DISCARD_NOT_UNDOABLE'; readonly reason: string }
-  /** Java: 404 "You have nothing to draw" */
-  | { readonly kind: 'NOTHING_TO_LOOT'; readonly playerId: string }
-  /** Java: 406 "Item is not lootable" */
-  | { readonly kind: 'ITEM_NOT_LOOTABLE'; readonly itemId: string }
   /**
    * No old-system counterpart: `discardRandomGreatPerson` found no Great Person
    * of the requested type in the acting player's hand.
@@ -112,6 +108,8 @@ export type EngineError =
    * Only the undo vote on that action's log line may put it back.
    */
   | { readonly kind: 'BOARD_UNDO_ASSISTED' }
+  /** The change is a piece that the end of a battle took off the board: only undoing the end of the battle brings it back. */
+  | { readonly kind: 'BOARD_UNDO_BATTLE_END' }
   /** The change belongs to a phase its player has ended since, so Undo can no longer take it back (#406). */
   | { readonly kind: 'BOARD_UNDO_PHASE_ENDED' }
   /**
@@ -215,6 +213,14 @@ export type EngineError =
   | { readonly kind: 'TRADE_OFFER_CHOICE_INVALID'; readonly offerId: string; readonly playerId: string }
   /** A culture card cannot come in while the hand holds more culture cards than its size. */
   | { readonly kind: 'CULTURE_HAND_OVER'; readonly playerId: string; readonly held: number; readonly size: number }
+  /** No open loot claim has this id (never made, used up, dismissed or taken back with the battle). */
+  | { readonly kind: 'LOOT_CLAIM_NOT_FOUND'; readonly claimId: string }
+  /** Only the winner of a battle takes its loot. */
+  | { readonly kind: 'LOOT_NOT_THE_WINNER'; readonly playerId: string; readonly claimId: string }
+  /** The loot cannot be taken so: it does not fit what is left, the loser has none of it, or a choice is invalid. */
+  | { readonly kind: 'LOOT_REFUSED'; readonly reason: string }
+  /** A taking cannot be undone because something it moved has been used or moved on since. */
+  | { readonly kind: 'LOOT_UNDO_BLOCKED'; readonly reason: string }
 
 export function describeError(error: EngineError): string {
   switch (error.kind) {
@@ -234,10 +240,6 @@ export function describeError(error: EngineError): string {
       return 'Cannot draw more barbarians until they are discarded'
     case 'BARBARIAN_DISCARD_NOT_UNDOABLE':
       return error.reason
-    case 'NOTHING_TO_LOOT':
-      return 'You have nothing to draw'
-    case 'ITEM_NOT_LOOTABLE':
-      return 'Item is not lootable'
     case 'NOTHING_TO_DISCARD':
       return `You have no ${error.type} great person to discard`
     case 'NO_ACCESS':
@@ -318,6 +320,8 @@ export function describeError(error: EngineError): string {
       return 'The last board change was made by someone else'
     case 'BOARD_UNDO_ASSISTED':
       return 'The last board change was made by an assisted action. Ask for an undo vote on its log line instead'
+    case 'BOARD_UNDO_BATTLE_END':
+      return 'That piece was taken off or put back by the end of a battle or its undo: it moves only with the end of its battle or the undo of that end, not with the board Undo'
     case 'BOARD_UNDO_PHASE_ENDED':
       return 'That change was made in a phase you have ended, so it can no longer be undone'
     case 'BOARD_UNDO_LOGGED':
@@ -382,6 +386,14 @@ export function describeError(error: EngineError): string {
       return `The unit ${error.arenaUnitId} cannot be saved: only a killed unit of yours from the battle that has just ended, still on the discard pile, can`
     case 'END_BATTLE_UNDO_AZTEC_SPENT':
       return 'The trade or culture the Aztecs gained for that battle has been spent, so ending it cannot be undone'
+    case 'LOOT_CLAIM_NOT_FOUND':
+      return 'That loot is not open'
+    case 'LOOT_NOT_THE_WINNER':
+      return 'Only the winner of the battle takes its loot'
+    case 'LOOT_REFUSED':
+      return error.reason
+    case 'LOOT_UNDO_BLOCKED':
+      return error.reason
     case 'CHINESE_SAVE_UNAVAILABLE':
       return 'There is no killed unit to save as the Chinese: one can be saved after each battle, until the next one starts'
     case 'INVALID_ARENA_STAT_VALUE':

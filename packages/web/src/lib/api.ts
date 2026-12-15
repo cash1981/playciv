@@ -36,6 +36,12 @@ import type {
   Government,
   GrowDirection,
   Item,
+  LootClaimSummary,
+  LootClaimView,
+  LootCultureLevel,
+  LootEffect,
+  LootEffectKind,
+  LootOption,
   OutskirtsSquare,
   PlayerStatKey,
   PlayerStats,
@@ -87,6 +93,12 @@ export type {
   Government,
   GrowDirection,
   Item,
+  LootClaimSummary,
+  LootClaimView,
+  LootCultureLevel,
+  LootEffect,
+  LootEffectKind,
+  LootOption,
   OutskirtsSquare,
   PlayerStatKey,
   PlayerStats,
@@ -138,9 +150,6 @@ export interface LogPage {
   readonly page: number
   readonly size: number
 }
-
-/** The three loot choices exposed by the old client. */
-export type LootCategory = 'CULTURE_CARD' | 'HUTS' | 'VILLAGES'
 
 /** A hut or village draw from the token on this piece. Without it the draw is not from a token. */
 export interface DrawToken {
@@ -692,8 +701,11 @@ export const api = {
       Object.keys(confirmed).length === 0 ? undefined : confirmed,
     )
   },
-  loot: (gameId: string, category: LootCategory, targetPlayerId: string) =>
-    post<PlayerView>(`/api/games/${gameId}/loot/${category}/${targetPlayerId}`),
+  /** The winner of a battle takes one effect of the loot it gave (`you.lootClaims`). */
+  takeLoot: (gameId: string, claimId: string, effect: LootEffect) =>
+    post<PlayerView>(`/api/games/${gameId}/loot/${claimId}/take`, { effect }),
+  undoLoot: (gameId: string, claimId: string) => post<PlayerView>(`/api/games/${gameId}/loot/${claimId}/undo`),
+  dismissLoot: (gameId: string, claimId: string) => post<PlayerView>(`/api/games/${gameId}/loot/${claimId}/dismiss`),
   discardGreatPerson: (gameId: string, type: string) =>
     post<PlayerView>(`/api/games/${gameId}/greatperson/discard`, { type }),
 

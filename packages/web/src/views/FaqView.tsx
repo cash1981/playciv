@@ -112,7 +112,7 @@ export function FaqView(): React.JSX.Element {
             or a figure is placed as soon as you tap one of the highlighted squares around the
             city, with no Confirm. A military unit is not placed. It draws a private card into your hand, so there is no square, and
             Confirm is ready at once; the log names only the type of unit. An army put on a
-            square where an enemy figure stands is not automated: you settle any battle or loot by hand, and the bar says so.{' '}
+            square where an enemy figure stands starts no battle and kills no scouts (only a move does that): the bar says so, and you start any battle yourself.{' '}
             <strong>Cancel</strong> or Escape changes nothing. What is built, any trade you pay and
             the log line happen together. If you change your mind before you press{' '}
             <strong>End turn</strong>, remove the piece from the board: the build is taken back, the

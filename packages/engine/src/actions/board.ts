@@ -67,6 +67,7 @@ import { err, ok } from '../result.js'
 import type { Item } from '../item.js'
 import type { EndedBattle, GameState, Playerhand, StartedBattle } from '../state.js'
 import { initiateBattle } from './arena.js'
+import { redoScoutKill, scoutKillUndoBlock, undoScoutKill, undoneScoutKillEndingAt } from '../loot-board.js'
 import { findPlayer, hasUserAccess, withPlayer } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
@@ -184,7 +185,7 @@ export function travelSentence(
       : [from, ...route.map(squareName)].join(' → ')
   return (
     `moved ${label} ${path} (${squares})` +
-    (destination.contact === true ? ', onto another player\'s figures: settle any loot by hand' : '')
+    (destination.contact === true ? ', onto another player\'s figures' : '')
   )
 }
 
@@ -1537,11 +1538,20 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
  * bring it straight back.
  */
 function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
-  const undone = undoBoardEntry(state, playerId)
   const last = state.board.history.at(-1)
+  // The move of an army that killed scouts on arrival: the claim of their loot goes with it, and is refused while any of it was taken
+  const killed = last === undefined ? undefined : state.startedLoot?.find((candidate) => candidate.historyId === last.id && candidate.undone !== true)
+  if (killed !== undefined) {
+    const block = scoutKillUndoBlock(state, killed)
+    if (block !== undefined) return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: block.logId, reason: block.reason })
+  }
+  const undone = undoBoardEntry(state, playerId)
+  if (killed !== undefined && undone.ok) return ok(undoScoutKill(undone.value, killed, playerId))
   const started = last === undefined ? undefined : state.startedBattles?.find((candidate) => candidate.historyId === last.id)
   if (!undone.ok || last === undefined || started === undefined) return undone
-  const ended = endStartedBattle(undone.value, started, last.logLength)
+  // Judged on the log before the Undo, which deletes the move's own lines and so shifts the later ones below `logLength`
+  const assistedSince = state.log.slice(last.logLength).some((entry) => entry.assistedActionId !== undefined)
+  const ended = endStartedBattle(undone.value, started, assistedSince)
   // A battle called off is remembered, so a Redo of the move starts it again; one that has begun stays on and is forgotten
   const calledOff = state.battle !== null && ended.battle === null
   const others = (state.startedBattles ?? []).filter((candidate) => candidate !== started)
@@ -1595,7 +1605,7 @@ export function tagStartedBattle(state: GameState, endedBefore: EndedBattle | nu
  * it: an empty arena, no unit gone from it, no battle card, wound, heal or pass, and no assisted action (a free-unit card, say)
  * logged since the move. The ended battle it replaced can then be undone again. A battle that has begun stays on.
  */
-function endStartedBattle(state: GameState, started: StartedBattle, logLength: number): GameState {
+function endStartedBattle(state: GameState, started: StartedBattle, assistedSince: boolean): GameState {
   const battle = state.battle
   if (battle === null || battle.id !== started.battleId) return state
   const begun =
@@ -1606,7 +1616,7 @@ function endStartedBattle(state: GameState, started: StartedBattle, logLength: n
     (battle.zhukov ?? []).length > 0 ||
     (battle.techWounds ?? []).length > 0 ||
     (battle.heals ?? []).length > 0 ||
-    state.log.slice(logLength).some((entry) => entry.assistedActionId !== undefined)
+    assistedSince
   if (begun) return state
   const attacker = battle.attacker.kind === 'player' ? findPlayer(state, battle.attacker.playerId) : undefined
   const ended: GameState = { ...state, battle: null, endedBattle: started.endedBefore }
@@ -1617,6 +1627,15 @@ function endStartedBattle(state: GameState, started: StartedBattle, logLength: n
         playerId: attacker.playerId,
         publicLog: `${attacker.username} took the move back; the battle it started is called off`,
       })
+}
+
+/**
+ * Whether the entry is a piece the end of a battle took off the board (the loser's figures, a razed city and what stood around it),
+ * or one the undo of that end put back: those move only with the end of the battle and its undo, never one by one, also once a
+ * new battle has replaced the ended one and its record is gone (`BoardHistoryEntry.battleEnd`).
+ */
+function isBattleEndRemoval(entry: BoardHistoryEntry): boolean {
+  return entry.battleEnd === true
 }
 
 function undoBoardEntry(state: GameState, playerId: string): ActionResult {
@@ -1630,6 +1649,7 @@ function undoBoardEntry(state: GameState, playerId: string): ActionResult {
   if (last.playerId !== playerId) return err({ kind: 'BOARD_UNDO_NOT_YOURS' })
   // What was done in a phase the player has since ended stays (#406)
   if (last.phaseEnded === true) return err({ kind: 'BOARD_UNDO_PHASE_ENDED' })
+  if (isBattleEndRemoval(last)) return err({ kind: 'BOARD_UNDO_BATTLE_END' })
   if (isAssistedBoardChange(state, last)) return err({ kind: 'BOARD_UNDO_ASSISTED' })
 
   // A token a figure collected (issue #364): the card goes back with it. It is not offered for a redo,
@@ -1969,8 +1989,12 @@ function undoWholeGroup(state: GameState, playerId: string): ActionResult {
 
 /** Brings back the most recently undone change, and the rest of its group (see `undoLastBoardChange`). */
 export function redoLastBoardChange(state: GameState, playerId: string): ActionResult {
-  const redone = redoBoardChanges(state, playerId)
-  if (!redone.ok) return redone
+  const redoneEntries = redoBoardChanges(state, playerId)
+  if (!redoneEntries.ok) return redoneEntries
+  // A move that killed scouts on arrival kills them again (the entries came back) and gives their loot again
+  const lastEntry = redoneEntries.value.board.history.at(-1)
+  const killedAgain = lastEntry === undefined ? undefined : undoneScoutKillEndingAt(redoneEntries.value, lastEntry.id)
+  const redone: Extract<ActionResult, { readonly ok: true }> = ok(killedAgain === undefined ? redoneEntries.value : redoScoutKill(redoneEntries.value, killedAgain))
   // A move whose battle the Undo called off starts it again: the army stands on the figures it met
   const last = redone.value.board.history.at(-1)
   const called = last === undefined ? undefined : redone.value.startedBattles?.find((candidate) => candidate.historyId === last.id && candidate.calledOff === true)

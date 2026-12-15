@@ -25,7 +25,6 @@ export function statusFor(error: EngineError): number {
     case 'ITEM_NOT_FOUND':
     case 'LOG_ENTRY_NOT_FOUND':
     case 'TURN_NOT_FOUND':
-    case 'NOTHING_TO_LOOT':
     case 'NOTHING_TO_DISCARD':
     case 'BOARD_PIECE_NOT_FOUND':
     case 'UNKNOWN_WONDER_OWNER':
@@ -62,6 +61,8 @@ export function statusFor(error: EngineError): number {
     case 'CHINESE_SAVE_UNAVAILABLE':
     case 'END_BATTLE_UNDO_AZTEC_SPENT':
     case 'CULTURE_HAND_OVER':
+    case 'LOOT_REFUSED':
+    case 'LOOT_UNDO_BLOCKED':
     case 'UNIT_ALREADY_IN_BATTLE':
     case 'ARENA_POSITION_OCCUPIED':
     case 'BATTLE_CARD_REFUSED':
@@ -97,6 +98,7 @@ export function statusFor(error: EngineError): number {
     case 'ASSISTED_ACTION_ALREADY_UNDONE':
     case 'ASSISTED_UNDO_BLOCKED':
     case 'BOARD_UNDO_ASSISTED':
+    case 'BOARD_UNDO_BATTLE_END':
     case 'BOARD_UNDO_PHASE_ENDED':
     case 'BOARD_UNDO_LOGGED':
     case 'BOARD_UNDO_TOKEN_CARD_GONE':
@@ -107,7 +109,10 @@ export function statusFor(error: EngineError): number {
     case 'NO_BATTLE_ACTIVE':
     case 'ARENA_UNIT_NOT_FOUND':
       return 404
+    case 'LOOT_CLAIM_NOT_FOUND':
+      return 404
     case 'NOT_IN_THIS_BATTLE':
+    case 'LOOT_NOT_THE_WINNER':
       return 403
     case 'NOT_YOUR_TURN':
     case 'NO_ACCESS':
@@ -116,8 +121,6 @@ export function statusFor(error: EngineError): number {
     case 'BOARD_UNDO_NOT_YOURS':
     case 'BOARD_ASSET_CIV_ONLY':
       return 403
-    case 'ITEM_NOT_LOOTABLE':
-      return 406
     case 'ITEM_ALREADY_REVEALED':
       return 304
     // Java: 412 Precondition Failed

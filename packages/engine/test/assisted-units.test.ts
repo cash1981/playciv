@@ -705,7 +705,7 @@ describe('blockade', () => {
       )
       const square = choiceOf(options, ARMY)?.squares.find((candidate) => candidate.label === 'C2')
       expect(square?.note, enemy).toBe(
-        'An enemy figure stands here. Placing the army here is not automated: resolve any battle or loot by hand.',
+        'An enemy figure stands here. Placing the army here starts no battle and kills no scouts: start any battle yourself.',
       )
       expect(buildSquareRefusal(state, me(state), cityOf(state).id, ARMY, C2), enemy).toBeUndefined()
     }

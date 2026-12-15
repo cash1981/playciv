@@ -62,6 +62,7 @@ import {
   mapHeight,
   mapTop,
   nearestSlotOrigin,
+  occupancyOf,
   pieceColorOf,
   piecesReplacedByGreatPerson,
   planGroupRoute,
@@ -90,7 +91,7 @@ export interface PickableSquare {
   readonly row: number
   /** For example "D5". */
   readonly label: string
-  /** Something to know before picking it: an army on a square where an enemy figure stands (any battle or loot is settled by hand), or the building, wonder or Great Person of the player's that the item replaces. */
+  /** Something to know before picking it: an army on a square where an enemy figure stands (a battle may start there, and its loot is taken by the winner), or the building, wonder or Great Person of the player's that the item replaces. */
   readonly note?: string
   /** The building, wonder or Great Person of the player's own that the item takes the place of; set with `note`. */
   readonly replaces?: { readonly assetId: string; readonly label: string; readonly kind: 'building' | 'wonder' | 'greatperson' }
@@ -680,6 +681,12 @@ export function BoardView({
     [board, youId, viewerColor],
   )
 
+  /** What a move onto another player's figures does, said so that it is true whether or not a battle can start (one may be on already). */
+  const contactNote = (cell: { readonly column: number; readonly row: number }): string =>
+    viewerColor !== null && enemyCityCentredAt(board, viewerColor, cell) !== undefined
+      ? 'enemy city: the move ends and the city is attacked (no attack while a battle is on)'
+      : 'onto another player’s figures: the move ends there'
+
   /**
    * The figure movement options for one piece, or `null` when it is not the
    * viewer's own army or scout on the map. The engine derives the speed, water
@@ -1257,17 +1264,28 @@ export function BoardView({
         // Any civ is asked before a city is attacked: the move ends there and a battle starts against the owner
         const answer = await askMove({
           title: 'Attack the city',
-          text: `${cell.label} is another player's city. Attack it with ${who}? The move ends there and a battle starts against the city's owner; settle any loot by hand. Cancel: nothing moves.`,
+          text: `${cell.label} is another player's city. Attack it with ${who}? The move ends there and a battle starts against the city's owner; when it ends the loser's figures there are removed. If you win, the city is destroyed (a capital that falls is a military victory instead) and you take the loot (2 loot). If you lose, your figures there are removed and the defender takes 1 loot. Cancel: nothing moves.`,
           okLabel: 'Attack the city',
         })
         if (answer !== 'ok') return
       } else if (
         !window.confirm(
-          `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
+          `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there, unless a battle is already on. The loser\'s figures there are removed when it ends, and the winner takes 1 loot (the Mongols 1 more when they attack)' : ''}. Continue?`,
         )
       ) {
         return
       }
+    } else if (
+      !sacrifice &&
+      cell.contact !== true &&
+      mover.assetId.endsWith('army') &&
+      viewerColor !== null &&
+      occupancyOf(board, { color: viewerColor, civilization: viewerCivilization === null ? null : { name: viewerCivilization } }).foreign.has(`${cell.column},${cell.row}`) &&
+      !window.confirm(
+        `Another player's scouts stand alone on ${cell.label}. Moving there ends the move: the scouts are killed at once, with no battle, and you get 1 loot from their owner to take (the Mongols 1 more) if they have anything to take. Continue?`,
+      )
+    ) {
+      return
     }
     // Fame and Fortune p. 7: arriving on a centre of an own city, the figure may be disbanded there
     const offer = cell.contact === true ? undefined : disbandOfferAt(board, viewerColor, mover, cell)
@@ -1743,7 +1761,7 @@ export function BoardView({
         />
         <button
           className="small"
-          disabled={busy || readOnly || board.history.at(-1)?.playerId !== youId || board.history.at(-1)?.phaseEnded === true || boardUndoBlocked(board)}
+          disabled={busy || readOnly || board.history.at(-1)?.playerId !== youId || board.history.at(-1)?.phaseEnded === true || board.history.at(-1)?.battleEnd === true || boardUndoBlocked(board)}
           title="Take back your last change to the board, as long as it was made in the phase you are in"
           onClick={() =>
             void run(async () => {
@@ -2028,7 +2046,7 @@ export function BoardView({
                           aria-pressed={chosen}
                           title={`${cell.label} · ${
                             continuing ? 'continues the route' : `${cell.distance} ${cell.distance === 1 ? 'square' : 'squares'}`
-                          }${cell.contact === true ? ' · enemy: the move ends and a battle starts' : ''}`}
+                          }${cell.contact === true ? ` · ${contactNote(cell)}` : ''}`}
                           disabled={busy || readOnly}
                           style={{
                             left: cell.column * board.squareSize * zoom,
@@ -2238,7 +2256,7 @@ export function BoardView({
                   {' · '}
                   {routePlan.route.length + (draft.exploreAfter === undefined ? 0 : 1)} movement,{' '}
                   {(routeMovement ?? selectedMovement).remaining - routePlan.route.length - (draft.exploreAfter === undefined ? 0 : 1)} left
-                  {routePlan.destination.contact === true && ' · onto another player’s figures: a battle starts'}
+                  {routePlan.destination.contact === true && ` · ${contactNote(routePlan.destination)}`}
                 </>
               ) : (
                 <>{routePlan?.ok === false ? routePlan.reason : 'No route.'}</>

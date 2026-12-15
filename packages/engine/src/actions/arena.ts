@@ -26,6 +26,9 @@ import { removePiece } from './board.js'
 import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
 import { settleConquests, takeBackConquest } from '../conquest.js'
+import { createLootClaim, lootClaimOf, removeLootClaim } from '../loot.js'
+import { applyBattleBoardEffects, battleSquareOf, endedBattleRestoreBlock, restoreEndedBattleBoard } from '../loot-board.js'
+import type { BattleBoardEffects } from '../loot-board.js'
 import { SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, healOwed, playerSideOf, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
 import { greatPersonBlockadeReason, isGreatPersonBlockaded } from '../blockade.js'
 import { tradeCeilingOf } from '../limits.js'
@@ -1684,6 +1687,39 @@ export function endBattleAction(
     }
   }
 
+  // The winner receives the loot and takes it as effects (`loot.ts`): the loser of a won battle between players, the
+  // barbarians being nobody's. No claim when the loser has nothing to take, or the attacker took a capital.
+  let lootClaimId: string | undefined
+  let boardEffects: BattleBoardEffects | undefined
+  if (outcome !== null && outcome.winner.kind === 'player' && loser !== undefined && loser.kind === 'player') {
+    // The square is read off the board as it was before any of this changed: the claim is made first, and the city a razing takes
+    // off the board is the one the amount was judged on
+    const square = battleSquareOf(state, battle)
+    const looted = createLootClaim(nextState, {
+      winnerId: outcome.winner.playerId,
+      loserId: loser.playerId,
+      source: 'battle',
+      square: defence?.cityLabel ?? square?.label ?? '',
+      battle: announcedBattle,
+    })
+    nextState = looted.state
+    lootClaimId = looted.claimId ?? undefined
+    // Between two players, on a known square: the loser's figures there die, a capital that fell is a military victory, a city
+    // that is not the capital is razed
+    if (square !== undefined) {
+      boardEffects = applyBattleBoardEffects(nextState, {
+        battle: announcedBattle,
+        winnerId: outcome.winner.playerId,
+        loserId: loser.playerId,
+        defence,
+        square,
+        actorId: input.playerId,
+        at: input.at,
+      })
+      nextState = boardEffects.state
+    }
+  }
+
   // Keep the battle as it stood so its ender can undo an accidental press and
   // everyone can still see how it ended (`lastBattle`, ids scrubbed). The log
   // line above carries no unit names.
@@ -1699,6 +1735,10 @@ export function endBattleAction(
       ...(aztecs === undefined ? {} : { aztecs }),
       ...(killed.discarded.length === 0 ? {} : { killedDiscarded: killed.discarded }),
       ...(settled.conquest === undefined ? {} : { conquest: settled.conquest }),
+      ...(lootClaimId === undefined ? {} : { lootClaimId }),
+      ...(boardEffects?.militaryVictory === undefined ? {} : { militaryVictory: boardEffects.militaryVictory }),
+      ...(boardEffects?.killedFigures === undefined ? {} : { killedFigures: boardEffects.killedFigures }),
+      ...(boardEffects?.razed === undefined ? {} : { razed: boardEffects.razed }),
     },
   })
 }
@@ -1786,6 +1826,20 @@ export function undoEndBattle(
     return err({ kind: 'END_BATTLE_UNDO_AZTEC_SPENT' })
   }
 
+  // The loot this end gave its winner goes back with it, but not once the winner has taken any of it
+  const lootClaim = ended.lootClaimId === undefined ? undefined : lootClaimOf(state, ended.lootClaimId)
+  if (lootClaim !== undefined && lootClaim.taken.length > 0) {
+    return err({
+      kind: 'ASSISTED_UNDO_BLOCKED',
+      logId: lootClaim.taken.at(-1)?.logId ?? '',
+      reason: 'The winner has taken some of the loot. Undo those takings first, then undo the end of the battle.',
+    })
+  }
+
+  // What the end took off the board (the loser's figures, a razed city) must be able to come back, or nothing changes
+  const restoreBlock = endedBattleRestoreBlock(state, ended)
+  if (restoreBlock !== undefined) return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: '', reason: restoreBlock })
+
   // The unit the Chinese saved is killed and unsaved again, as it stood in the battle
   const unsave = (unit: ArenaUnit): ArenaUnit => {
     if (unit.id !== ended.chineseSaved) return unit
@@ -1801,6 +1855,7 @@ export function undoEndBattle(
   const conquestBack = ended.conquest === undefined ? ok(state) : takeBackConquest(state, ended.conquest)
   if (!conquestBack.ok) return conquestBack
   let nextState = conquestBack.value
+  if (ended.lootClaimId !== undefined) nextState = removeLootClaim(nextState, ended.lootClaimId)
   // The killed units' cards come back from the discard pile, one that has left it since (reshuffled, traded) is skipped,
   // into the places they had, locked again. Those the Chinese or Florence Nightingale saved since are moved back into place
   const killedBack = (ended.killedDiscarded ?? []).filter(
@@ -1813,6 +1868,9 @@ export function undoEndBattle(
     nextState = lockArenaUnitCard(nextState, arenaUnit, ownerSide)
   }
 
+  // The razed city and the figures the end killed come back first: they went after the fortification
+  const boardBack = (ended.killedFigures?.length ?? 0) + (ended.razed?.removed.length ?? 0) > 0
+  nextState = restoreEndedBattleBoard(nextState, ended, { playerId: player.playerId, ...(input.at === undefined ? {} : { at: input.at }) })
   // The fortification the end removed comes back, unless a board Undo already put it back or the
   // city has received another marker since (one per city)
   const fortification = ended.fortification
@@ -1838,11 +1896,24 @@ export function undoEndBattle(
     aztecNote = ` and takes back ${[part('trade', aztecs.trade, trade), part('culture', aztecs.culture, culture)].filter((x) => x !== undefined).join(' and ')} the Aztecs gained`
   }
 
+  // What came back to the board, as one phrase: the razed city, the killed figures and the fortification
+  const backParts = [
+    ended.razed === undefined ? undefined : `${ended.razed.cityLabel} with what stood around it`,
+    (ended.killedFigures?.length ?? 0) === 0 ? undefined : 'the killed figures',
+    boardBack && restoring ? 'the fortification' : undefined,
+  ].filter((part) => part !== undefined)
+  const putBackText =
+    backParts.length > 0
+      ? ` and puts back ${backParts.length === 1 ? backParts[0] : `${backParts.slice(0, -1).join(', ')} and ${backParts.at(-1)}`}`
+      : restoring
+        ? ' and puts the fortification back'
+        : ''
+
   nextState = appendPublicLog(
     nextState,
     player.username,
     player.playerId,
-    `undoes ending the battle${restoring ? ' and puts the fortification back' : ''}${coinBack ? ' and takes the Code of Laws coin off' : ''}${aztecNote}${killedBack.length === 0 ? '' : `, and ${killedBack.length === 1 ? 'the killed unit goes' : `the ${killedBack.length} killed units go`} back to the hand`}${ended.chineseSaved === undefined ? '' : ', and the saved Chinese unit is killed again'}${(ended.conquest?.offerIds.length ?? 0) === 0 ? '' : ', and the conquest offer is withdrawn'}`,
+    `undoes ending the battle${putBackText}${ended.militaryVictory === undefined ? '' : ', and the military victory is withdrawn'}${coinBack ? ' and takes the Code of Laws coin off' : ''}${aztecNote}${killedBack.length === 0 ? '' : `, and ${killedBack.length === 1 ? 'the killed unit goes' : `the ${killedBack.length} killed units go`} back to the hand`}${ended.chineseSaved === undefined ? '' : ', and the saved Chinese unit is killed again'}${(ended.conquest?.offerIds.length ?? 0) === 0 ? '' : ', and the conquest offer is withdrawn'}`,
   )
 
   return ok({ ...nextState, battle, endedBattle: null })

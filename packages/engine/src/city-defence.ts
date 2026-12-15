@@ -56,14 +56,16 @@ function defendedCityOf(state: GameState, battle: Battle): BoardPiece | undefine
   const defenderColour = findPlayer(state, battle.defender.playerId)?.color?.toLowerCase()
   if (attacker === undefined || defenderColour === undefined) return undefined
   const { board } = state
+  const cities = new Map<string, BoardPiece>()
   for (const piece of board.pieces) {
     if (figureKindOf(piece) !== 'army' || !figureBelongsTo(attacker, piece)) continue
     const cell = mapCellOf(board, piece)
     if (cell === null) continue
     const city = cityCentredAt(board, defenderColour, cell)
-    if (city !== undefined) return city
+    if (city !== undefined) cities.set(city.id, city)
   }
-  return undefined
+  // Armies on the centres of two of the defender's cities do not say which one the battle is for: none is (`battleSquareOf`)
+  return cities.size === 1 ? [...cities.values()][0] : undefined
 }
 
 /**

@@ -28,6 +28,7 @@ import { collectMapToken } from './collect-token.js'
 import { conquestCivOf, pendingConquestOf, withPendingConquest } from '../conquest.js'
 import { enemyCityCentredAt, figureKindOf } from '../disband.js'
 import { initiateBattle } from './arena.js'
+import { killScoutsAlone } from '../loot-board.js'
 import type { TravelFigureInput } from './board.js'
 
 export interface TravelCollectingInput extends TravelFigureInput {
@@ -98,6 +99,7 @@ export function travelFigureCollecting(state: GameState, input: TravelCollecting
     return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: "A scout does not enter another player's city: only a Russian scout does, to be sacrificed there for a tech." })
   }
   const fights = fightsForVillage(state, input)
+  const historyBefore = state.board.history.length
   const moved = travelAndCollect(state, fights ? { ...input, collectToken: false } : input)
   if (!moved.ok || input.disband === true) return moved
   // Judged on the board before the move: a village token that was collected on it is gone from the square now
@@ -111,7 +113,12 @@ export function travelFigureCollecting(state: GameState, input: TravelCollecting
   if (!fights) {
     // An army that has ended its move on another player's figures is in a battle with them, started at once
     const opponentId = input.noContactBattle === true ? undefined : contactBattleOpponent(state, recorded, input)
-    if (opponentId === undefined) return ok(recorded)
+    // An army that ends alone with enemy scouts kills them at once, with no battle, and gets their loot (`loot-board.ts`). It
+    // needs no battle, so a battle that is on (between anyone) does not stop it; a move of a group's other figures does not kill
+    if (opponentId === undefined) {
+      const lootable = input.noContactBattle !== true
+      return ok(lootable ? killScoutsAlone(recorded, { playerId: input.playerId, pieceId: input.pieceId, historyBefore, at: input.at }) : recorded)
+    }
     const started = initiateBattle(recorded, { initiatorId: input.playerId, opponentId })
     // A battle that cannot start (a player who has left) leaves the move as it was: the players settle it by hand
     return started.ok && started.value.battle !== null ? ok(tagStartedBattle(started.value, recorded.endedBattle, input.pieceId)) : ok(recorded)

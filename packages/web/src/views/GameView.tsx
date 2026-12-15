@@ -16,9 +16,10 @@ import { confirmationText } from '../lib/confirmation.js'
 import { clearToasts, showToast } from '../lib/toasts.js'
 import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
-import type { DrawToken, GameRevisionSummary, GameRevisionView, LootCategory, PlayerDto, PlayerView } from '../lib/api.js'
+import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
 
 import { AssistedActionButton, hasActionsPanel } from './AssistedActions.js'
+import { LootPanel } from './LootPanel.js'
 import { BoardView } from './BoardView.js'
 import type { PickableSquare, PickSquares } from './BoardView.js'
 import { BuildBar } from './BuildPicker.js'
@@ -157,20 +158,6 @@ const DRAWABLE: readonly { readonly sheet: SheetName; readonly label: string }[]
   { sheet: 'ANCIENT_WONDERS', label: 'Ancient wonder' },
   { sheet: 'MEDIEVAL_WONDERS', label: 'Medieval wonder' },
   { sheet: 'MODERN_WONDERS', label: 'Modern wonder' },
-]
-
-const LOOT_CATEGORIES: readonly {
-  readonly category: LootCategory
-  readonly label: string
-  readonly sheets: ReadonlySet<SheetName>
-}[] = [
-  {
-    category: 'CULTURE_CARD',
-    label: 'Culture Card',
-    sheets: new Set(['CULTURE_1', 'CULTURE_2', 'CULTURE_3']),
-  },
-  { category: 'HUTS', label: 'Huts', sheets: new Set(['HUTS']) },
-  { category: 'VILLAGES', label: 'Villages', sheets: new Set(['VILLAGES']) },
 ]
 
 export async function refreshBeforeLive(
@@ -673,6 +660,15 @@ export function GameView({
 
         {!ended && <PhaseSummary view={displayedView} />}
         {!ended && <TurnStatusStrip view={displayedView} />}
+        <MilitaryVictoryBanner view={displayedView} />
+        {(() => {
+          const waiting = (displayedView.you?.lootClaims ?? []).filter((claim) => claim.open)
+          return waiting.length === 0 ? null : (
+            <p role="status" className="assisted-warning loot-waiting">
+              You have loot to take from {waiting.map((claim) => claim.loser).join(' and ')}: it is in Your cards.
+            </p>
+          )
+        })()}
 
         {you === null && (
           <div className="row" style={{ marginTop: '0.6rem' }}>
@@ -1086,14 +1082,8 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
           before you can advance, draw or receive another culture card.
         </p>
       )}
-      <LootControls
-        items={items}
-        opponents={opponents}
-        busy={busy}
-        onLoot={(category, targetPlayerId) =>
-          void run(() => api.loot(gameId, category, targetPlayerId))
-        }
-      />
+      {/* The winner takes loot in Your actions; only a page without that panel (a spectator) reads the public line here */}
+      {!hasActionsPanel(view) && <LootPanel gameId={gameId} view={view} busy={busy} run={run} noticesOnly />}
       <GreatPersonDiscardControls
         items={items}
         busy={busy}
@@ -1121,57 +1111,21 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
   )
 }
 
-export function LootControls({
-  items,
-  opponents,
-  busy,
-  onLoot,
-}: {
-  readonly items: readonly Item[]
-  readonly opponents: readonly {
-    readonly playerId: string
-    readonly username: string
-  }[]
-  readonly busy: boolean
-  readonly onLoot: (category: LootCategory, targetPlayerId: string) => void
-}): React.JSX.Element | null {
-  const [targetPlayerId, setTargetPlayerId] = useState('')
-  const available = LOOT_CATEGORIES.filter(({ sheets }) =>
-    items.some((item) => sheets.has(item.sheetName)),
-  )
+/** The name the banner gives a player: the viewer's own, an opponent's, or the id when neither is known. */
+const nameOfPlayer = (view: PlayerView, playerId: string): string =>
+  view.you?.playerId === playerId ? view.you.username : (view.opponents.find((opponent) => opponent.playerId === playerId)?.username ?? playerId)
 
-  if (available.length === 0) return null
-
+/**
+ * The attacker who beat a defended capital has won the game by a military victory. The game is not ended by it (the human ends it from
+ * the game menu, like a Culture or Tech victory), so the line says so. Nothing is shown otherwise.
+ */
+export function MilitaryVictoryBanner({ view }: { readonly view: PlayerView }): React.JSX.Element | null {
+  const winnerId = view.lastBattle?.militaryVictory
+  if (winnerId === undefined) return null
   return (
-    <section aria-label="Loot" style={{ marginBottom: '1rem' }}>
-      <h3 style={{ marginTop: 0 }}>Loot</h3>
-      <p className="muted">Send one randomly selected item from your hand to an opponent.</p>
-      <div className="row">
-        <select
-          aria-label="Player receiving loot"
-          value={targetPlayerId}
-          onChange={(event) => setTargetPlayerId(event.target.value)}
-          style={{ width: 'auto' }}
-        >
-          <option value="">Opponent …</option>
-          {opponents.map((opponent) => (
-            <option key={opponent.playerId} value={opponent.playerId}>
-              {opponent.username}
-            </option>
-          ))}
-        </select>
-        {available.map(({ category, label }) => (
-          <button
-            key={category}
-            className="small danger"
-            disabled={busy || targetPlayerId === ''}
-            onClick={() => onLoot(category, targetPlayerId)}
-          >
-            Loot {label}
-          </button>
-        ))}
-      </div>
-    </section>
+    <p role="status" className="assisted-warning military-victory" style={{ fontWeight: 600 }}>
+      {nameOfPlayer(view, winnerId)} won by a military victory: the capital was taken. There is no loot; end the game from the game menu.
+    </p>
   )
 }
 

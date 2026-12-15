@@ -120,7 +120,7 @@ export function travelGroup(state: GameState, input: TravelGroupInput): Result<G
     `moved ${namesOf(pieces.map((piece) => piece.label))} together ${[from, ...input.route.map(squareName)].join(' → ')} ` +
     `(${squares} ${squares === 1 ? 'square' : 'squares'})` +
     (input.disband === true ? ', and disbanded them there' : '') +
-    (contact ? ", onto another player's figures: settle any loot by hand" : '')
+    (contact ? ", onto another player's figures" : '')
   const historyBefore = state.board.history.length
   let current = announceGroup(state, input.playerId, said, input.at)
   for (const piece of order) {

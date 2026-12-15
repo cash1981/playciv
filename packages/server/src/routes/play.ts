@@ -13,6 +13,7 @@ import type {
   GrowDirection,
   Government,
   HarvestPayload,
+  LootEffect,
   PlayerStatKey,
   SetupFigure,
   SheetName,
@@ -25,7 +26,6 @@ import {
   PRODUCTION_BOOSTS,
   parseResourcePayments,
   BUILDING_UPGRADES,
-  CULTURE_CARD,
   MAX_DEVOTE_CULTURE,
   RESOURCE_KINDS,
   UNIT_TYPES,
@@ -48,7 +48,12 @@ import {
   findSheetName,
   initiateUndo,
   isAssistedActionKind,
-  loot,
+  LOOT_CULTURE_LEVELS,
+  LOOT_RESOURCE_KINDS,
+  LOOTABLE_COIN_SOURCES,
+  dismissLoot,
+  takeLoot,
+  undoLootTaking,
   markNoResearch,
   markPhasesDone,
   placeGreatPersonInPyramid,
@@ -407,23 +412,37 @@ function parseSheetName(
   return sheetName
 }
 
-/** Java: `Culture Card` is one loot pool; every other valid sheet stays a singleton. */
-function parseLootSheets(
-  c: Context<{ Variables: Variables }>,
-  raw: string | undefined,
-): ReadonlySet<SheetName> | Response {
-  if (raw === 'CULTURE_CARD' || raw === 'Culture Card') {
-    return CULTURE_CARD
+/** A loot effect from a request body, or `undefined` when it is not exactly one the engine knows. */
+function parseLootEffect(raw: unknown): LootEffect | undefined {
+  const effect = asRecord(raw)
+  switch (effect['kind']) {
+    case 'trade':
+    case 'culture': {
+      const amount = effect['amount']
+      return typeof amount === 'number' && Number.isInteger(amount) ? { kind: effect['kind'], amount } : undefined
+    }
+    case 'resource': {
+      const item = LOOT_RESOURCE_KINDS.find((kind) => kind === effect['item'])
+      return item === undefined ? undefined : { kind: 'resource', item }
+    }
+    case 'resourcePiece': {
+      const pieceId = effect['pieceId']
+      return typeof pieceId === 'string' && pieceId !== '' ? { kind: 'resourcePiece', pieceId } : undefined
+    }
+    case 'coinDiscard':
+    case 'coinSteal': {
+      const source = LOOTABLE_COIN_SOURCES.find((key) => key === effect['source'])
+      return source === undefined ? undefined : { kind: effect['kind'], source }
+    }
+    case 'tech':
+      return { kind: 'tech' }
+    case 'cultureCard': {
+      const level = LOOT_CULTURE_LEVELS.find((candidate) => candidate === effect['level'])
+      return level === undefined ? undefined : { kind: 'cultureCard', level }
+    }
+    default:
+      return undefined
   }
-
-  if (raw === undefined) {
-    return sendError(c, 404, 'ITEM_NOT_FOUND', 'Could not find item')
-  }
-  const sheetName = findSheetName(raw)
-  if (sheetName === undefined) {
-    return sendError(c, 404, 'ITEM_NOT_FOUND', `Could not find item ${raw}`)
-  }
-  return new Set([sheetName])
 }
 
 function parsePhase(
@@ -536,20 +555,28 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
     })
   })
 
-  /** Java: `DrawResource.loot`. */
-  app.post('/api/games/:gameId/loot/:category/:targetPlayerId', auth, async (c) => {
+  // The winner of a battle takes the loot it gave (`loot.ts`), one effect at a time
+  app.post('/api/games/:gameId/loot/:claimId/take', auth, async (c) => {
     const gameId = c.req.param('gameId')
-    const targetPlayerId = c.req.param('targetPlayerId')
-    const sheetNames = parseLootSheets(c, c.req.param('category'))
-    if (sheetNames instanceof Response) return sheetNames
+    const claimId = c.req.param('claimId')
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const effect = parseLootEffect(body['effect'])
+    if (effect === undefined) {
+      return sendError(c, 400, 'BAD_REQUEST', 'effect must be a loot effect: trade or culture with an amount, resource with hut or village, resourcePiece with a pieceId, coinDiscard or coinSteal with a source, tech, cultureCard with a level')
+    }
+    return applyToGame(context, c, gameId, (state) => takeLoot(state, { playerId: currentPlayer(c).id, claimId, effect }))
+  })
 
-    return applyToGame(context, c, gameId, (state) =>
-      loot(state, {
-        playerId: currentPlayer(c).id,
-        targetPlayerId,
-        sheetNames,
-      }),
-    )
+  app.post('/api/games/:gameId/loot/:claimId/undo', auth, async (c) => {
+    const gameId = c.req.param('gameId')
+    const claimId = c.req.param('claimId')
+    return applyToGame(context, c, gameId, (state) => undoLootTaking(state, { playerId: currentPlayer(c).id, claimId }))
+  })
+
+  app.post('/api/games/:gameId/loot/:claimId/dismiss', auth, async (c) => {
+    const gameId = c.req.param('gameId')
+    const claimId = c.req.param('claimId')
+    return applyToGame(context, c, gameId, (state) => dismissLoot(state, { playerId: currentPlayer(c).id, claimId }))
   })
 
   // -------------------------------------------------------------------------

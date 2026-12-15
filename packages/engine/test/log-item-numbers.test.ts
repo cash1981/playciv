@@ -1,5 +1,5 @@
 /**
- * Issue #337: transfers, loot and battle announcements name the cards they
+ * Issue #337: transfers and battle announcements name the cards they
  * move by item number, in the public log and in the owner's private log, and
  * the owner's log never relies on the public line.
  */
@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { endBattleTurn, initiateBattle, placeUnitInArena } from '../src/actions/arena.js'
-import { draw, drawUnitsForBattle, loot, revealAndDiscardBattlehand } from '../src/actions/draw.js'
+import { draw, drawUnitsForBattle, revealAndDiscardBattlehand } from '../src/actions/draw.js'
 import { tradeToPlayer } from '../src/actions/player.js'
 import { itemName, revealAll } from '../src/item.js'
 import { unwrap } from '../src/result.js'
@@ -46,22 +46,6 @@ describe('giving a card', () => {
     for (const viewer of [KARANDRAS1, 'spectator']) {
       expect(JSON.stringify(toPlayerView(after, viewer).log)).not.toContain(itemName(card))
     }
-  })
-})
-
-describe('looting a card', () => {
-  it('numbers the card in all four lines and keeps the name out of the public ones', () => {
-    const before = unwrap(draw(firstCivGame(), { playerId: CASH1981, sheetName: 'CULTURE_1' }))
-    const card = findPlayer(before, CASH1981)!.items[0]!
-    const after = unwrap(loot(before, { playerId: CASH1981, targetPlayerId: KARANDRAS1, sheetNames: new Set(['CULTURE_1']) }))
-    const lines = added(before, after)
-    const number = `item number #${card.itemNumber}`
-    const privateLines = lines.filter((entry) => entry.privateLog !== '').map((entry) => entry.privateLog)
-    const publicLines = lines.filter((entry) => entry.publicLog !== '').map((entry) => entry.publicLog)
-    expect(privateLines).toHaveLength(2)
-    expect(publicLines).toHaveLength(2)
-    for (const text of [...privateLines, ...publicLines]) expect(text).toContain(number)
-    for (const text of publicLines) expect(text).not.toContain(itemName(card))
   })
 })
 

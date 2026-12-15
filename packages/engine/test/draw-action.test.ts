@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 
 import { draw, drawUnitsForBattle, revealAndDiscardBattlehand } from '../src/actions/draw.js'
 import { discardItem } from '../src/actions/player.js'
-import { drawBarbarians, discardBarbarians, drawWonder, drawWonderToBoard, loot, undoDiscardBarbarians } from '../src/actions/draw.js'
+import { drawBarbarians, discardBarbarians, drawWonder, drawWonderToBoard, undoDiscardBarbarians } from '../src/actions/draw.js'
 import { revealedFeed } from '../src/actions/game.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
@@ -676,96 +676,6 @@ describe('barbarians', () => {
         expect(JSON.stringify(toPlayerView(state, viewer))).not.toContain('barbarianDiscards')
       }
     })
-  })
-})
-
-/** Java: `simulateLoot`. */
-describe('loot', () => {
-  it('moves a village from one player to another', () => {
-    let state = unwrap(draw(firstCivGame(), { playerId: CASH1981, sheetName: 'VILLAGES' }))
-
-    const villagesOf = (playerId: string): number =>
-      handOf(state, playerId).filter((item) => item.sheetName === 'VILLAGES').length
-
-    const fromBefore = villagesOf(CASH1981)
-    const toBefore = villagesOf(KARANDRAS1)
-    expect(fromBefore).toBeGreaterThan(0)
-
-    state = unwrap(
-      loot(state, {
-        playerId: CASH1981,
-        targetPlayerId: KARANDRAS1,
-        sheetNames: new Set(['VILLAGES']),
-      }),
-    )
-
-    expect(villagesOf(CASH1981)).toBe(fromBefore - 1)
-    expect(villagesOf(KARANDRAS1)).toBe(toBefore + 1)
-  })
-
-  it('gives NOTHING_TO_LOOT when the player holds nothing of that kind', () => {
-    const error = unwrapErr(
-      loot(firstCivGame(), {
-        playerId: CASH1981,
-        targetPlayerId: KARANDRAS1,
-        sheetNames: new Set(['VILLAGES']),
-      }),
-    )
-    expect(error).toEqual({ kind: 'NOTHING_TO_LOOT', playerId: CASH1981 })
-  })
-
-  it('gives ITEM_NOT_LOOTABLE for items that are not Tradable', () => {
-    // Java: only CultureI/II/III, Hut and Village implement Tradable.
-    // Wonders do not.
-    const state = unwrap(draw(firstCivGame(), { playerId: CASH1981, sheetName: 'ANCIENT_WONDERS' }))
-    const result = loot(state, {
-      playerId: CASH1981,
-      targetPlayerId: KARANDRAS1,
-      sheetNames: new Set(['ANCIENT_WONDERS']),
-    })
-    expect(unwrapErr(result).kind).toBe('ITEM_NOT_LOOTABLE')
-  })
-
-  it('still refuses to loot a Great Person or a Civ card', () => {
-    // Neither implements the old `Tradable` marker, so neither can be looted
-    // (nor given away); this pins that line.
-    for (const sheetName of ['GREAT_PERSON', 'CIV'] as const) {
-      const state = unwrap(draw(firstCivGame(), { playerId: CASH1981, sheetName }))
-      const result = loot(state, {
-        playerId: CASH1981,
-        targetPlayerId: KARANDRAS1,
-        sheetNames: new Set([sheetName]),
-      })
-      expect(unwrapErr(result).kind).toBe('ITEM_NOT_LOOTABLE')
-    }
-  })
-
-  it('treats Culture I, II and III as one random Culture Card pool', () => {
-    // Java: `SheetName.CULTURE_CARD` is the EnumSet CULTURE_1/2/3 passed by
-    // `DrawResource.loot` for the old client's single Culture Card button.
-    let state = firstCivGame()
-    for (const sheetName of ['CULTURE_1', 'CULTURE_2', 'CULTURE_3'] as const) {
-      state = unwrap(draw(state, { playerId: CASH1981, sheetName }))
-    }
-
-    const receivedSheet = (rng: number): SheetName => {
-      const looted = unwrap(
-        loot({ ...state, rng }, {
-          playerId: CASH1981,
-          targetPlayerId: KARANDRAS1,
-          sheetNames: new Set(['CULTURE_1', 'CULTURE_2', 'CULTURE_3']),
-        }),
-      )
-      const received = handOf(looted, KARANDRAS1).at(-1)
-      if (received === undefined) throw new Error('the target received no loot')
-      return received.sheetName
-    }
-
-    // These fixed seeds select each of the three candidate positions. This
-    // proves one pool is shuffled rather than silently preferring one level.
-    expect(new Set([receivedSheet(0), receivedSheet(1), receivedSheet(5)])).toEqual(
-      new Set<SheetName>(['CULTURE_1', 'CULTURE_2', 'CULTURE_3']),
-    )
   })
 })
 
