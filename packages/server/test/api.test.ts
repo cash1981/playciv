@@ -796,7 +796,6 @@ describe('loot claims', () => {
       { effect: { kind: 'resource', item: 'wonder' } },
       { effect: { kind: 'coinDiscard', source: 7 } },
       { effect: { kind: 'coinSteal' } },
-      { effect: { kind: 'tech', name: 3 } },
       { effect: { kind: 'cultureCard', level: 'cultureIV' } },
     ]
     for (const payload of bad) {

@@ -384,8 +384,9 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   or a culture card from a loser who has nothing else, a winner with 1 gets no claim then.
 - **Effects.** 1 loot: up to 3 trade from the loser's dial, up to 3 culture, one resource token (a hut or village from the
   loser's hand, picked at random: the winner never sees which), or the loser discards one coin token of the winner's choice
-  (never an investment). 2 loot: a tech the loser has revealed and the winner has not (free: a tech grant with phase `ANY`, so
-  it can be learned at once in any phase), a culture card of a level named (random, the winner sees only the back), or a coin
+  (never an investment). 2 loot: a tech the loser has revealed and the winner has not (free: a button "Learn a free tech" gives a tech
+  grant with phase `ANY` limited to those techs, and the usual free tech dialog opens, with the room on the tech pyramid judged
+  there, as for Knowledge Shared (human 2026-12-15); it can be learned at once in any phase), a culture card of a level named (random, the winner sees only the back), or a coin
   token moved onto the winner's sheet. With 2 loot, two 1-loot effects (the same twice is allowed) or one 2-loot effect (human).
   The lootable coin counters are one constant, `LOOTABLE_COIN_SOURCES` (assumption: the counters that hold earned tokens, never
   the investments or the ones read from the board); to be confirmed.

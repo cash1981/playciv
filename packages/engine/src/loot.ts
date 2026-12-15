@@ -69,7 +69,8 @@ export type LootEffect =
   | { readonly kind: 'culture'; readonly amount: number }
   | { readonly kind: 'resource'; readonly item: LootResourceKind }
   | { readonly kind: 'coinDiscard'; readonly source: LootableCoinSource }
-  | { readonly kind: 'tech'; readonly name: string }
+  /** A free tech from the ones the loser has revealed: the winner picks which one in the usual free tech dialog. */
+  | { readonly kind: 'tech' }
   | { readonly kind: 'cultureCard'; readonly level: LootCultureLevel }
   | { readonly kind: 'coinSteal'; readonly source: LootableCoinSource }
 
@@ -112,7 +113,7 @@ export type LootTaking = {
   | { readonly effect: 'culture'; readonly amount: number }
   | { readonly effect: 'resource'; readonly item: Item }
   | { readonly effect: 'coinDiscard'; readonly source: LootableCoinSource }
-  | { readonly effect: 'tech'; readonly name: string; readonly grantId: string }
+  | { readonly effect: 'tech'; readonly names: readonly string[]; readonly grantId: string }
   | { readonly effect: 'cultureCard'; readonly item: Item }
   | { readonly effect: 'coinSteal'; readonly source: LootableCoinSource }
 )
@@ -406,20 +407,22 @@ function applyEffect(state: GameState, claim: LootClaim, winner: Playerhand, los
       return ok({ state: next, taking: { effect: 'coinSteal', source: effect.source }, said: `a coin from ${coinLabel(effect.source)} of ${who} onto their sheet` })
     }
     case 'tech': {
-      if (option?.kind !== 'tech' || !option.names.includes(effect.name)) return refuse(`${effect.name} is not a tech ${who} has revealed and you can learn now.`)
+      if (option?.kind !== 'tech') return refuse(`${who} has no revealed tech you can learn now.`)
       const grantId = `loot:${claim.id}:${claim.taken.length}`
-      const heldHidden = winner.techsChosen.filter((tech) => tech.hidden && tech.name === effect.name).map((tech) => tech.name)
+      const heldHidden = winner.techsChosen.filter((tech) => tech.hidden && option.names.includes(tech.name)).map((tech) => tech.name)
+      // As the cards that exchange techs (`culture-tech-exchange.ts`): a free tech limited to what the other has revealed, which
+      // the winner picks in the usual dialog, with the room on the tech pyramid judged there
       const grant: TechGrant = {
         id: grantId,
         source: 'Loot',
         level: null,
         turnNumber: turnStatus(state).currentTurn,
-        allowedTechNames: [effect.name],
+        allowedTechNames: option.names,
         phase: 'ANY',
         ...(heldHidden.length === 0 ? {} : { heldHidden }),
       }
       const next = withPlayer(state, { ...winner, techGrants: [...winner.techGrants, grant] })
-      return ok({ state: next, taking: { effect: 'tech', name: effect.name, grantId }, said: `the tech ${effect.name} from ${who}: they may learn it free at once` })
+      return ok({ state: next, taking: { effect: 'tech', names: option.names, grantId }, said: `a free tech from ${who}: they may learn ${option.names.join(', ')} for free at once` })
     }
   }
 }
@@ -505,7 +508,7 @@ function describeTaking(taking: UndoableTaking, loser: Playerhand): string {
     case 'coinSteal':
       return `a coin from ${coinLabel(taking.source)} of ${loser.username}`
     case 'tech':
-      return `the tech ${taking.name}`
+      return 'the free tech'
   }
 }
 

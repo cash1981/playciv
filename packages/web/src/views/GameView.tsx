@@ -1232,16 +1232,16 @@ function LootOptionControl({
       )
     }
     case 'tech': {
-      const name = picked(option.names)
       return (
         <div className="assisted-action">
-          <select aria-label="Tech to learn" value={name} disabled={disabled} onChange={(event) => setChoice(event.target.value)} style={{ width: 'auto' }}>
-            {option.names.map((tech) => (
-              <option key={tech} value={tech}>{tech}</option>
-            ))}
-          </select>
-          <button type="button" className="small" disabled={disabled || name === ''} onClick={() => onTake({ kind: 'tech', name })}>
-            Learn the tech for free
+          <button
+            type="button"
+            className="small"
+            disabled={disabled}
+            title={`Opens the free tech dialog, limited to what ${loser} has revealed and you have room for`}
+            onClick={() => onTake({ kind: 'tech' })}
+          >
+            Learn a free tech
           </button>
         </div>
       )

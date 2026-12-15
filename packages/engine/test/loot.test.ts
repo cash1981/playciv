@@ -290,15 +290,24 @@ describe('what the winner can take', () => {
     expect(refusal(state, { kind: 'coinDiscard', source: 'bank' as never })).toMatch(/no coin/)
   })
 
-  it('takes a tech the loser has revealed and the winner has not, as a free grant usable at once', () => {
-    const state = take(claimTwo(), { kind: 'tech', name: 'Pottery' })
+  it('takes a free tech limited to what the loser has revealed and the winner has not, as a grant usable at once', () => {
+    const state = take(claimTwo(), { kind: 'tech' })
     expect(hand(state, CASH1981).techGrants).toEqual([
       expect.objectContaining({ source: 'Loot', phase: 'ANY', allowedTechNames: ['Pottery'], level: null }),
     ])
     expect(onlyClaim(state).remaining).toBe(0)
-    expect(refusal(claimTwo(), { kind: 'tech', name: 'Bronze Working' })).toMatch(/not a tech/)
-    // A tech the winner has revealed is not offered
-    expect(refusal(withRevealedTech(claimTwo(), CASH1981, 'Pottery'), { kind: 'tech', name: 'Pottery' })).toMatch(/not a tech/)
+    // A tech the winner has revealed is not offered, so with nothing else the effect is refused
+    expect(refusal(withRevealedTech(claimTwo(), CASH1981, 'Pottery'), { kind: 'tech' })).toMatch(/no revealed tech/)
+  })
+
+  it('lets the winner learn any of the loser\'s revealed techs with the one grant, and takes the grant away with the undo', () => {
+    const state = take(withRevealedTech(claimTwo(), KARANDRAS1, 'Writing'), { kind: 'tech' })
+    const grant = hand(state, CASH1981).techGrants[0]
+    expect([...(grant?.allowedTechNames ?? [])].sort()).toEqual(['Pottery', 'Writing'])
+    expect(grant?.level).toBeNull()
+    const undone = unwrap(undoLootTaking(state, { playerId: CASH1981, claimId: onlyClaim(state).id }))
+    expect(hand(undone, CASH1981).techGrants).toEqual([])
+    expect(onlyClaim(undone).remaining).toBe(2)
   })
 
   it('does not offer a tech the loser holds hidden', () => {
@@ -353,7 +362,7 @@ describe('splitting 2 loot', () => {
 
   it('refuses to take more than is left, and a 2-loot effect with 1 left', () => {
     const state = take(claimTwo(), { kind: 'trade', amount: 1 })
-    expect(refusal(state, { kind: 'tech', name: 'Pottery' })).toMatch(/takes 2 loot and only 1 is left/)
+    expect(refusal(state, { kind: 'tech' })).toMatch(/takes 2 loot and only 1 is left/)
     const used = take(state, { kind: 'trade', amount: 1 })
     expect(refusal(used, { kind: 'trade', amount: 1 })).toMatch(/no loot left/)
     expect(refusal(claimOne(), { kind: 'coinSteal', source: 'sheet' })).toMatch(/takes 2 loot and only 1 is left/)
@@ -376,7 +385,7 @@ describe('undo and dismiss', () => {
     { kind: 'culture', amount: 2 },
     { kind: 'resource', item: 'village' },
     { kind: 'coinDiscard', source: 'sheet' },
-    { kind: 'tech', name: 'Pottery' },
+    { kind: 'tech' },
     { kind: 'cultureCard', level: 'cultureI' },
     { kind: 'coinSteal', source: 'pottery' },
   ]
@@ -449,7 +458,7 @@ describe('undo and dismiss', () => {
   })
 
   it('is refused for a tech once it was learned with the free grant', () => {
-    const taken = take(claimTwo(), { kind: 'tech', name: 'Pottery' })
+    const taken = take(claimTwo(), { kind: 'tech' })
     const winner = hand(taken, CASH1981)
     const learned = { ...taken, players: taken.players.map((player) => (player.playerId === CASH1981 ? { ...winner, techGrants: winner.techGrants.map((grant) => ({ ...grant, usedFor: 'Pottery' })) } : player)) }
     expect(unwrapErr(undoLootTaking(learned, { playerId: CASH1981, claimId: onlyClaim(learned).id })).kind).toBe('LOOT_UNDO_BLOCKED')

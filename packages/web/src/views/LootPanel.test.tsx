@@ -72,7 +72,7 @@ describe('the loot panel of the winner', () => {
     const one = within(screen.getByRole('group', { name: '1 loot' }))
     const two = within(screen.getByRole('group', { name: '2 loot' }))
     expect(one.getByRole('button', { name: 'Take 3 trade' })).toBeTruthy()
-    expect(two.getByRole('button', { name: 'Learn the tech for free' })).toBeTruthy()
+    expect(two.getByRole('button', { name: 'Learn a free tech' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /culture/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /hut|village/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /coin/i })).toBeNull()
@@ -85,7 +85,7 @@ describe('the loot panel of the winner', () => {
 
   it('disables the 2-loot effects when 1 is left', () => {
     renderPanel(viewWith([claim({ remaining: 1 })]))
-    expect((screen.getByRole('button', { name: 'Learn the tech for free' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Learn a free tech' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Steal a culture card' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Steal a coin' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Take 3 trade' }) as HTMLButtonElement).disabled).toBe(false)
@@ -147,9 +147,9 @@ describe('the loot panel of the winner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Make Bob discard a coin' }))
     expect(take).toHaveBeenLastCalledWith('game-1', 'claim-1', { kind: 'coinDiscard', source: 'sheet' })
 
-    fireEvent.change(screen.getByLabelText('Tech to learn'), { target: { value: 'Writing' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Learn the tech for free' }))
-    expect(take).toHaveBeenLastCalledWith('game-1', 'claim-1', { kind: 'tech', name: 'Writing' })
+    expect(screen.queryByLabelText('Tech to learn')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Learn a free tech' }))
+    expect(take).toHaveBeenLastCalledWith('game-1', 'claim-1', { kind: 'tech' })
 
     fireEvent.change(screen.getByLabelText('Culture card level'), { target: { value: 'cultureIII' } })
     fireEvent.click(screen.getByRole('button', { name: 'Steal a culture card' }))

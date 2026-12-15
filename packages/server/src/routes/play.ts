@@ -431,7 +431,7 @@ function parseLootEffect(raw: unknown): LootEffect | undefined {
       return source === undefined ? undefined : { kind: effect['kind'], source }
     }
     case 'tech':
-      return typeof effect['name'] === 'string' ? { kind: 'tech', name: effect['name'] } : undefined
+      return { kind: 'tech' }
     case 'cultureCard': {
       const level = LOOT_CULTURE_LEVELS.find((candidate) => candidate === effect['level'])
       return level === undefined ? undefined : { kind: 'cultureCard', level }

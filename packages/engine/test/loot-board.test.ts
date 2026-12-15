@@ -690,7 +690,7 @@ describe('a tech won as loot', () => {
     return { ...made.state, lootClaims: [{ ...claim, total: 2, remaining: 2 }] }
   }
   const takePottery = (state: GameState): GameState =>
-    unwrap(takeLoot(state, { playerId: KARANDRAS1, claimId: (claimsOf(state)[0] as LootClaim).id, effect: { kind: 'tech', name: 'Pottery' } }))
+    unwrap(takeLoot(state, { playerId: KARANDRAS1, claimId: (claimsOf(state)[0] as LootClaim).id, effect: { kind: 'tech' } }))
   const learn = (state: GameState): GameState =>
     unwrap(revealTech(unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Pottery' })), { playerId: KARANDRAS1, techName: 'Pottery' }))
 
