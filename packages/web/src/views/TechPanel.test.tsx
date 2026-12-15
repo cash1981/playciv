@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { TechItem } from '@civ/engine'
 
 import { api } from '../lib/api.js'
 import type { GameRevisionView, PlayerView } from '../lib/api.js'
+import { DEFAULT_DISPLAY_SETTINGS, DISPLAY_SETTINGS_KEY } from '../lib/displaySettings.js'
+import { CollapsiblePanel } from './CollapsiblePanel.js'
+import { PANEL_TAB_KEY, PanelStack } from './PanelStack.js'
+import { goToPanel } from './PhaseSummary.js'
 import { TechPanel } from './TechPanel.js'
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
   vi.restoreAllMocks()
 })
 
@@ -139,6 +144,56 @@ describe('TechPanel framing', () => {
 
     rerender(<TechPanel {...props} standalone />)
     expect(within(container).getByRole('heading', { name: 'Techs' })).toBeTruthy()
+  })
+})
+
+describe('TechPanel as a tab of the panel stack (#423)', () => {
+  const standaloneInStack = () => {
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([])
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, panelLayout: 'tabs' }))
+    localStorage.setItem(PANEL_TAB_KEY, 'log')
+    return render(
+      <PanelStack>
+        <TechPanel gameId="game-1" busy={false} run={run} view={spectatorView([])} reloadCount={0} standalone />
+        <CollapsiblePanel id="log" title="Log">
+          <p>log text</p>
+        </CollapsiblePanel>
+      </PanelStack>,
+    )
+  }
+  const stackTab = (name: string): HTMLElement =>
+    within(screen.getByRole('tablist', { name: 'Game panels' })).getByRole('tab', { name })
+
+  it('is the Techs tab, before Log, hidden until selected, with no heading of its own', () => {
+    const { container } = standaloneInStack()
+    expect(within(screen.getByRole('tablist', { name: 'Game panels' })).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Techs', 'Log'])
+    const panel = container.querySelector<HTMLElement>('section#techs')
+    expect(panel?.getAttribute('role')).toBe('tabpanel')
+    expect(panel?.getAttribute('aria-labelledby')).toBe('techs-tab')
+    expect(stackTab('Techs').getAttribute('aria-controls')).toBe('techs')
+    expect(panel?.hidden).toBe(true)
+    expect(within(container).queryByRole('heading', { name: 'Techs' })).toBeNull()
+
+    fireEvent.click(stackTab('Techs'))
+    expect(panel?.hidden).toBe(false)
+  })
+
+  it('is selected by goToPanel("techs") from another tab, and scrolled to', () => {
+    vi.useFakeTimers()
+    Element.prototype.scrollIntoView = vi.fn()
+    try {
+      const { container } = standaloneInStack()
+      act(() => goToPanel('techs'))
+      act(() => {
+        vi.runAllTimers()
+      })
+      expect(container.querySelector<HTMLElement>('section#techs')?.hidden).toBe(false)
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(document.activeElement).toBe(stackTab('Techs'))
+    } finally {
+      vi.useRealTimers()
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
   })
 })
 

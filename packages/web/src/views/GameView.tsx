@@ -48,6 +48,7 @@ import { focusPlayer } from './turnFocus.js'
 import { AutoRefreshSwitch } from './AutoRefresh.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
+import { PanelStack } from './PanelStack.js'
 import { DigitInput } from './DigitInput.js'
 import { groupByOldClientBucket } from './itemBuckets.js'
 import './BattleMobile.css'
@@ -751,7 +752,7 @@ export function GameView({
         historical={historical}
       />
 
-      <div className="panel-stack">
+      <PanelStack>
         {/* Your cards sit directly under Your actions; the log and the revealed feed are last. */}
         <HandPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} />
         <DrawPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} />
@@ -817,7 +818,7 @@ export function GameView({
           view={displayedView}
         />
         <RevealedPanel gameId={gameId} reloadCount={reloadCount} historical={historical} />
-      </div>
+      </PanelStack>
       </>
     </MapPickerContext.Provider>
   )

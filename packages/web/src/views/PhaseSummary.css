@@ -58,8 +58,24 @@
   outline-offset: 2px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 900px), (pointer: coarse) {
   .page-shortcuts button {
     min-height: 2.75rem;
+  }
+}
+
+@media (max-width: 900px) {
+
+  /* Up to a dozen buttons (a button for every panel when they are stacked): one row that scrolls sideways, not four rows of them */
+  .page-shortcuts {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    /* A scrolling row clips what is outside it: room for the focus ring and the border of the edge buttons */
+    padding: 3px;
+  }
+
+  .page-shortcuts button {
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 }

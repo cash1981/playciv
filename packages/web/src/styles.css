@@ -311,8 +311,10 @@ label > textarea {
      a sliver of the backdrop visible at the edges: 94vw leaves ~3% each side,
      and 2200px caps it so a very wide monitor does not stretch panels forever.
      `max(1200px, ...)` is what keeps phones unchanged: there the element is
-     `width: auto`, so a cap above the viewport never applies. */
-  max-width: max(1200px, min(94vw, 2200px));
+     `width: auto`, so a cap above the viewport never applies.
+     --app-max-width is the Display settings "Page width", set on the document
+     (see `applyPageWidth`); Auto leaves it unset and this is the value. */
+  max-width: var(--app-max-width, max(1200px, min(94vw, 2200px)));
   margin: 0 auto;
   padding: 1rem;
 }
@@ -874,7 +876,8 @@ ul.list.vote-needed {
   /* --pss-width is the Display settings slider, set on .board-main. */
   flex: 0 0 var(--pss-width, 16.5rem);
   width: var(--pss-width, 16.5rem);
-  max-height: 80vh;
+  /* As tall as the board box beside it. */
+  max-height: var(--board-max-height, 80vh);
   overflow-y: auto;
 }
 
@@ -895,6 +898,62 @@ ul.list.vote-needed {
     position: static;
     max-height: none;
     overflow-y: visible;
+  }
+}
+
+/* --- Focus mode ------------------------------------------------------------
+   The board panel fills the window (the toggle in its header, or the Focus mode
+   switch of Display settings), leaving the page behind it. Auto zoom fits the
+   whole board in the box then (see `fitHeight` in BoardView). Auto board height
+   fills the window minus the panel's own header (--focus-fill); a Board height
+   setting (--board-max-height) can make the box shorter, never taller than that.
+   A phone always fills the window: the setting does not reach it, as everywhere
+   else. The selectors are more specific than the phone rules on purpose. The
+   piece palette sits under the box and is reached by scrolling the panel. */
+.board-panel.board-focus {
+  --focus-fill: calc(100vh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  margin: 0;
+  padding: calc(0.5rem + env(safe-area-inset-top, 0px)) calc(0.5rem + env(safe-area-inset-right, 0px))
+    calc(0.5rem + env(safe-area-inset-bottom, 0px)) calc(0.5rem + env(safe-area-inset-left, 0px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 0;
+  border: none;
+}
+
+@supports (height: 100dvh) {
+  .board-panel.board-focus {
+    --focus-fill: calc(100dvh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.board-panel.board-focus::before {
+  display: none;
+}
+
+.board-panel.board-focus .board-scroll {
+  max-height: min(var(--board-max-height, 100vh), var(--focus-fill));
+}
+
+@media (min-width: 901px) {
+  /* Stacked under the map (900px and below) the sidebar is not limited in height. */
+  .board-panel.board-focus .board-main > .player-status-sidebar {
+    max-height: min(var(--board-max-height, 100vh), var(--focus-fill));
+  }
+}
+
+@media (max-width: 700px), (max-height: 500px) and (orientation: landscape) {
+  .board-panel.board-focus .board-scroll {
+    max-height: var(--focus-fill);
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) and (min-width: 901px) {
+  .board-panel.board-focus .board-main > .player-status-sidebar {
+    max-height: var(--focus-fill);
   }
 }
 
@@ -920,8 +979,11 @@ ul.list.vote-needed {
   width: 100%;
   min-width: 0;
   /* Bounded so a zoomed board scrolls inside this box instead of growing the
-     page — without a height cap, `overflow: auto` never triggers vertically. */
-  max-height: 80vh;
+     page — without a height cap, `overflow: auto` never triggers vertically.
+     --board-max-height is the Display settings "Board height", set on
+     .board-main; Auto leaves it unset. The phone rules below set their own
+     height and do not read it, so the setting never reaches a phone. */
+  max-height: var(--board-max-height, 80vh);
   overflow: auto;
   background: var(--board-bg);
   border: 1px solid var(--line);
@@ -2545,6 +2607,14 @@ ul.history > li {
 
   .board-scroll {
     max-height: 55vh;
+  }
+}
+
+/* A landscape phone wider than 900px still has the sidebar beside the map. Its own height rule stays: the board
+   height setting does not reach a phone (see `.board-scroll`). */
+@media (max-height: 500px) and (orientation: landscape) and (min-width: 901px) {
+  .board-main > .player-status-sidebar {
+    max-height: 80vh;
   }
 }
 

@@ -1,8 +1,8 @@
 /**
- * The chat and orders timeline (issue #215): one timeline for chat and orders.
- * A message is chat or an order tagged with a turn and a phase, and a player
- * says a turn is finished with End turn on the Order tab, which marks the chosen
- * phase done.
+ * The chat timeline (issue #215): chat and the log lines of the turn in one timeline.
+ * Orders are no longer written here (#279): ending a phase is End turn in "Your
+ * actions". Orders written earlier stay in the timeline, tagged with their turn and
+ * phase.
  *
  * The timeline is public. The Private tab is the viewer's own `gamenote`, which
  * the view already carries for them alone.
@@ -10,8 +10,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import { TURN_PHASES, TURN_PHASE_LABEL } from '@civ/engine'
-import type { TurnPhase } from '@civ/engine'
+import { TURN_PHASE_LABEL } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
 import { api } from '../lib/api.js'
@@ -20,7 +19,6 @@ import type { NavigationAttempt } from '../lib/navigationGuard.js'
 import { AutoRefreshStatus } from './AutoRefresh.js'
 import { ChatTimestamp } from './ChatTimestamp.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
-import { setupGateOf } from './EndTurn.js'
 import { MarkdownEditor } from './MarkdownEditor.js'
 import type { MarkdownEditorComponent, MarkdownEditorHandle } from './MarkdownEditor.js'
 import { colorClass } from './playerColor.js'
@@ -28,6 +26,7 @@ import { PrivateLogWorkspace } from './PrivateLogWorkspace.js'
 import type { SaveStatus } from './PrivateLogWorkspace.js'
 import { handleTabKeyDown } from './tabKeys.js'
 import { TradeDealsPanel } from './TradeDealsPanel.js'
+import { PHASE_SHORT } from './tradeDeals.js'
 import { focusPlayer } from './turnFocus.js'
 import './ChatOrdersPanel.css'
 
@@ -55,30 +54,11 @@ const SafeMarkdown = lazy(() =>
     .catch(() => ({ default: PlainMarkdown })),
 )
 
-/** Short names for the tag on an order and the waiting line in the title. */
-const PHASE_SHORT: Readonly<Record<TurnPhase, string>> = {
-  SOT: 'SOT',
-  TRADE: 'Trade',
-  CM: 'CM',
-  MOVEMENT: 'Movement',
-  RESEARCH: 'Research',
-}
-
-/** Full names for the selects, where there is room. */
-const PHASE_OPTION: Readonly<Record<TurnPhase, string>> = {
-  SOT: 'Start of turn',
-  TRADE: 'Trade',
-  CM: 'City management',
-  MOVEMENT: 'Movement',
-  RESEARCH: 'Research',
-}
-
-type Filter = 'all' | 'orders' | 'chat' | 'deals' | 'private'
+type Filter = 'all' | 'chat' | 'deals' | 'private'
 
 const FILTERS: readonly { readonly filter: Filter; readonly label: string }[] = [
   { filter: 'all', label: 'All' },
-  { filter: 'orders', label: 'Orders' },
-  { filter: 'chat', label: 'Chat' },
+  { filter: 'chat', label: 'Messages' },
   { filter: 'deals', label: 'Trade deals' },
   { filter: 'private', label: 'Private' },
 ]
@@ -136,38 +116,8 @@ export function replacedOrderIds(messages: readonly TimelineMessageDto[]): Reado
 }
 
 const isVisible = (row: TimelineMessageDto, filter: Filter): boolean => {
-  if (filter === 'orders') return row.kind === 'order' || row.kind === 'system'
   if (filter === 'chat') return row.kind === 'chat'
   return true
-}
-
-/** `Trade` becomes `T̶r̶a̶d̶e̶`: a strike-through that survives in a plain-text option. */
-export const strikeThrough = (text: string): string =>
-  Array.from(text, (character) => `${character}\u0336`).join('')
-
-/**
- * The turn the viewer is on: the first turn at or after the game's current turn
- * in which they have not marked Research done. The game's turn waits for every
- * player, but a player who has finished Research moves on to the next turn
- * without waiting for the others (they still see what they are missing). A turn
- * before the game's own is never offered, and one the viewer skipped over stays
- * where it is.
- */
-export function viewerTurn(view: PlayerView): number {
-  const finished = new Set(
-    (view.you?.playerTurns ?? [])
-      .filter((turn) => turn.done.RESEARCH === true)
-      .map((turn) => turn.turnNumber),
-  )
-  let turn = view.activeTurn?.turnNumber ?? 1
-  while (finished.has(turn)) turn += 1
-  return turn
-}
-
-/** The first phase the viewer has not marked done in that turn; Research when all are. */
-export function firstOpenPhase(view: PlayerView, turnNumber: number): TurnPhase {
-  const turn = view.you?.playerTurns.find((candidate) => candidate.turnNumber === turnNumber)
-  return TURN_PHASES.find((phase) => turn?.done[phase] !== true) ?? 'RESEARCH'
 }
 
 /**
@@ -205,9 +155,6 @@ export function outOfTurnQuestion(view: PlayerView): string | null {
   const up = view.activeTurn?.username
   return `It is not your turn. ${up === undefined ? 'Nobody is up' : `${up} is up`}. Draw anyway?`
 }
-
-const range = (from: number, to: number): readonly number[] =>
-  Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index)
 
 // ---------------------------------------------------------------------------
 // Header pieces
@@ -301,7 +248,7 @@ interface Props {
   readonly run: (action: () => Promise<PlayerView | unknown>) => Promise<void>
   readonly reloadCount: number
   readonly autoRefresh: boolean
-  /** An admin may post chat in any game, seated or not; orders need a seat. */
+  /** An admin may post chat in any game, seated or not. */
   readonly isAdmin?: boolean
   readonly authors?: ReadonlyMap<string, ChatAuthor>
   readonly editorComponent?: MarkdownEditorComponent | undefined
@@ -325,11 +272,7 @@ export function ChatOrdersPanel({
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
-  const [mode, setMode] = useState<'chat' | 'order'>('chat')
   const [draft, setDraft] = useState('')
-  // Null follows the viewer's own progress; a pick sticks until the panel goes.
-  const [turnPick, setTurnPick] = useState<number | null>(null)
-  const [phasePick, setPhasePick] = useState<TurnPhase | null>(null)
   const [privateNote, setPrivateNote] = useState(view.you?.gamenote ?? '')
   const [privateDirty, setPrivateDirty] = useState(false)
   const [privateStatus, setPrivateStatus] = useState<SaveStatus>('saved')
@@ -343,16 +286,12 @@ export function ChatOrdersPanel({
   const stickToBottom = useRef(true)
   // scrollHeight before older rows went in, so the view stays where it was
   const prependFrom = useRef<number | null>(null)
+  // The last scrollTop seen while the box was shown: a hidden box (another panel tab) loses its position
+  const shownScrollTop = useRef(0)
   const composerEditorRef = useRef<MarkdownEditorHandle | null>(null)
   const privateEditorRef = useRef<MarkdownEditorHandle | null>(null)
   const privateDirtyRef = useRef(false)
-  const currentTurn = viewerTurn(view)
-  const orderTurn = turnPick ?? currentTurn
-  const orderPhase = phasePick ?? firstOpenPhase(view, orderTurn)
   const canWrite = (view.you !== null || isAdmin) && !readOnly
-  const doneInTurn = view.you?.playerTurns.find((candidate) => candidate.turnNumber === orderTurn)?.done
-  const isPhaseDone = (phase: TurnPhase): boolean => doneInTurn?.[phase] === true
-  const setupGate = setupGateOf(view)
   const remoteNote = view.you?.gamenote ?? ''
 
   const load = useCallback(async () => {
@@ -441,7 +380,10 @@ export function ChatOrdersPanel({
     const element = scrollRef.current
     if (element === null || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
+      if (element.clientHeight === 0) return
       if (stickToBottom.current) element.scrollTop = element.scrollHeight
+      // Shown again after being hidden, and the reader was not at the bottom: back to where they were
+      else if (element.scrollTop === 0 && shownScrollTop.current > 0) element.scrollTop = shownScrollTop.current
     })
     observer.observe(element)
     return () => observer.disconnect()
@@ -471,8 +413,7 @@ export function ChatOrdersPanel({
     const text = (composerEditorRef.current?.getMarkdown() ?? draft).trim()
     if (text === '') return
     void run(async () => {
-      if (mode === 'order') await api.postOrder(gameId, orderPhase, text, orderTurn)
-      else await api.sendChat(gameId, text)
+      await api.sendChat(gameId, text)
       setDraft('')
       stickToBottom.current = true
       await load()
@@ -499,7 +440,7 @@ export function ChatOrdersPanel({
   const showFilters = FILTERS.filter(({ filter: name }) => name !== 'private' || view.you !== null)
 
   return (
-    <CollapsiblePanel id="chat-orders" title="Chat and orders" defaultOpen className="chat-orders">
+    <CollapsiblePanel id="chat-orders" title="Chat" defaultOpen className="chat-orders">
       {loadError !== null && <div className="error">{loadError}</div>}
 
       <div className="chat-orders-head">
@@ -580,6 +521,7 @@ export function ChatOrdersPanel({
             aria-label="Timeline"
             onScroll={(event) => {
               const element = event.currentTarget
+              if (element.clientHeight > 0) shownScrollTop.current = element.scrollTop
               stickToBottom.current =
                 element.scrollHeight - element.scrollTop - element.clientHeight < 80
             }}
@@ -615,111 +557,21 @@ export function ChatOrdersPanel({
                 send()
               }}
             >
-              {view.you !== null && (
-              <div className="chat-orders-mode" role="group" aria-label="Message type">
-                {(['chat', 'order'] as const).map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    className="chat-orders-chip"
-                    aria-pressed={mode === name}
-                    onClick={() => setMode(name)}
-                  >
-                    {name === 'chat' ? 'Chat' : 'Order'}
-                  </button>
-                ))}
-              </div>
-              )}
-              {mode === 'order' && (
-                <div className="chat-orders-fields">
-                  <label htmlFor="chat-orders-turn">
-                    Turn
-                    <select
-                      id="chat-orders-turn"
-                      value={orderTurn}
-                      onChange={(event) => setTurnPick(Number(event.target.value))}
-                    >
-                      {/* Only turns the viewer has reached: the next one appears when the
-                          viewer has finished Research, whether or not the others have */}
-                      {range(1, currentTurn).map((number) => (
-                        <option key={number} value={number}>{`Turn ${number}`}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label htmlFor="chat-orders-phase">
-                    Phase
-                    <select
-                      id="chat-orders-phase"
-                      value={orderPhase}
-                      onChange={(event) => {
-                        const chosen = TURN_PHASES.find((phase) => phase === event.target.value)
-                        if (chosen !== undefined) setPhasePick(chosen)
-                      }}
-                    >
-                      {/* A native option cannot be styled everywhere (macOS and iOS draw it
-                          themselves), so a done phase is struck through in the text itself with
-                          combining marks; the style is there for browsers that do honour it. */}
-                      {TURN_PHASES.map((phase) => (
-                        <option
-                          key={phase}
-                          value={phase}
-                          style={isPhaseDone(phase) ? { textDecoration: 'line-through' } : undefined}
-                        >
-                          {isPhaseDone(phase) ? strikeThrough(PHASE_OPTION[phase]) : PHASE_OPTION[phase]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              )}
               <EditorComponent
                 key="composer"
                 ref={composerEditorRef}
                 value={draft}
                 onChange={setDraft}
                 readOnly={busy}
-                ariaLabel={mode === 'order' ? 'Order' : 'Chat message'}
+                ariaLabel="Chat message"
                 toolbar="simple"
-                // One text for both modes: the editor reads it only when it is created
                 placeholder="Write a message …"
               />
               <div className="chat-orders-actions">
-                {mode === 'order' && (
-                  <button
-                    type="button"
-                    // The setup before turn 1 (#374) holds End turn back, never the Not done that takes a mark back
-                    disabled={busy || (setupGate !== null && !isPhaseDone(orderPhase))}
-                    title={setupGate !== null && !isPhaseDone(orderPhase) ? setupGate : undefined}
-                    aria-describedby={setupGate !== null && !isPhaseDone(orderPhase) ? 'chat-orders-setup-gate' : undefined}
-                    aria-label={
-                      // Starts with the visible text (WCAG 2.5.3, Label in Name)
-                      isPhaseDone(orderPhase)
-                        ? `Not done: unmark ${PHASE_OPTION[orderPhase]} as done`
-                        : `End turn: mark ${PHASE_OPTION[orderPhase]} as done`
-                    }
-                    onClick={() => {
-                      const phase = orderPhase
-                      const turn = orderTurn
-                      const wasDone = isPhaseDone(phase)
-                      void run(async () => {
-                        await (wasDone ? api.unmarkDone(gameId, phase, turn) : api.markDone(gameId, phase, turn))
-                        // Back to following the viewer's own progress
-                        setPhasePick(null)
-                      })
-                    }}
-                  >
-                    {isPhaseDone(orderPhase) ? 'Not done' : 'End turn'}
-                  </button>
-                )}
                 <button type="submit" className="primary" disabled={busy || draft.trim() === ''}>
                   Send
                 </button>
               </div>
-              {mode === 'order' && setupGate !== null && !isPhaseDone(orderPhase) && (
-                <p id="chat-orders-setup-gate" role="status" className="assisted-warning">
-                  {setupGate}
-                </p>
-              )}
             </form>
           )}
         </div>

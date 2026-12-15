@@ -31,12 +31,16 @@ deployment reports do not establish present health.
   Program, Upgrades, Devote to the Arts and Harvest). End turn ends the viewer's
   open phase. Used policies and wonders are disabled; a repeat of a Great Person
   or culture card asks first.
+- Panel tabs (#423): Display settings > Panel layout (Auto, Stacked, Tabs) turns the panels under Your actions into a row of
+  tabs; Auto is tabs on a wide window and the stack at 900px and below. Builds on the board layout settings (PR 392).
 - Player status sidebar (#342): a per-player overview with icons sits beside the
   map and edits every status value (government select included). It replaced the
   old Player status table; the Coins panel is what is left of that panel.
 - Display settings (#342): a gear in the Board header opens sliders for map zoom,
   status icon size, status panel width and icons per row plus a Show labels switch (on by
-  default), saved per browser. The sidebar can be minimised under the map.
+  default), saved per browser, plus a Layout group (page width, board height, fit
+  height too; Auto is the old layout) and an unsaved Focus mode that fills the
+  window with the board. The sidebar can be minimised under the map.
 - Tech resource abilities (#327): every tech on the issue's checklist has an assisted button with undo. The parts
   that stay manual (Bureaucracy's policy switch, judging that an army ended its move for Combustion) are in
   limitations.md. Shared resource-payment selectors offer only usable held tokens

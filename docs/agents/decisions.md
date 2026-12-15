@@ -90,7 +90,7 @@ Worker migrations.
 - **Reopen** marks the viewer's latest ended phase of the active turn not done. It does not cascade: later ended phases stay
   ended and the waiting list follows from the done flags. Only the active turn is offered, since reopening a finished
   Research would pull the game back.
-- Only the timeline is height-capped: a cap on the thread let the composer overflow and hide End turn and Send. Guarded by
+- Only the timeline is height-capped: a cap on the thread let the composer overflow and hide Send. Guarded by
   `ChatOrdersPanel.test.tsx`.
 
 Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `packages/web/src/views/ChatOrdersPanel.tsx`.
@@ -132,6 +132,42 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
   leader marker.
 - **Display settings (#342)** are kept per browser in `localStorage`, never on the server; Show labels is on by default.
   Visible investment labels are abbreviations (EftA, Infra, MIC, PE); tooltips and accessible names use the full names.
+- **Board layout settings:** Display settings also has a Layout group. Every setting has an Auto that is the layout from before
+  it existed, and settings saved earlier load as Auto, so a browser that never touches them sees no change.
+  - *Page width* (60-100 % of the window) sets `--app-max-width` on the document, also at startup (`main.tsx`); Auto is
+    `min(94vw, 2200px)`. The value is `max(1200px, N vw)`, so a window narrower than 1200px is unchanged. Turning Auto off keeps
+    the width on screen (94 %, but at most 2200px, as a percentage).
+  - *Board height* (50-100 % of the window height) sets `--board-max-height` on `.board-main`, read by the board box and the
+    status sidebar beside it; Auto is 80vh. The phone rules (700px and below, short landscape) set their own height and never
+    read it.
+  - *Fit height too* (off by default): Auto zoom picks the largest 5 % step at which the whole board fits the box's pixel
+    `max-height`, not only its width. It is ignored (switch disabled) when stacked (900px and below), on a phone or with a manual
+    zoom, and re-fits on resize and when the board height or focus mode changes.
+  - *Focus mode* (not saved; header toggle or Display settings switch): the board panel becomes fixed and window-filling, and
+    Auto zoom fits the whole board at every width. The box is the window height minus the panel header; a Board height setting
+    can make it shorter, never taller, except on a phone, which always fills the window. The page behind is `inert`, does not
+    scroll and is put back at its scroll position. Escape leaves it, except an Escape that closes Display settings or any
+    `aria-modal` dialog, cancels a pick or route, or belongs to a field. It cannot be entered while a square is being picked (the
+    Build bar sits under the panel), and a pick that starts leaves it.
+- **The Order mode of the chat panel is gone (human, #279):** the panel is titled Chat and sends chat only. Ending or reopening a
+  phase is End turn and Reopen in Your actions, so the Order composer, its Turn and Phase pickers, its End turn / Not done
+  button and the Orders filter are removed. Orders written earlier stay in the All timeline with their turn and phase tag
+  (`replaced` still marks superseded ones). What the old panel could do and Your actions cannot: end phases of your *next* turn
+  before the others finish the current one, mark or unmark a phase of an earlier turn, unmark a phase that is not the latest
+  ended, and end a phase out of order. The engine still accepts all of these. The server's order route and the engine's `postOrder` stay for saved games and
+  other clients; the web no longer calls them. Test: `ChatOrdersPanel.test.tsx` ("no Order mode").
+- **Panel layout / tabs (#423):** the panels under Your actions (Your cards, Draw, Techs for a spectator, Chat, Other
+  players' hands, Battle, Social policy, Coins, Wonders in play, Log, Revealed and Discarded Items) are either the vertical
+  stack or one row of tabs showing one panel at a time (human). Display settings has *Panel layout*: Auto, Stacked or Tabs.
+  Auto is tabs on a wide window and the stack at 900px and below and where `matchMedia` is missing; saves from before it
+  existed load as Auto. Board and Your actions stay above the stack and are never tabs.
+  - Panels register as tabs (`usePanelTab`) from inside `PanelStack`; the row follows `PANEL_TAB_ORDER`, a panel that is not
+    on the page has no tab, and a remembered tab that is missing falls back to the first without being forgotten
+    (`civ.panel-tab`). Hidden panels stay mounted, and both layouts share one element tree, so a draft survives a change of
+    layout or tab. In tabs mode the collapse toggle is hidden and the content is open.
+  - Every `goToPanel` / `goToHandItem` (shortcuts, "go to the hand" links, Social policy and Research prompts) selects the
+    tab first, then scrolls to the row of tabs and focuses the tab. With the stack, the page shortcuts also get a button for each
+    panel on the page; with tabs the tab row is the way to them.
 - **Hand-made board changes are logged** (human, #406): placing, moving between squares or areas, turning and removing a piece,
   clearing a wonder's owner and typing a city's production each write a public line naming the player as "username - civilization", and an Undo or Redo of one says so. A nudge
   or re-drop that leaves a piece on its square, in its area or on its culture space, and front/back order, stay out of the log.
