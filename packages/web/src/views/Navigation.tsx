@@ -70,6 +70,7 @@ interface NavigationProps {
   readonly screen: 'lobby' | 'admin' | 'highscore' | 'faq' | 'about' | 'game'
   readonly theme: Theme
   readonly onNavigate: (path: string) => void
+  readonly onSignIn: () => void
   readonly onSignOut: () => void
   readonly onToggleTheme: () => void
   /** Set only while a game page is showing — see `GameMenuActions`. */
@@ -81,6 +82,7 @@ export function Navigation({
   screen,
   theme,
   onNavigate,
+  onSignIn,
   onSignOut,
   onToggleTheme,
   game = null,
@@ -295,7 +297,12 @@ export function Navigation({
                   </button>
                 )}
                 {player === null ? (
-                  <span className="nav-user muted">Not signed in</span>
+                  <>
+                    <span className="nav-user muted">Not signed in</span>
+                    <button type="button" className="nav-pill" onClick={onSignIn}>
+                      Sign in
+                    </button>
+                  </>
                 ) : (
                   <>
                     <span className="nav-user muted">{player.username}</span>

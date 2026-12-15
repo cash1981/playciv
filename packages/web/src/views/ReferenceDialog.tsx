@@ -20,6 +20,8 @@ interface Props {
   readonly onClose: () => void
   /** The control that opened the dialog; it regains focus when this unmounts. */
   readonly returnFocusTo?: RefObject<HTMLElement | null>
+  /** What takes focus when the dialog opens; Close when absent or not mounted. */
+  readonly initialFocus?: RefObject<HTMLElement | null>
   readonly className?: string
   readonly children: ReactNode
 }
@@ -29,6 +31,7 @@ export function ReferenceDialog({
   title,
   onClose,
   returnFocusTo,
+  initialFocus,
   className,
   children,
 }: Props): React.JSX.Element {
@@ -43,29 +46,37 @@ export function ReferenceDialog({
   onCloseRef.current = onClose
 
   useEffect(() => {
-    closeRef.current?.focus({ preventScroll: true })
+    ;(initialFocus?.current ?? closeRef.current)?.focus({ preventScroll: true })
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
         onCloseRef.current()
         return
       }
-      if (event.key !== 'Tab') return
+      if (event.key !== 'Tab' || event.defaultPrevented) return
       const dialog = dialogRef.current
       if (dialog === null) return
+      const active = document.activeElement
+      // Another modal (e.g. ChoiceDialog on top of a tech reference) owns Tab while it holds focus.
+      if (active instanceof Element && active.closest('[role="dialog"]') !== null && !dialog.contains(active)) {
+        return
+      }
       const focusable = Array.from(
         dialog.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([disabled])',
         ),
       )
       if (focusable.length === 0) return
       const first = focusable[0]
       const last = focusable[focusable.length - 1]
       if (first === undefined || last === undefined) return
-      if (event.shiftKey && document.activeElement === first) {
+      if (!dialog.contains(active)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus({ preventScroll: true })
+      } else if (event.shiftKey && active === first) {
         event.preventDefault()
         last.focus({ preventScroll: true })
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && active === last) {
         event.preventDefault()
         first.focus({ preventScroll: true })
       }

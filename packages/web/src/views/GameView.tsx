@@ -313,8 +313,17 @@ export function GameView({
   const latestStoredRevisionRef = useRef(-1)
   const revisionRequestEpochRef = useRef(0)
   const pollPendingRef = useRef(false)
-  const activeGameIdRef = useRef(gameId)
-  activeGameIdRef.current = gameId
+  const viewerId = player?.id ?? null
+  const sessionKey = `${gameId}:${viewerId ?? ''}`
+  const activeSessionRef = useRef<string | null>(sessionKey)
+  activeSessionRef.current = sessionKey
+
+  useEffect(() => {
+    activeSessionRef.current = sessionKey
+    return () => {
+      activeSessionRef.current = null
+    }
+  }, [sessionKey])
 
   const applyLiveView = useCallback((nextView: PlayerView) => {
     if (nextView.rev < liveRevisionRef.current) return
@@ -336,14 +345,14 @@ export function GameView({
         () => api.game(gameId, background),
         liveRevisionRef.current,
       )
-      if (activeGameIdRef.current !== gameId) return false
+      if (activeSessionRef.current !== sessionKey) return false
       applyLiveView(nextView)
       if (nextRevisions !== null) applyRevisionList(nextRevisions)
       setReloadCount((count) => count + 1)
       setError(null)
       return true
     } catch (caught) {
-      if (activeGameIdRef.current !== gameId) return false
+      if (activeSessionRef.current !== sessionKey) return false
       // A spectator has no session to lose; an unauthorized response there
       // just means an anonymous read hit a route that still requires an
       // account, not that they were signed out.
@@ -351,7 +360,7 @@ export function GameView({
       setError(errorMessage(caught))
       return false
     }
-  }, [applyLiveView, applyRevisionList, gameId, onUnauthorized, player])
+  }, [applyLiveView, applyRevisionList, gameId, onUnauthorized, player, sessionKey])
 
   const showRevision = useCallback(async (revision: number) => {
     const requestEpoch = ++revisionRequestEpochRef.current
@@ -360,21 +369,21 @@ export function GameView({
     try {
       const nextHistorical = await loadHistoricalIfCurrent(
         () => api.revision(gameId, revision),
-        () => activeGameIdRef.current === gameId && revisionRequestEpochRef.current === requestEpoch,
+        () => activeSessionRef.current === sessionKey && revisionRequestEpochRef.current === requestEpoch,
       )
       if (nextHistorical === null) return
       setHistorical(nextHistorical)
       setSelectedRevision(revision)
     } catch (caught) {
-      if (activeGameIdRef.current !== gameId || revisionRequestEpochRef.current !== requestEpoch) return
+      if (activeSessionRef.current !== sessionKey || revisionRequestEpochRef.current !== requestEpoch) return
       if (isUnauthorized(caught) && player !== null) return onUnauthorized()
       setError(errorMessage(caught))
     } finally {
-      if (activeGameIdRef.current === gameId && revisionRequestEpochRef.current === requestEpoch) {
+      if (activeSessionRef.current === sessionKey && revisionRequestEpochRef.current === requestEpoch) {
         setBusy(false)
       }
     }
-  }, [gameId, onUnauthorized, player])
+  }, [gameId, onUnauthorized, player, sessionKey])
 
   useEffect(() => {
     revisionRequestEpochRef.current += 1
@@ -386,7 +395,7 @@ export function GameView({
     setHistorical(null)
     setBusy(false)
     setError(null)
-  }, [gameId])
+  }, [gameId, viewerId])
 
   useEffect(() => {
     try { localStorage.setItem('civ.autoRefresh', String(autoRefresh)) } catch {}
@@ -397,11 +406,11 @@ export function GameView({
       try {
         await reloadIfRevisionChanged(
           async () => (await api.gameRev(gameId)).rev,
-          () => activeGameIdRef.current === gameId ? liveRevisionRef.current : -1,
-          async () => activeGameIdRef.current === gameId ? reload(true) : false,
+          () => activeSessionRef.current === sessionKey ? liveRevisionRef.current : -1,
+          async () => activeSessionRef.current === sessionKey ? reload(true) : false,
         )
       } catch (caught) {
-        if (activeGameIdRef.current === gameId) {
+        if (activeSessionRef.current === sessionKey) {
           if (isUnauthorized(caught) && player !== null) onUnauthorized()
           else setError(errorMessage(caught))
         }
@@ -411,7 +420,7 @@ export function GameView({
     }
     const id = setInterval(() => { void poll() }, AUTO_REFRESH_MS)
     return () => clearInterval(id)
-  }, [autoRefresh, gameId, onUnauthorized, player, reload])
+  }, [autoRefresh, gameId, onUnauthorized, player, reload, sessionKey])
 
   useEffect(() => {
     void reload()
@@ -419,7 +428,7 @@ export function GameView({
 
   // What a toast says belongs to this game and this player: leaving, or signing out,
   // takes it away so the next page or the next person on the device does not see it.
-  useEffect(() => clearToasts, [gameId])
+  useEffect(() => clearToasts, [gameId, viewerId])
 
   /** Runs an action, then reloads a consistent live game/history pair. */
   const run = useCallback(
@@ -430,29 +439,30 @@ export function GameView({
       try {
         const outcome = await action()
         if (outcome === ACTION_CANCELLED) return
-        if (activeGameIdRef.current !== gameId) return
+        if (activeSessionRef.current !== sessionKey) return
         const reloaded = await reload()
-        if (activeGameIdRef.current !== gameId) return
+        if (activeSessionRef.current !== sessionKey) return
         // A failed reload has set its own error; do not also say "Done".
         if (reloaded) {
           const text = await confirmationFor(gameId, revisionBefore, player?.username ?? null)
           // The player may have gone to another game while this was asked
-          if (activeGameIdRef.current !== gameId) return
+          if (activeSessionRef.current !== sessionKey) return
           showToast('ok', text)
         }
       } catch (caught) {
-        if (activeGameIdRef.current !== gameId) return
+        if (activeSessionRef.current !== sessionKey) return
         if (isUnauthorized(caught) && player !== null) return onUnauthorized()
         // On conflict: reload so rev is fresh before the next action
         if (caught instanceof ApiError && caught.status === 409) {
           await reload()
+          if (activeSessionRef.current !== sessionKey) return
         }
         setError(errorMessage(caught))
       } finally {
-        if (activeGameIdRef.current === gameId) setBusy(false)
+        if (activeSessionRef.current === sessionKey) setBusy(false)
       }
     },
-    [gameId, reload, onUnauthorized, player],
+    [gameId, reload, onUnauthorized, player, sessionKey],
   )
 
   // Exposes Withdraw/Delete/End game to the site menu's "Game" section (issue #177).
@@ -479,6 +489,7 @@ export function GameView({
         setError(null)
         void api.withdraw(gameId).then(
           () => {
+            if (activeSessionRef.current !== sessionKey) return
             onWithdrawn()
             // Withdrawing already succeeded; if `onWithdrawn` (e.g.
             // navigating away) got vetoed by an unsaved private log, this view
@@ -486,6 +497,7 @@ export function GameView({
             setBusy(false)
           },
           (caught: unknown) => {
+            if (activeSessionRef.current !== sessionKey) return
             if (isUnauthorized(caught)) return onUnauthorized()
             setError(errorMessage(caught))
             setBusy(false)
@@ -505,15 +517,18 @@ export function GameView({
           setError(null)
           try {
             await (winner === undefined ? api.endGame(gameId) : api.endGame(gameId, winner))
+            if (activeSessionRef.current !== sessionKey) return
             // Reload first: if leaving is vetoed by an unsaved private log, the
             // view that stays must already be the locked, ended one.
             await reload()
+            if (activeSessionRef.current !== sessionKey) return
             onEnded()
           } catch (caught) {
+            if (activeSessionRef.current !== sessionKey) return
             if (isUnauthorized(caught)) return onUnauthorized()
             setError(errorMessage(caught))
           } finally {
-            setBusy(false)
+            if (activeSessionRef.current === sessionKey) setBusy(false)
           }
         })()
       },
@@ -521,7 +536,7 @@ export function GameView({
     setMenuActions(actions)
     onGameActions(actions)
     return () => onGameActions(null)
-  }, [onGameActions, view, historical, selectedRevision, busy, gameId, player, onWithdrawn, onDeleted, onEnded, onUnauthorized, reload, run])
+  }, [onGameActions, view, historical, selectedRevision, busy, gameId, sessionKey, player, onWithdrawn, onDeleted, onEnded, onUnauthorized, reload, run])
 
   // Building is for a player in the live game: nothing of it survives a replay,
   // a locked game or a spectator, and it is cleared the moment one of them applies.
@@ -563,7 +578,7 @@ export function GameView({
       settleMapPick(null)
       setCardRoute(null)
     },
-    [gameId, settleMapPick],
+    [gameId, viewerId, settleMapPick],
   )
   // Revealing Agriculture opens the capital's side pick on the map, as the button does (not on a replayed revision)
   useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })

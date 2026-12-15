@@ -1,0 +1,290 @@
+// @vitest-environment jsdom
+
+import { useEffect, useState } from 'react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { App } from './App.js'
+import { api, storeToken, storedToken } from './lib/api.js'
+import type { PlayerDto } from './lib/api.js'
+
+vi.mock('./lib/api.js', () => ({
+  ApiError: class extends Error {
+    readonly status = 0
+  },
+  api: {
+    me: vi.fn(),
+  },
+  storeToken: vi.fn(),
+  storedToken: vi.fn(() => null),
+}))
+
+vi.mock('./views/LandingView.js', () => ({
+  LandingView: ({ player, onSignIn }: { readonly player: PlayerDto | null; readonly onSignIn: () => void }) => (
+    <div>
+      <span>{player === null ? 'Lobby screen' : `Lobby screen for ${player.username}`}</span>
+      {player === null && (
+        <button type="button" onClick={onSignIn}>
+          Sign in to play
+        </button>
+      )}
+    </div>
+  ),
+}))
+
+vi.mock('./views/HighscoreView.js', () => ({
+  HighscoreView: () => <div>Highscore screen</div>,
+}))
+
+vi.mock('./views/AdminView.js', () => ({
+  AdminView: () => <div>Admin screen</div>,
+}))
+
+let gameMountSequence = 0
+
+vi.mock('./views/GameView.js', () => ({
+  GameView: ({
+    gameId,
+    player,
+    onUnauthorized,
+  }: {
+    readonly gameId: string
+    readonly player: PlayerDto | null
+    readonly onUnauthorized: () => void
+  }) => {
+    const [mountId, setMountId] = useState(0)
+    useEffect(() => {
+      gameMountSequence += 1
+      setMountId(gameMountSequence)
+    }, [])
+    return (
+      <div>
+        <span>{`game:${gameId}:${player?.username ?? 'anon'}:mount-${mountId}`}</span>
+        <button type="button" onClick={onUnauthorized}>
+          Trigger unauthorized
+        </button>
+      </div>
+    )
+  },
+}))
+
+const signedInPlayer: PlayerDto = { id: 'p1', username: 'cash1981', email: null, role: 'user', disabled: false }
+const adminPlayer: PlayerDto = { id: 'p2', username: 'admin1', email: null, role: 'admin', disabled: false }
+let loginResultPlayer: PlayerDto = signedInPlayer
+
+vi.mock('./views/LoginView.js', () => ({
+  LoginView: ({ onSignedIn, onClose }: { readonly onSignedIn: (player: PlayerDto) => void; readonly onClose: () => void }) => (
+    <div role="dialog" aria-label="Sign in">
+      <button type="button" onClick={() => onSignedIn(loginResultPlayer)}>
+        Complete sign in
+      </button>
+      <button type="button" onClick={onClose}>
+        Close
+      </button>
+    </div>
+  ),
+}))
+
+vi.mock('./views/Footer.js', () => ({
+  Footer: () => null,
+}))
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/')
+  gameMountSequence = 0
+  loginResultPlayer = signedInPlayer
+  vi.mocked(storedToken).mockReturnValue(null)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+function openMenuSignIn(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+}
+
+function openMenuSignOut(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+}
+
+async function renderSignedIn(path: string, player: PlayerDto = signedInPlayer): Promise<void> {
+  window.history.replaceState(null, '', path)
+  vi.mocked(storedToken).mockReturnValue('token')
+  vi.mocked(api.me).mockResolvedValue(player)
+  render(<App />)
+  await screen.findByRole('button', { name: 'Menu' })
+}
+
+describe('App sign-in dialog', () => {
+  it('opens over the lobby from the top menu', () => {
+    render(<App />)
+
+    expect(screen.getByText('Lobby screen')).not.toBeNull()
+    openMenuSignIn()
+
+    expect(screen.getByRole('dialog', { name: 'Sign in' })).not.toBeNull()
+    expect(screen.getByText('Lobby screen')).not.toBeNull()
+    expect(window.location.pathname).toBe('/')
+    expect(document.querySelector('.nav-sheet')).toBeNull()
+  })
+
+  it('opens over the lobby from the lobby button without changing the URL', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to play' }))
+
+    expect(screen.getByRole('dialog', { name: 'Sign in' })).not.toBeNull()
+    expect(screen.getByText('Lobby screen')).not.toBeNull()
+    expect(window.location.pathname).toBe('/')
+  })
+
+  it('opens over a non-lobby page without changing the URL', () => {
+    window.history.replaceState(null, '', '/highscore')
+    render(<App />)
+
+    openMenuSignIn()
+
+    expect(window.location.pathname).toBe('/highscore')
+    expect(screen.getByText('Highscore screen')).not.toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Sign in' })).not.toBeNull()
+  })
+
+  it('keeps the visitor on the same page after signing in, now signed in', () => {
+    window.history.replaceState(null, '', '/highscore')
+    render(<App />)
+
+    openMenuSignIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
+    expect(window.location.pathname).toBe('/highscore')
+    expect(screen.getByText('Highscore screen')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    expect(within(footer).getByText('cash1981')).not.toBeNull()
+    expect(within(footer).getByRole('button', { name: 'Sign out' })).not.toBeNull()
+  })
+
+  it('re-renders the lobby for the signed-in player', () => {
+    render(<App />)
+
+    openMenuSignIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
+    expect(window.location.pathname).toBe('/')
+    expect(screen.getByText('Lobby screen for cash1981')).not.toBeNull()
+  })
+
+  it('stays on the game page and remounts GameView as the signed-in player on sign-in', () => {
+    window.history.replaceState(null, '', '/game/g1')
+    render(<App />)
+
+    expect(screen.getByText('game:g1:anon:mount-1')).not.toBeNull()
+    openMenuSignIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
+    expect(window.location.pathname).toBe('/game/g1')
+    expect(screen.getByText('game:g1:cash1981:mount-2')).not.toBeNull()
+  })
+
+  it('closes without signing in', () => {
+    window.history.replaceState(null, '', '/highscore')
+    render(<App />)
+
+    openMenuSignIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
+    expect(window.location.pathname).toBe('/highscore')
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.getByText('Not signed in')).not.toBeNull()
+  })
+})
+
+describe('App sign-out keeps current page', () => {
+  it('stays on a non-lobby page after signing out from the menu', async () => {
+    await renderSignedIn('/highscore')
+    expect(screen.getByText('Highscore screen')).not.toBeNull()
+
+    openMenuSignOut()
+
+    expect(storeToken).toHaveBeenCalledWith(null)
+    expect(window.location.pathname).toBe('/highscore')
+    expect(screen.getByText('Highscore screen')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    expect(within(footer).getByText('Not signed in')).not.toBeNull()
+    expect(within(footer).getByRole('button', { name: 'Sign in' })).not.toBeNull()
+  })
+
+  it('stays on the game page and remounts GameView as anonymous on sign-out', async () => {
+    await renderSignedIn('/game/g1')
+    expect(await screen.findByText('game:g1:cash1981:mount-1')).not.toBeNull()
+
+    openMenuSignOut()
+
+    expect(storeToken).toHaveBeenCalledWith(null)
+    expect(window.location.pathname).toBe('/game/g1')
+    expect(await screen.findByText('game:g1:anon:mount-2')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    expect(within(footer).getByText('Not signed in')).not.toBeNull()
+  })
+
+  it('stays on the game page and remounts GameView as anonymous on onUnauthorized', async () => {
+    await renderSignedIn('/game/g1')
+    expect(await screen.findByText('game:g1:cash1981:mount-1')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger unauthorized' }))
+
+    expect(storeToken).toHaveBeenCalledWith(null)
+    expect(window.location.pathname).toBe('/game/g1')
+    expect(await screen.findByText('game:g1:anon:mount-2')).not.toBeNull()
+  })
+
+  it('unmounts AdminView on /admin sign-out without redirecting, and restores it if an admin signs back in', async () => {
+    await renderSignedIn('/admin', adminPlayer)
+    expect(screen.getByText('Admin screen')).not.toBeNull()
+
+    openMenuSignOut()
+
+    expect(window.location.pathname).toBe('/admin')
+    expect(screen.queryByText('Admin screen')).toBeNull()
+    expect(screen.getByText('Lobby screen')).not.toBeNull()
+
+    loginResultPlayer = adminPlayer
+    openMenuSignIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
+
+    expect(window.location.pathname).toBe('/admin')
+    expect(screen.getByText('Admin screen')).not.toBeNull()
+  })
+
+  it('aborts sign-out when the navigation guard vetoes it', async () => {
+    await renderSignedIn('/game/g1')
+    const veto = (event: Event) => {
+      ;(event as CustomEvent<{ allowed: boolean }>).detail.allowed = false
+    }
+    window.addEventListener('civ:navigation-attempt', veto)
+    try {
+      openMenuSignOut()
+
+      expect(storeToken).not.toHaveBeenCalled()
+      expect(screen.getByText('game:g1:cash1981:mount-1')).not.toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+      const footer = document.querySelector('.nav-footer') as HTMLElement
+      expect(within(footer).getByText('cash1981')).not.toBeNull()
+    } finally {
+      window.removeEventListener('civ:navigation-attempt', veto)
+    }
+  })
+})

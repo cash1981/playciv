@@ -286,4 +286,33 @@ describe('LogPanel undo vote', () => {
     expect(publicLog).toHaveBeenCalledWith('game-1', 2, 30)
     expect(screen.queryByText('Line A0')).toBeNull()
   })
+
+  it('does not show the undo vote toast if unmounted while pendingUndos is in flight', async () => {
+    vi.spyOn(api, 'publicLog').mockResolvedValue(pageOf([]))
+    vi.spyOn(api, 'privateLog').mockResolvedValue(pageOf([]))
+    let resolvePending!: (value: typeof waiting) => void
+    vi.spyOn(api, 'pendingUndos').mockReturnValue(
+      new Promise((resolve) => {
+        resolvePending = resolve
+      }),
+    )
+
+    const playerView = { id: 'game-1', rev: 1, you: { playerId: 'p1' } } as unknown as PlayerView
+    const { rerender } = render(
+      <>
+        <ToastRegion />
+        <LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} view={playerView} />
+      </>,
+    )
+
+    await waitFor(() => expect(api.pendingUndos).toHaveBeenCalledTimes(1))
+    rerender(<ToastRegion />)
+
+    await act(async () => {
+      resolvePending(waiting)
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText('An undo is waiting for your vote.')).toBeNull()
+  })
 })

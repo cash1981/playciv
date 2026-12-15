@@ -1,21 +1,32 @@
 /**
  * Signing in, registering and the forgot-password form. Java: `AuthResource`
  * and the AngularJS login page. Issue #37 added the third mode.
+ *
+ * Shown as a modal over whatever page the visitor is on, so signing in keeps
+ * them where they were. Close, Escape and a backdrop click dismiss it.
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { errorMessage } from '../App.js'
 import { api, storeToken } from '../lib/api.js'
 import type { PlayerDto } from '../lib/api.js'
+import { ReferenceDialog } from './ReferenceDialog.js'
 
 interface Props {
   readonly onSignedIn: (player: PlayerDto) => void
+  readonly onClose: () => void
 }
 
 type Mode = 'login' | 'register' | 'forgot'
 
-export function LoginView({ onSignedIn }: Props): React.JSX.Element {
+const TITLES: Readonly<Record<Mode, string>> = {
+  login: 'Sign in',
+  register: 'Create an account',
+  forgot: 'Forgot password',
+}
+
+export function LoginView({ onSignedIn, onClose }: Props): React.JSX.Element {
   const [mode, setMode] = useState<Mode>('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -24,6 +35,27 @@ export function LoginView({ onSignedIn }: Props): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const usernameRef = useRef<HTMLInputElement | null>(null)
+  const emailRef = useRef<HTMLInputElement | null>(null)
+  const didMountRef = useRef(false)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  // Switching modes unmounts the clicked mode button (and Username in forgot
+  // mode); move focus to the first input so it never falls to `document.body`.
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true
+      return
+    }
+    ;(mode === 'forgot' ? emailRef.current : usernameRef.current)?.focus({ preventScroll: true })
+  }, [mode])
 
   function switchMode(next: Mode): void {
     setMode(next)
@@ -39,6 +71,7 @@ export function LoginView({ onSignedIn }: Props): React.JSX.Element {
     try {
       if (mode === 'forgot') {
         await api.forgotPassword(email, password)
+        if (!mountedRef.current) return
         // The server answers 200 whether or not the address is registered, so
         // this message is intentionally the same either way.
         setNotice('Email verification is sent. Check your inbox and open the link.')
@@ -57,24 +90,29 @@ export function LoginView({ onSignedIn }: Props): React.JSX.Element {
         mode === 'login'
           ? await api.login(username, password)
           : await api.register(username, password, email, securityAnswer)
+      if (!mountedRef.current) return
       storeToken(result.token)
       onSignedIn(result.player)
     } catch (caught) {
+      if (!mountedRef.current) return
       setError(errorMessage(caught))
     } finally {
-      setBusy(false)
+      if (mountedRef.current) setBusy(false)
     }
   }
 
   return (
-    <div className="center">
-      <h1>Civilization</h1>
-      <p className="muted">Civilization the boardgame. Sign in to continue.</p>
-
+    <ReferenceDialog
+      titleId="login-dialog-title"
+      title={TITLES[mode]}
+      onClose={onClose}
+      initialFocus={usernameRef}
+      className="login-dialog"
+    >
       {error !== null && <div className="error">{error}</div>}
       {notice !== null && <div className="notice">{notice}</div>}
 
-      <form className="panel" onSubmit={submit}>
+      <form onSubmit={submit}>
         {mode === 'forgot' && (
           <p className="muted">
             Enter your email and your new password. An email will be sent with a verification
@@ -86,6 +124,7 @@ export function LoginView({ onSignedIn }: Props): React.JSX.Element {
           <label>
             Username
             <input
+              ref={usernameRef}
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               autoComplete="username"
@@ -109,6 +148,7 @@ export function LoginView({ onSignedIn }: Props): React.JSX.Element {
           <label>
             Email
             <input
+              ref={emailRef}
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -148,6 +188,6 @@ export function LoginView({ onSignedIn }: Props): React.JSX.Element {
           )}
         </div>
       </form>
-    </div>
+    </ReferenceDialog>
   )
 }
