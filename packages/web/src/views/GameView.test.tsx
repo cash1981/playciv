@@ -8,8 +8,8 @@ import type { BoardPiece, Item, PlayableCard } from '@civ/engine'
 
 import { useIsBusy } from '../lib/activity.js'
 import { ApiError, api } from '../lib/api.js'
-import type { GameRevisionSummary, PlayerDto, PlayerView } from '../lib/api.js'
-import { clearToasts } from '../lib/toasts.js'
+import type { GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
+import { clearToasts, showToast } from '../lib/toasts.js'
 import { ToastRegion } from './ToastRegion.js'
 import type { GameMenuActions } from './Navigation.js'
 import { BOARD_PANEL_ID } from './PhaseSummary.js'
@@ -2135,5 +2135,222 @@ describe('the city actions in the game page', () => {
     await renderOrderInCityManagement(orderView(), null)
     expect(screen.queryByRole('button', { name: /Start Building Program/ })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Upgrades' })).toBeNull()
+  })
+})
+
+describe('viewer change on sign-out', () => {
+  it('clears toasts and drops a stale signed-in response instead of leaking the player hand', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    let resolveSignedInView!: (value: PlayerView) => void
+    const pendingSignedInView = new Promise<PlayerView>((resolve) => {
+      resolveSignedInView = resolve
+    })
+    const spectatorView = orderView({ you: null })
+    const gameSpy = vi.spyOn(api, 'game')
+      .mockReturnValueOnce(pendingSignedInView)
+      .mockResolvedValue(spectatorView)
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+
+    const signedIn: PlayerDto = { id: 'p1', username: 'viewer', email: null, role: 'user', disabled: false }
+    const callbacks = {
+      onUnauthorized: vi.fn(),
+      onDeleted: vi.fn(),
+      onWithdrawn: vi.fn(),
+      onEnded: vi.fn(),
+    }
+
+    const rendered = render(
+      <>
+        <GameView gameId="game-1" player={signedIn} {...callbacks} />
+        <ToastRegion />
+      </>,
+    )
+
+    act(() => {
+      showToast('ok', 'Signed-in action done')
+    })
+    expect(screen.getByText('Signed-in action done')).toBeTruthy()
+
+    rendered.rerender(
+      <>
+        <GameView gameId="game-1" player={null} {...callbacks} />
+        <ToastRegion />
+      </>,
+    )
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Draw' })).toBeTruthy())
+    expect(screen.queryByText('Signed-in action done')).toBeNull()
+
+    // Now the earlier signed-in response resolves late; its private `you` hand must not appear.
+    await act(async () => {
+      resolveSignedInView(
+        orderView({
+          rev: 99,
+          you: {
+            playerId: 'p1',
+            username: 'viewer',
+            items: [{
+              id: 'secret-1',
+              kind: 'cultureI',
+              sheetName: 'CULTURE_1',
+              name: 'Secret Culture Card',
+              type: null,
+              description: null,
+              itemNumber: 1,
+              used: false,
+              hidden: true,
+              ownerId: 'p1',
+            }],
+            pendingRewards: [],
+          },
+        }),
+      )
+      await Promise.resolve()
+    })
+
+    expect(gameSpy.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText('Secret Culture Card')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Your hand (0)' })).toBeTruthy()
+  })
+
+  it('drops a stale in-flight revision replay response after sign-out', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    const signedIn: PlayerDto = { id: 'p1', username: 'viewer', email: null, role: 'user', disabled: false }
+    const signedInLiveView = orderView({
+      rev: 2,
+      you: { playerId: 'p1', username: 'viewer', items: [], pendingRewards: [] },
+    })
+    const spectatorView = orderView({ rev: 2, you: null })
+    const revisions = [
+      { revision: 1, actor: { username: 'viewer' }, publicDescription: 'Turn 1' },
+      { revision: 2, actor: { username: 'viewer' }, publicDescription: 'Turn 2' },
+    ] as unknown as GameRevisionSummary[]
+    vi.spyOn(api, 'game')
+      .mockResolvedValueOnce(signedInLiveView)
+      .mockResolvedValueOnce(signedInLiveView)
+      .mockResolvedValue(spectatorView)
+    vi.spyOn(api, 'revisions').mockResolvedValue(revisions)
+
+    let resolveRevision!: (value: GameRevisionView) => void
+    vi.spyOn(api, 'revision').mockReturnValue(
+      new Promise((resolve) => {
+        resolveRevision = resolve
+      }),
+    )
+
+    const callbacks = {
+      onUnauthorized: vi.fn(),
+      onDeleted: vi.fn(),
+      onWithdrawn: vi.fn(),
+      onEnded: vi.fn(),
+    }
+    const rendered = render(
+      <>
+        <GameView gameId="game-1" player={signedIn} {...callbacks} />
+        <ToastRegion />
+      </>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '◀ Back' }))
+    expect(api.revision).toHaveBeenCalledWith('game-1', 1)
+
+    rendered.rerender(
+      <>
+        <GameView gameId="game-1" player={null} {...callbacks} />
+        <ToastRegion />
+      </>,
+    )
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Draw' })).toBeTruthy())
+
+    await act(async () => {
+      resolveRevision({
+        revision: 1,
+        view: orderView({
+          rev: 1,
+          you: {
+            playerId: 'p1',
+            username: 'viewer',
+            items: [{
+              id: 'secret-rev',
+              kind: 'cultureI',
+              sheetName: 'CULTURE_1',
+              name: 'Secret Revision Card',
+              type: null,
+              description: null,
+              itemNumber: 1,
+              used: false,
+              hidden: true,
+              ownerId: 'p1',
+            }],
+            pendingRewards: [],
+          },
+        }),
+        publicLog: [],
+        privateLog: [],
+      } as unknown as GameRevisionView)
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText('Secret Revision Card')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Your hand (0)' })).toBeTruthy()
+  })
+
+  it('drops a stale in-flight action confirmation toast after sign-out', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    const signedIn: PlayerDto = { id: 'p1', username: 'viewer', email: null, role: 'user', disabled: false }
+    const signedInLiveView = orderView({
+      rev: 1,
+      activeTurn: { playerId: 'p1', username: 'viewer', turnNumber: 1, phase: 'SOT', startPlayer: 'viewer', waitingFor: [] },
+      you: { playerId: 'p1', username: 'viewer', items: [], pendingRewards: [] },
+    })
+    const spectatorView = orderView({ rev: 2, you: null })
+    vi.spyOn(api, 'game')
+      .mockResolvedValueOnce(signedInLiveView)
+      .mockResolvedValueOnce(signedInLiveView)
+      .mockResolvedValue(spectatorView)
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+
+    let resolveDraw!: (value: PlayerView) => void
+    vi.spyOn(api, 'draw').mockReturnValue(
+      new Promise((resolve) => {
+        resolveDraw = resolve
+      }),
+    )
+    const confirmationSpy = vi.spyOn(api, 'confirmation').mockResolvedValue({ lines: ['viewer drew Americans'] })
+
+    const callbacks = {
+      onUnauthorized: vi.fn(),
+      onDeleted: vi.fn(),
+      onWithdrawn: vi.fn(),
+      onEnded: vi.fn(),
+    }
+    const rendered = render(
+      <>
+        <GameView gameId="game-1" player={signedIn} {...callbacks} />
+        <ToastRegion />
+      </>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Civ' }))
+    expect(api.draw).toHaveBeenCalled()
+
+    rendered.rerender(
+      <>
+        <GameView gameId="game-1" player={null} {...callbacks} />
+        <ToastRegion />
+      </>,
+    )
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Draw' })).toBeTruthy())
+
+    await act(async () => {
+      resolveDraw(signedInLiveView)
+      await Promise.resolve()
+    })
+
+    expect(confirmationSpy).not.toHaveBeenCalled()
+    expect(screen.queryByText(/drew Americans/)).toBeNull()
+    expect(screen.queryByText('Done')).toBeNull()
   })
 })

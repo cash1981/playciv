@@ -51,6 +51,9 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
   const [pending, setPending] = useState<readonly PendingUndoDto[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const requestEpoch = useRef(0)
+  // Unmounting (e.g. on sign-out) invalidates any in-flight load so a pending
+  // `pendingUndos` response cannot raise a player toast for the next viewer.
+  useEffect(() => () => { requestEpoch.current += 1 }, [])
   const reminded = useRef(false)
   // Only a player can vote; the load callback reads this instead of depending on the view
   const isPlayer = useRef(true)

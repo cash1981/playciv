@@ -1395,6 +1395,14 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
 - Password reset uses a separate derived signing key and an expiring token; unknown-email responses must not enumerate
   accounts.
 - Registration's fixed Writing answer is a spam speed bump, not a security boundary.
+- **Sign in in a dialog:** Sign in (top menu or lobby) opens sign-in, register and forgot password in a modal over the
+  current page; it does not navigate. After a successful sign-in or registration the dialog closes and the visitor stays
+  on the same page and URL, which fetches its data again as the signed-in player. Signing out (or a 401 session
+  expiry) likewise keeps the visitor on the current page and URL, except `/admin`, which a signed-out visitor cannot
+  see: it goes to the lobby at `/`. `GameView` remounts and scopes its in-flight requests and toast cleanup to `(gameId, viewerId)` (and `LogPanel` invalidates its
+  request epoch on unmount) so no private hand, historical revision, draft, or toast leaks across viewer changes. Source:
+  `packages/web/src/App.tsx`, `views/LoginView.tsx`, `views/GameView.tsx`, `views/LogPanel.tsx`; tests in `App.test.tsx`,
+  `views/LoginView.test.tsx`, `views/ReferenceDialog.test.tsx`, `views/GameView.test.tsx`, and `views/LogPanel.test.tsx`.
 - Idle-turn reminders target a holder waiting over 72 hours, once per unchanged activity version; opening the game does not
   reset activity.
 - **Mail failover (#384):** Resend and Mailjet both send through one mailer. Per call it follows the admin's default

@@ -91,14 +91,33 @@ export function App(): React.JSX.Element {
       .finally(() => setChecking(false))
   }, [])
 
+  // Sign in opens a dialog over the current page; nothing navigates, so the
+  // visitor stays where they were and that page re-renders once `player` is set.
+  const openSignIn = useCallback(() => {
+    setShowLogin(true)
+  }, [])
+
+  const closeSignIn = useCallback(() => {
+    setShowLogin(false)
+  }, [])
+
+  const signedIn = useCallback((signedInPlayer: PlayerDto) => {
+    setPlayer(signedInPlayer)
+    setShowLogin(false)
+  }, [])
+
   const signOut = useCallback(() => {
     if (!confirmNavigation()) return
     storeToken(null)
     setPlayer(null)
     setShowLogin(false)
-    window.history.replaceState(null, '', '/')
-    lastPathRef.current = '/'
-    setScreen({ name: 'lobby' })
+    // Every other page can be read signed out, so the visitor stays on it. Admin
+    // cannot: leave it for the lobby rather than show the lobby under /admin.
+    if (screenFromPath(window.location.pathname).name === 'admin') {
+      window.history.replaceState(null, '', '/')
+      lastPathRef.current = '/'
+      setScreen({ name: 'lobby' })
+    }
   }, [])
 
   const openGame = useCallback((gameId: string) => {
@@ -162,13 +181,17 @@ export function App(): React.JSX.Element {
     )
   }
 
+  const loginDialog =
+    showLogin && player === null ? <LoginView onSignedIn={signedIn} onClose={closeSignIn} /> : null
+
   // The FAQ is public: it renders whether or not anyone is signed in.
   if (screen.name === 'faq') {
     return (
       <div className="app">
-        <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignOut={signOut} onToggleTheme={toggleTheme} />
+        <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
         <FaqView />
         <Footer />
+        {loginDialog}
       </div>
     )
   }
@@ -177,9 +200,10 @@ export function App(): React.JSX.Element {
   if (screen.name === 'about') {
     return (
       <div className="app">
-        <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignOut={signOut} onToggleTheme={toggleTheme} />
+        <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
         <AboutView />
         <Footer />
+        {loginDialog}
       </div>
     )
   }
@@ -188,9 +212,10 @@ export function App(): React.JSX.Element {
   if (screen.name === 'highscore') {
     return (
       <div className="app">
-        <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignOut={signOut} onToggleTheme={toggleTheme} />
+        <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
         <HighscoreView />
         <Footer />
+        {loginDialog}
       </div>
     )
   }
@@ -205,11 +230,13 @@ export function App(): React.JSX.Element {
           screen={screen.name}
           theme={theme}
           onNavigate={navigate}
+          onSignIn={openSignIn}
           onSignOut={signOut}
           onToggleTheme={toggleTheme}
           game={gameActions}
         />
         <GameView
+          key={`${screen.gameId}:${player?.id ?? ''}`}
           gameId={screen.gameId}
           player={player}
           onUnauthorized={signOut}
@@ -219,38 +246,25 @@ export function App(): React.JSX.Element {
           onGameActions={setGameActions}
         />
         <Footer />
+        {loginDialog}
       </div>
     )
   }
 
   if (player === null) {
-    if (showLogin) {
-      return (
-        <div className="app">
-          <Navigation player={null} screen={screen.name} theme={theme} onNavigate={navigate} onSignOut={signOut} onToggleTheme={toggleTheme} />
-          <button onClick={() => setShowLogin(false)}>Back</button>
-          <LoginView
-            onSignedIn={(signedIn) => {
-              setPlayer(signedIn)
-              setShowLogin(false)
-            }}
-          />
-          <Footer />
-        </div>
-      )
-    }
     return (
       <div className="app">
-        <Navigation player={null} screen={screen.name} theme={theme} onNavigate={navigate} onSignOut={signOut} onToggleTheme={toggleTheme} />
-        <LandingView player={null} onOpenGame={openGame} onSignIn={() => setShowLogin(true)} />
+        <Navigation player={null} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
+        <LandingView player={null} onOpenGame={openGame} onSignIn={openSignIn} />
         <Footer />
+        {loginDialog}
       </div>
     )
   }
 
   return (
     <div className="app">
-      <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignOut={signOut} onToggleTheme={toggleTheme} />
+      <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
 
       {screen.name === 'admin' && player.role === 'admin' ? (
         <AdminView player={player} onUnauthorized={signOut} onBack={backToGames} />

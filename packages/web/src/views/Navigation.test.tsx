@@ -23,6 +23,7 @@ function menu(
     theme?: 'dark' | 'light'
     game?: GameMenuActions | null
     onNavigate?: (path: string) => void
+    onSignIn?: () => void
     onSignOut?: () => void
     onToggleTheme?: () => void
   } = {},
@@ -33,6 +34,7 @@ function menu(
       screen={overrides.screen ?? 'lobby'}
       theme={overrides.theme ?? 'dark'}
       onNavigate={overrides.onNavigate ?? vi.fn()}
+      onSignIn={overrides.onSignIn ?? vi.fn()}
       onSignOut={overrides.onSignOut ?? vi.fn()}
       onToggleTheme={overrides.onToggleTheme ?? vi.fn()}
       game={overrides.game ?? null}
@@ -237,13 +239,19 @@ describe('Navigation footer', () => {
     expect(screen.queryByRole('button', { name: 'Admin' })).toBeNull()
   })
 
-  it('says so when nobody is signed in, and has no Sign out', () => {
-    render(menu({ player: null, theme: 'light' }))
+  it('says so when nobody is signed in, offers Sign in, and has no Sign out', () => {
+    const onSignIn = vi.fn()
+    render(menu({ player: null, theme: 'light', onSignIn }))
     openMenu()
 
-    expect(screen.getByText('Not signed in')).not.toBeNull()
-    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Switch to dark theme' }).textContent).toBe('Dark theme')
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    expect(within(footer).getByText('Not signed in')).not.toBeNull()
+    expect(within(footer).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    expect(within(footer).getByRole('button', { name: 'Switch to dark theme' }).textContent).toBe('Dark theme')
+
+    fireEvent.click(within(footer).getByRole('button', { name: 'Sign in' }))
+    expect(onSignIn).toHaveBeenCalledOnce()
+    expect(isOpen()).toBe(false)
   })
 })
 
@@ -469,6 +477,7 @@ describe('Navigation brand', () => {
         screen="lobby"
         theme="dark"
         onNavigate={vi.fn()}
+        onSignIn={vi.fn()}
         onSignOut={vi.fn()}
         onToggleTheme={vi.fn()}
       />,

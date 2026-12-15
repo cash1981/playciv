@@ -2269,6 +2269,25 @@ ul.history > li {
   padding: 1.1rem;
 }
 
+/* Sign in, register and forgot password, over the current page. */
+.reference.login-dialog {
+  width: min(92vw, 26rem);
+  padding: 1.1rem;
+}
+
+.login-dialog form {
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 900px) {
+  .login-dialog form label > input,
+  .login-dialog form label > select,
+  .login-dialog form label > textarea {
+    min-height: 2.75rem;
+    margin-top: 0.2rem;
+  }
+}
+
 .join-color-content > p {
   margin: 0.45rem 0 1rem;
 }
