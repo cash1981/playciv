@@ -413,6 +413,10 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   (`BoardHistoryEntry.battleEnd`), so it holds also after a battle started by hand has discarded the ended one's record.
   Armies of the attacker on two of the defender's city centres make the square unknown: no city is defended (no city bonus,
   no military victory, the loot of a battle with no known square) and nothing is done to the board.
+- **Where the winner takes it** (human 2026-12-15): in "Your actions", above the tabs (not in "Your hand"), and an open claim
+  counts as a choice waiting in its title. A trade or culture amount starts at the most that may be taken, as nearly always all
+  of it is taken, and follows that maximum until the winner types another number. A page without "Your actions" reads only the
+  public line.
 - **Privacy.** The public view of a claim names who has how much from whom and how much is left (`lootClaims`); the options and
   what was taken are the winner's (`you.lootClaims`) and the loser's items are named only in the winner's and the loser's
   private lines. A hut, village or culture card is never named in a public line.

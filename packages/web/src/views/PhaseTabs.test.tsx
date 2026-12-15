@@ -917,3 +917,20 @@ describe('the Setup tab (#374)', () => {
     expect(screen.getByRole('button', { name: /Keep this card: / })).toBeTruthy()
   })
 })
+
+describe('loot in Your actions', () => {
+  const lootClaim = {
+    id: 'claim-1', winnerId: 'me', loserId: 'them', winner: 'Alice', loser: 'Bob', total: 2, remaining: 2, source: 'battle', square: 'K7', mongolBonus: false,
+    open: true, taken: [], options: [{ kind: 'trade', cost: 1, max: 3 }],
+  }
+
+  it('offers the winner\'s loot above the tabs, with the amount at its maximum, and counts it as a choice waiting', () => {
+    const view = viewIn('MOVEMENT', [], { lootClaims: [lootClaim] })
+    const withPublic = { ...view, lootClaims: [lootClaim] } as unknown as PlayerView
+    expect(hasActionsPanel(withPublic)).toBe(true)
+    render(<PhaseActionsPanel gameId="g1" view={withPublic} busy={false} readOnly={false} run={run} />)
+    expect(screen.getByText(/Your actions \(1 choice waiting\)/)).toBeTruthy()
+    expect((screen.getByLabelText('Amount of trade to take') as HTMLInputElement).value).toBe('3')
+    expect(screen.getByRole('button', { name: 'Take 3 trade' })).toBeTruthy()
+  })
+})

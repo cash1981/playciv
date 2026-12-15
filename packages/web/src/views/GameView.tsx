@@ -1073,7 +1073,7 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
   const cultureSize = view.you?.stats?.cultureHandSize
 
   return (
-    <CollapsiblePanel id="hand" title={`Your hand (${items.length})${(view.you?.lootClaims ?? []).some((claim) => claim.open) ? ' — loot to take' : ''}`} defaultOpen>
+    <CollapsiblePanel id="hand" title={`Your hand (${items.length})`} defaultOpen>
       {cultureSize !== undefined && cultureHeld > cultureSize && (
         <p role="status" className="assisted-warning culture-hand-warning">
           Culture hand limit: you hold {cultureHeld} culture cards, over your culture hand size
@@ -1081,7 +1081,8 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
           before you can advance, draw or receive another culture card.
         </p>
       )}
-      <LootPanel gameId={gameId} view={view} busy={busy} run={run} />
+      {/* The winner takes loot in Your actions; only a page without that panel (a spectator) reads the public line here */}
+      {!hasActionsPanel(view) && <LootPanel gameId={gameId} view={view} busy={busy} run={run} noticesOnly />}
       <GreatPersonDiscardControls
         items={items}
         busy={busy}
@@ -1156,7 +1157,9 @@ function LootOptionControl({
   readonly disabled: boolean
   readonly onTake: (effect: LootEffect) => void
 }): React.JSX.Element {
-  const [amount, setAmount] = useState(1)
+  // Almost always the winner takes all there is to take, so the amount starts at the most that may be taken (and follows it
+  // while the winner has not typed another number)
+  const [typed, setTyped] = useState<number | null>(null)
   const [choice, setChoice] = useState('')
   const picked = (names: readonly string[]): string => (names.includes(choice) ? choice : (names[0] ?? ''))
 
@@ -1164,22 +1167,22 @@ function LootOptionControl({
     case 'trade':
     case 'culture': {
       const kind = option.kind
-      const count = Math.min(option.max, Math.max(1, amount))
+      const count = Math.min(option.max, Math.max(1, typed ?? option.max))
       return (
         <div className="assisted-action">
           <DigitInput
             aria-label={`Amount of ${kind} to take`}
-            value={amount}
+            value={count}
             min={1}
             max={option.max}
-            onValueChange={setAmount}
+            onValueChange={setTyped}
             disabled={disabled}
             style={{ width: '4rem' }}
           />
           <button type="button" className="small" disabled={disabled} onClick={() => onTake({ kind, amount: count })}>
             Take {count} {kind}
           </button>
-          <span className="muted">of {option.max} {loser} holds, at most</span>
+          <span className="muted">{loser} holds {option.max}</span>
         </div>
       )
     }
@@ -1280,15 +1283,18 @@ export function LootPanel({
   view,
   busy,
   readOnly = false,
+  noticesOnly = false,
   run,
 }: {
   readonly gameId: string
   readonly view: PlayerView
   readonly busy: boolean
   readonly readOnly?: boolean
+  /** Only the public line about other players' loot, for a page that has no Your actions panel to take loot in. */
+  readonly noticesOnly?: boolean
   readonly run: Run
 }): React.JSX.Element | null {
-  const own = (view.you?.lootClaims ?? []).filter((claim) => claim.open || claim.taken.length > 0)
+  const own = noticesOnly ? [] : (view.you?.lootClaims ?? []).filter((claim) => claim.open || claim.taken.length > 0)
   const viewerId = view.you?.playerId
   const others = (view.lootClaims ?? []).filter((claim) => claim.winnerId !== viewerId && claim.remaining > 0)
   if (own.length === 0 && others.length === 0) return null

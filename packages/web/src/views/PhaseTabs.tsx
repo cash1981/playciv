@@ -30,6 +30,7 @@ import { ChineseSavePrompt } from './ChineseSavePrompt.js'
 import { ConquestPrompt } from './ConquestPrompt.js'
 import { EndTurn } from './EndTurn.js'
 import { FreeTechPicker } from './FreeTechPicker.js'
+import { LootPanel } from './GameView.js'
 import type { Run } from './GameView.js'
 import { turnTitle } from './ChatOrdersPanel.js'
 import { goToPanel } from './PhaseSummary.js'
@@ -200,6 +201,8 @@ export function PhaseActionsPanel({
     waiting +
     (view.you.conquestOffers?.length ?? 0) +
     ((view.you.chineseSave?.units.length ?? 0) > 0 ? 1 : 0) +
+    // Loot the winner has not taken yet
+    (view.you.lootClaims ?? []).filter((claim) => claim.open).length +
     // A free building the Spanish earned by exploring: asked for here, in any phase
     (view.you.startOfTurn?.spanish != null ? 1 : 0)
   const title =
@@ -266,6 +269,7 @@ export function PhaseActionsPanel({
         />
 
         <ConquestPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+        <LootPanel gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <ChineseSavePrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <SpanishFreeBuild gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
         {(() => {

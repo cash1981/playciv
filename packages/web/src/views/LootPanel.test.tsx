@@ -71,7 +71,7 @@ describe('the loot panel of the winner', () => {
     renderPanel(viewWith([claim({ options: [{ kind: 'trade', cost: 1, max: 3 }, { kind: 'tech', cost: 2, names: ['Pottery'] }] })]))
     const one = within(screen.getByRole('group', { name: '1 loot' }))
     const two = within(screen.getByRole('group', { name: '2 loot' }))
-    expect(one.getByRole('button', { name: 'Take 1 trade' })).toBeTruthy()
+    expect(one.getByRole('button', { name: 'Take 3 trade' })).toBeTruthy()
     expect(two.getByRole('button', { name: 'Learn the tech for free' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /culture/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /hut|village/i })).toBeNull()
@@ -88,7 +88,34 @@ describe('the loot panel of the winner', () => {
     expect((screen.getByRole('button', { name: 'Learn the tech for free' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Steal a culture card' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Steal a coin' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: 'Take 1 trade' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'Take 3 trade' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('starts every amount at the most that may be taken, and says what the loser holds', () => {
+    const take = vi.spyOn(api, 'takeLoot').mockResolvedValue({} as PlayerView)
+    renderPanel(viewWith([claim()]))
+    expect((screen.getByLabelText('Amount of trade to take') as HTMLInputElement).value).toBe('3')
+    expect((screen.getByLabelText('Amount of culture to take') as HTMLInputElement).value).toBe('2')
+    expect(screen.getByText('Bob holds 3')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Take 3 trade' }))
+    expect(take).toHaveBeenLastCalledWith('game-1', 'claim-1', { kind: 'trade', amount: 3 })
+  })
+
+  it('follows the most that may be taken until the winner types another amount', () => {
+    const view = (max: number) => viewWith([claim({ options: [{ kind: 'trade', cost: 1, max }] })])
+    const { rerender } = renderPanel(view(3))
+    rerender(<LootPanel gameId="game-1" view={view(2)} busy={false} readOnly={false} run={run} />)
+    expect(screen.getByRole('button', { name: 'Take 2 trade' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Amount of trade to take'), { target: { value: '1' } })
+    rerender(<LootPanel gameId="game-1" view={view(3)} busy={false} readOnly={false} run={run} />)
+    expect(screen.getByRole('button', { name: 'Take 1 trade' })).toBeTruthy()
+  })
+
+  it('shows only the public line of another player\'s loot with noticesOnly', () => {
+    const view = viewWith([claim()], [claim({ winnerId: 'them', winner: 'Bob', loserId: 'me', loser: 'Alice' })])
+    render(<LootPanel gameId="game-1" view={view} busy={false} run={run} noticesOnly />)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByLabelText(/Amount of/)).toBeNull()
   })
 
   it('takes trade with the amount from the stepper, never over what is open', () => {
@@ -108,8 +135,8 @@ describe('the loot panel of the winner', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderPanel(viewWith([claim()]))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Take 1 culture' }))
-    expect(take).toHaveBeenLastCalledWith('game-1', 'claim-1', { kind: 'culture', amount: 1 })
+    fireEvent.click(screen.getByRole('button', { name: 'Take 2 culture' }))
+    expect(take).toHaveBeenLastCalledWith('game-1', 'claim-1', { kind: 'culture', amount: 2 })
 
     fireEvent.click(screen.getByRole('button', { name: 'Take a hut' }))
     expect(take).toHaveBeenLastCalledWith('game-1', 'claim-1', { kind: 'resource', item: 'hut' })
@@ -150,7 +177,7 @@ describe('the loot panel of the winner', () => {
     const take = vi.spyOn(api, 'takeLoot').mockResolvedValue({} as PlayerView)
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPanel(viewWith([claim()]))
-    fireEvent.click(screen.getByRole('button', { name: 'Take 1 trade' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Take 3 trade' }))
     fireEvent.click(screen.getByRole('button', { name: 'Steal a coin' }))
     expect(confirm).not.toHaveBeenCalled()
     expect(take).toHaveBeenCalledTimes(2)
