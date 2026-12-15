@@ -402,10 +402,19 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
   const lighthouseOnMap = lighthouseCells.length > 0
   const lighthouseBlockaded = ownsLighthouse && isOwnWonderBlockaded(state, player, GREAT_LIGHTHOUSE_ASSET_ID)
   const lighthouseActive = lighthouseOnMap && !lighthouseBlockaded
+  // A wonder placed by hand may stand outside every city's outskirts
+  const lighthouseInACity = footprints.some((other) =>
+    lighthouseCells.some((wonder) => other.outskirts.some((cell) => sameCell(cell, wonder))),
+  )
   if (ownsLighthouse) {
     playerNotes.push('The Great Lighthouse affects trade only. See the trade breakdown for its bonus.')
   }
   const assignments = scoutDestinationsOf(state, player)
+  // The figures ruling 216 lets stand on a gathered square: the scouts (or the English army) that send it
+  const gatherers = new Set([
+    ...assignments.map((assignment) => assignment.scoutPieceId),
+    ...figuresOnMap(state, player, 'scout').map((scout) => scout.id),
+  ])
   const cityLabels = new Map(
     footprints.map((footprint) => [footprint.piece.id, `${kindOf(footprint.piece)} ${squareOf(board, footprint.piece) ?? ''}`.trim()] as const),
   )
@@ -439,12 +448,12 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
     const lighthouseHere =
       lighthouseActive && lighthouseCells.some((wonder) => outskirts.some((cell) => sameCell(cell, wonder)))
     // Rule 216 (unofficial rulings): a square a scout gathers counts as empty although the scout
-    // stands on it. Any other piece that fills a square still keeps the bonus away.
+    // stands on it. Any other piece, an army or an enemy figure too, still keeps the bonus away.
     const lighthouseSquare = (cell: Cell): boolean =>
       assignments.some((assignment) => sameCell(assignment, cell))
         ? !board.pieces.some(
             (other) =>
-              other.category !== 'figure' &&
+              !gatherers.has(other.id) &&
               blocksEmptySquare(other) &&
               blockingCells(board, other).some((at) => sameCell(at, cell)),
           )
@@ -624,7 +633,9 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
             ? 'The Great Lighthouse is blockaded and adds no trade.'
             : lighthouseHere
               ? 'The Great Lighthouse adds 1 trade to each empty water square in the outskirts of this city, and to a water square a scout sends here.'
-              : 'The Great Lighthouse adds trade only to the city it stands in.',
+              : lighthouseInACity
+                ? 'The Great Lighthouse adds trade only to the city it stands in.'
+                : 'The Great Lighthouse is not in the outskirts of any of your cities and adds no trade.',
       )
     }
     if (tradeUnknownSquares.length > 0) {

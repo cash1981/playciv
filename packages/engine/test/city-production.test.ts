@@ -46,6 +46,7 @@ import {
 import type { BoardPiece, Rotation } from '../src/board.js'
 import { BUILDING_DATA, buildingDataOf } from '../src/building-data.js'
 import { cityProductionsOf } from '../src/city-production.js'
+import { tradeAroundCitiesOf } from '../src/trade-collection.js'
 import { tradeEstimateOf } from '../src/trade-estimate.js'
 import type { CityProduction } from '../src/city-production.js'
 import { describeError } from '../src/errors.js'
@@ -394,6 +395,76 @@ describe('trade', () => {
       const capital = put(withEngland(game()), CASH1981, 'cities/redcapital2', 1, 1)
       const city = only(put(withLighthouse(capital), CASH1981, 'figures/redscout', 0, 1))
       expect(tradeSquaresOf(city).filter(([square]) => square === 'A2')).toEqual([['A2', 'map icon + The Great Lighthouse', 2]])
+    })
+
+    it('says so when the wonder stands outside the outskirts of every city', () => {
+      const city = only(withLighthouse(scene(), CASH1981, 6, 6))
+      expect(city.trade.outskirts).toBe(3)
+      expect(city.trade.notes.some((note) => note.includes('not in the outskirts of any of your cities'))).toBe(true)
+    })
+
+    it('does not count a water square for the scout when an army stands there too', () => {
+      // Ruling 216 lets the scout stand on the square; an army still fills it (ruling 61).
+      const capital = put(withEngland(game()), CASH1981, 'cities/redcapital2', 1, 1)
+      const crowded = put(put(withLighthouse(capital), CASH1981, 'figures/redscout', 0, 1), CASH1981, 'figures/redarmy', 0, 1)
+      expect(tradeSquaresOf(only(crowded)).filter(([square]) => square === 'A2')).toEqual([['A2', 'map icon', 1]])
+    })
+
+    it('counts the shared outskirts square for each city that has the wonder in its outskirts', () => {
+      // B2 and C2 side by side: the wonder on C3 lies in the outskirts of both, and A-less squares B1 and C1 are land.
+      const state = withLighthouse(put(scene(), CASH1981, 'cities/redcity2', 2, 1), CASH1981, 2, 2)
+      const [first, second] = citiesOf(state)
+      for (const city of [first, second]) {
+        expect(city?.trade.notes.some((note) => note.includes('outskirts of this city'))).toBe(true)
+      }
+    })
+
+    it('gives the bonus to the city a scout is not sent from, and nothing to the city it is sent to without the wonder', () => {
+      // The unsent scout on A2 goes to the capital far away, which has no wonder: neither city gets the bonus.
+      const state = put(withLighthouse(scene()), CASH1981, 'figures/redscout', 0, 1)
+      const withFar = put(state, CASH1981, 'cities/redcapital2', 8, 8)
+      const owner = citiesOf(withFar).find((candidate) => candidate.label.startsWith('City'))
+      expect(owner?.trade.detail.some((entry) => entry.square === 'A2')).toBe(false)
+      const capital = citiesOf(withFar).find((candidate) => candidate.label.startsWith('Capital'))
+      if (capital === undefined) throw new Error('no capital')
+      expect(tradeSquaresOf(capital)).toContainEqual(['A2', 'map icon, sent by your scout', 1])
+    })
+
+    it('counts a water square an English army sends to the city the wonder stands in (ruling 216)', () => {
+      const capital = withLighthouse(put(withEngland(game()), CASH1981, 'cities/redcapital2', 1, 1))
+      const army = put(capital, CASH1981, 'figures/redarmy', 3, 0)
+      const piece = lastPiece(army)
+      const target = army.board.pieces.find((candidate) => candidate.assetId === 'cities/redcapital2')
+      if (target === undefined) throw new Error('no target city')
+      const state: GameState = {
+        ...army,
+        assistedActions: [
+          {
+            id: 'assigned-army',
+            kind: 'assignScout',
+            playerId: CASH1981,
+            turnNumber: turnStatus(army).currentTurn,
+            phase: 'SOT',
+            usageKey: null,
+            at: AT,
+            logId: 'assigned-army-log',
+            status: 'applied',
+            effect: { kind: 'assignScout', scoutPieceId: piece.id, cityPieceId: target.id, column: 3, row: 0, square: 'D1', cityLabel: target.label },
+          },
+        ],
+      }
+      expect(tradeSquaresOf(only(state))).toContainEqual(['D1', 'map icon + The Great Lighthouse, sent by your scout', 2])
+    })
+
+    it('counts the bonus in the trade Egypt collects in setup only once the wonder is on the map', () => {
+      // tradeAroundCitiesOf is what countSetupTrade adds. A wonder dealt into the player's area gives nothing.
+      const base = put(scene(), CASH1981, 'cities/redcapital2', 4, 1)
+      const before = tradeAroundCitiesOf(base, cash(base))
+      const waiting = unwrap(placePiece(base, { playerId: CASH1981, assetId: 'wonders/greatlighthouse', x: 0, y: 0, rotation: 0 }))
+      const owned = unwrap(setWonderOwner(waiting, { playerId: CASH1981, pieceId: lastPiece(waiting).id, ownerId: CASH1981 }))
+      expect(tradeAroundCitiesOf(owned, cash(owned))).toBe(before)
+      const placed = withLighthouse(base, CASH1981, 3, 2)
+      expect(tradeAroundCitiesOf(placed, cash(placed))).toBeGreaterThan(before)
     })
 
     it('adds the bonus to a water square a scout sends from outside the outskirts, in the city it stands in', () => {
