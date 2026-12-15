@@ -1258,13 +1258,13 @@ export function BoardView({
         // Any civ is asked before a city is attacked: the move ends there and a battle starts against the owner
         const answer = await askMove({
           title: 'Attack the city',
-          text: `${cell.label} is another player's city. Attack it with ${who}? The move ends there and a battle starts against the city's owner; a city that loses is destroyed and its owner's figures there are removed, and you take the loot when the battle ends (2 loot; a capital that falls is a military victory instead). Cancel: nothing moves.`,
+          text: `${cell.label} is another player's city. Attack it with ${who}? The move ends there and a battle starts against the city's owner; when it ends the loser's figures there are removed. If you win, the city is destroyed (a capital that falls is a military victory instead) and you take the loot (2 loot). If you lose, your figures there are removed and the defender takes 1 loot. Cancel: nothing moves.`,
           okLabel: 'Attack the city',
         })
         if (answer !== 'ok') return
       } else if (
         !window.confirm(
-          `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there. The loser\'s figures there are removed when it ends, and the winner takes 1 loot (the Mongols 1 more when they attack)' : ''}. Continue?`,
+          `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there, unless a battle is already on. The loser\'s figures there are removed when it ends, and the winner takes 1 loot (the Mongols 1 more when they attack)' : ''}. Continue?`,
         )
       ) {
         return
@@ -1276,7 +1276,7 @@ export function BoardView({
       viewerColor !== null &&
       occupancyOf(board, { color: viewerColor, civilization: viewerCivilization === null ? null : { name: viewerCivilization } }).foreign.has(`${cell.column},${cell.row}`) &&
       !window.confirm(
-        `Another player's scouts stand alone on ${cell.label}. Moving there ends the move: the scouts are killed at once, with no battle, and you get 1 loot from their owner to take (the Mongols 1 more) if they have anything to take. Continue?`,
+        `Another player's scouts stand alone on ${cell.label}. Moving there ends the move: unless a battle is already on, the scouts are killed at once, with no battle, and you get 1 loot from their owner to take (the Mongols 1 more) if they have anything to take. Continue?`,
       )
     ) {
       return

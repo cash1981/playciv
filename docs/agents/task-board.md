@@ -15,7 +15,7 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 - **Branch:** `feat/loot-claims`
 - **Brief:** `docs/agents/tasks/loot-claims.md`
 - **Status:** in progress
-- **Claimed paths:** `packages/engine/src/{loot,movement,state,index,errors,migrate}.ts`, `packages/engine/src/actions/{draw,arena,token-collection,travel-group}.ts`, `packages/server/src/routes/play.ts`, `packages/web/src/views/{GameView,BoardView,AssistedActions,FaqView}.tsx`, `packages/web/src/lib/api.ts`
+- **Claimed paths:** `packages/engine/src/{loot,loot-board,movement,state,sot,build-options,index,errors,migrate}.ts`, `packages/engine/src/actions/{draw,arena,board,player,token-collection,travel-group}.ts`, `packages/server/src/routes/{play,games}.ts`, `packages/server/src/errors.ts`, `docs/agents/state.md`, `packages/web/src/views/{GameView,BoardView,AssistedActions,FaqView}.tsx`, `packages/web/src/lib/api.ts`
 - **Notes:** also holds the `state.ts` (`PlayerView` shape) and `api.ts` shared resources
 
 ## Format

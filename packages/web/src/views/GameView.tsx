@@ -1366,7 +1366,7 @@ export function MilitaryVictoryBanner({ view }: { readonly view: PlayerView }): 
   if (winnerId === undefined) return null
   return (
     <p role="status" className="assisted-warning military-victory" style={{ fontWeight: 600 }}>
-      {nameOfPlayer(view, winnerId)} won by a military victory: the capital was taken. Nobody has to ask for loot; end the game from the game menu.
+      {nameOfPlayer(view, winnerId)} won by a military victory: the capital was taken. There is no loot; end the game from the game menu.
     </p>
   )
 }
@@ -2104,7 +2104,6 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
       )}
 
       {/* — Ended battle: the place where the arena was — */}
-      {battle === null && <MilitaryVictoryBanner view={view} />}
       {battle === null && battleUndo !== null && (
         <div
           className="row battle-ended-banner"

@@ -1,6 +1,6 @@
 /**
  * An army that ends its move on another player's figures is in a battle with them, started at once (human, 2026-12-09:
- * "when I attack another figure the system sets up the battle against the player who is attacked"). Loot stays manual.
+ * "when I attack another figure the system sets up the battle against the player who is attacked"). The loot is taken by the winner (`loot.ts`).
  */
 
 import { describe, expect, it } from 'vitest'

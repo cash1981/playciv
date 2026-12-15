@@ -809,7 +809,7 @@ export function AssistedActionButton({
       cells: destinations.map((cell) => ({
         ...cell,
         ...(occupancy.foreign.has(`${cell.column},${cell.row}`)
-          ? { note: 'Another player\'s figure stands here. Armies fight there, and the winner takes the loot when the battle ends.' }
+          ? { note: 'Another player\'s figure stands here. Steam Power starts no battle and kills no scouts: start any battle yourself.' }
           : {}),
       })),
       describeCell: (cell) => `Move your figures to ${cell.label}`,

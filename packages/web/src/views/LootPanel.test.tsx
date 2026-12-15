@@ -206,7 +206,7 @@ describe('the military victory banner', () => {
   it('names the winner by username and says nobody asks for loot', () => {
     render(<MilitaryVictoryBanner view={viewOf(lastBattle('them'))} />)
     expect(
-      screen.getByText('Bob won by a military victory: the capital was taken. Nobody has to ask for loot; end the game from the game menu.'),
+      screen.getByText('Bob won by a military victory: the capital was taken. There is no loot; end the game from the game menu.'),
     ).toBeTruthy()
   })
 

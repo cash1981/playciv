@@ -45,7 +45,7 @@ a view for the owner, an undo that refuses while answered), `city-defence.ts`, `
 1. `engine/src/loot.ts`: `LootClaim` (id, winnerId, loserId, total, remaining, source `battle|scouts`, square, taken[] with
    what is needed to undo), `lootOfBattle`, `lootOfScouts`, availability per effect from the loser's hand, and the Mongol bonus.
 2. `takeLoot` (winner only, claim open, effect fits `remaining`) and `undoLootTaking`, `dismissLoot`. Reuse `loot()`'s seeded
-   shuffle for hidden items, `techGrants` (phase `MOVEMENT`) for the tech, the culture hand-size check of `tradeToPlayer`.
+   shuffle for hidden items, `techGrants` (phase `ANY`, so a defender who wins on another player's turn can use it) for the tech, the culture hand-size check of `tradeToPlayer`.
 3. `endBattleAction`: claim, loser's figures removal, razing, victory line; `undoEndBattle` restores all of it.
 4. `travelFigureCollecting`: scouts-only contact kills the scouts as grouped board entries, then makes the claim.
 5. Projection: the winner sees the open claim with the effects open to them, the loser a read-only line; tests for leaks.
@@ -54,11 +54,11 @@ a view for the owner, an undo that refuses while answered), `city-defence.ts`, `
 
 ## Claimed paths
 
-- `packages/engine/src/loot.ts`, `actions/draw.ts`, `actions/arena.ts`, `actions/token-collection.ts`, `actions/travel-group.ts`,
+- `packages/engine/src/loot.ts`, `loot-board.ts`, `sot.ts`, `build-options.ts`, `actions/player.ts`, `actions/board.ts`, `actions/draw.ts`, `actions/arena.ts`, `actions/token-collection.ts`, `actions/travel-group.ts`,
   `movement.ts`, `state.ts`, `index.ts`, `errors.ts`, `migrate.ts`, `packages/engine/test/`
-- `packages/server/src/routes/play.ts`, `errors.ts`, `packages/server/test/api.test.ts`
+- `packages/server/src/routes/play.ts`, `routes/games.ts`, `errors.ts`, `packages/server/test/api.test.ts`
 - `packages/web/src/views/GameView.tsx`, `BoardView.tsx`, `AssistedActions.tsx`, `FaqView.tsx`, `lib/api.ts`
-- `docs/agents/decisions.md`, `limitations.md`
+- `docs/agents/decisions.md`, `limitations.md`, `state.md`
 
 ## Acceptance criteria
 
