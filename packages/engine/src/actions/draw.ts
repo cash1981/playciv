@@ -831,6 +831,9 @@ export interface LootInput {
 }
 
 /**
+ * Superseded by the winner's loot claims (`loot.ts`: `takeLoot`). Left only for the old loser-side route and button until the
+ * server route and the web panel move over (loot-claims phase 3), which deletes this with `LootInput` and its tests.
+ *
  * Java: `DrawAction.loot` — takes a random item of a given type from one
  * player's hand and gives it to another.
  *

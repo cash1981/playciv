@@ -58,6 +58,8 @@ import { availableActionsFor, publicAssistedActions } from './assisted.js'
 import type { ResourcePaymentOption } from './assisted-resources.js'
 import { livePendingRewards } from './assisted-culture.js'
 import { conquestOfferViewsOf } from './assisted-conquest.js'
+import { lootClaimViewsOf, publicLootClaimsOf } from './loot.js'
+import type { LootClaim, LootClaimSummary, LootClaimView } from './loot.js'
 import { chineseSaveViewOf } from './chinese-save.js'
 import type { ChineseSaveView } from './chinese-save.js'
 import { playableCardsOf } from './assisted-cards.js'
@@ -1730,6 +1732,11 @@ export interface GameState {
   readonly pendingConquests?: readonly PendingConquest[]
   /** The conquests won and not answered yet. Each owner sees their own in the view (`you.conquestOffers`), nobody else's. */
   readonly conquestOffers?: readonly ConquestOffer[]
+  /**
+   * The loot the winners of battles have received and not taken yet (`loot.ts`). The winner sees theirs with the effects open
+   * (`you.lootClaims`), everyone a summary (`lootClaims`); the hidden-item picks and what was taken never leave the server.
+   */
+  readonly lootClaims?: readonly LootClaim[]
   readonly players: readonly Playerhand[]
   /** Java: `withdrawnPlayers` — the hands of players who have withdrawn. */
   readonly withdrawnPlayers: readonly Playerhand[]
@@ -1872,6 +1879,8 @@ export interface EndedBattle {
    * answered) and the pending conquests it used up (an undo gives them back, so ending the battle again can offer again).
    */
   readonly conquest?: { readonly offerIds: readonly string[]; readonly pending: readonly PendingConquest[] }
+  /** The loot claim this end made for the winner. Undoing the end removes it, and is refused once anything was taken from it. */
+  readonly lootClaimId?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -2347,6 +2356,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * viewer's own, like `pendingRewards`; empty for a replayed revision.
    */
   readonly conquestOffers: readonly ConquestOfferView[]
+  /** The loot the viewer has won and not finished with, with the effects open to them. Only ever the viewer's own; empty for a replayed revision. */
+  readonly lootClaims: readonly LootClaimView[]
   /**
    * The killed units the viewer may save as the Chinese after the battle that has just ended, or null. Only ever the
    * viewer's own; null for a replayed revision.
@@ -2471,6 +2482,8 @@ export interface PlayerView {
    * Derived rather than stored so it cannot drift out of step.
    */
   readonly battleSummary: readonly BattleSideSummary[]
+  /** The loot claims of won battles: who won it from whom and how much is left. No effects and nothing taken: those are the winner's (`you.lootClaims`). */
+  readonly lootClaims: readonly LootClaimSummary[]
   /** Current revision counter — sent back so the client can include it in writes. */
   readonly rev: number
 }
@@ -2632,6 +2645,7 @@ export function toPlayerView(
           repositionableFigures: repositionableFiguresOf(state, player),
           pendingRewards: pendingRewardViews(player),
           conquestOffers: conquestOfferViewsOf(state, player),
+          lootClaims: lootClaimViewsOf(state, player),
           chineseSave: chineseSaveViewOf(state, player),
           setup: setupViewOf(state, player),
         }
@@ -2666,6 +2680,7 @@ export function toPlayerView(
     battleUndo: state.endedBattle === null ? null : { endedBy: state.endedBattle.endedBy },
     lastBattle: lastBattleOf(state),
     battleSummary: battleSummaries(state),
+    lootClaims: publicLootClaimsOf(state),
     rev: state.rev,
   }
 }

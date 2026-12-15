@@ -1,0 +1,507 @@
+/**
+ * Loot claims: the winner of a battle receives the loot and takes it as effects (`loot.ts`). cash1981 is Red and attacks,
+ * karandras1 is Blue and defends, itchi is a bystander. The America tile is in the first map slot; the defended city is on C2
+ * (column 2, row 1).
+ */
+
+import { describe, expect, it } from 'vitest'
+
+import { endBattleAction, initiateBattle, killArenaUnit, placeUnitInArena, undoEndBattle } from '../src/actions/arena.js'
+import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
+import { chooseTech, revealTech } from '../src/actions/player.js'
+import { EMPTY_COIN_SOURCES } from '../src/coins.js'
+import { describeError } from '../src/errors.js'
+import { itemName } from '../src/item.js'
+import type { LootClaim, LootEffect } from '../src/loot.js'
+import { createLootClaim, dismissLoot, lootAvailability, takeLoot, undoLootTaking } from '../src/loot.js'
+import { unwrap, unwrapErr } from '../src/result.js'
+import type { GameState, Playerhand } from '../src/state.js'
+import { findPlayer, toPlayerView } from '../src/state.js'
+
+import { withStats } from './culture-advance-fixture.js'
+import { CASH1981, ITCHI, KARANDRAS1 } from './fixture.js'
+import { me, put, sotTurn, withAmerica } from './sot-fixture.js'
+
+const C2 = { column: 2, row: 1 }
+
+/** The battle's loser holds this, so there is something to loot unless a test empties it. */
+const LOSER_TRADE = 6
+const LOSER_CULTURE = 5
+
+const claimsOf = (state: GameState): readonly LootClaim[] => state.lootClaims ?? []
+const onlyClaim = (state: GameState): LootClaim => {
+  const claim = claimsOf(state)[0]
+  if (claim === undefined) throw new Error('no loot claim')
+  return claim
+}
+const lines = (state: GameState): string[] => state.log.map((entry) => entry.publicLog)
+const hand = (state: GameState, playerId: string): Playerhand => me(state, playerId)
+
+const withCoins = (state: GameState, playerId: string, coins: Partial<Playerhand['stats']['coinSources']>): GameState =>
+  withStats(state, { coinSources: { ...EMPTY_COIN_SOURCES, ...coins } }, playerId)
+
+/** Gives a player cards of the sheets, drawn from the deck. */
+const giveCards = (state: GameState, playerId: string, sheetName: 'HUTS' | 'VILLAGES' | 'CULTURE_1' | 'CULTURE_2' | 'CULTURE_3', count = 1): GameState => {
+  let next = state
+  for (let i = 0; i < count; i++) next = unwrap(draw(next, { playerId, sheetName, confirmedOutOfTurn: true }))
+  return next
+}
+
+const withRevealedTech = (state: GameState, playerId: string, techName: string): GameState =>
+  unwrap(revealTech(unwrap(chooseTech(state, { playerId, techName })), { playerId, techName }))
+
+/**
+ * A battle between cash1981 (attacker) and `opponent`, two units each (10 health for the attacker, 3 for the defender), nothing killed yet. With `city` a blue city
+ * stands on C2 and cash1981's army on its centre, so the battle is for that city.
+ */
+function fight(state: GameState, opponent: 'barbarians' | string, city?: string): GameState {
+  let next = state
+  const prepare = (playerId: string): GameState => {
+    let drawn = next
+    for (let i = 0; i < 2; i++) drawn = unwrap(draw(drawn, { playerId, sheetName: 'INFANTRY', confirmedOutOfTurn: true }))
+    return unwrap(drawUnitsForBattle(drawn, { playerId, numberOfDraws: 2 }))
+  }
+  if (city !== undefined) {
+    next = put(next, KARANDRAS1, city, C2.column, C2.row)
+    next = put(next, CASH1981, 'figures/redarmy', C2.column, C2.row)
+  }
+  next = prepare(CASH1981)
+  if (opponent !== 'barbarians') next = prepare(opponent)
+  next = unwrap(initiateBattle(next, { initiatorId: CASH1981, opponentId: opponent }))
+  // The attacker is strong enough to beat a defended capital (12), since a tie goes to the defender
+  const place = (playerId: string, side: 'attacker' | 'defender', first: number, from: 'battlehand' | 'barbarians', health: number): void => {
+    for (const [index, unit] of (findPlayer(next, playerId)?.[from] ?? []).entries()) {
+      next = unwrap(placeUnitInArena(next, { playerId, unitId: unit.id, side, position: first + index, attack: 1, health }))
+    }
+  }
+  place(CASH1981, 'attacker', 0, 'battlehand', 10)
+  if (opponent === 'barbarians') place(KARANDRAS1, 'defender', 10, 'barbarians', 3)
+  else place(opponent, 'defender', 10, 'battlehand', 3)
+  return next
+}
+
+const killSide = (state: GameState, side: 'attacker' | 'defender'): GameState =>
+  (state.battle?.arena ?? [])
+    .filter((unit) => unit.side === side)
+    .reduce((next, unit) => unwrap(killArenaUnit(next, { playerId: CASH1981, arenaUnitId: unit.id })), state)
+
+/** The battle ends with the other side wiped out: `win` says who wins. */
+const ended = (state: GameState, win: 'attacker' | 'defender'): GameState =>
+  unwrap(endBattleAction(killSide(state, win === 'attacker' ? 'defender' : 'attacker'), { playerId: CASH1981 }))
+
+/** Karandras1 holds trade, culture, a hut, a village and a Culture I card, and has revealed Pottery. */
+function richLoser(civ = 'Japanese'): GameState {
+  let state = withAmerica(sotTurn({ civ, trade: 4, culture: 3 }))
+  state = withStats(state, { trade: LOSER_TRADE, culture: LOSER_CULTURE }, KARANDRAS1)
+  state = giveCards(state, KARANDRAS1, 'HUTS')
+  state = giveCards(state, KARANDRAS1, 'VILLAGES')
+  state = giveCards(state, KARANDRAS1, 'CULTURE_1', 2)
+  state = withRevealedTech(state, KARANDRAS1, 'Pottery')
+  return withCoins(state, KARANDRAS1, { sheet: 2, pottery: 1 })
+}
+
+/** A claim of 1 loot (no city) against the rich loser. */
+const claimOne = (civ?: string): GameState => ended(fight(richLoser(civ), KARANDRAS1), 'attacker')
+/** A claim of 2 loot: the attacker beats the defender of a city that is not the capital. */
+const claimTwo = (civ?: string): GameState => ended(fight(richLoser(civ), KARANDRAS1, 'cities/bluecity2'), 'attacker')
+
+const take = (state: GameState, effect: LootEffect, playerId = CASH1981): GameState => {
+  return unwrap(takeLoot(state, { playerId, claimId: onlyClaim(state).id, effect }))
+}
+const refusal = (state: GameState, effect: LootEffect, playerId = CASH1981): string =>
+  describeError(unwrapErr(takeLoot(state, { playerId, claimId: onlyClaim(state).id, effect })))
+
+/** Everything but the log and the generator: what an undo must put back exactly. */
+const bare = (state: GameState) => ({ ...state, log: [], rng: 0 })
+
+describe('how much loot a battle gives', () => {
+  it('gives 1 loot to the winner of a battle in the open, announced in a public line', () => {
+    const state = claimOne()
+    const claim = onlyClaim(state)
+    expect(claim).toMatchObject({ winnerId: CASH1981, loserId: KARANDRAS1, total: 1, remaining: 1, source: 'battle', mongolBonus: false, taken: [] })
+    expect(lines(state).some((line) => line.includes('cash1981 gains 1 loot') && line.includes('Karandras1'))).toBe(true)
+    expect(state.endedBattle?.lootClaimId).toBe(claim.id)
+  })
+
+  it('gives 2 loot when the attacker beats the defender of a city that is not the capital, and names the city', () => {
+    const claim = onlyClaim(claimTwo())
+    expect(claim).toMatchObject({ total: 2, remaining: 2, square: 'City C2' })
+  })
+
+  it('gives the attacker no loot for a defended capital: that is a military victory', () => {
+    const state = ended(fight(richLoser(), KARANDRAS1, 'cities/bluecapital2'), 'attacker')
+    expect(claimsOf(state)).toEqual([])
+    expect(state.endedBattle?.lootClaimId).toBeUndefined()
+  })
+
+  it('gives the defender who wins at the capital 1 loot, taken from the attacker', () => {
+    const state = ended(fight(richLoser(), KARANDRAS1, 'cities/bluecapital2'), 'defender')
+    expect(onlyClaim(state)).toMatchObject({ winnerId: KARANDRAS1, loserId: CASH1981, total: 1 })
+  })
+
+  it('gives the defender who wins at a city that is not the capital 1 loot, not 2', () => {
+    const state = ended(fight(richLoser(), KARANDRAS1, 'cities/bluecity2'), 'defender')
+    expect(onlyClaim(state)).toMatchObject({ winnerId: KARANDRAS1, total: 1 })
+  })
+
+  it('gives no loot to or from the barbarians', () => {
+    const won = ended(fight(richLoser(), 'barbarians'), 'attacker')
+    expect(claimsOf(won)).toEqual([])
+    const lost = ended(fight(richLoser(), 'barbarians'), 'defender')
+    expect(claimsOf(lost)).toEqual([])
+  })
+
+  it('makes no claim, and logs nothing about loot, when the loser has nothing to take', () => {
+    let state = withAmerica(sotTurn({ trade: 4, culture: 3 }))
+    state = withStats(state, { trade: 0, culture: 0, coinSources: EMPTY_COIN_SOURCES }, KARANDRAS1)
+    const after = ended(fight(state, KARANDRAS1), 'attacker')
+    expect(claimsOf(after)).toEqual([])
+    expect(lines(after).some((line) => line.includes('loot'))).toBe(false)
+  })
+
+  it('makes no claim when the loser holds only what 2 loot could take and the battle gives 1', () => {
+    // Karandras1 holds a Culture I card and a revealed tech: both cost 2
+    let state = withAmerica(sotTurn())
+    state = withStats(state, { trade: 0, culture: 0 }, KARANDRAS1)
+    state = withRevealedTech(giveCards(state, KARANDRAS1, 'CULTURE_1'), KARANDRAS1, 'Pottery')
+    expect(claimsOf(ended(fight(state, KARANDRAS1), 'attacker'))).toEqual([])
+    expect(onlyClaim(ended(fight(state, KARANDRAS1, 'cities/bluecity2'), 'attacker')).total).toBe(2)
+  })
+})
+
+describe('the Mongols', () => {
+  it('gain 1 more loot when they attack and gain loot', () => {
+    expect(onlyClaim(claimOne('Mongols'))).toMatchObject({ total: 2, remaining: 2, mongolBonus: true })
+    expect(onlyClaim(claimTwo('Mongols'))).toMatchObject({ total: 3, mongolBonus: true })
+  })
+
+  it('get no bonus when they defend', () => {
+    // Karandras1 is Mongol and wins as the defender
+    let state = richLoser()
+    state = { ...state, players: state.players.map((player) => (player.playerId === KARANDRAS1 ? { ...player, civilization: { kind: 'civ', name: 'Mongols' } as never } : player)) }
+    const after = ended(fight(state, KARANDRAS1), 'defender')
+    expect(onlyClaim(after)).toMatchObject({ winnerId: KARANDRAS1, total: 1, mongolBonus: false })
+  })
+
+  it('get nothing when the loser has nothing to take: the bonus needs loot', () => {
+    let state = withAmerica(sotTurn({ civ: 'Mongols' }))
+    state = withStats(state, { trade: 0, culture: 0, coinSources: EMPTY_COIN_SOURCES }, KARANDRAS1)
+    expect(claimsOf(ended(fight(state, KARANDRAS1), 'attacker'))).toEqual([])
+  })
+
+  it('give another civilization no bonus', () => {
+    expect(onlyClaim(claimOne('Romans')).mongolBonus).toBe(false)
+  })
+})
+
+describe('what the winner can take', () => {
+  it('lists the effects open against the loser with their limits', () => {
+    const options = lootAvailability(claimTwo(), onlyClaim(claimTwo()))
+    expect(options.map((option) => option.kind).sort()).toEqual(['coinDiscard', 'coinSteal', 'cultureCard', 'culture', 'resource', 'tech', 'trade'].sort())
+    expect(options.find((option) => option.kind === 'trade')).toMatchObject({ max: 3, cost: 1 })
+    expect(options.find((option) => option.kind === 'resource')).toMatchObject({ items: ['hut', 'village'] })
+    expect(options.find((option) => option.kind === 'tech')).toMatchObject({ names: ['Pottery'] })
+    expect(options.find((option) => option.kind === 'coinDiscard')).toMatchObject({ sources: ['pottery', 'sheet'] })
+  })
+
+  it('offers only the 1-loot effects when 1 is left', () => {
+    const options = lootAvailability(claimOne(), onlyClaim(claimOne()))
+    expect(options.map((option) => option.kind)).toEqual(['trade', 'culture', 'resource', 'coinDiscard'])
+  })
+
+  it('takes trade: the loser loses it all, the winner gains it up to the ceiling', () => {
+    const state = take(claimOne(), { kind: 'trade', amount: 3 })
+    expect(hand(state, CASH1981).stats.trade).toBe(7)
+    expect(hand(state, KARANDRAS1).stats.trade).toBe(LOSER_TRADE - 3)
+    expect(onlyClaim(state)).toMatchObject({ remaining: 0 })
+    expect(lines(state).at(-1)).toBe('cash1981 takes 3 trade from Karandras1 as loot (0 left)')
+    // At the ceiling the winner gains nothing, and the loser still loses the full amount
+    const capped = take(withStats(claimOne(), { trade: 27 }), { kind: 'trade', amount: 2 })
+    expect(hand(capped, CASH1981).stats.trade).toBe(27)
+    expect(hand(capped, KARANDRAS1).stats.trade).toBe(LOSER_TRADE - 2)
+  })
+
+  it('refuses trade that is 0, more than 3, or more than the loser has', () => {
+    const state = claimOne()
+    for (const amount of [0, 4, -1, 1.5]) expect(refusal(state, { kind: 'trade', amount })).toMatch(/Take 1 to 3 trade/)
+    const poor = withStats(state, { trade: 2 }, KARANDRAS1)
+    expect(refusal(poor, { kind: 'trade', amount: 3 })).toMatch(/Take 1 to 2 trade/)
+  })
+
+  it('takes culture: the loser loses it, the winner gains it', () => {
+    const state = take(claimOne(), { kind: 'culture', amount: 2 })
+    expect(hand(state, CASH1981).stats.culture).toBe(5)
+    expect(hand(state, KARANDRAS1).stats.culture).toBe(LOSER_CULTURE - 2)
+    expect(refusal(claimOne(), { kind: 'culture', amount: 4 })).toMatch(/Take 1 to 3 culture/)
+  })
+
+  it('takes a resource of the kind named, the item picked at random, and names it only privately', () => {
+    const before = claimOne()
+    const hut = hand(before, KARANDRAS1).items.find((item) => item.kind === 'hut')
+    if (hut === undefined) throw new Error('no hut')
+    const state = take(before, { kind: 'resource', item: 'hut' })
+    expect(hand(state, KARANDRAS1).items.some((item) => item.id === hut.id)).toBe(false)
+    expect(hand(state, CASH1981).items.find((item) => item.id === hut.id)).toMatchObject({ ownerId: CASH1981 })
+    const entries = state.log.slice(-3)
+    expect(entries.map((entry) => entry.publicLog)).toEqual(['', '', 'cash1981 takes a hut from Karandras1 as loot (0 left)'])
+    expect(entries[0]?.privateLog).toContain(itemName(hut))
+    expect(entries[1]?.privateLog).toContain(itemName(hut))
+    // A kind the loser does not hold is refused
+    const none = take(claimTwo(), { kind: 'resource', item: 'hut' })
+    expect(refusal(none, { kind: 'resource', item: 'hut' })).toMatch(/no hut/)
+  })
+
+  it('picks a random card of the kind from several, and the same one again after an undo', () => {
+    const base = giveCards(claimOne(), KARANDRAS1, 'HUTS', 3)
+    const claim = onlyClaim(base)
+    const first = take(base, { kind: 'resource', item: 'hut' })
+    const gone = (state: GameState): string[] => hand(state, CASH1981).items.filter((item) => item.kind === 'hut').map((item) => item.id)
+    expect(gone(first)).toHaveLength(1)
+    const back = unwrap(undoLootTaking(first, { playerId: CASH1981, claimId: claim.id }))
+    expect(gone(take(back, { kind: 'resource', item: 'hut' }))).toEqual(gone(first))
+  })
+
+  it('makes the loser discard a coin of the source the winner names, and gives the winner nothing', () => {
+    const state = take(claimOne(), { kind: 'coinDiscard', source: 'pottery' })
+    expect(hand(state, KARANDRAS1).stats.coinSources.pottery).toBe(0)
+    expect(hand(state, CASH1981).stats.coinSources).toEqual(me(claimOne()).stats.coinSources)
+    expect(refusal(claimOne(), { kind: 'coinDiscard', source: 'codeOfLaws' })).toMatch(/no coin on Code of Laws/)
+  })
+
+  it('never takes an investment or a coin counter that is not a token', () => {
+    const state = withCoins(claimOne(), KARANDRAS1, { bank: 3, greatPeople: 2 })
+    expect(refusal(state, { kind: 'coinDiscard', source: 'bank' as never })).toMatch(/no coin/)
+  })
+
+  it('takes a tech the loser has revealed and the winner has not, as a free grant in Movement', () => {
+    const state = take(claimTwo(), { kind: 'tech', name: 'Pottery' })
+    expect(hand(state, CASH1981).techGrants).toEqual([
+      expect.objectContaining({ source: 'Loot', phase: 'MOVEMENT', allowedTechNames: ['Pottery'], level: null }),
+    ])
+    expect(onlyClaim(state).remaining).toBe(0)
+    expect(refusal(claimTwo(), { kind: 'tech', name: 'Bronze Working' })).toMatch(/not a tech/)
+    // A tech the winner has revealed is not offered
+    expect(refusal(withRevealedTech(claimTwo(), CASH1981, 'Pottery'), { kind: 'tech', name: 'Pottery' })).toMatch(/not a tech/)
+  })
+
+  it('does not offer a tech the loser holds hidden', () => {
+    let state = withAmerica(sotTurn())
+    state = withStats(state, { trade: 3 }, KARANDRAS1)
+    state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Pottery' }))
+    const after = ended(fight(state, KARANDRAS1, 'cities/bluecity2'), 'attacker')
+    expect(lootAvailability(after, onlyClaim(after)).some((option) => option.kind === 'tech')).toBe(false)
+  })
+
+  it('takes a culture card of the level named, from the loser to the winner, and calls it only "a culture card" in public', () => {
+    const before = claimTwo()
+    const state = take(before, { kind: 'cultureCard', level: 'cultureI' })
+    expect(hand(state, KARANDRAS1).items.filter((item) => item.kind === 'cultureI')).toHaveLength(1)
+    const taken = hand(state, CASH1981).items.filter((item) => item.kind === 'cultureI')
+    expect(taken).toHaveLength(1)
+    expect(taken[0]?.ownerId).toBe(CASH1981)
+    expect(state.log.slice(-1)[0]?.publicLog).toBe('cash1981 takes a culture card from Karandras1 as loot (0 left)')
+    expect(refusal(before, { kind: 'cultureCard', level: 'cultureII' })).toMatch(/no culture card of that level/)
+  })
+
+  it('refuses a culture card when the winner’s culture hand is over its size', () => {
+    let state = claimTwo()
+    state = giveCards(state, CASH1981, 'CULTURE_2', 3)
+    const error = unwrapErr(takeLoot(state, { playerId: CASH1981, claimId: onlyClaim(state).id, effect: { kind: 'cultureCard', level: 'cultureI' } }))
+    expect(error.kind).toBe('CULTURE_HAND_OVER')
+    expect(lootAvailability(state, onlyClaim(state)).some((option) => option.kind === 'cultureCard')).toBe(false)
+  })
+
+  it('steals a coin onto the winner’s sheet', () => {
+    const state = take(claimTwo(), { kind: 'coinSteal', source: 'pottery' })
+    expect(hand(state, KARANDRAS1).stats.coinSources.pottery).toBe(0)
+    expect(hand(state, CASH1981).stats.coinSources.sheet).toBe(me(claimTwo()).stats.coinSources.sheet + 1)
+  })
+})
+
+describe('splitting 2 loot', () => {
+  it('takes two 1-loot effects, the same one twice too', () => {
+    let state = take(claimTwo(), { kind: 'trade', amount: 3 })
+    expect(onlyClaim(state).remaining).toBe(1)
+    state = take(state, { kind: 'resource', item: 'village' })
+    expect(onlyClaim(state).remaining).toBe(0)
+    const twice = take(take(claimTwo(), { kind: 'culture', amount: 2 }), { kind: 'culture', amount: 2 })
+    expect(hand(twice, CASH1981).stats.culture).toBe(3 + 2 + 2)
+    expect(hand(twice, KARANDRAS1).stats.culture).toBe(LOSER_CULTURE - 4)
+  })
+
+  it('takes one 2-loot effect', () => {
+    const state = take(claimTwo(), { kind: 'coinSteal', source: 'sheet' })
+    expect(onlyClaim(state).remaining).toBe(0)
+  })
+
+  it('refuses to take more than is left, and a 2-loot effect with 1 left', () => {
+    const state = take(claimTwo(), { kind: 'trade', amount: 1 })
+    expect(refusal(state, { kind: 'tech', name: 'Pottery' })).toMatch(/takes 2 loot and only 1 is left/)
+    const used = take(state, { kind: 'trade', amount: 1 })
+    expect(refusal(used, { kind: 'trade', amount: 1 })).toMatch(/no loot left/)
+    expect(refusal(claimOne(), { kind: 'coinSteal', source: 'sheet' })).toMatch(/takes 2 loot and only 1 is left/)
+  })
+
+  it('lets only the winner take, undo or give up', () => {
+    const state = claimOne()
+    const id = onlyClaim(state).id
+    expect(unwrapErr(takeLoot(state, { playerId: KARANDRAS1, claimId: id, effect: { kind: 'trade', amount: 1 } })).kind).toBe('LOOT_NOT_THE_WINNER')
+    expect(unwrapErr(takeLoot(state, { playerId: ITCHI, claimId: id, effect: { kind: 'trade', amount: 1 } })).kind).toBe('LOOT_NOT_THE_WINNER')
+    expect(unwrapErr(undoLootTaking(state, { playerId: KARANDRAS1, claimId: id })).kind).toBe('LOOT_NOT_THE_WINNER')
+    expect(unwrapErr(dismissLoot(state, { playerId: KARANDRAS1, claimId: id })).kind).toBe('LOOT_NOT_THE_WINNER')
+    expect(unwrapErr(takeLoot(state, { playerId: CASH1981, claimId: 'nope', effect: { kind: 'trade', amount: 1 } })).kind).toBe('LOOT_CLAIM_NOT_FOUND')
+  })
+})
+
+describe('undo and dismiss', () => {
+  const effects: readonly LootEffect[] = [
+    { kind: 'trade', amount: 3 },
+    { kind: 'culture', amount: 2 },
+    { kind: 'resource', item: 'village' },
+    { kind: 'coinDiscard', source: 'sheet' },
+    { kind: 'tech', name: 'Pottery' },
+    { kind: 'cultureCard', level: 'cultureI' },
+    { kind: 'coinSteal', source: 'pottery' },
+  ]
+
+  it.each(effects.map((effect) => [effect.kind, effect] as const))('taking %s back restores the state exactly', (_name, effect) => {
+    const before = claimTwo()
+    const taken = take(before, effect)
+    const undone = unwrap(undoLootTaking(taken, { playerId: CASH1981, claimId: onlyClaim(before).id }))
+    expect(bare(undone)).toEqual(bare(before))
+    expect(lines(undone).at(-1)).toMatch(/^cash1981 takes back /)
+  })
+
+  it('undoes only the last taking and gives its loot back', () => {
+    const first = take(claimTwo(), { kind: 'trade', amount: 1 })
+    const second = take(first, { kind: 'culture', amount: 1 })
+    const undone = unwrap(undoLootTaking(second, { playerId: CASH1981, claimId: onlyClaim(second).id }))
+    expect(bare(undone)).toEqual(bare(first))
+    expect(onlyClaim(undone).remaining).toBe(1)
+  })
+
+  it('is refused when the winner has spent what they took, and changes nothing', () => {
+    const taken = take(claimOne(), { kind: 'trade', amount: 3 })
+    const spent = withStats(taken, { trade: 0 })
+    const error = unwrapErr(undoLootTaking(spent, { playerId: CASH1981, claimId: onlyClaim(spent).id }))
+    expect(error.kind).toBe('LOOT_UNDO_BLOCKED')
+    const card = take(claimTwo(), { kind: 'cultureCard', level: 'cultureI' })
+    const played = cardAway(card)
+    expect(unwrapErr(undoLootTaking(played, { playerId: CASH1981, claimId: onlyClaim(played).id })).kind).toBe('LOOT_UNDO_BLOCKED')
+  })
+
+  it('is refused for a tech once it was learned with the free grant', () => {
+    const taken = take(claimTwo(), { kind: 'tech', name: 'Pottery' })
+    const winner = hand(taken, CASH1981)
+    const learned = { ...taken, players: taken.players.map((player) => (player.playerId === CASH1981 ? { ...winner, techGrants: winner.techGrants.map((grant) => ({ ...grant, usedFor: 'Pottery' })) } : player)) }
+    expect(unwrapErr(undoLootTaking(learned, { playerId: CASH1981, claimId: onlyClaim(learned).id })).kind).toBe('LOOT_UNDO_BLOCKED')
+  })
+
+  it('drops a claim with nothing taken when the winner gives up, and keeps one with takings, closed', () => {
+    const fresh = claimTwo()
+    const dropped = unwrap(dismissLoot(fresh, { playerId: CASH1981, claimId: onlyClaim(fresh).id }))
+    expect(claimsOf(dropped)).toEqual([])
+    expect(lines(dropped).at(-1)).toBe('cash1981 gives up the 2 loot that was left from Karandras1')
+    const partly = take(fresh, { kind: 'trade', amount: 1 })
+    const closed = unwrap(dismissLoot(partly, { playerId: CASH1981, claimId: onlyClaim(partly).id }))
+    expect(claimsOf(closed)).toHaveLength(1)
+    expect(refusal(closed, { kind: 'trade', amount: 1 })).toMatch(/no loot left/)
+    // Undoing the taking opens it again
+    const reopened = unwrap(undoLootTaking(closed, { playerId: CASH1981, claimId: onlyClaim(closed).id }))
+    expect(bare(reopened)).toEqual(bare(fresh))
+  })
+
+  it('goes with the battle: undoing the end removes the claim, but is refused while anything was taken', () => {
+    const state = claimOne()
+    const undone = unwrap(undoEndBattle(state, { playerId: CASH1981 }))
+    expect(claimsOf(undone)).toEqual([])
+    expect(undone.battle).not.toBeNull()
+    const taken = take(state, { kind: 'trade', amount: 1 })
+    const refused = unwrapErr(undoEndBattle(taken, { playerId: CASH1981 }))
+    expect(refused.kind).toBe('ASSISTED_UNDO_BLOCKED')
+    expect(describeError(refused)).toMatch(/taken some of the loot/)
+    // Dismissing does not get round it
+    const closed = unwrap(dismissLoot(taken, { playerId: CASH1981, claimId: onlyClaim(taken).id }))
+    expect(unwrapErr(undoEndBattle(closed, { playerId: CASH1981 })).kind).toBe('ASSISTED_UNDO_BLOCKED')
+    // Taking it back, then undoing the end, works
+    const empty = unwrap(undoLootTaking(taken, { playerId: CASH1981, claimId: onlyClaim(taken).id }))
+    expect(claimsOf(unwrap(undoEndBattle(empty, { playerId: CASH1981 })))).toEqual([])
+  })
+
+  it('a claim made by a scout kill is a plain claim of 1 (phase 2 calls it)', () => {
+    const state = withAmerica(sotTurn())
+    const made = createLootClaim(state, { winnerId: CASH1981, loserId: KARANDRAS1, source: 'scouts', square: 'C2' })
+    expect(made.claimId).toBeNull()
+    const rich = createLootClaim(withStats(state, { trade: 2 }, KARANDRAS1), { winnerId: CASH1981, loserId: KARANDRAS1, source: 'scouts', square: 'C2' })
+    expect(claimsOf(rich.state)[0]).toMatchObject({ total: 1, source: 'scouts', square: 'C2' })
+  })
+})
+
+/** The winner's card is gone from the hand (played or discarded), so it cannot be given back. */
+function cardAway(state: GameState): GameState {
+  const winner = hand(state, CASH1981)
+  const kept = winner.items.filter((item) => item.kind !== 'cultureI')
+  return { ...state, players: state.players.map((player) => (player.playerId === CASH1981 ? { ...winner, items: kept } : player)) }
+}
+
+describe('what other players see', () => {
+  const taken = (): GameState => take(take(claimTwo(), { kind: 'resource', item: 'village' }), { kind: 'resource', item: 'hut' })
+  const before = claimTwo()
+
+  it('shows the winner the claim with the open effects, and nobody else any option', () => {
+    const winnerView = toPlayerView(before, CASH1981)
+    const claim = winnerView.you?.lootClaims[0]
+    expect(claim).toMatchObject({ winner: 'cash1981', loser: 'Karandras1', total: 2, remaining: 2, open: true, taken: [] })
+    expect(claim?.options.length).toBeGreaterThan(0)
+    for (const viewer of [KARANDRAS1, ITCHI]) {
+      const view = toPlayerView(before, viewer)
+      expect(view.you?.lootClaims).toEqual([])
+      expect(view.lootClaims).toEqual([{ id: onlyClaim(before).id, winnerId: CASH1981, loserId: KARANDRAS1, winner: 'cash1981', loser: 'Karandras1', total: 2, remaining: 2, source: 'battle', square: 'City C2', mongolBonus: false }])
+      // Other parts of the view say "options" or name techs; the loot parts must not
+      const text = JSON.stringify([view.lootClaims, view.you?.lootClaims])
+      for (const secret of ['options', 'taken', 'rng', 'Pottery', 'coinSteal', 'cultureCard', 'trade']) expect(text).not.toContain(secret)
+    }
+  })
+
+  it('never carries the identity of a hidden item taken: not in the public log, not in the views of the loser’s opponents', () => {
+    const state = taken()
+    const claim = onlyClaim(state)
+    const looted = claim.taken.flatMap((taking) => ('item' in taking ? [taking.item] : []))
+    expect(looted).toHaveLength(2)
+    // The hidden pick of a hut or a village is public as nothing more than its kind
+    expect(lines(state).filter((line) => line.includes('as loot'))).toEqual([
+      'cash1981 takes a village from Karandras1 as loot (1 left)',
+      'cash1981 takes a hut from Karandras1 as loot (0 left)',
+    ])
+    for (const item of looted) {
+      // The draw lines of the game give a card's number in public, so only the loot lines are searched
+      const lootLines = JSON.stringify(state.log.filter((entry) => entry.publicLog.includes('as loot')).map((entry) => entry.publicLog))
+      expect(lootLines).not.toContain(itemName(item))
+      expect(lootLines).not.toContain(`#${item.itemNumber}`)
+      // A bystander gets no card of the loser's or the winner's hand, taken or not
+      expect(JSON.stringify(toPlayerView(state, ITCHI))).not.toContain(item.id)
+    }
+    // The loser and the winner read their own private lines, and those name the card
+    expect(state.log.some((entry) => entry.playerId === KARANDRAS1 && entry.privateLog.includes(itemName(looted[0] as never)))).toBe(true)
+    expect(state.log.some((entry) => entry.playerId === CASH1981 && entry.privateLog.includes(itemName(looted[0] as never)))).toBe(true)
+  })
+
+  it('does not show the winner what a hidden item is before it is taken', () => {
+    const winnerView = JSON.stringify(toPlayerView(before, CASH1981))
+    const claims = JSON.stringify(toPlayerView(before, CASH1981).you?.lootClaims)
+    const loserItems = hand(before, KARANDRAS1).items.filter((item) => item.kind === 'hut' || item.kind === 'village' || item.kind === 'cultureI')
+    expect(loserItems.length).toBeGreaterThan(0)
+    for (const item of loserItems) {
+      expect(winnerView).not.toContain(item.id)
+      // Resource names are printed on other parts of the view (what an ability costs), so the claim itself is what is searched
+      expect(claims).not.toContain(itemName(item))
+      expect(claims).not.toContain(`#${item.itemNumber}`)
+    }
+  })
+
+  it('shows a closed or used up claim as nothing left to take', () => {
+    const state = take(claimOne(), { kind: 'trade', amount: 1 })
+    expect(toPlayerView(state, ITCHI).lootClaims[0]?.remaining).toBe(0)
+    expect(toPlayerView(state, CASH1981).you?.lootClaims[0]).toMatchObject({ open: false, options: [], taken: [{ effect: 'trade', cost: 1 }] })
+  })
+})

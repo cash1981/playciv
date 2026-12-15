@@ -215,6 +215,14 @@ export type EngineError =
   | { readonly kind: 'TRADE_OFFER_CHOICE_INVALID'; readonly offerId: string; readonly playerId: string }
   /** A culture card cannot come in while the hand holds more culture cards than its size. */
   | { readonly kind: 'CULTURE_HAND_OVER'; readonly playerId: string; readonly held: number; readonly size: number }
+  /** No open loot claim has this id (never made, used up, dismissed or taken back with the battle). */
+  | { readonly kind: 'LOOT_CLAIM_NOT_FOUND'; readonly claimId: string }
+  /** Only the winner of a battle takes its loot. */
+  | { readonly kind: 'LOOT_NOT_THE_WINNER'; readonly playerId: string; readonly claimId: string }
+  /** The loot cannot be taken so: it does not fit what is left, the loser has none of it, or a choice is invalid. */
+  | { readonly kind: 'LOOT_REFUSED'; readonly reason: string }
+  /** A taking cannot be undone because something it moved has been used or moved on since. */
+  | { readonly kind: 'LOOT_UNDO_BLOCKED'; readonly reason: string }
 
 export function describeError(error: EngineError): string {
   switch (error.kind) {
@@ -382,6 +390,14 @@ export function describeError(error: EngineError): string {
       return `The unit ${error.arenaUnitId} cannot be saved: only a killed unit of yours from the battle that has just ended, still on the discard pile, can`
     case 'END_BATTLE_UNDO_AZTEC_SPENT':
       return 'The trade or culture the Aztecs gained for that battle has been spent, so ending it cannot be undone'
+    case 'LOOT_CLAIM_NOT_FOUND':
+      return 'That loot is not open'
+    case 'LOOT_NOT_THE_WINNER':
+      return 'Only the winner of the battle takes its loot'
+    case 'LOOT_REFUSED':
+      return error.reason
+    case 'LOOT_UNDO_BLOCKED':
+      return error.reason
     case 'CHINESE_SAVE_UNAVAILABLE':
       return 'There is no killed unit to save as the Chinese: one can be saved after each battle, until the next one starts'
     case 'INVALID_ARENA_STAT_VALUE':

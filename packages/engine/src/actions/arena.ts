@@ -26,6 +26,7 @@ import { removePiece } from './board.js'
 import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
 import { settleConquests, takeBackConquest } from '../conquest.js'
+import { createLootClaim, lootClaimOf, removeLootClaim } from '../loot.js'
 import { SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, healOwed, playerSideOf, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
 import { greatPersonBlockadeReason, isGreatPersonBlockaded } from '../blockade.js'
 import { tradeCeilingOf } from '../limits.js'
@@ -1684,6 +1685,21 @@ export function endBattleAction(
     }
   }
 
+  // The winner receives the loot and takes it as effects (`loot.ts`): the loser of a won battle between players, the
+  // barbarians being nobody's. No claim when the loser has nothing to take, or the attacker took a capital.
+  let lootClaimId: string | undefined
+  if (outcome !== null && outcome.winner.kind === 'player' && loser !== undefined && loser.kind === 'player') {
+    const looted = createLootClaim(nextState, {
+      winnerId: outcome.winner.playerId,
+      loserId: loser.playerId,
+      source: 'battle',
+      square: defence?.cityLabel ?? '',
+      battle: announcedBattle,
+    })
+    nextState = looted.state
+    lootClaimId = looted.claimId ?? undefined
+  }
+
   // Keep the battle as it stood so its ender can undo an accidental press and
   // everyone can still see how it ended (`lastBattle`, ids scrubbed). The log
   // line above carries no unit names.
@@ -1699,6 +1715,7 @@ export function endBattleAction(
       ...(aztecs === undefined ? {} : { aztecs }),
       ...(killed.discarded.length === 0 ? {} : { killedDiscarded: killed.discarded }),
       ...(settled.conquest === undefined ? {} : { conquest: settled.conquest }),
+      ...(lootClaimId === undefined ? {} : { lootClaimId }),
     },
   })
 }
@@ -1786,6 +1803,16 @@ export function undoEndBattle(
     return err({ kind: 'END_BATTLE_UNDO_AZTEC_SPENT' })
   }
 
+  // The loot this end gave its winner goes back with it, but not once the winner has taken any of it
+  const lootClaim = ended.lootClaimId === undefined ? undefined : lootClaimOf(state, ended.lootClaimId)
+  if (lootClaim !== undefined && lootClaim.taken.length > 0) {
+    return err({
+      kind: 'ASSISTED_UNDO_BLOCKED',
+      logId: lootClaim.taken.at(-1)?.logId ?? '',
+      reason: 'The winner has taken some of the loot. Undo those takings first, then undo the end of the battle.',
+    })
+  }
+
   // The unit the Chinese saved is killed and unsaved again, as it stood in the battle
   const unsave = (unit: ArenaUnit): ArenaUnit => {
     if (unit.id !== ended.chineseSaved) return unit
@@ -1801,6 +1828,7 @@ export function undoEndBattle(
   const conquestBack = ended.conquest === undefined ? ok(state) : takeBackConquest(state, ended.conquest)
   if (!conquestBack.ok) return conquestBack
   let nextState = conquestBack.value
+  if (ended.lootClaimId !== undefined) nextState = removeLootClaim(nextState, ended.lootClaimId)
   // The killed units' cards come back from the discard pile, one that has left it since (reshuffled, traded) is skipped,
   // into the places they had, locked again. Those the Chinese or Florence Nightingale saved since are moved back into place
   const killedBack = (ended.killedDiscarded ?? []).filter(

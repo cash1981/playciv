@@ -62,6 +62,8 @@ export function statusFor(error: EngineError): number {
     case 'CHINESE_SAVE_UNAVAILABLE':
     case 'END_BATTLE_UNDO_AZTEC_SPENT':
     case 'CULTURE_HAND_OVER':
+    case 'LOOT_REFUSED':
+    case 'LOOT_UNDO_BLOCKED':
     case 'UNIT_ALREADY_IN_BATTLE':
     case 'ARENA_POSITION_OCCUPIED':
     case 'BATTLE_CARD_REFUSED':
@@ -107,7 +109,10 @@ export function statusFor(error: EngineError): number {
     case 'NO_BATTLE_ACTIVE':
     case 'ARENA_UNIT_NOT_FOUND':
       return 404
+    case 'LOOT_CLAIM_NOT_FOUND':
+      return 404
     case 'NOT_IN_THIS_BATTLE':
+    case 'LOOT_NOT_THE_WINNER':
       return 403
     case 'NOT_YOUR_TURN':
     case 'NO_ACCESS':
