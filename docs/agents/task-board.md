@@ -9,6 +9,15 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 
 ## Live claims
 
+### loot-claims
+
+- **Owner:** orchestrator (Claude)
+- **Branch:** `feat/loot-claims`
+- **Brief:** `docs/agents/tasks/loot-claims.md`
+- **Status:** in progress
+- **Claimed paths:** `packages/engine/src/{loot,movement,state,index,errors,migrate}.ts`, `packages/engine/src/actions/{draw,arena,token-collection,travel-group}.ts`, `packages/server/src/routes/play.ts`, `packages/web/src/views/{GameView,BoardView,AssistedActions,FaqView}.tsx`, `packages/web/src/lib/api.ts`
+- **Notes:** also holds the `state.ts` (`PlayerView` shape) and `api.ts` shared resources
+
 ## Format
 
 ```markdown
@@ -31,8 +40,8 @@ Rewritten wholesale, so only one task may own each at a time. Claim by name.
 | `packages/engine/data/board-assets.json` and `packages/web/public/board/` | free |
 | `packages/web/public/items/` | free |
 | `packages/engine/data/gamedata-faf-waw.json` | free |
-| `packages/engine/src/state.ts` (`PlayerView` shape) | free |
-| `packages/web/src/lib/api.ts` | free |
+| `packages/engine/src/state.ts` (`PlayerView` shape) | loot-claims |
+| `packages/web/src/lib/api.ts` | loot-claims |
 
 ## Queue
 
