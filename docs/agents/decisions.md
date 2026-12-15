@@ -885,7 +885,9 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   so does Navigation (human). Exception: a figure may stop in water that touches fog to explore, if it has movement left;
   its next move must take it to land, which is not enforced. An unknown square is not water.
 - **Huts and villages:** a move must stop on one; with Flight it may fly over or land on it, and landing ends the move
-  (human). Ruling 283 ("cross but not end on a hut or village with Flight") belongs to the Migrants, Colonists and
+  (human). An army may not walk past a relic without Flight either (human 2026-12-15: taking it ends the move); landing on
+  one still ends the move only when the player confirms the taking. A scout is never stopped by one, as it may only stand on a relic with an army of its player. The movement
+  culture cards (`cardRulesOf`) are not changed. Ruling 283 ("cross but not end on a hut or village with Flight") belongs to the Migrants, Colonists and
   Immigrants cards, not ordinary travel. Not automated: a village is entered only after winning a barbarian battle (the Zulu
   take villages free, ruling 113).
 - **Scouts** may not enter a hut or village square, not even crossing (base p. 15 and 20), except huts under a revealed
