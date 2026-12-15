@@ -25,8 +25,14 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Japanese research discount:** research spends no trade in the engine, so the discount of 3 is shown (tech tree, Tesla's
   check) but not charged. Rationalism's learning gets no discount (unofficial rulings 93, 398). Notre-Dame's second research
   and Porcelain Tower are not modelled.
+- **Loot (human 2026-12-15):** a resource token that lies in the loser's player area (a piece on the board) cannot be taken, only
+  a hut or village from the hand. The winner's own army losses (one army per two units killed) are still by hand. A military
+  victory does not end the game. A wonder or Great Person razed with a city may become placeable again (not verified against the
+  rulebook). A battle with several candidate squares or no map context has no board effects (no figures removed, no razing, 1 loot).
+  The figures in a razed city's outskirts are not killed. A scout of a civilization nobody plays (the white scout) is not killed.
+  The coin counters that can be taken are an assumption (`LOOTABLE_COIN_SOURCES`).
 - **Civilization abilities not automated:**
-  - Not modelled: Mongol loot, Zulu metropolis hut exploring. The Russian sacrifice takes any other player's city (the card says "army city") and a single figure, not a group move. The German free
+  - Not modelled: Zulu metropolis hut exploring. The Russian sacrifice takes any other player's city (the card says "army city") and a single figure, not a group move. The German free
     resource is a log line only.
   - Arab culture covers resource spends only; taking a token off the board by hand is not a spend.
   - A Chinese board Undo of a hut collection is refused once the culture it gave is spent (deliberate: it is one player alone,

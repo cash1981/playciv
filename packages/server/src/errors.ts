@@ -25,7 +25,6 @@ export function statusFor(error: EngineError): number {
     case 'ITEM_NOT_FOUND':
     case 'LOG_ENTRY_NOT_FOUND':
     case 'TURN_NOT_FOUND':
-    case 'NOTHING_TO_LOOT':
     case 'NOTHING_TO_DISCARD':
     case 'BOARD_PIECE_NOT_FOUND':
     case 'UNKNOWN_WONDER_OWNER':
@@ -121,8 +120,6 @@ export function statusFor(error: EngineError): number {
     case 'BOARD_UNDO_NOT_YOURS':
     case 'BOARD_ASSET_CIV_ONLY':
       return 403
-    case 'ITEM_NOT_LOOTABLE':
-      return 406
     case 'ITEM_ALREADY_REVEALED':
       return 304
     // Java: 412 Precondition Failed

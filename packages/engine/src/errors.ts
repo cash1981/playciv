@@ -25,10 +25,6 @@ export type EngineError =
   | { readonly kind: 'BARBARIANS_NOT_DISCARDED'; readonly playerId: string }
   /** The barbarian units a player discarded cannot be taken back (anymore); `reason` is a sentence for the player. */
   | { readonly kind: 'BARBARIAN_DISCARD_NOT_UNDOABLE'; readonly reason: string }
-  /** Java: 404 "You have nothing to draw" */
-  | { readonly kind: 'NOTHING_TO_LOOT'; readonly playerId: string }
-  /** Java: 406 "Item is not lootable" */
-  | { readonly kind: 'ITEM_NOT_LOOTABLE'; readonly itemId: string }
   /**
    * No old-system counterpart: `discardRandomGreatPerson` found no Great Person
    * of the requested type in the acting player's hand.
@@ -242,10 +238,6 @@ export function describeError(error: EngineError): string {
       return 'Cannot draw more barbarians until they are discarded'
     case 'BARBARIAN_DISCARD_NOT_UNDOABLE':
       return error.reason
-    case 'NOTHING_TO_LOOT':
-      return 'You have nothing to draw'
-    case 'ITEM_NOT_LOOTABLE':
-      return 'Item is not lootable'
     case 'NOTHING_TO_DISCARD':
       return `You have no ${error.type} great person to discard`
     case 'NO_ACCESS':

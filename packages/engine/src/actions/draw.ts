@@ -17,13 +17,12 @@ import {
 import type { Rotation } from '../board.js'
 import type { EngineError } from '../errors.js'
 import type { Item } from '../item.js'
-import { isTradable, isUnit, itemName, revealAll, revealPublic } from '../item.js'
+import { isUnit, itemName, revealAll } from '../item.js'
 import { deckWith } from '../item-number.js'
 import { pendingChineseSaveCardIds } from '../killed-units.js'
 import {
   appendInfoLog,
   appendItemLog,
-  appendPrivateLog,
   appendPrivatePublicLog,
   appendPublicLog,
   appendShuffleLog,
@@ -816,92 +815,4 @@ export function undoDiscardBarbarians(state: GameState, playerId: string): DrawR
       ` takes back the discard of ${taken.length} barbarian ${taken.length === 1 ? 'unit' : 'units'}`,
     ),
   )
-}
-
-// ---------------------------------------------------------------------------
-// Loot
-// ---------------------------------------------------------------------------
-
-export interface LootInput {
-  /** The player it is taken from. */
-  readonly playerId: string
-  /** The player receiving it. */
-  readonly targetPlayerId: string
-  readonly sheetNames: ReadonlySet<SheetName>
-}
-
-/**
- * Superseded by the winner's loot claims (`loot.ts`: `takeLoot`). Left only for the old loser-side route and button until the
- * server route and the web panel move over (loot-claims phase 3), which deletes this with `LootInput` and its tests.
- *
- * Java: `DrawAction.loot` — takes a random item of a given type from one
- * player's hand and gives it to another.
- *
- * Java checked that the item is `Tradable` on element 0 of the UNSHUFFLED list
- * and only shuffled afterwards. That is kept: in practice every item of the
- * same sheet type is equally tradable, so the check is homogeneous anyway.
- */
-export function loot(state: GameState, input: LootInput): DrawResult {
-  const from = requirePlayer(state, input.playerId)
-  if (!from.ok) return from
-  const to = requirePlayer(state, input.targetPlayerId)
-  if (!to.ok) return to
-
-  const playerFrom = from.value
-  const playerTo = to.value
-
-  const candidates = playerFrom.items.filter((item) => input.sheetNames.has(item.sheetName))
-  if (candidates.length === 0) {
-    return err({ kind: 'NOTHING_TO_LOOT', playerId: input.playerId })
-  }
-
-  const first = candidates[0] as Item
-  if (!isTradable(first)) {
-    return err({ kind: 'ITEM_NOT_LOOTABLE', itemId: first.id })
-  }
-
-  const [shuffled, rng] = shuffle(candidates, state.rng)
-  const itemToGive = shuffled[0] as Item
-
-  let next: GameState = { ...state, rng }
-  next = withPlayer(next, {
-    ...playerFrom,
-    items: playerFrom.items.filter((item) => item.id !== itemToGive.id),
-  })
-  const updatedTo = findPlayer(next, input.targetPlayerId) as Playerhand
-  next = withPlayer(next, {
-    ...updatedTo,
-    items: [...updatedTo.items, { ...itemToGive, ownerId: playerTo.playerId }],
-  })
-
-  const number = itemNumberText(state.logSecret, playerFrom.username, itemToGive)
-  const all = `${revealAll(itemToGive)} ${number}`
-  const pub = `${revealPublic(itemToGive)} ${number}`
-
-  next = appendPrivateLog(
-    next,
-    playerFrom.username,
-    playerFrom.playerId,
-    ` is randomly looted ${all} and gives to ${playerTo.username}`,
-  )
-  next = appendPrivateLog(
-    next,
-    playerTo.username,
-    playerTo.playerId,
-    ` receives as loot ${all} from ${playerFrom.username}`,
-  )
-  next = appendPublicLog(
-    next,
-    playerFrom.username,
-    playerFrom.playerId,
-    ` is randomly looted ${pub} and gives to ${playerTo.username}`,
-  )
-  next = appendPublicLog(
-    next,
-    playerTo.username,
-    playerTo.playerId,
-    ` receives as loot ${pub} from ${playerFrom.username}`,
-  )
-
-  return ok(next)
 }

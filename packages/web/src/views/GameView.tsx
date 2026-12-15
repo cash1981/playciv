@@ -8,15 +8,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, stealableTechNames, usedSacrificeIn, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
-import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, PlayableCard, SheetName } from '@civ/engine'
+import { ASSISTED_TECH_ACTIONS, COIN_SOURCES, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, stealableTechNames, usedSacrificeIn, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
+import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, LootCultureLevel, LootEffect, LootEffectKind, LootableCoinSource, LootClaimSummary, PlayableCard, SheetName } from '@civ/engine'
 
 import { errorMessage, isUnauthorized } from '../App.js'
 import { confirmationText } from '../lib/confirmation.js'
 import { clearToasts, showToast } from '../lib/toasts.js'
 import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
-import type { DrawToken, GameRevisionSummary, GameRevisionView, LootCategory, PlayerDto, PlayerView } from '../lib/api.js'
+import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
 
 import { AssistedActionButton, hasActionsPanel } from './AssistedActions.js'
 import { BoardView } from './BoardView.js'
@@ -157,20 +157,6 @@ const DRAWABLE: readonly { readonly sheet: SheetName; readonly label: string }[]
   { sheet: 'ANCIENT_WONDERS', label: 'Ancient wonder' },
   { sheet: 'MEDIEVAL_WONDERS', label: 'Medieval wonder' },
   { sheet: 'MODERN_WONDERS', label: 'Modern wonder' },
-]
-
-const LOOT_CATEGORIES: readonly {
-  readonly category: LootCategory
-  readonly label: string
-  readonly sheets: ReadonlySet<SheetName>
-}[] = [
-  {
-    category: 'CULTURE_CARD',
-    label: 'Culture Card',
-    sheets: new Set(['CULTURE_1', 'CULTURE_2', 'CULTURE_3']),
-  },
-  { category: 'HUTS', label: 'Huts', sheets: new Set(['HUTS']) },
-  { category: 'VILLAGES', label: 'Villages', sheets: new Set(['VILLAGES']) },
 ]
 
 export async function refreshBeforeLive(
@@ -673,6 +659,15 @@ export function GameView({
 
         {!ended && <PhaseSummary view={displayedView} />}
         {!ended && <TurnStatusStrip view={displayedView} />}
+        <MilitaryVictoryBanner view={displayedView} />
+        {(() => {
+          const waiting = (displayedView.you?.lootClaims ?? []).filter((claim) => claim.open)
+          return waiting.length === 0 ? null : (
+            <p role="status" className="assisted-warning loot-waiting">
+              You have loot to take from {waiting.map((claim) => claim.loser).join(' and ')}: it is in Your cards.
+            </p>
+          )
+        })()}
 
         {you === null && (
           <div className="row" style={{ marginTop: '0.6rem' }}>
@@ -1078,7 +1073,7 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
   const cultureSize = view.you?.stats?.cultureHandSize
 
   return (
-    <CollapsiblePanel id="hand" title={`Your hand (${items.length})`} defaultOpen>
+    <CollapsiblePanel id="hand" title={`Your hand (${items.length})${(view.you?.lootClaims ?? []).some((claim) => claim.open) ? ' — loot to take' : ''}`} defaultOpen>
       {cultureSize !== undefined && cultureHeld > cultureSize && (
         <p role="status" className="assisted-warning culture-hand-warning">
           Culture hand limit: you hold {cultureHeld} culture cards, over your culture hand size
@@ -1086,14 +1081,7 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
           before you can advance, draw or receive another culture card.
         </p>
       )}
-      <LootControls
-        items={items}
-        opponents={opponents}
-        busy={busy}
-        onLoot={(category, targetPlayerId) =>
-          void run(() => api.loot(gameId, category, targetPlayerId))
-        }
-      />
+      <LootPanel gameId={gameId} view={view} busy={busy} run={run} />
       <GreatPersonDiscardControls
         items={items}
         busy={busy}
@@ -1121,57 +1109,265 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
   )
 }
 
-export function LootControls({
-  items,
-  opponents,
-  busy,
-  onLoot,
-}: {
-  readonly items: readonly Item[]
-  readonly opponents: readonly {
-    readonly playerId: string
-    readonly username: string
-  }[]
-  readonly busy: boolean
-  readonly onLoot: (category: LootCategory, targetPlayerId: string) => void
-}): React.JSX.Element | null {
-  const [targetPlayerId, setTargetPlayerId] = useState('')
-  const available = LOOT_CATEGORIES.filter(({ sheets }) =>
-    items.some((item) => sheets.has(item.sheetName)),
-  )
+type LootClaimOfYou = NonNullable<PlayerView['you']>['lootClaims'][number]
+type LootOptionOfYou = LootClaimOfYou['options'][number]
 
-  if (available.length === 0) return null
+const LOOT_EFFECT_NAMES: Readonly<Record<LootEffectKind, string>> = {
+  trade: 'Trade',
+  culture: 'Culture',
+  resource: 'Resource token',
+  coinDiscard: 'Coin discarded',
+  tech: 'Tech',
+  cultureCard: 'Culture card',
+  coinSteal: 'Coin stolen',
+}
+
+const LOOT_LEVEL_NAMES: Readonly<Record<LootCultureLevel, string>> = {
+  cultureI: 'Culture I',
+  cultureII: 'Culture II',
+  cultureIII: 'Culture III',
+}
+
+const lootCoinName = (key: string): string => COIN_SOURCES.find((source) => source.key === key)?.label ?? key
+
+/** "Loot from Karandras1: 1 left of 2 (+1 Mongols)": what the winner sees above the effects. */
+export const lootHeading = (claim: Pick<LootClaimOfYou, 'loser' | 'remaining' | 'total' | 'mongolBonus'>): string =>
+  `Loot from ${claim.loser}: ${claim.remaining} left of ${claim.total}${claim.mongolBonus ? ' (+1 Mongols)' : ''}`
+
+/** The line everyone but the winner reads: who took how much from whom. */
+export const lootNotice = (claim: Pick<LootClaimSummary, 'winner' | 'loser' | 'total' | 'remaining'>): string =>
+  `${claim.winner} has ${claim.total} loot from ${claim.loser} (${claim.remaining} left)`
+
+/** One effect the winner may take, with the choice it needs (an amount, a coin, a tech, a level). */
+function LootOptionControl({
+  option,
+  loser,
+  disabled,
+  onTake,
+}: {
+  readonly option: LootOptionOfYou
+  readonly loser: string
+  readonly disabled: boolean
+  readonly onTake: (effect: LootEffect) => void
+}): React.JSX.Element {
+  const [amount, setAmount] = useState(1)
+  const [choice, setChoice] = useState('')
+  const picked = (names: readonly string[]): string => (names.includes(choice) ? choice : (names[0] ?? ''))
+
+  switch (option.kind) {
+    case 'trade':
+    case 'culture': {
+      const kind = option.kind
+      const count = Math.min(option.max, Math.max(1, amount))
+      return (
+        <div className="assisted-action">
+          <DigitInput
+            aria-label={`Amount of ${kind} to take`}
+            value={amount}
+            min={1}
+            max={option.max}
+            onValueChange={setAmount}
+            disabled={disabled}
+            style={{ width: '4rem' }}
+          />
+          <button type="button" className="small" disabled={disabled} onClick={() => onTake({ kind, amount: count })}>
+            Take {count} {kind}
+          </button>
+          <span className="muted">of {option.max} {loser} holds, at most</span>
+        </div>
+      )
+    }
+    case 'resource':
+      return (
+        <div className="assisted-action">
+          {option.items.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className="small"
+              disabled={disabled}
+              title="Chosen at random from the hand: you do not see which one"
+              onClick={() => onTake({ kind: 'resource', item })}
+            >
+              Take a {item}
+            </button>
+          ))}
+        </div>
+      )
+    case 'coinDiscard':
+    case 'coinSteal': {
+      const kind = option.kind
+      const source = picked(option.sources)
+      return (
+        <div className="assisted-action">
+          <select
+            aria-label={kind === 'coinDiscard' ? 'Coin to discard' : 'Coin to steal'}
+            value={source}
+            disabled={disabled}
+            onChange={(event) => setChoice(event.target.value)}
+            style={{ width: 'auto' }}
+          >
+            {option.sources.map((key) => (
+              <option key={key} value={key}>{lootCoinName(key)}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="small"
+            disabled={disabled || source === ''}
+            onClick={() => onTake({ kind, source: source as LootableCoinSource })}
+          >
+            {kind === 'coinDiscard' ? `Make ${loser} discard a coin` : 'Steal a coin'}
+          </button>
+        </div>
+      )
+    }
+    case 'tech': {
+      const name = picked(option.names)
+      return (
+        <div className="assisted-action">
+          <select aria-label="Tech to learn" value={name} disabled={disabled} onChange={(event) => setChoice(event.target.value)} style={{ width: 'auto' }}>
+            {option.names.map((tech) => (
+              <option key={tech} value={tech}>{tech}</option>
+            ))}
+          </select>
+          <button type="button" className="small" disabled={disabled || name === ''} onClick={() => onTake({ kind: 'tech', name })}>
+            Learn the tech for free
+          </button>
+        </div>
+      )
+    }
+    case 'cultureCard': {
+      const level = picked(option.levels)
+      return (
+        <div className="assisted-action">
+          <select aria-label="Culture card level" value={level} disabled={disabled} onChange={(event) => setChoice(event.target.value)} style={{ width: 'auto' }}>
+            {option.levels.map((key) => (
+              <option key={key} value={key}>{LOOT_LEVEL_NAMES[key]}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="small"
+            disabled={disabled || level === ''}
+            title="Chosen at random from that level in the hand: you do not see which one"
+            onClick={() => onTake({ kind: 'cultureCard', level: level as LootCultureLevel })}
+          >
+            Steal a culture card
+          </button>
+        </div>
+      )
+    }
+  }
+}
+
+/**
+ * The loot of a won battle (Fame and Fortune p. 7). The winner has received it and takes it here, one effect at a time:
+ * `view.you.lootClaims` says what is open, so the panel offers exactly that, grouped by what it costs. A taking can be undone
+ * until the end of the battle is undone or the winner has used what was taken. Everyone else reads one line from the public
+ * `view.lootClaims`: who has how much from whom. Nothing is shown when there is no loot.
+ */
+export function LootPanel({
+  gameId,
+  view,
+  busy,
+  readOnly = false,
+  run,
+}: {
+  readonly gameId: string
+  readonly view: PlayerView
+  readonly busy: boolean
+  readonly readOnly?: boolean
+  readonly run: Run
+}): React.JSX.Element | null {
+  const own = (view.you?.lootClaims ?? []).filter((claim) => claim.open || claim.taken.length > 0)
+  const viewerId = view.you?.playerId
+  const others = (view.lootClaims ?? []).filter((claim) => claim.winnerId !== viewerId && claim.remaining > 0)
+  if (own.length === 0 && others.length === 0) return null
+  const frozen = busy || readOnly
 
   return (
-    <section aria-label="Loot" style={{ marginBottom: '1rem' }}>
-      <h3 style={{ marginTop: 0 }}>Loot</h3>
-      <p className="muted">Send one randomly selected item from your hand to an opponent.</p>
-      <div className="row">
-        <select
-          aria-label="Player receiving loot"
-          value={targetPlayerId}
-          onChange={(event) => setTargetPlayerId(event.target.value)}
-          style={{ width: 'auto' }}
-        >
-          <option value="">Opponent …</option>
-          {opponents.map((opponent) => (
-            <option key={opponent.playerId} value={opponent.playerId}>
-              {opponent.username}
-            </option>
-          ))}
-        </select>
-        {available.map(({ category, label }) => (
-          <button
-            key={category}
-            className="small danger"
-            disabled={busy || targetPlayerId === ''}
-            onClick={() => onLoot(category, targetPlayerId)}
-          >
-            Loot {label}
-          </button>
-        ))}
-      </div>
+    <section aria-label="Loot" className="assisted-conquest" style={{ marginBottom: '1rem' }}>
+      {own.map((claim) => (
+        <div key={claim.id} className="assisted-conquest-offer" aria-label={`Loot from ${claim.loser}`}>
+          <p className="assisted-conquest-text">
+            <strong>{lootHeading(claim)}</strong>
+            {claim.square !== '' && <span className="muted"> — won on {claim.square}</span>}
+          </p>
+          {claim.taken.length > 0 && (
+            <div className="assisted-action">
+              <span className="muted">
+                Taken: {claim.taken.map((taking) => LOOT_EFFECT_NAMES[taking.effect]).join(', ')}
+              </span>
+              <button
+                type="button"
+                className="small"
+                disabled={frozen}
+                onClick={() => void run(() => api.undoLoot(gameId, claim.id))}
+              >
+                Undo last
+              </button>
+            </div>
+          )}
+          {claim.open &&
+            ([1, 2] as const).map((cost) => {
+              const options = claim.options.filter((option) => option.cost === cost)
+              if (options.length === 0) return null
+              return (
+                <div key={cost} role="group" aria-label={`${cost} loot`}>
+                  <p className="muted" style={{ margin: '0.4rem 0 0.2rem' }}>{cost} loot</p>
+                  {options.map((option) => (
+                    <LootOptionControl
+                      key={option.kind}
+                      option={option}
+                      loser={claim.loser}
+                      disabled={frozen || option.cost > claim.remaining}
+                      onTake={(effect) => void run(() => api.takeLoot(gameId, claim.id, effect))}
+                    />
+                  ))}
+                </div>
+              )
+            })}
+          {claim.open && claim.options.length === 0 && (
+            <p className="muted">There is nothing left to take from {claim.loser}.</p>
+          )}
+          {claim.open && (
+            <div className="assisted-action">
+              <button
+                type="button"
+                className="small"
+                disabled={frozen}
+                title="Give up what is left of this loot"
+                onClick={() => void run(() => api.dismissLoot(gameId, claim.id))}
+              >
+                Done
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+      {others.map((claim) => (
+        <p key={claim.id} className="muted" style={{ margin: 0 }}>{lootNotice(claim)}</p>
+      ))}
     </section>
+  )
+}
+
+/** The name the banner gives a player: the viewer's own, an opponent's, or the id when neither is known. */
+const nameOfPlayer = (view: PlayerView, playerId: string): string =>
+  view.you?.playerId === playerId ? view.you.username : (view.opponents.find((opponent) => opponent.playerId === playerId)?.username ?? playerId)
+
+/**
+ * The attacker who beat a defended capital has won the game by a military victory. The game is not ended by it (the human ends it from
+ * the game menu, like a Culture or Tech victory), so the line says so. Nothing is shown otherwise.
+ */
+export function MilitaryVictoryBanner({ view }: { readonly view: PlayerView }): React.JSX.Element | null {
+  const winnerId = view.lastBattle?.militaryVictory
+  if (winnerId === undefined) return null
+  return (
+    <p role="status" className="assisted-warning military-victory" style={{ fontWeight: 600 }}>
+      {nameOfPlayer(view, winnerId)} won by a military victory: the capital was taken. Nobody has to ask for loot; end the game from the game menu.
+    </p>
   )
 }
 
@@ -1908,6 +2104,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
       )}
 
       {/* — Ended battle: the place where the arena was — */}
+      {battle === null && <MilitaryVictoryBanner view={view} />}
       {battle === null && battleUndo !== null && (
         <div
           className="row battle-ended-banner"

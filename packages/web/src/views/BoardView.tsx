@@ -62,6 +62,7 @@ import {
   mapHeight,
   mapTop,
   nearestSlotOrigin,
+  occupancyOf,
   pieceColorOf,
   piecesReplacedByGreatPerson,
   planGroupRoute,
@@ -90,7 +91,7 @@ export interface PickableSquare {
   readonly row: number
   /** For example "D5". */
   readonly label: string
-  /** Something to know before picking it: an army on a square where an enemy figure stands (any battle or loot is settled by hand), or the building, wonder or Great Person of the player's that the item replaces. */
+  /** Something to know before picking it: an army on a square where an enemy figure stands (a battle starts there, and its loot is taken by the winner), or the building, wonder or Great Person of the player's that the item replaces. */
   readonly note?: string
   /** The building, wonder or Great Person of the player's own that the item takes the place of; set with `note`. */
   readonly replaces?: { readonly assetId: string; readonly label: string; readonly kind: 'building' | 'wonder' | 'greatperson' }
@@ -1257,17 +1258,28 @@ export function BoardView({
         // Any civ is asked before a city is attacked: the move ends there and a battle starts against the owner
         const answer = await askMove({
           title: 'Attack the city',
-          text: `${cell.label} is another player's city. Attack it with ${who}? The move ends there and a battle starts against the city's owner; settle any loot by hand. Cancel: nothing moves.`,
+          text: `${cell.label} is another player's city. Attack it with ${who}? The move ends there and a battle starts against the city's owner; a city that loses is destroyed and its owner's figures there are removed, and you take the loot when the battle ends (2 loot; a capital that falls is a military victory instead). Cancel: nothing moves.`,
           okLabel: 'Attack the city',
         })
         if (answer !== 'ok') return
       } else if (
         !window.confirm(
-          `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there if none is on (scouts alone are taken without a battle: remove them by hand)' : ''}; settle any loot by hand. Continue?`,
+          `Another player's figures stand on ${cell.label}. Moving there ends the move${mover.assetId.endsWith('army') ? ' and starts a battle against their armies there. The loser\'s figures there are removed when it ends, and the winner takes 1 loot (the Mongols 1 more when they attack)' : ''}. Continue?`,
         )
       ) {
         return
       }
+    } else if (
+      !sacrifice &&
+      cell.contact !== true &&
+      mover.assetId.endsWith('army') &&
+      viewerColor !== null &&
+      occupancyOf(board, { color: viewerColor, civilization: viewerCivilization === null ? null : { name: viewerCivilization } }).foreign.has(`${cell.column},${cell.row}`) &&
+      !window.confirm(
+        `Another player's scouts stand alone on ${cell.label}. Moving there ends the move: the scouts are killed at once, with no battle, and you get 1 loot from their owner to take (the Mongols 1 more) if they have anything to take. Continue?`,
+      )
+    ) {
+      return
     }
     // Fame and Fortune p. 7: arriving on a centre of an own city, the figure may be disbanded there
     const offer = cell.contact === true ? undefined : disbandOfferAt(board, viewerColor, mover, cell)

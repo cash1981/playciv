@@ -65,8 +65,10 @@ deployment reports do not establish present health.
   a pool shared with exploring; card map picker for Galileo, Steam Power,
   Hannibal and movement culture cards; Communism and Brandenburg Gate.
   Disbanding on an own city centre leaves a caravan or fortification (F&F), and
-  a battle for a city counts its defence bonus. Battle resolution, loot and
-  removal stay manual by the human's choice. Hut and village tokens (#364): a tile laid on the map gets a token on each hut or
+  a battle for a city counts its defence bonus. Battle resolution stays
+  manual by the human's choice; the end of a battle then gives the winner the loot to take, kills the loser's figures and razes a
+  defeated city that is not the capital (capital: a military victory line, the game not ended). The winner's own army
+  losses are still by hand. Hut and village tokens (#364): a tile laid on the map gets a token on each hut or
   village icon, turning with the tile; a figure that ends its move on one is asked whether to draw it, and Undo returns the card.
   Nobody stands on a city centre: a figure arriving on its own centre is disbanded there (asked), and an army entering another
   player's city is asked first, then attacks it (the move ends and the owner fights); scouts may not enter other players'

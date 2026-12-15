@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   SQUARE_SIZE,
   activeTurnStatus,
+  createLootClaim,
   draw,
   drawUnitsForBattle,
   findBoardAsset,
@@ -714,158 +715,148 @@ describe('draws', () => {
   })
 })
 
-describe('loot', () => {
-  it.each(['CULTURE_1', 'CULTURE_2', 'CULTURE_3'] as const)(
-    'maps Culture Card to a combined pool containing %s',
-    async (sheetName) => {
-      // Java: `DrawResourceTest.testLooting` sends the literal Culture Card,
-      // which `DrawResource.loot` maps to `SheetName.CULTURE_CARD`.
-      const { gameId, starter } = await startedGame(`Loot combined ${sheetName}`)
-      const before = await repo.findGame(gameId)
-      const from = before?.players.find((player) => player.yourTurn)
-      const to = before?.players.find((player) => !player.yourTurn)
-      expect(from).toBeDefined()
-      expect(to).toBeDefined()
-
-      const drawn = await inject(app, {
-        method: 'POST',
-        url: `/api/games/${gameId}/draw/${sheetName}`,
-        headers: bearer(starter),
-        payload: {},
-      })
-      expect(drawn.status).toBe(200)
-
-      const looted = await inject(app, {
-        method: 'POST',
-        url: `/api/games/${gameId}/loot/CULTURE_CARD/${to?.playerId ?? ''}`,
-        headers: bearer(starter),
-        payload: {},
-      })
-      expect(looted.status).toBe(200)
-
-      const after = await repo.findGame(gameId)
-      const fromAfter = after?.players.find((player) => player.playerId === from?.playerId)
-      const toAfter = after?.players.find((player) => player.playerId === to?.playerId)
-      expect(fromAfter?.items.filter((item) => item.sheetName === sheetName)).toHaveLength(0)
-      expect(toAfter?.items.filter((item) => item.sheetName === sheetName)).toHaveLength(1)
-    },
-  )
-
-  it('accepts explicit culture sheets as singleton loot pools', async () => {
-    const { gameId, starter } = await startedGame('Loot explicit culture')
-    const before = await repo.findGame(gameId)
-    const from = before?.players.find((player) => player.yourTurn)
-    const to = before?.players.find((player) => !player.yourTurn)
-    expect(from).toBeDefined()
-    expect(to).toBeDefined()
-
-    for (const sheetName of ['CULTURE_1', 'CULTURE_2', 'CULTURE_3'] as const) {
-      const drawn = await inject(app, {
-        method: 'POST',
-        url: `/api/games/${gameId}/draw/${sheetName}`,
-        headers: bearer(starter),
-        payload: {},
-      })
-      expect(drawn.status).toBe(200)
+describe('loot claims', () => {
+  /** The starter has won 1 loot from the other player, who holds 5 trade. The claim is made as a battle's end makes it. */
+  async function withClaim(name: string) {
+    const { gameId, starter, waiting } = await startedGame(name)
+    const state = await repo.findGame(gameId)
+    if (state === undefined) throw new Error('missing game')
+    const winner = state.players.find((player) => player.yourTurn)
+    const loser = state.players.find((player) => !player.yourTurn)
+    if (winner === undefined || loser === undefined) throw new Error('missing players')
+    const rich: GameState = {
+      ...state,
+      players: state.players.map((player) => (player.playerId === loser.playerId ? { ...player, stats: { ...player.stats, trade: 5 } } : player)),
     }
-
-    const looted = await inject(app, {
+    const made = createLootClaim(rich, { winnerId: winner.playerId, loserId: loser.playerId, source: 'scouts', square: '' })
+    if (made.claimId === null) throw new Error('no claim was made')
+    await repo.saveGame(made.state)
+    return { gameId, starter, waiting, claimId: made.claimId, winnerId: winner.playerId, loserId: loser.playerId }
+  }
+  const post = (gameId: string, claimId: string, action: string, token: string | undefined, payload: unknown = {}) =>
+    inject(app, {
       method: 'POST',
-      url: `/api/games/${gameId}/loot/CULTURE_1/${to?.playerId ?? ''}`,
-      headers: bearer(starter),
-      payload: {},
+      url: `/api/games/${gameId}/loot/${claimId}/${action}`,
+      ...(token === undefined ? {} : { headers: bearer(token) }),
+      payload,
     })
-    expect(looted.status).toBe(200)
+  const tradeOf = async (gameId: string, playerId: string): Promise<number | undefined> =>
+    findPlayer((await repo.findGame(gameId)) as GameState, playerId)?.stats.trade
 
-    const after = await repo.findGame(gameId)
-    const fromAfter = after?.players.find((player) => player.playerId === from?.playerId)
-    const toAfter = after?.players.find((player) => player.playerId === to?.playerId)
-    expect(fromAfter?.items.filter((item) => item.sheetName === 'CULTURE_1')).toHaveLength(0)
-    expect(fromAfter?.items.filter((item) => item.sheetName === 'CULTURE_2')).toHaveLength(1)
-    expect(fromAfter?.items.filter((item) => item.sheetName === 'CULTURE_3')).toHaveLength(1)
-    expect(toAfter?.items.filter((item) => item.sheetName === 'CULTURE_1')).toHaveLength(1)
-    expect(toAfter?.items.filter((item) => item.sheetName === 'CULTURE_2')).toHaveLength(0)
-    expect(toAfter?.items.filter((item) => item.sheetName === 'CULTURE_3')).toHaveLength(0)
-  })
-
-  it('passes a valid non-lootable sheet to the reducer', async () => {
-    // Java: `DrawResourceTest.testThatYouCannotLootInvalidItem` expects 406.
-    const { gameId, starter } = await startedGame('Loot artillery')
-    const before = await repo.findGame(gameId)
-    const to = before?.players.find((player) => !player.yourTurn)
-    expect(to).toBeDefined()
-
-    const drawn = await inject(app, {
-      method: 'POST',
-      url: `/api/games/${gameId}/draw/ARTILLERY`,
-      headers: bearer(starter),
-      payload: {},
-    })
-    expect(drawn.status).toBe(200)
-
-    const looted = await inject(app, {
-      method: 'POST',
-      url: `/api/games/${gameId}/loot/ARTILLERY/${to?.playerId ?? ''}`,
-      headers: bearer(starter),
-      payload: {},
-    })
-    expect(looted.status).toBe(406)
-    expect(await looted.json()).toMatchObject({ error: 'ITEM_NOT_LOOTABLE' })
-  })
-
-  it('returns 404 for an unknown loot sheet', async () => {
-    // Java: `DrawResourceTest.testThatYouCannotDrawInvalidSheet` expects 404.
-    const { gameId, starter } = await startedGame('Loot unknown')
-    const before = await repo.findGame(gameId)
-    const to = before?.players.find((player) => !player.yourTurn)
-    expect(to).toBeDefined()
-
-    const response = await inject(app, {
-      method: 'POST',
-      url: `/api/games/${gameId}/loot/foobar/${to?.playerId ?? ''}`,
-      headers: bearer(starter),
-      payload: {},
-    })
-    expect(response.status).toBe(404)
-    expect(await response.json()).toEqual({
-      error: 'ITEM_NOT_FOUND',
-      message: 'Could not find item foobar',
-    })
-  })
-
-  it('keeps Huts and Villages as separate loot pools', async () => {
-    const { gameId, starter } = await startedGame('Loot tokens')
-    const before = await repo.findGame(gameId)
-    const from = before?.players.find((player) => player.yourTurn)
-    const to = before?.players.find((player) => !player.yourTurn)
-    expect(from).toBeDefined()
-    expect(to).toBeDefined()
-
-    for (const sheetName of ['HUTS', 'VILLAGES'] as const) {
-      const drawn = await inject(app, {
-        method: 'POST',
-        url: `/api/games/${gameId}/draw/${sheetName}`,
-        headers: bearer(starter),
-        payload: {},
-      })
-      expect(drawn.status).toBe(200)
+  it('answers 401 without a login on each route', async () => {
+    const { gameId, claimId } = await withClaim('Loot auth')
+    for (const action of ['take', 'undo', 'dismiss']) {
+      expect((await post(gameId, claimId, action, undefined, { effect: { kind: 'trade', amount: 1 } })).status).toBe(401)
     }
+  })
 
-    const looted = await inject(app, {
-      method: 'POST',
-      url: `/api/games/${gameId}/loot/HUTS/${to?.playerId ?? ''}`,
-      headers: bearer(starter),
-      payload: {},
-    })
-    expect(looted.status).toBe(200)
+  it('lets the winner take trade from the loser, and the view shows what is left', async () => {
+    const { gameId, starter, claimId, winnerId, loserId } = await withClaim('Loot take')
+    const before = (await tradeOf(gameId, winnerId)) ?? 0
+    const taken = await post(gameId, claimId, 'take', starter, { effect: { kind: 'trade', amount: 2 } })
+    expect(taken.status).toBe(200)
+    const view = await taken.json() as { you: { lootClaims: { id: string; remaining: number; open: boolean; taken: unknown[] }[] } }
+    expect(view.you.lootClaims[0]).toMatchObject({ id: claimId, remaining: 0, open: false })
+    expect(view.you.lootClaims[0]?.taken).toHaveLength(1)
+    expect(await tradeOf(gameId, loserId)).toBe(3)
+    expect((await tradeOf(gameId, winnerId)) ?? 0).toBeGreaterThan(before)
+  })
 
-    const after = await repo.findGame(gameId)
-    const fromAfter = after?.players.find((player) => player.playerId === from?.playerId)
-    const toAfter = after?.players.find((player) => player.playerId === to?.playerId)
-    expect(fromAfter?.items.filter((item) => item.sheetName === 'HUTS')).toHaveLength(0)
-    expect(fromAfter?.items.filter((item) => item.sheetName === 'VILLAGES')).toHaveLength(1)
-    expect(toAfter?.items.filter((item) => item.sheetName === 'HUTS')).toHaveLength(1)
-    expect(toAfter?.items.filter((item) => item.sheetName === 'VILLAGES')).toHaveLength(0)
+  it('refuses the loser with 403 and changes nothing', async () => {
+    const { gameId, waiting, claimId, loserId } = await withClaim('Loot loser')
+    const before = await repo.findGame(gameId)
+    for (const action of ['take', 'undo', 'dismiss']) {
+      const refused = await post(gameId, claimId, action, waiting, { effect: { kind: 'trade', amount: 1 } })
+      expect(refused.status).toBe(403)
+      expect(await refused.json()).toMatchObject({ error: 'LOOT_NOT_THE_WINNER' })
+    }
+    expect((await repo.findGame(gameId))?.rev).toBe(before?.rev)
+    expect(await tradeOf(gameId, loserId)).toBe(5)
+  })
+
+  it('answers 404 for a claim that does not exist', async () => {
+    const { gameId, starter } = await withClaim('Loot unknown')
+    for (const action of ['take', 'undo', 'dismiss']) {
+      const missing = await post(gameId, 'no-such-claim', action, starter, { effect: { kind: 'trade', amount: 1 } })
+      expect(missing.status).toBe(404)
+      expect(await missing.json()).toMatchObject({ error: 'LOOT_CLAIM_NOT_FOUND' })
+    }
+  })
+
+  it('answers 400 BAD_REQUEST for an effect that is not exactly a loot effect', async () => {
+    const { gameId, starter, claimId } = await withClaim('Loot bad body')
+    const bad: unknown[] = [
+      undefined,
+      {},
+      { effect: 'trade' },
+      { effect: { kind: 'nothing' } },
+      { effect: { kind: 'trade' } },
+      { effect: { kind: 'trade', amount: 1.5 } },
+      { effect: { kind: 'culture', amount: '1' } },
+      { effect: { kind: 'resource', item: 'wonder' } },
+      { effect: { kind: 'coinDiscard', source: 7 } },
+      { effect: { kind: 'coinSteal' } },
+      { effect: { kind: 'tech', name: 3 } },
+      { effect: { kind: 'cultureCard', level: 'cultureIV' } },
+    ]
+    for (const payload of bad) {
+      const response = await post(gameId, claimId, 'take', starter, payload)
+      expect(response.status, JSON.stringify(payload)).toBe(400)
+      expect(await response.json()).toMatchObject({ error: 'BAD_REQUEST' })
+    }
+  })
+
+  it('refuses an effect that does not fit what is left, with a sentence', async () => {
+    const { gameId, starter, claimId } = await withClaim('Loot too much')
+    const refused = await post(gameId, claimId, 'take', starter, { effect: { kind: 'coinSteal', source: 'sheet' } })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ error: 'LOOT_REFUSED' })
+  })
+
+  it('takes the last taking back, and refuses an undo with nothing taken', async () => {
+    const { gameId, starter, claimId, winnerId, loserId } = await withClaim('Loot undo')
+    const nothing = await post(gameId, claimId, 'undo', starter)
+    expect(nothing.status).toBe(409)
+    expect(await nothing.json()).toMatchObject({ error: 'LOOT_UNDO_BLOCKED' })
+
+    const winnerBefore = await tradeOf(gameId, winnerId)
+    expect((await post(gameId, claimId, 'take', starter, { effect: { kind: 'trade', amount: 3 } })).status).toBe(200)
+    const undone = await post(gameId, claimId, 'undo', starter)
+    expect(undone.status).toBe(200)
+    expect(await tradeOf(gameId, loserId)).toBe(5)
+    expect(await tradeOf(gameId, winnerId)).toBe(winnerBefore)
+    const view = await undone.json() as { you: { lootClaims: { remaining: number; open: boolean }[] } }
+    expect(view.you.lootClaims[0]).toMatchObject({ remaining: 1, open: true })
+  })
+
+  it('lets the winner give up the rest, which ends the claim when nothing was taken', async () => {
+    const { gameId, starter, claimId } = await withClaim('Loot dismiss')
+    const dismissed = await post(gameId, claimId, 'dismiss', starter)
+    expect(dismissed.status).toBe(200)
+    const view = await dismissed.json() as { you: { lootClaims: unknown[] }; lootClaims: unknown[] }
+    expect(view.you.lootClaims).toEqual([])
+    expect(view.lootClaims).toEqual([])
+    expect((await post(gameId, claimId, 'take', starter, { effect: { kind: 'trade', amount: 1 } })).status).toBe(404)
+  })
+
+  it('shows the loser and a spectator only who won how much, never the options or the takings', async () => {
+    const { gameId, starter, waiting, claimId, winnerId, loserId } = await withClaim('Loot leak')
+    expect((await post(gameId, claimId, 'take', starter, { effect: { kind: 'trade', amount: 1 } })).status).toBe(200)
+    const winnerView = JSON.parse(await (await inject(app, { method: 'GET', url: `/api/games/${gameId}`, headers: bearer(starter) })).text()) as {
+      you: { lootClaims: { options: unknown[] }[] }
+    }
+    expect(winnerView.you.lootClaims[0]).toHaveProperty('options')
+
+    const loserText = await (await inject(app, { method: 'GET', url: `/api/games/${gameId}`, headers: bearer(waiting) })).text()
+    const loserView = JSON.parse(loserText) as { you: { lootClaims: unknown[] }; lootClaims: Record<string, unknown>[] }
+    expect(loserView.you.lootClaims).toEqual([])
+    expect(loserView.lootClaims).toHaveLength(1)
+    expect(loserView.lootClaims[0]).toMatchObject({ id: claimId, winnerId, loserId, total: 1, remaining: 0 })
+    expect(loserView.lootClaims[0]).not.toHaveProperty('options')
+    expect(loserView.lootClaims[0]).not.toHaveProperty('taken')
+    // What the loser's view says of loot in general: the public claim and nothing of the winner's takings
+    expect(JSON.stringify([loserView.you.lootClaims, loserView.lootClaims])).not.toMatch(/options|taken|rng/)
+    expect(loserText).not.toContain('rngBefore')
   })
 })
 
