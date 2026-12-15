@@ -10,7 +10,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   first action: a build that is itself an extra action (Atomic Theory, Lovelace, a confirmed repeat) cannot be split.
 - **Setup phase:** a game revealed before the setup phase existed, and a civilization revealed after turn 1's Start of Turn,
   has no setup (no tab, no gate); the player places the capital by hand. Existing Greek players keep Despotism. Starting
-  trade counts printed trade icons only (no techs, policies or governments). The American great person needs a revealed
+  trade counts printed trade icons, plus The Great Lighthouse's bonus once the wonder stands on the map (no techs,
+  policies or governments). The American great person needs a revealed
   policy before the draw. Setup checks a capital square with the founding rules, which cannot refuse on a fresh start tile. A player passes the turn only with End turn on the Setup tab (End turn in Your actions is held back
   while a step is missing); before any pass the holder is the start player.
 - **Build with cards and boosts (#352):** Engineering's second build cannot be funded through the picker: it offers no cards

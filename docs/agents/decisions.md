@@ -728,7 +728,7 @@ not part of Start of Turn).
 - **Great person (Americans):** a random draw of 1, or 2 with a revealed Organized Religion, keep one. It needs a policy and
   none hidden, since the draw count must not leak a hidden policy. The public line names no card. Undo is the vote, never
   solo, so a draw cannot be re-rolled.
-- **Starting trade:** the trade icons in the capital's outskirts, capped at the track; turn 1's Trade collection adds more.
+- **Starting trade:** the trade icons in the capital's outskirts, plus The Great Lighthouse's bonus once Egypt has placed it, capped at the track; turn 1's Trade collection adds more.
 - **Government:** forced by the civilization; the Greeks start in Democracy. Existing Greek players are not migrated.
 - **Egypt's wonder** is placed on an empty legal square of the capital's outskirts.
 - **Gate:** Start of Turn cannot be marked done until the steps are done, and the other End turn buttons are disabled
@@ -1225,8 +1225,13 @@ records an agreement only, and players settle with the existing trade controls.
 
 **Trade around cities** uses the production walk of the outskirts: printed trade icons, read by eye, or a building's or
 Great Person marker's trade in their place; nothing for a blockaded or wonder square. A scout's sent square counts for the
-receiving city (#292), never twice. It is never a complete count: governments, techs, policies, wonders and card abilities
-are not counted, and the notes say so.
+receiving city (#292), never twice. **The Great Lighthouse** (Wonders sheet) adds 1 trade per empty water square in the
+outskirts of the city it stands in (not of the owner's other cities), only while it is on the map and not blockaded; a wonder still in the player's area
+adds nothing. "Empty" is the shared empty-square rule (unofficial rulings 61 to 63): a friendly figure, a building,
+a Harbor or a Shipyard fills a square (ruling 215). A water square a scout gathers counts as empty and as part of the city it
+is sent to, although the scout stands on it (ruling 216, which also names the English army). The bonus is part of normal
+Trade collection and of Egypt's starting trade once the wonder is placed. Governments, techs, policies, other wonders and
+card abilities are not counted here.
 
 Source: `packages/engine/src/trade-offers.ts`, `trade-collection.ts`, `trade-estimate.ts`, `city-production.ts`,
 `limits.ts`, `actions/new-turn.ts`, `web/src/views/TradeOffers.tsx`.
@@ -1239,7 +1244,7 @@ and a hand-set production (any player, board-undoable) always wins.
 - Outskirts: forest 2, mountain 1, else 0 (human; forest matches base p. 26). A building replaces every icon on its square
   (p. 16) with the human's table; a Great Person marker replaces terrain; a wonder square counts 0. Enemy figures blockade.
 - Per city: Infrastructure (max 3), Despotism +1, Chichen Itza +3, Susan B. Anthony +2, Military Science +1 per 3 coins. A
-  Building Program marker doubles only the outskirts (W&W p. 7). Communism, Urban Development, Great Lighthouse and
+  Building Program marker doubles only the outskirts (W&W p. 7). Communism, Urban Development and
   one-turn cards are noted, not computed.
 - A square in two own cities counts for each, noted (legacy data; new cities cannot overlap).
 
