@@ -19,6 +19,7 @@ import { api } from '../lib/api.js'
 import type { GameRevisionView, LogEntryDto, PendingUndoDto, PlayerView } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
 import { revealPanel } from '../lib/reveal.js'
+import type { Run } from './GameView.js'
 import { showToast } from '../lib/toasts.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { Pager } from './Pager.js'
@@ -26,7 +27,7 @@ import { Pager } from './Pager.js'
 interface Props {
   readonly gameId: string
   readonly busy: boolean
-  readonly run: (action: () => Promise<PlayerView | unknown>) => Promise<void>
+  readonly run: Run
   readonly reloadCount: number
   readonly historical?: GameRevisionView | null
   readonly readOnly?: boolean
@@ -69,7 +70,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
     const key = `${command.logId}/${command.itemId ?? `${command.tech ?? ''}:${command.payment?.id ?? ''}`}`
     if (intent.current?.key !== key) intent.current = { key, id: crypto.randomUUID() }
     const id = intent.current.id
-    void run(() => api.cancellation(gameId, command, view?.rev ?? 0, id))
+    void run(() => api.cancellation(gameId, command, view?.rev ?? 0, id), { playsOn: false })
   }
   const commandFor = (logId: string, pick: NonNullable<typeof cancelPick>): CancellationCommand =>
     pick.tech !== undefined && pick.payment !== undefined
@@ -235,7 +236,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
               <button
                 className="small undo-ask"
                 disabled={busy || readOnly}
-                onClick={() => void run(() => api.initiateUndo(gameId, entry.id))}
+                onClick={() => void run(() => api.initiateUndo(gameId, entry.id), { playsOn: false })}
               >
                 Ask for undo
               </button>
@@ -259,14 +260,14 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
               <button
                 className="small success"
                 disabled={busy || readOnly}
-                onClick={() => void run(() => api.voteUndo(gameId, undo.id, true))}
+                onClick={() => void run(() => api.voteUndo(gameId, undo.id, true), { playsOn: false })}
               >
                 Yes
               </button>
               <button
                 className="small danger"
                 disabled={busy || readOnly}
-                onClick={() => void run(() => api.voteUndo(gameId, undo.id, false))}
+                onClick={() => void run(() => api.voteUndo(gameId, undo.id, false), { playsOn: false })}
               >
                 No
               </button>

@@ -6,7 +6,7 @@ import { markPhasesDone, postOrder } from '../src/actions/turn.js'
 import { initiateUndo } from '../src/actions/undo.js'
 import { cityActionsTakenThisTurn, performAssistedAction, reverseAssistedAction } from '../src/assisted.js'
 import { findBoardAsset, mapTop, slotOrigin, SQUARE_SIZE } from '../src/board.js'
-import { applyCancellation, cancellationBaselineRevision, cancellationHistory } from '../src/cancellation.js'
+import { answerLaterUndo, applyCancellation, cancellationBaselineRevision, cancellationHistory } from '../src/cancellation.js'
 import type { CancellationCommand } from '../src/cancellation.js'
 import { migrateGameState } from '../src/migrate.js'
 import { unwrap } from '../src/result.js'
@@ -28,6 +28,13 @@ const logOf = (state: GameState, id: string) => {
 /** Cancels the action 'target' at once. */
 const cancel = (state: GameState, baseline: GameState | undefined, itemId: string, owner = B, id = 'cancel') =>
   command(state, baseline, owner, id, { logId: logOf(state, 'target'), itemId })
+/** Cancels the action 'target', and when play went on after it, the owner answers that it is undone too: the full rewind. */
+const cancelAndUndoAfter = (state: GameState, baseline: GameState, itemId: string, owner = B, id = 'cancel') => {
+  const cancelled = cancel(state, baseline, itemId, owner, id)
+  const pending = cancelled.ok ? cancelled.value.cancellations?.pending : undefined
+  if (!cancelled.ok || pending == null) return cancelled
+  return answerLaterUndo(cancelled.value, { playerId: pending.ownerId, requestId: `${id}-undo`, undo: true }, baseline)
+}
 /** Undoes the cancellation made with request `of`; `before` is the state just before that cancellation. */
 const counter = (state: GameState, before: GameState | undefined, owner: string, itemId: string, of = 'cancel', id = 'counter') =>
   command(state, before, owner, id, { logId: `cancellation:${of}`, itemId })
@@ -147,7 +154,7 @@ describe('cancellation', () => {
     current = unwrap(draw(current, { playerId: C, sheetName: 'CULTURE_1', confirmedOutOfTurn: true }))
     current = unwrap(postOrder(current, { playerId: C, turnNumber: 1, phase: 'SOT', markdown: 'Keep my draft and versions', at: '2026-11-05' }))
     current = { ...current, itemCounter: current.itemCounter + 10, players: current.players.map((p) => ({ ...p, gamenote: `private-${p.playerId}` })) }
-    const done = unwrap(cancel(current, baseline, twainId))
+    const done = unwrap(cancelAndUndoAfter(current, baseline, twainId))
     expect(done.assistedActions.map((r) => r.status)).toEqual(['cancelled', 'superseded'])
     expect(cityActionsTakenThisTurn(done, player(done), cityId)).toHaveLength(1)
     expect(player(done).playerTurns[0]?.done.CM).toBe(false)
@@ -159,7 +166,7 @@ describe('cancellation', () => {
     expect(done.itemCounter).toBe(current.itemCounter)
     expect(done.log.find((l) => l.id === logOf(current, 'later'))).toMatchObject({ superseded: true })
     expect(done.log.find((l) => l.id === logOf(current, 'later'))?.publicLog).toMatch(/^Undone: /)
-    expect(done.log.at(-1)?.publicLog).toContain('Everything played after it is undone')
+    expect(done.log.at(-1)?.publicLog).toContain('chose to undo everything played after')
     expect(done.items.filter((i) => i.sheetName === 'CULTURE_1')).not.toEqual(baseline.items.filter((i) => i.sheetName === 'CULTURE_1'))
     expect(new Set(done.items.map((i) => i.id))).toEqual(new Set(baseline.items.map((i) => i.id)))
     expect(initiateUndo(done, { playerId: A, logId: logOf(current, 'later') }).ok).toBe(false)
@@ -185,7 +192,7 @@ describe('cancellation', () => {
       // Saved baseline and live history must compare by content, not object identity.
       current = JSON.parse(JSON.stringify(current)) as GameState
       const before = JSON.stringify({ baseline, current })
-      const done = unwrap(cancel(current, baseline, scene.twainId))
+      const done = unwrap(cancelAndUndoAfter(current, baseline, scene.twainId))
       const restored = player(done, C).playerTurns[0]
       expect(restored).toMatchObject({
         done: { SOT: false, TRADE: true },
@@ -219,9 +226,13 @@ describe('cancellation', () => {
     expect(player(current).stats).not.toEqual(player(baseline).stats)
     current = unwrap(postOrder(current, { playerId: C, turnNumber: 1, phase: 'RESEARCH', ...revised }))
     const before = JSON.stringify({ baseline, current })
-    const done = unwrap(cancel(current, baseline, scene.twainId))
+    const done = unwrap(cancelAndUndoAfter(current, baseline, scene.twainId))
     expect(turnStatus(done).currentTurn).toBe(2)
-    expect(done.board).toEqual(baseline.board)
+    // The board is the saved one, and what was done on it stays in the history with the undoing added
+    expect(done.board.pieces).toEqual(baseline.board.pieces)
+    expect(done.board.history.slice(0, baseline.board.history.length)).toEqual(baseline.board.history)
+    expect(done.board.history.length).toBeGreaterThan(current.board.history.length)
+    expect(done.board.history.at(-1)).toMatchObject({ playerId: 'System', change: { kind: 'undoOf' } })
     expect(player(done).stats).toEqual(player(baseline).stats)
     for (const p of baseline.players) {
       const older = player(done, p.playerId).playerTurns.find((t) => t.turnNumber === 1)
@@ -247,7 +258,7 @@ describe('cancellation', () => {
     const target = devote(baseline, scene.cityId, 'target', true)
     const current = unwrap(reverseAssistedAction(target, 'earlier'))
     expect(current.assistedActions[0]?.status).toBe('undone')
-    const done = unwrap(cancel(current, baseline, scene.twainId))
+    const done = unwrap(cancelAndUndoAfter(current, baseline, scene.twainId))
     expect(done.assistedActions.map((r) => r.status)).toEqual(['applied', 'cancelled'])
     expect(player(done).stats).toEqual(player(baseline).stats)
     expect(done.log.slice(0, baseline.log.length)).toEqual(baseline.log)

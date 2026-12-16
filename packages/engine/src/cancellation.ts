@@ -4,6 +4,7 @@
  * on the log; nobody is asked to respond. Saved revisions are supplied by the server, never embedded in
  * state or views.
  */
+import { reverseAssistedAction } from './assisted.js'
 import { cityActionOf, playerOf, resourceAbilityOf, techBlock, useTurnAction } from './assisted-core.js'
 import { currentTurnOf } from './assisted-tech-abilities.js'
 import { itemPaymentIds, joinList, paymentFailureText, spendResource } from './assisted-resources.js'
@@ -14,6 +15,8 @@ import { renumberReturnedUnits } from './culture-unit-cards.js'
 import { isGreatPersonBlockaded, pieceColorOf } from './blockade.js'
 import { reconcileGreatPersonBlockades } from './great-person-blockade.js'
 import type { EngineError } from './errors.js'
+import { revertChange } from './board.js'
+import type { BoardHistoryEntry } from './board.js'
 import { itemName } from './item.js'
 import type { Item } from './item.js'
 import { err, ok } from './result.js'
@@ -51,6 +54,23 @@ export interface CancellationEvent {
    */
   readonly keptHistoryIds?: readonly string[]
 }
+/**
+ * The question a cancellation leaves for the player whose action it cancelled, when other play had followed that
+ * action: undo everything played after it too, or keep it. The cancelled action itself is already taken back.
+ * The question lapses (an implicit "keep") as soon as its owner plays on, so it can never rewind new work.
+ */
+export interface PendingLaterUndo {
+  /** The cancelling event's id (its request id). */
+  readonly eventId: string
+  /** Whose action was cancelled, and the only one who may answer. */
+  readonly ownerId: string
+  readonly recordId: string
+  readonly targetLogId: string
+  /** How many log lines, assisted records and board history entries there were once the cancellation was made. */
+  readonly afterLog: number
+  readonly afterRecords: number
+  readonly afterHistory: number
+}
 export interface CancellationHistory {
   readonly floorTurn: number
   /** Log entries sealed by an event, so a later rewind cannot refund its card costs. */
@@ -59,6 +79,8 @@ export interface CancellationHistory {
   readonly events: readonly CancellationEvent[]
   /** Private request fingerprints prevent a retry from changing its meaning. */
   readonly requests: readonly { readonly id: string; readonly playerId: string; readonly fingerprint: string }[]
+  /** Set while the owner of a cancelled action has not said whether to undo what was played after it. */
+  readonly pending?: PendingLaterUndo | null
 }
 /** `logId` is an action's log line, or the latest event's log line to counter it. */
 export interface CancellationCommand {
@@ -84,6 +106,7 @@ const rejection = (reason: string): EngineError =>
   ({ kind: 'ASSISTED_ACTION_REJECTED', action: 'playCard', status: 'unavailable', reason })
 const reject = (reason: string): Result<GameState, EngineError> => err(rejection(reason))
 
+const nameOf = (state: GameState, playerId: string): string => state.players.find((p) => p.playerId === playerId)?.username ?? 'System'
 const eventLogId = (id: string): string => `cancellation:${id}`
 
 /** Events must not advance the gameplay random stream. IDs come from the request. */
@@ -301,18 +324,41 @@ function preserveWriting(baseline: GameState, current: GameState, rollbackTurn: 
  * Back to a saved state, keeping what the players wrote and the log. Entries after the saved state stay in
  * the log, marked as cancelled (the target) or superseded; the game's own counters never go backwards.
  */
-function rewind(current: GameState, baseline: GameState, rollbackTurn: number, cancelled: AssistedActionRecord | null): GameState {
-  return { ...preserveWriting(baseline, current, rollbackTurn),
+function rewind(current: GameState, baseline: GameState, rollbackTurn: number, cancelled: AssistedActionRecord | null, requestId: string): GameState {
+  return keepBoardHistory({ ...preserveWriting(baseline, current, rollbackTurn),
     rev: current.rev, rng: current.rng, logSecret: current.logSecret,
     itemCounter: Math.max(current.itemCounter, baseline.itemCounter),
     cancellations: cancellationHistory(current),
     log: [...baseline.log, ...current.log.slice(baseline.log.length).map((entry) => entry.id.startsWith('cancellation:') ? entry : {
       ...entry, undo: null, superseded: true,
-      publicLog: entry.publicLog === '' ? '' : `${entry.id === cancelled?.logId ? 'Cancelled' : 'Undone'}: ${entry.publicLog}`,
+      publicLog: entry.publicLog === '' || /^(Cancelled|Undone): /.test(entry.publicLog) ? entry.publicLog
+        : `${entry.id === cancelled?.logId ? 'Cancelled' : 'Undone'}: ${entry.publicLog}`,
     })],
     assistedActions: [...baseline.assistedActions, ...current.assistedActions.slice(baseline.assistedActions.length)
       .map((r): AssistedActionRecord => ({ ...r, status: r.id === cancelled?.id ? 'cancelled' : 'superseded' }))],
+  }, current, baseline, requestId)
+}
+
+/**
+ * The board goes back to the saved one, but what happened on it stays in the history: the changes made after the saved game are
+ * taken back by one more entry that reverts them, so stepping through the history shows the moves and then their undoing, as
+ * the log shows the lines marked "Undone". Only when the history extends the saved one and reverting it gives exactly the saved
+ * pieces; otherwise (a board Undo changed the history in between) the saved board and its history are used as they were.
+ */
+function keepBoardHistory(rewound: GameState, current: GameState, baseline: GameState, requestId: string): GameState {
+  const history = current.board.history
+  const later = history.slice(baseline.board.history.length)
+  if (later.length === 0 || !baseline.board.history.every((entry, index) => entry.id === history[index]?.id)) return rewound
+  const reverted = later.reduceRight<typeof current.board.pieces>((pieces, entry) => revertChange(pieces, entry.change), current.board.pieces)
+  if (JSON.stringify(reverted) !== JSON.stringify(baseline.board.pieces)) return rewound
+  const shown = later.slice(0, 5).map((entry) => entry.description).join('; ')
+  const entry: BoardHistoryEntry = {
+    id: `undo-of:${requestId}`, at: null, playerId: 'System', username: 'System',
+    description: `System took back ${later.length} board change${later.length === 1 ? '' : 's'}: ${shown}${later.length > 5 ? '; …' : ''}`,
+    change: { kind: 'undoOf', changes: later.map((l) => l.change) }, logLength: current.log.length,
   }
+  // The board Undo must not walk back into what was taken back, and a redo of something undone before makes no sense now
+  return { ...rewound, board: { ...rewound.board, history: [...history, entry], redo: [], undoFloor: history.length + 1 } }
 }
 
 /** The cards played are spent: out of every hand and into the discard pile, face down. */
@@ -382,10 +428,71 @@ function keepAbilityCost(state: GameState, record: AssistedActionRecord, spent: 
   return ok(useTurnAction(next, owner, turn, record.usageKey, owner.stats))
 }
 
+/** Lines that are not play: a cancellation's own line, a vote or a request to undo, and lines already rewound. */
+const isPlayLine = (entry: GameState['log'][number]): boolean =>
+  !entry.id.startsWith('cancellation:') && entry.superseded !== true && entry.publicLog !== '' &&
+  entry.logType !== 'VOTE' && entry.logType !== 'UNDO'
+
+/**
+ * Whether anything was played after the action (a later cancellation event, vote or request does not count). An action may
+ * write several lines after its primary one, and a build several records: what one request wrote is stamped with one time and
+ * shares one saved revision, so those lines and records are the action's own, not later play.
+ */
+function playedAfter(state: GameState, record: AssistedActionRecord): boolean {
+  const at = state.log.findIndex((l) => l.id === record.logId)
+  if (at < 0) return false
+  const stamp = state.log[at]?.createdAt ?? null
+  const index = state.assistedActions.findIndex((r) => r.id === record.id)
+  return state.assistedActions.slice(index + 1).some((r) => r.beforeRevision !== record.beforeRevision) ||
+    state.log.slice(at + 1).some((l) => isPlayLine(l) && (stamp === null || l.createdAt !== stamp))
+}
+
+/** Whether the owner has played on since the question was asked: that is an answer of "keep", whatever they then click. */
+function ownerPlayedSince(state: GameState, pending: PendingLaterUndo): boolean {
+  return state.log.slice(pending.afterLog).some((l) => l.playerId === pending.ownerId && isPlayLine(l)) ||
+    state.assistedActions.slice(pending.afterRecords).some((r) => r.playerId === pending.ownerId) ||
+    state.board.history.slice(pending.afterHistory).some((h) => h.playerId === pending.ownerId)
+}
+
+/**
+ * Takes the vote still open on line `at`. A request to undo something that was cancelled (or whose cancellation was undone)
+ * must not come back as a question to its owner when the game is restored to before it. Votes on other lines stay.
+ */
+function withdrawVote(state: GameState, at: number): GameState {
+  const open = state.log[at]
+  if (open === undefined || open.undo === null || open.undo.done) return state
+  return { ...state, log: state.log.map((l, i) => i === at ? { ...l, undo: null } : l) }
+}
+
 export interface CancellationInput {
   readonly playerId: string
   readonly requestId: string
   readonly command: CancellationCommand
+}
+
+/** The cards a cancelled action cost that stay spent: the culture event, an ability's resources. Shared by the rewind and the keep. */
+function keepCancelledCosts(
+  state: GameState, record: AssistedActionRecord,
+): Result<GameState, EngineError> {
+  const spentEvent = cityActionOf(record) === undefined && record.effect.kind === 'playCard' ? [record.effect.item] : []
+  const ability = resourceAbilityOf(record)
+  return ability === undefined ? ok(pay(state, spentEvent)) : keepAbilityCost(pay(state, spentEvent), record, ability)
+}
+
+/** The action alone is taken back, as an undo vote would: what was played after it stays. `undefined` when that cannot be done. */
+function cancelAlone(state: GameState, record: AssistedActionRecord, reaction: Reaction, playerId: string):
+  { readonly state: GameState; readonly said: string } | undefined {
+  const reversed = reverseAssistedAction(state, record.id)
+  if (!reversed.ok) return undefined
+  const marked: GameState = { ...reversed.value,
+    assistedActions: reversed.value.assistedActions.map((r) => r.id === record.id ? { ...r, status: 'cancelled' as const } : r),
+    log: reversed.value.log.map((l) => l.id === record.logId || l.assistedActionId === record.id
+      ? { ...l, undo: null, superseded: true, publicLog: l.publicLog === '' ? '' : `Cancelled: ${l.publicLog}` } : l),
+  }
+  const kept = keepCancelledCosts(marked, record)
+  if (!kept.ok) return undefined
+  const paid = spendReaction(kept.value, playerId, reaction)
+  return paid.ok ? paid.value : undefined
 }
 
 /** The saved revision a command rewinds to, for the server to load; undefined when the target is unknown. */
@@ -410,11 +517,18 @@ export function applyCancellation(
   const { logId } = input.command
   const latest = history.events.at(-1)
   // `firstEntry`: how many board history entries the rewound game had, so the event owns the ones made after it
-  const finish = (next: GameState, event: CancellationEvent, firstEntry: number): Result<GameState, EngineError> => {
+  // `asks`: the owner of the cancelled action is asked about what was played after it (the question ends with any other event)
+  const finish = (next: GameState, event: CancellationEvent, firstEntry: number, asks?: string): Result<GameState, EngineError> => {
     const keptHistoryIds = next.board.history.slice(firstEntry).map((entry) => entry.id)
+    const pending: PendingLaterUndo | null = asks === undefined ? null : {
+      eventId: event.id, ownerId: asks, recordId: state.assistedActions.find((r) => r.logId === event.targetLogId)?.id ?? '',
+      targetLogId: event.targetLogId, afterLog: next.log.length, afterRecords: next.assistedActions.length, afterHistory: next.board.history.length,
+    }
+    const { pending: _answered, ...rest } = history
+    void _answered
     return ok({ ...next, cancellations: {
-    ...history, sealedThrough: next.log.length, events: [...history.events, keptHistoryIds.length === 0 ? event : { ...event, keptHistoryIds }],
-    requests: [...history.requests, { id: input.requestId, playerId: input.playerId, fingerprint }],
+    ...rest, sealedThrough: next.log.length, events: [...history.events, keptHistoryIds.length === 0 ? event : { ...event, keptHistoryIds }],
+    requests: [...history.requests, { id: input.requestId, playerId: input.playerId, fingerprint }], ...(pending === null ? {} : { pending }),
   } })
   }
   const eventOf = (reaction: Reaction, kind: CancellationEvent['kind'], targetLogId: string): CancellationEvent => ({
@@ -438,7 +552,7 @@ export function applyCancellation(
     const protect = reaction.value.name === KING_NAME
     // Back to the game as it was: its own turn is the boundary for what was written, not the turn of the action
     // the earlier cancellation had rewound to, or orders of turns the game has long passed would be reopened
-    const rewound = rewind(state, baseline, turnStatus(baseline).currentTurn, null)
+    const rewound = rewind(state, baseline, turnStatus(baseline).currentTurn, null, input.requestId)
     // No reshuffle: the saved state is the game as it was, and nobody saw its deck orders
     let next = pay(rewound, [], protect ? new Set([reaction.value.card.id]) : undefined)
     let said = ''
@@ -451,6 +565,9 @@ export function applyCancellation(
       said = second.value.said
     }
     const text = state.log.find((l) => l.id === latest.logId)?.publicLog ?? ''
+    // The game is back as it was before the cancellation, with any request to undo the action that was open then. That request
+    // was given up when the action was cancelled: it must not come back as a question to the action's owner
+    next = withdrawVote(next, next.log.findIndex((l) => l.id === latest.targetLogId))
     const latestName = reactionOf(latest).name
     const returned = protect || latest.payment?.kind !== 'card' || latest.payment.giftTo === undefined ? [] : [latest.payment.giftTo]
     return finish(eventLog(next, input.requestId, protect
@@ -474,23 +591,96 @@ export function applyCancellation(
   if (!canCancel(reaction.value.name, record, input.playerId, baseline)) return reject('The printed card text does not permit this target.')
 
   const text = state.log.find((l) => l.id === record.logId)?.publicLog ?? ''
-  const rewound = rewind(state, baseline, record.turnNumber, record)
-  // The culture event that was cancelled is spent too; a cancelled city action is not a card
-  const spentEvent = cityActionOf(record) === undefined && record.effect.kind === 'playCard' ? [record.effect.item] : []
   const ability = resourceAbilityOf(record)
   const gifted = [
     ...(ability ?? []).flatMap((spent) => spent.kind === 'card' && spent.gift !== undefined ? [spent.gift.toId] : []),
     ...(record.effect.kind === 'playCard' && record.effect.gift !== undefined ? [record.effect.gift.toId] : []),
   ]
-  const kept = ability === undefined ? ok(pay(rewound, spentEvent)) : keepAbilityCost(pay(rewound, spentEvent), record, ability)
+  const abilityNote = ability === undefined ? '' : ' What the ability spent stays spent, and it counts as used this turn.'
+  // Play went on after the action: only the action is taken back, and its owner is asked about the rest (human 2026-12-16).
+  // When it cannot be taken back alone, everything after it goes with it, as it always did
+  if (playedAfter(state, record)) {
+    const alone = cancelAlone(state, record, reaction.value, input.playerId)
+    if (alone !== undefined) {
+      return finish(eventLog(alone.state, input.requestId, `${actor.username} cancelled "${text}" with ${reactionName(reaction.value)}${withSpy(alone.said)}. Only that action is taken back; what was played after it stays unless ${nameOf(state, record.playerId)} chooses to undo it.${abilityNote}${coinsReturned(gifted)}`, input.playerId),
+        eventOf(reaction.value, 'cancel', record.logId), state.board.history.length, record.playerId)
+    }
+  }
+  const rewound = rewind(state, baseline, record.turnNumber, record, input.requestId)
+  // The culture event that was cancelled is spent too; a cancelled city action is not a card
+  const kept = keepCancelledCosts(rewound, record)
   if (!kept.ok) return err(kept.error)
   const paid = spendReaction(kept.value, input.playerId, reaction.value)
   if (!paid.ok) return err(paid.error)
   // The unit cards the cancelled plays drew are back in their decks: renumbered first, so the holder cannot match a number to a later draw
   const renumbered = renumberReturnedUnits(paid.value.state, state.assistedActions.slice(baseline.assistedActions.length))
   const next = reshuffleChanged(renumbered, state)
-  return finish(eventLog(next, input.requestId, `${actor.username} cancelled "${text}" with ${reactionName(reaction.value)}${withSpy(paid.value.said)}. Everything played after it is undone; orders and notes are kept.${ability === undefined ? '' : ' What the ability spent stays spent, and it counts as used this turn.'}${coinsReturned(gifted)}`, input.playerId),
+  return finish(eventLog(next, input.requestId, `${actor.username} cancelled "${text}" with ${reactionName(reaction.value)}${withSpy(paid.value.said)}. Everything played after it is undone; orders and notes are kept.${abilityNote}${coinsReturned(gifted)}`, input.playerId),
     eventOf(reaction.value, 'cancel', record.logId), rewound.board.history.length)
+}
+
+/** The saved revision an answer of "undo it" rewinds to, for the server to load; undefined when no question is open. */
+export function laterUndoBaselineRevision(state: GameState): number | undefined {
+  const pending = cancellationHistory(state).pending
+  return pending == null ? undefined : state.assistedActions.find((r) => r.id === pending.recordId)?.beforeRevision
+}
+
+const withoutPending = ({ pending: _pending, ...rest }: CancellationHistory): CancellationHistory => (void _pending, rest)
+
+export interface LaterUndoAnswer {
+  readonly playerId: string
+  readonly requestId: string
+  /** true: undo everything played after the cancelled action; false: keep it. */
+  readonly undo: boolean
+}
+
+/**
+ * The owner of a cancelled action answers whether what was played after it is undone too. "Keep" only closes the question.
+ * "Undo" rewinds to before the action as a full cancellation does, and needs the exact saved baseline (see
+ * `laterUndoBaselineRevision`). Once the owner has played on, the question has lapsed as "keep" and cannot be answered "undo".
+ */
+export function answerLaterUndo(state: GameState, input: LaterUndoAnswer, baseline?: GameState): Result<GameState, EngineError> {
+  const history = cancellationHistory(state)
+  const fingerprint = `later-undo:${input.undo}`
+  const retry = history.requests.find((r) => r.id === input.requestId)
+  if (retry !== undefined) return retry.playerId === input.playerId && retry.fingerprint === fingerprint
+    ? ok(state) : reject('This request id was already used for a different answer.')
+  const owner = state.players.find((p) => p.playerId === input.playerId)
+  if (owner === undefined) return err({ kind: 'NO_ACCESS', playerId: input.playerId })
+  if (input.requestId.trim() === '') return reject('A request id is required.')
+  if (!state.active) return reject('A cancellation cannot be answered in an inactive game.')
+  const pending = history.pending
+  if (pending == null) return reject('There is no cancellation waiting for your answer.')
+  if (pending.ownerId !== input.playerId) return reject('Only the player whose action was cancelled can answer.')
+  const requests = [...history.requests, { id: input.requestId, playerId: input.playerId, fingerprint }]
+  const event = history.events.find((e) => e.id === pending.eventId)
+  const record = state.assistedActions.find((r) => r.id === pending.recordId)
+  const text = (state.log.find((l) => l.id === pending.targetLogId)?.publicLog ?? '').replace(/^Cancelled: /, '')
+
+  if (!input.undo) {
+    return ok(eventLog({ ...state, cancellations: { ...withoutPending(history), requests } }, input.requestId,
+      `${owner.username} chose to keep what was played after the cancelled "${text}".`, input.playerId))
+  }
+  if (ownerPlayedSince(state, pending)) return reject('You have played on since the cancellation, which keeps what was played after it. Nothing was changed.')
+  if (event === undefined || record === undefined || history.events.at(-1)?.id !== event.id) return reject('That cancellation is no longer the latest event, so it cannot be answered.')
+  if (baseline === undefined || !validBaseline(state, baseline, record)) return reject('The exact game before that action is unavailable. Nothing was changed.')
+  if (!sameRoster(baseline, state)) return reject('Player membership changed since this action. A table-agreed manual correction is required.')
+
+  const rewound = rewind(state, baseline, record.turnNumber, record, input.requestId)
+  const kept = keepCancelledCosts(rewound, record)
+  if (!kept.ok) return err(kept.error)
+  const paid = spendReaction(kept.value, event.playerId, reactionOf(event))
+  if (!paid.ok) return err(paid.error)
+  const renumbered = renumberReturnedUnits(paid.value.state, state.assistedActions.slice(baseline.assistedActions.length))
+  const next = eventLog(reshuffleChanged(renumbered, state), input.requestId,
+    `${owner.username} chose to undo everything played after the cancelled "${text}". The lines stay in the log, marked Undone, and the board history keeps the moves and their undoing; orders and notes are kept.`, input.playerId)
+  const keptHistoryIds = next.board.history.slice(rewound.board.history.length).map((entry) => entry.id)
+  const { keptHistoryIds: _earlier, ...bare } = event
+  void _earlier
+  return ok({ ...next, cancellations: {
+    ...withoutPending(history), sealedThrough: next.log.length, requests,
+    events: history.events.map((e) => e.id === event.id ? (keptHistoryIds.length === 0 ? bare : { ...bare, keptHistoryIds }) : e),
+  } })
 }
 
 /** Whitelisted projection: only the viewer's own cards, with the public log lines each can act on. */
@@ -508,7 +698,14 @@ export function cancellationView(state: GameState, viewerId: string) {
     .map((r) => ({ logId: r.logId, text: textOf(r.logId), blocked: null as string | null }))
   const counterTarget = (name: string) => latest !== undefined && canCounter(name, latest, viewerId, state)
     ? [{ logId: latest.logId, text: textOf(latest.logId), blocked: null as string | null }] : []
+  const pending = history.pending
+  const pendingEvent = pending == null ? undefined : history.events.find((e) => e.id === pending.eventId)
   return {
+    // The question the viewer is asked when their action was cancelled and play went on after it; gone once they have played on
+    laterUndo: pending != null && pendingEvent !== undefined && pending.ownerId === viewerId && !ownerPlayedSince(state, pending)
+      ? { eventId: pending.eventId, by: nameOf(state, pendingEvent.playerId), card: reactionOf(pendingEvent).name,
+          action: textOf(pending.targetLogId).replace(/^Cancelled: /, '') }
+      : null,
     // Historical availability is checked against the saved revision on submission.
     responseCards: own === undefined ? [] : own.items.filter((i) =>
       availableReactionCard(state, viewerId, i.id) !== undefined &&

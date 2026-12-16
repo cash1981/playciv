@@ -78,7 +78,7 @@ export function TradeCollected({ gameId, view, busy, readOnly, run }: Props): Re
       return
     }
     // A number the game already holds still counts as setting it for the turn, so it is sent
-    if (parsed !== stored || !set) void run(() => api.setPlayerStat(gameId, you.playerId, 'trade', parsed))
+    if (parsed !== stored || !set) void run(() => api.setPlayerStat(gameId, you.playerId, 'trade', parsed), { playsOn: false })
     else setDraft(String(parsed))
   }
 
@@ -215,7 +215,7 @@ export function TradeOffers({ gameId, view, busy, readOnly, run }: Props): React
       requestIds.current.delete(key)
       // What was typed while the request was out is a new draft and stays
       setOfferTerms((current) => (current.trim() === terms ? '' : current))
-    })
+    }, { playsOn: false })
   }
 
   const transitionOffer = (offerId: string, action: 'accept' | 'decline' | 'withdraw' | 'choose', chosenId?: string): void => {
@@ -224,7 +224,7 @@ export function TradeOffers({ gameId, view, busy, readOnly, run }: Props): React
     void run(async () => {
       await api.transitionTradeOffer(gameId, offerId, action, requestIdFor(key), view.rev, chosenId)
       requestIds.current.delete(key)
-    })
+    }, { playsOn: false })
   }
 
   const sendCounter = (offerId: string): void => {
@@ -237,7 +237,7 @@ export function TradeOffers({ gameId, view, busy, readOnly, run }: Props): React
       // The form closes with its offer answered, so its words go too
       setCounterOfferId(null)
       setCounterTerms('')
-    })
+    }, { playsOn: false })
   }
 
   /** The buttons under one offer, for the viewer's part in it. */

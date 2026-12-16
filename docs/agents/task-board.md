@@ -9,6 +9,15 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 
 ## Live claims
 
+### cancel-keep-later-actions
+
+- **Owner:** Claude (Sonnet 5.5) for the human
+- **Branch:** `feat/cancel-keep-later-actions`
+- **Brief:** `docs/agents/tasks/cancel-keep-later-actions.md`
+- **Status:** in review
+- **Claimed paths:** `packages/engine/src/cancellation.ts`, `packages/server/src/routes/cancellation.ts`, `packages/web/src/views/GameView.tsx`, `LaterUndoPrompt.tsx`
+- **Notes:** `board.ts` gets one new `BoardChange` kind (`undoOf`). Delete this block and the brief in the last commit.
+
 ## Format
 
 ```markdown

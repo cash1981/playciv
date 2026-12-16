@@ -12,7 +12,7 @@ import { chooseTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone, postOrder } from '../src/actions/turn.js'
 import { performAssistedAction, reverseAssistedAction } from '../src/assisted.js'
 import { findBoardAsset, mapTop, slotOrigin, SQUARE_SIZE } from '../src/board.js'
-import { applyCancellation } from '../src/cancellation.js'
+import { answerLaterUndo, applyCancellation } from '../src/cancellation.js'
 import type { CancellationCommand } from '../src/cancellation.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import { toPlayerView } from '../src/state.js'
@@ -85,7 +85,10 @@ describe('a counter across turns', () => {
     expect(turnStatus(later).currentTurn).toBe(2)
 
     // B cancels the turn 1 culture event: the game is back in turn 1
-    const cancelled = unwrap(command(later, start, B, 'cancel', { logId: logOf(later, 'target'), itemId: ids['joust'] ?? '' }))
+    const asked = unwrap(command(later, start, B, 'cancel', { logId: logOf(later, 'target'), itemId: ids['joust'] ?? '' }))
+    // The game moved on to turn 2 after the event, so A is asked; A answers that it is undone too
+    expect(turnStatus(asked).currentTurn).toBe(2)
+    const cancelled = unwrap(answerLaterUndo(asked, { playerId: A, requestId: 'cancel-undo', undo: true }, start))
     expect(turnStatus(cancelled).currentTurn).toBe(1)
     // While it is, C corrects turn 1's research order
     const edited = unwrap(postOrder(cancelled, { playerId: C, turnNumber: 1, phase: 'RESEARCH', markdown: 'Corrected research', at: '2026-11-05T10:00:00Z' }))

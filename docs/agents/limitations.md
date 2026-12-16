@@ -85,6 +85,10 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 ### Cancellation
 
+- What counts as play after a cancelled action is read from the log (and the owner's records and board changes for a lapsed
+  question). A change that writes no log line does not count: with only such changes after it, the cancellation rewinds as
+  before and asks nothing. Taking the action back alone uses the undo vote's reversal, so what that refuses (see the
+  per-card undo limits) falls back to the full rewind without a question.
 - Only structured assisted city actions, culture events and resource abilities can be selected for cancellation. Abilities
   without records and unstructured square/building targets stay manual; Bread and Circuses does not infer targeting from a
   card's owner.
