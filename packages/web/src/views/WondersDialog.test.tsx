@@ -15,15 +15,11 @@ function namesForEra(era: (typeof WONDER_ERAS)[number]): string[] {
 }
 
 describe('WondersDialog', () => {
-  it('has one tab per era and starts on Ancient with marker culture summary', () => {
+  it('has one tab per era and starts on Ancient', () => {
     const { container } = render(<WondersDialog onClose={vi.fn()} />)
     const tabs = Array.from(container.querySelectorAll('button.tab'))
     expect(tabs.map((tab) => tab.textContent)).toEqual(['Ancient', 'Medieval', 'Modern'])
     expect(tabs[0]?.getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByText('9 wonders in deck · 4 dealt per game · 1 culture on marker')).not.toBeNull()
-    expect(screen.getAllByRole('heading', { level: 3 })).toEqual(
-      expect.arrayContaining([]),
-    )
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(namesForEra('Ancient'))
   })
 
@@ -37,12 +33,10 @@ describe('WondersDialog', () => {
     expect(screen.queryByText('Angkor Wat')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Medieval' }))
-    expect(screen.getByText('9 wonders in deck · 4 dealt per game · 2 culture on marker')).not.toBeNull()
     expect(screen.getByText('Cost: 20 hammers (15 with Theology)')).not.toBeNull()
     expect(screen.queryByText('Cost: 20 hammers (10 with Theology)')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Modern' }))
-    expect(screen.getByText('9 wonders in deck · 4 dealt per game · 3 culture on marker')).not.toBeNull()
     expect(screen.getByText('Your culture hand size is increased by 4.')).not.toBeNull()
     expect(screen.getByText('Start of Turn: Draw two culture events from the deck of your choice.')).not.toBeNull()
   })

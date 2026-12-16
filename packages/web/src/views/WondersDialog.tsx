@@ -9,8 +9,6 @@ import { useState } from 'react'
 import type { RefObject } from 'react'
 
 import {
-  WONDERS_PER_ERA,
-  WONDER_CULTURE,
   WONDER_ERAS,
   WONDER_REFERENCE,
   wonderAssetId,
@@ -43,9 +41,6 @@ export function WondersDialog({ onClose, returnFocusTo }: Props): React.JSX.Elem
         active={active}
         onSelect={setActive}
       />
-      <p className="muted">
-        {wonders.length} wonders in deck · {WONDERS_PER_ERA} dealt per game · {WONDER_CULTURE[active]} culture on marker
-      </p>
       <div className="reference-card-grid">
         {wonders.map((wonder) => {
           const data = wonderDataOf(wonderAssetId(wonder.name))
@@ -61,8 +56,8 @@ export function WondersDialog({ onClose, returnFocusTo }: Props): React.JSX.Elem
                   {data.discount === undefined ? '' : ` (${data.discount.cost} with ${data.discount.tech})`}
                 </p>
               )}
-              {lines.map((line) => (
-                <p key={line}>{line}</p>
+              {lines.map((line, index) => (
+                <p key={index}>{line}</p>
               ))}
             </ReferenceCard>
           )
