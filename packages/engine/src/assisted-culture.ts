@@ -1132,7 +1132,7 @@ export const chooseReward: AssistedActionDefinition = {
     const originAdvance = origin === undefined ? undefined : advanceEffectOf(origin)
     const takesMarker =
       reward.kind === 'greatPerson' &&
-      ((originAdvance !== undefined && originAdvance.rejected !== undefined) || origin?.effect.kind === 'relicGreatPerson' || origin?.effect.kind === 'philosophy' || origin?.effect.kind === 'setupGreatPerson')
+      ((originAdvance !== undefined && originAdvance.rejected !== undefined) || origin?.effect.kind === 'relicGreatPerson' || origin?.effect.kind === 'philosophy' || origin?.effect.kind === 'setupGreatPerson' || (origin === undefined && reward.id.startsWith('village:')))
     let board = state
     let marker: GreatPersonMarker | null = null
     if (takesMarker) {

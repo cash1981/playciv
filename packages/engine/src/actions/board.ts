@@ -1408,6 +1408,8 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     const effect = record.effect
     // A conquest claim took the village token into the player's area: the claim's own undo gives it back with the card
     if (effect.kind === 'conquestClaim' && effect.village?.historyId === entry.id) return true
+    // A free figure from a Friendly Barbarian: the claim's own undo takes it off, with the offer reopened
+    if (effect.kind === 'barbarianClaim' && effect.figure?.historyId === entry.id) return true
     // A build placed a building or a figure and used up the Building Program marker: neither can be taken back alone.
     // A unit placed nothing, so only a marker is on the board; City Walls only turned the city marker over.
     if (effect.kind === 'build') {

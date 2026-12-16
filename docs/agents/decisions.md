@@ -946,6 +946,22 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   - Board Undo returns token and card, binding the card back under the piece so the player's knowledge never becomes the
     next card anyone draws; refused once the card left the hand. Without confirmation, or with another player's figures on
     the square (the battle comes first), the token stays.
+  - **Villages that resolve themselves** (#411): a drawn village that is a City-state or a Great person is not left in the hand.
+    City-state: the next city-state card is drawn and its piece is put on the village's square in the stack just above the
+    village token, so the figures standing there lie on top; its card goes to the discard pile. Great person: drawn with
+    `gainGreatPerson`, as a Great Person space or the School of Confucius does (a Greek or a revealed Organized Religion draws
+    more cards, one is kept, an exhausted marker type is discarded faceup). In both the village card is discarded and the
+    village token is removed from the map (not moved to the player's area); each step has a public line, and the card
+    drawn stays private. It is final: the card has been seen, so the board Undo is refused (`BOARD_UNDO_TOKEN_CARD_GONE`).
+    If no city-state card or no Great Person can be had, the village stays a card in the hand as before. Applies wherever a
+    village is collected (a move, a conquest offer). Regression: `village-reward.test.ts`.
+  - **Huts** (#411): a City-state hut resolves like the village. **Friendly Barbarian** (hut) opens an offer (`barbarianOffers`,
+    `you.barbarianOffers`) and the hut card is discarded and its token removed at once; the player answers with
+    `claimBarbarian`: a free unit card of any unlocked type (aircraft need Flight), or a free army or scout placed on the hut's
+    square. A figure is refused when the square is at the stacking limit, no such figure is left in the supply or another
+    player's army stands there; the player then takes a unit. The answer has an undo (card back in its deck, or figure removed;
+    it is not offered if the figure has moved) which reopens the offer. The Chinese still gain 3 culture for the hut. "No thanks" declines it (also undoable).
+    Only a draw by a figure's move, a conquest or a Zulu city resolves itself: the Draw button for villages also draws a Great Person at once (`drawResolvingVillage`); a City-state or Friendly Barbarian from a Draw button stays in the hand, as no square is known. The Teacher hut is a Start of Turn action (`sot:teacher`), unchanged.
 - **Relic markers** (F&F p. 9, W&W): tiles 15a, 16a, 17a, 22b and 23b carry Atlantis, the School of Confucius, the Seven
   Cities of Gold (on forest, as the rulebook says), Attila's Village and the Ark of the Covenant. A laid tile gets its relic
   marker like a hut token, unless that relic is already on the map.

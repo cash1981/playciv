@@ -27,6 +27,7 @@ import { AssistedActionGroups, PendingRewardSection, hasActionsPanel } from './A
 import type { BuildFlow } from './buildFlow.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { ChineseSavePrompt } from './ChineseSavePrompt.js'
+import { BarbarianPrompt } from './BarbarianPrompt.js'
 import { ConquestPrompt } from './ConquestPrompt.js'
 import { EndTurn } from './EndTurn.js'
 import { FreeTechPicker } from './FreeTechPicker.js'
@@ -200,6 +201,7 @@ export function PhaseActionsPanel({
   const choices =
     waiting +
     (view.you.conquestOffers?.length ?? 0) +
+    (view.you.barbarianOffers?.length ?? 0) +
     ((view.you.chineseSave?.units.length ?? 0) > 0 ? 1 : 0) +
     // Loot the winner has not taken yet
     (view.you.lootClaims ?? []).filter((claim) => claim.open).length +
@@ -269,6 +271,7 @@ export function PhaseActionsPanel({
         />
 
         <ConquestPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+        <BarbarianPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <LootPanel gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <ChineseSavePrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <SpanishFreeBuild gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />

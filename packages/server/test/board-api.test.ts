@@ -490,6 +490,14 @@ describe('history over HTTP', () => {
       (candidate) => candidate.assetId === assetId,
     )
     if (piece === undefined) throw new Error('no piece')
+    // The draw is random: make it a plain resource hut, as a City-state or Friendly Barbarian hut resolves itself (#411)
+    const fresh = await repo.findGame(gameId)
+    if (fresh === undefined) throw new Error('missing game')
+    const wheat = fresh.items.findIndex((item) => item.kind === 'hut' && item.name === 'Wheat')
+    const first = fresh.items.findIndex((item) => item.sheetName === 'HUTS')
+    const items = [...fresh.items]
+    items.splice(first, 0, ...items.splice(wheat, 1))
+    await repo.saveGame({ ...fresh, items })
 
     const travelled = await inject(app, {
       method: 'POST',
@@ -579,8 +587,12 @@ describe('history over HTTP', () => {
     if (piece === undefined) throw new Error('no piece')
     const placedState = await repo.findGame(gameId)
     if (placedState === undefined) throw new Error('missing game')
+    // The draw is random: make it a plain Wheat hut, as a City-state or Friendly Barbarian hut resolves itself (#411)
+    const deck = [...placedState.items]
+    deck.splice(deck.findIndex((item) => item.sheetName === 'HUTS'), 0, ...deck.splice(deck.findIndex((item) => item.kind === 'hut' && item.name === 'Wheat'), 1))
     await repo.saveGame({
       ...placedState,
+      items: deck,
       players: placedState.players.map((candidate) =>
         candidate.username === starterName
           ? { ...candidate, civilization: { kind: 'civ', name: 'Chinese' } as unknown as typeof candidate.civilization }

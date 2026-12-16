@@ -1970,6 +1970,7 @@ import { AZTEC_ACTIONS } from './assisted-aztecs.js'
 import { SPANISH_ACTIONS } from './assisted-spanish.js'
 import { SETUP_ACTIONS } from './assisted-setup.js'
 import { MILITARY_TRADITION_ACTIONS, militaryTraditionUndoBlock } from './assisted-military-tradition.js'
+import { BARBARIAN_ACTIONS } from './assisted-barbarian.js'
 import { CONQUEST_ACTIONS } from './assisted-conquest.js'
 import { FRIENDLY_WORKERS, friendlyWorkers } from './assisted-friendly-workers.js'
 
@@ -2009,6 +2010,7 @@ export const ASSISTED_ACTIONS: readonly AssistedActionDefinition[] = [
   ...SETUP_ACTIONS,
   ...CITY_ACTIONS,
   ...CONQUEST_ACTIONS,
+  ...BARBARIAN_ACTIONS,
 ]
 
 /** The actions that are buttons, in the order of `availableActions`. `chooseReward` answers a choice and is not one. */

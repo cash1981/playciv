@@ -12,6 +12,7 @@ import { appendPublicLog } from '../log.js'
 import type { MapToken } from '../zheng-he.js'
 import { movePieceUnchecked } from './board.js'
 import { draw } from './draw.js'
+import { autoVillageOf, resolveAutoVillage } from './village-reward.js'
 
 /**
  * The Chinese gain this much culture the moment a figure collects a hut. A village is a conquest and asks the player first
@@ -47,6 +48,32 @@ export function collectMapToken(
   if (!drawn.ok) return undefined
   const card = findPlayer(drawn.value, playerId)?.items.find((item) => !held.has(item.id))
   if (card === undefined) return undefined
+
+  // A village or hut that is a city-state, a Great Person or Friendly Barbarians resolves at once (issue #411): nothing is left in the hand to undo
+  const auto = autoVillageOf(card)
+  if (auto !== undefined && (card.kind === 'village' || card.kind === 'hut')) {
+    const resolved = resolveAutoVillage(drawn.value, playerId, token, card, auto, squareLabel(token.cell), options.at)
+    if (resolved !== undefined) {
+      const sealedLog = { ...resolved.state, log: resolved.state.log.map((line) => (line.item?.id === card.id && line.logType === 'ITEM' ? { ...line, undo: null, superseded: true } : line)) }
+      // The Chinese still gain their 3 culture for a hut. The undo is refused anyway (the card is gone), so it is not recorded to take back
+      const holder = findPlayer(sealedLog, playerId)
+      const chinese = options.chineseCulture && token.sheet === 'HUTS' && holder?.civilization?.name === CHINESE && holder !== undefined
+      const gained =
+        chinese && holder !== undefined
+          ? countLinesIn(
+              appendPublicLog(
+                withPlayer(sealedLog, { ...holder, stats: { ...holder.stats, culture: holder.stats.culture + CHINESE_HUT_CULTURE } }),
+                holder.username,
+                holder.playerId,
+                `gained ${CHINESE_HUT_CULTURE} (${holder.stats.culture + CHINESE_HUT_CULTURE}) culture from the hut on ${squareLabel(token.cell)} as the Chinese`,
+              ),
+              [resolved.historyId],
+            )
+          : sealedLog
+      const collection: TokenCollection = { historyId: resolved.historyId, playerId, pieceId: token.piece.id, itemId: card.id, under, square: squareLabel(token.cell) }
+      return { ...gained, tokenCollections: [...(gained.tokenCollections ?? []), collection] }
+    }
+  }
 
   // A full area still takes the token, at the area's first slot: it must leave the map either way
   const region = areaSlotRegion(area)

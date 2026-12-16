@@ -25,7 +25,7 @@ export const TOKEN_ASSET_IDS: Readonly<Record<'hut' | 'village', string>> = {
 }
 
 const isTokenPiece = (piece: BoardPiece): boolean =>
-  piece.assetId === TOKEN_ASSET_IDS.hut || piece.assetId === TOKEN_ASSET_IDS.village || piece.category === 'relic'
+  piece.assetId === TOKEN_ASSET_IDS.hut || piece.assetId === TOKEN_ASSET_IDS.village || piece.category === 'relic' || piece.category === 'citystate'
 
 /** Whether the tile sits exactly on a map slot, as a laid tile does. */
 export function tileOnMap(board: Board, tile: BoardPiece): boolean {
