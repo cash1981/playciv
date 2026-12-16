@@ -51,8 +51,8 @@ function openMenu(): void {
   fireEvent.click(hamburger())
 }
 
-/** Folds out a submenu of the open menu: 'Rules' or 'Actions'. */
-function openSubmenu(name: 'Rules' | 'Actions'): void {
+/** Folds out a submenu of the open menu: 'Docs', 'Rules' or 'Actions'. */
+function openSubmenu(name: 'Docs' | 'Rules' | 'Actions'): void {
   fireEvent.click(screen.getByRole('button', { name }))
 }
 
@@ -93,8 +93,11 @@ describe('Navigation hamburger menu', () => {
     expect(within(nav).getByRole('link', { name: 'FAQ' })).not.toBeNull()
     expect(within(nav).getByRole('link', { name: 'About' })).not.toBeNull()
     expect(within(nav).getByRole('link', { name: 'Highscore' })).not.toBeNull()
-    expect(within(nav).getByRole('button', { name: 'Great persons' })).not.toBeNull()
+    expect(within(nav).getByRole('button', { name: 'Docs' })).not.toBeNull()
     expect(within(nav).getByRole('button', { name: 'Rules' })).not.toBeNull()
+    expect(within(nav).queryByRole('button', { name: 'Great persons' })).toBeNull()
+    expect(within(nav).queryByRole('button', { name: 'Culture cards' })).toBeNull()
+    expect(within(nav).queryByRole('button', { name: 'Wonders' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Sign out' }).closest('.nav-footer')).not.toBeNull()
   })
 
@@ -492,24 +495,80 @@ describe('Navigation brand', () => {
   })
 })
 
-describe('Navigation great persons reference', () => {
-  it.each([
-    ['signed out', null],
-    ['signed in', user],
-  ])('offers Great persons when %s', (_label, player) => {
-    render(menu({ player }))
-    openMenu()
-    expect(screen.getByRole('button', { name: 'Great persons' })).not.toBeNull()
-  })
-
-  it('opens the dialog and keeps it open after the menu closes', () => {
+describe('Navigation Docs submenu', () => {
+  it('is a disclosure button, closed at first, folding out Great persons, Culture cards and Wonders inline', () => {
     render(menu())
     openMenu()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Great persons' }))
+    const docs = screen.getByRole('button', { name: 'Docs' })
+    expect(docs.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'Great persons' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Culture cards' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Wonders' })).toBeNull()
+
+    fireEvent.click(docs)
+
+    expect(docs.getAttribute('aria-expanded')).toBe('true')
+    expect(isOpen()).toBe(true)
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' })
+    const submenu = within(nav).getByRole('group', { name: 'Docs' })
+    expect(within(submenu).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Great persons',
+      'Culture cards',
+      'Wonders',
+    ])
+  })
+
+  it('keeps only one submenu open across Docs, Rules and Actions', () => {
+    render(menu({ player: user, screen: 'game', game: gameMenu() }))
+    openMenu()
+
+    openSubmenu('Docs')
+    expect(screen.getByRole('button', { name: 'Culture cards' })).not.toBeNull()
+
+    openSubmenu('Rules')
+    expect(screen.queryByRole('button', { name: 'Culture cards' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Docs' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Rules' }).getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('starts folded again the next time the menu opens', () => {
+    render(menu())
+    openMenu()
+    openSubmenu('Docs')
+    fireEvent.click(closeButton())
+
+    openMenu()
+
+    expect(screen.getByRole('button', { name: 'Docs' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'Great persons' })).toBeNull()
+  })
+
+  it.each([
+    ['signed out', null],
+    ['signed in', user],
+  ])('offers all three Docs items when %s', (_label, player) => {
+    render(menu({ player }))
+    openMenu()
+    openSubmenu('Docs')
+    expect(screen.getByRole('button', { name: 'Great persons' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Culture cards' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Wonders' })).not.toBeNull()
+  })
+
+  it.each([
+    ['Great persons', 'Great persons'],
+    ['Culture cards', 'Culture cards'],
+    ['Wonders', 'Wonders'],
+  ])('opens %s dialog outside the closed menu and returns focus to the hamburger on Escape', (buttonName, dialogTitle) => {
+    render(menu())
+    openMenu()
+    openSubmenu('Docs')
+
+    fireEvent.click(screen.getByRole('button', { name: buttonName }))
 
     expect(isOpen()).toBe(false)
-    const dialog = screen.getByRole('dialog', { name: 'Great persons' })
+    const dialog = screen.getByRole('dialog', { name: dialogTitle })
     expect(dialog.closest('.nav-sheet')).toBeNull()
 
     fireEvent.keyDown(document, { key: 'Escape' })
