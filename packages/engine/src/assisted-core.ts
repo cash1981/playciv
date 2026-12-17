@@ -397,6 +397,12 @@ export interface ClaimConquestPayload {
   readonly accept: boolean
 }
 
+/** What `claimBarbarian` carries: the open offer and the answer ('army', 'scout' or a unit type). */
+export interface ClaimBarbarianPayload {
+  readonly offerId: string
+  readonly choice: string
+}
+
 /** What `assignScout` carries: the scout, and the city to send its square to (`null` stops it). */
 export interface AssignScoutPayload {
   readonly scoutPieceId: string
@@ -431,6 +437,7 @@ export type AssistedPayload = (
   | FoundCityPayload
   | AssignScoutPayload
   | ClaimConquestPayload
+  | ClaimBarbarianPayload
   | { readonly payments?: readonly ResourcePaymentChoice[] }
 ) & { readonly payments?: readonly ResourcePaymentChoice[] }
 

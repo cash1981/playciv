@@ -104,6 +104,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   automatic command replay, speculative draw or timeout, and nothing stops players from playing on before a cancellation.
 - The public log records each cancellation, counter and King protection; the Revealed and Discarded feed does not yet
   synthesize entries for the cards they spent.
+- Village draw (#411): a drawn City-state, Great person and Friendly Barbarian resolve themselves (see decisions). The Draw Village button resolves a Great person only; a
+  City-state or Friendly Barbarian from a Draw button stays in the hand (no square is known). An auto-resolved token cannot be undone with the board Undo.
 
 ## Storage and delivery
 

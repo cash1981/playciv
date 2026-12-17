@@ -1198,6 +1198,7 @@ export function hasActionsPanel(view: PlayerView): boolean {
     (view.you?.availableActions ?? []).some((candidate) => candidate.status !== 'not-owned') ||
     (view.you?.pendingRewards?.length ?? 0) > 0 ||
     (view.you?.conquestOffers?.length ?? 0) > 0 ||
+    (view.you?.barbarianOffers?.length ?? 0) > 0 ||
     // Loot to take, or taken and still to undo, and the public line about another player's
     (view.you?.lootClaims ?? []).some((claim) => claim.open || claim.taken.length > 0) ||
     (view.you !== null && (view.lootClaims ?? []).some((claim) => claim.winnerId !== view.you?.playerId && claim.remaining > 0)) ||

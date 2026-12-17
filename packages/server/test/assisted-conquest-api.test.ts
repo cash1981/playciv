@@ -133,7 +133,12 @@ async function buildTable(name: string, civ = 'Chinese', leaderStep?: number): P
         : player,
     ),
   }
-  await repo.saveGame(state)
+  // The village card is random: make it a plain Iron one, as a City-state or Great person village resolves itself (#411)
+  const iron = state.items.findIndex((item) => item.kind === 'village' && item.name === 'Iron')
+  const firstVillage = state.items.findIndex((item) => item.sheetName === 'VILLAGES')
+  const items = [...state.items]
+  items.splice(firstVillage, 0, ...items.splice(iron, 1))
+  await repo.saveGame({ ...state, items })
   return { gameId, starter, other, starterId: starterPlayer.playerId, armyId }
 }
 

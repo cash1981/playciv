@@ -15,6 +15,7 @@ import type {
   AtomicTheoryPayload,
   AssignScoutPayload,
   AssistedPayload,
+  ClaimBarbarianPayload,
   ClaimConquestPayload,
   CombustionPayload,
   CommunismPayload,
@@ -550,6 +551,17 @@ function parseClaimConquest(args: Record<string, unknown>): ClaimConquestPayload
   return { offerId: args['offerId'], accept: args['accept'] }
 }
 
+function parseClaimBarbarian(args: Record<string, unknown>): ClaimBarbarianPayload | string {
+  const extra = extraKeys(args, ['offerId', 'choice'])
+  if (extra.length > 0) return `claimBarbarian takes only offerId and choice, not ${extra.join(', ')}`
+  if (!isId(args['offerId'])) return 'offerId is required: 1 to 64 characters, letters, digits and . _ : -'
+  const choice = args['choice']
+  if (typeof choice !== 'string' || !['army', 'scout', 'infantry', 'artillery', 'mounted', 'aircraft', 'none'].includes(choice)) {
+    return 'choice must be army, scout, infantry, artillery, mounted, aircraft or none'
+  }
+  return { offerId: args['offerId'], choice }
+}
+
 type Parser = (args: Record<string, unknown>) => AssistedPayload | string
 
 /** The actions whose payload is `args`, with the parser of each. A map, so a request can only pick an entry that is here. */
@@ -583,6 +595,7 @@ const PARSERS: ReadonlyMap<string, Parser> = new Map<string, Parser>([
   ['foundCity', parseFoundCity],
   ['assignScout', parseAssignScout],
   ['claimConquest', parseClaimConquest],
+  ['claimBarbarian', parseClaimBarbarian],
 ])
 
 /** Whether `action` takes `args`. */

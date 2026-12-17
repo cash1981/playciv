@@ -1,0 +1,311 @@
+/**
+ * A village that gives a city-state or a Great Person resolves itself when it is drawn (issue #411).
+ */
+
+import { describe, expect, it } from 'vitest'
+
+import { performAssistedAction, reverseAssistedAction } from '../src/assisted.js'
+import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { drawResolvingVillage } from '../src/actions/village-reward.js'
+import { travelFigureCollecting } from '../src/actions/token-collection.js'
+import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
+import type { BoardPiece } from '../src/board.js'
+import { describeError } from '../src/errors.js'
+import { unwrap } from '../src/result.js'
+import { findPlayer, toPlayerView } from '../src/state.js'
+import type { GameState, Playerhand } from '../src/state.js'
+import { mapTokensOf } from '../src/zheng-he.js'
+
+import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
+
+function put(state: GameState, assetId: string, column: number, row: number): GameState {
+  const asset = findBoardAsset(assetId)
+  if (asset === undefined) throw new Error(`missing asset ${assetId}`)
+  return unwrap(
+    placePiece(state, {
+      playerId: CASH1981,
+      assetId,
+      x: Math.round(column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2),
+      y: Math.round(mapTop(state.board) + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2),
+    }),
+  )
+}
+
+const me = (state: GameState): Playerhand => {
+  const found = findPlayer(state, CASH1981)
+  if (found === undefined) throw new Error('no player')
+  return found
+}
+
+function withTopCard(state: GameState, sheet: 'HUTS', name: string): GameState {
+  const index = state.items.findIndex((item) => item.sheetName === sheet && item.kind === 'hut' && item.name === name)
+  if (index < 0) throw new Error(`no ${sheet} ${name} in the deck`)
+  const items = [...state.items]
+  const [card] = items.splice(index, 1)
+  items.splice(items.findIndex((item) => item.sheetName === sheet), 0, card as (typeof items)[number])
+  return { ...state, items }
+}
+
+/** The village deck's next card is the one with this name. */
+function withTopVillage(state: GameState, name: string): GameState {
+  const index = state.items.findIndex((item) => item.sheetName === 'VILLAGES' && item.kind === 'village' && item.name === name)
+  if (index < 0) throw new Error(`no village ${name} in the deck`)
+  const items = [...state.items]
+  const [card] = items.splice(index, 1)
+  const first = items.findIndex((item) => item.sheetName === 'VILLAGES')
+  items.splice(first, 0, card as (typeof items)[number])
+  return { ...state, items }
+}
+
+function scene(village: string, token = 'resources/village'): { state: GameState; armyId: string } {
+  const base = firstCivGame()
+  const colours = ['Red', 'Blue', 'Green', 'Purple']
+  const game: GameState = {
+    ...base,
+    players: base.players.map((player, index) => ({ ...player, color: colours[index] ?? 'Yellow', stats: { ...player.stats, mvmt: '3', stacking: 2 } })),
+  }
+  const placed = put(put(put(game, 'tiles/tile05', 0, 0), 'figures/redarmy', 3, 2), token, 3, 1)
+  const army = placed.board.pieces.find((piece) => piece.category === 'figure') as BoardPiece
+  return { state: token === 'resources/hut' ? withTopCard(placed, 'HUTS', village) : withTopVillage(placed, village), armyId: army.id }
+}
+
+const collect = (state: GameState, armyId: string): GameState =>
+  unwrap(travelFigureCollecting(state, { playerId: CASH1981, pieceId: armyId, column: 3, row: 1, collectToken: true }))
+
+describe('a village that is a city-state', () => {
+  it('puts the city-state where the village was, under the army, and takes the village token and card away', () => {
+    const { state, armyId } = scene('City-state')
+    const moved = collect(state, armyId)
+    const pieces = moved.board.pieces
+    const cityState = pieces.find((piece) => piece.category === 'citystate')
+    expect(cityState).toBeDefined()
+    // Nothing is left of the village: no token on the map or in the area, no card in the hand
+    expect(mapTokensOf(moved.board)).toHaveLength(0)
+    expect(pieces.some((piece) => piece.assetId === 'resources/village')).toBe(false)
+    expect(me(moved).items.some((item) => item.sheetName === 'VILLAGES')).toBe(false)
+    expect(moved.discardedItems.some((item) => item.sheetName === 'VILLAGES')).toBe(true)
+    expect(moved.discardedItems.some((item) => item.sheetName === 'CITY_STATES')).toBe(true)
+    // Centred on the village's square and lying below the army
+    const army = pieces.find((piece) => piece.id === armyId) as BoardPiece
+    expect(pieces.indexOf(cityState as BoardPiece)).toBeLessThan(pieces.indexOf(army))
+    expect(Math.abs((cityState as BoardPiece).x + (cityState as BoardPiece).width / 2 - 3.5 * SQUARE_SIZE)).toBeLessThanOrEqual(1)
+    // Every move is in the public log
+    const lines = moved.log.map((line) => line.publicLog)
+    expect(lines.some((line) => line.includes('drew a city-state from the village on D2'))).toBe(true)
+    expect(lines.some((line) => line.includes('removed the village token on D2'))).toBe(true)
+    expect(moved.board.history.at(-1)?.logLength).toBe(moved.log.length)
+  })
+
+  it('is final: the board Undo refuses, since the player has seen the card', () => {
+    const { state, armyId } = scene('City-state')
+    const result = undoLastBoardChange(collect(state, armyId), CASH1981)
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(describeError(result.error)).toContain('card')
+  })
+})
+
+describe('a village that is a Great Person', () => {
+  it('draws a Great Person as the system does and keeps the village card out of the hand', () => {
+    const { state, armyId } = scene('Great person')
+    const moved = collect(state, armyId)
+    const greatPersons = me(moved).items.filter((item) => item.sheetName === 'GREAT_PERSON')
+    // One card, or a choice between several (Organized Religion, the Greeks), exactly as a Great Person space draws
+    expect(greatPersons.length).toBeGreaterThanOrEqual(1)
+    expect(me(moved).items.some((item) => item.sheetName === 'VILLAGES')).toBe(false)
+    expect(mapTokensOf(moved.board)).toHaveLength(0)
+    expect(moved.board.pieces.some((piece) => piece.assetId === 'resources/village')).toBe(false)
+    expect(moved.log.some((line) => line.publicLog.includes('drew a great person from the village on D2'))).toBe(true)
+    expect(moved.log.some((line) => line.publicLog.includes('removed the village token on D2'))).toBe(true)
+    expect(moved.board.history.at(-1)?.logLength).toBe(moved.log.length)
+  })
+
+  it('never shows the Great Person card to the other players', () => {
+    const { state, armyId } = scene('Great person')
+    const moved = collect(state, armyId)
+    const card = me(moved).items.find((item) => item.sheetName === 'GREAT_PERSON')
+    expect(JSON.stringify(toPlayerView(moved, KARANDRAS1))).not.toContain(card?.id ?? 'x')
+    expect(JSON.stringify(moved.log.filter((line) => line.playerId !== CASH1981).map((line) => line.publicLog))).not.toContain(card?.id ?? 'x')
+  })
+
+  it('is final: the board Undo refuses', () => {
+    const { state, armyId } = scene('Great person')
+    expect(undoLastBoardChange(collect(state, armyId), CASH1981).ok).toBe(false)
+  })
+})
+
+describe('any other village', () => {
+  it('still goes into the hand with its token in the area', () => {
+    const { state, armyId } = scene('Iron')
+    const moved = collect(state, armyId)
+    expect(me(moved).items.some((item) => item.sheetName === 'VILLAGES')).toBe(true)
+    expect(moved.board.pieces.some((piece) => piece.assetId === 'resources/village')).toBe(true)
+    expect(moved.board.pieces.some((piece) => piece.category === 'citystate')).toBe(false)
+  })
+})
+
+describe('a hut that is a city-state', () => {
+  it('places the city-state like a village does', () => {
+    const { state, armyId } = scene('City-state', 'resources/hut')
+    const moved = collect(state, armyId)
+    expect(moved.board.pieces.some((piece) => piece.category === 'citystate')).toBe(true)
+    expect(me(moved).items.some((item) => item.sheetName === 'HUTS')).toBe(false)
+  })
+})
+
+describe('Friendly Barbarians (a hut)', () => {
+  const found = () => {
+    const { state, armyId } = scene('Friendly Barbarian', 'resources/hut')
+    const moved = collect(state, armyId)
+    return { moved, armyId }
+  }
+  const claim = (state: GameState, choice: string) => {
+    const offer = state.barbarianOffers?.[0]
+    if (offer === undefined) throw new Error('no offer')
+    return performAssistedAction(state, { playerId: CASH1981, action: 'claimBarbarian', requestId: `r-${choice}`, payload: { offerId: offer.id, choice } })
+  }
+
+  it('opens an offer, discards the hut card and removes the token, and says so publicly', () => {
+    const { moved } = found()
+    expect(moved.barbarianOffers).toHaveLength(1)
+    expect(me(moved).items.some((item) => item.sheetName === 'HUTS')).toBe(false)
+    expect(mapTokensOf(moved.board)).toHaveLength(0)
+    expect(moved.log.some((line) => line.publicLog.includes('found Friendly Barbarians in the hut on D2'))).toBe(true)
+    expect(toPlayerView(moved, KARANDRAS1).you?.barbarianOffers).toEqual([])
+    expect(toPlayerView(moved, CASH1981).you?.barbarianOffers).toHaveLength(1)
+  })
+
+  it('gives a free army on the hut square, and undo takes it off and reopens the offer', () => {
+    const { moved } = found()
+    const taken = unwrap(claim(moved, 'army'))
+    expect(taken.barbarianOffers).toHaveLength(0)
+    const armies = taken.board.pieces.filter((piece) => piece.assetId.endsWith('army') && piece.category === 'figure')
+    expect(armies).toHaveLength(2)
+    const record = taken.assistedActions.at(-1)
+    // The board Undo cannot take the figure alone
+    expect(undoLastBoardChange(taken, CASH1981).ok).toBe(false)
+    const undone = unwrap(reverseAssistedAction(taken, record?.id ?? '', undefined, false))
+    expect(undone.board.pieces.filter((piece) => piece.assetId.endsWith('army') && piece.category === 'figure')).toHaveLength(1)
+    expect(undone.barbarianOffers).toHaveLength(1)
+  })
+
+  it('refuses a figure when the stacking limit is full, and offers a unit instead', () => {
+    const { moved } = found()
+    // The army stands on D3 and the hut lay on D2: fill D2 with two more armies (limit 2 in this game)
+    const full = put(put(moved, 'figures/redarmy', 3, 1), 'figures/redscout', 3, 1)
+    const view = toPlayerView(full, CASH1981).you?.barbarianOffers[0]
+    expect(view?.choices.find((choice) => choice.choice === 'army')?.blocked).toContain('stacking limit')
+    expect(claim(full, 'scout').ok).toBe(false)
+    const unit = unwrap(claim(full, 'infantry'))
+    expect(me(unit).items.some((item) => item.sheetName === 'INFANTRY')).toBe(true)
+    expect(unit.barbarianOffers).toHaveLength(0)
+  })
+
+  it('gives a free unit card, and undo puts the card back', () => {
+    const { moved } = found()
+    const taken = unwrap(claim(moved, 'mounted'))
+    expect(taken.log.some((line) => line.publicLog.includes('took a free mounted unit'))).toBe(true)
+    const undone = unwrap(reverseAssistedAction(taken, taken.assistedActions.at(-1)?.id ?? '', undefined, false))
+    expect(undone.barbarianOffers).toHaveLength(1)
+    expect(me(undone).items.some((item) => item.sheetName === 'MOUNTED')).toBe(false)
+    // The card returns with a fresh item number, so the number in the public draw line names nobody's later card
+    const drawnId = taken.assistedActions.at(-1)?.effect.kind === 'barbarianClaim' ? taken.assistedActions.at(-1)?.effect : undefined
+    const itemId = drawnId?.kind === 'barbarianClaim' ? drawnId.unit?.card.itemId : undefined
+    const before = me(taken).items.find((item) => item.id === itemId)
+    const back = undone.items.find((item) => item.id === itemId)
+    expect(back).toBeDefined()
+    expect(back?.itemNumber).not.toBe(before?.itemNumber)
+  })
+
+  it('offers no free figure on the centre of a city', () => {
+    const { moved } = found()
+    const city = put(moved, 'cities/redcity2', 3, 1)
+    const view = toPlayerView(city, CASH1981).you?.barbarianOffers[0]
+    expect(view?.choices.find((choice) => choice.choice === 'army')?.blocked).toContain('centre of a city')
+    expect(view?.choices.find((choice) => choice.choice === 'scout')?.blocked).toContain('centre of a city')
+    expect(view?.choices.find((choice) => choice.choice === 'infantry')?.blocked).toBeNull()
+    expect(claim(city, 'army').ok).toBe(false)
+  })
+
+  it('does not give aircraft without Flight', () => {
+    const { moved } = found()
+    expect(claim(moved, 'aircraft').ok).toBe(false)
+  })
+})
+
+describe('a Great Person village with a choice (Greeks)', () => {
+  it('takes the marker of the card the player keeps', () => {
+    const { state, armyId } = scene('Great person')
+    const greeks: GameState = {
+      ...state,
+      players: state.players.map((player) =>
+        player.playerId === CASH1981 ? { ...player, civilization: { kind: 'civ', name: 'Greeks' } as unknown as Playerhand['civilization'] } : player,
+      ),
+    }
+    const moved = collect(greeks, armyId)
+    const reward = me(moved).pendingRewards[0]
+    expect(reward?.candidateIds.length).toBeGreaterThanOrEqual(2)
+    // The id is transport-safe (the server's REQUEST_ID) whatever the square says
+    expect(reward?.id).toMatch(/^[A-Za-z0-9._:-]{1,64}$/)
+    const before = moved.board.pieces.length
+    const kept = unwrap(
+      performAssistedAction(moved, {
+        playerId: CASH1981,
+        action: 'chooseReward',
+        requestId: 'keep-1',
+        payload: { rewardId: reward?.id ?? '', itemId: reward?.candidateIds[0] ?? '' },
+      }),
+    )
+    expect(me(kept).pendingRewards).toHaveLength(0)
+    // The Great Person marker was taken into the area
+    expect(kept.board.pieces.length).toBe(before + 1)
+    // No assisted action owns that marker: the board Undo must not take it off and leave the card in the hand
+    expect(undoLastBoardChange(kept, CASH1981).ok).toBe(false)
+  })
+})
+
+describe('declining Friendly Barbarians', () => {
+  it('closes the offer without giving anything, and undo reopens it', () => {
+    const { state, armyId } = scene('Friendly Barbarian', 'resources/hut')
+    const moved = collect(state, armyId)
+    const offer = moved.barbarianOffers?.[0]
+    const declined = unwrap(performAssistedAction(moved, { playerId: CASH1981, action: 'claimBarbarian', requestId: 'no', payload: { offerId: offer?.id ?? '', choice: 'none' } }))
+    expect(declined.barbarianOffers).toHaveLength(0)
+    expect(declined.board.pieces.length).toBe(moved.board.pieces.length)
+    const undone = unwrap(reverseAssistedAction(declined, declined.assistedActions.at(-1)?.id ?? '', undefined, false))
+    expect(undone.barbarianOffers).toHaveLength(1)
+  })
+
+  it('does not let the board Undo restore a figure after the claim was undone', () => {
+    const { state, armyId } = scene('Friendly Barbarian', 'resources/hut')
+    const moved = collect(state, armyId)
+    const offer = moved.barbarianOffers?.[0]
+    const taken = unwrap(performAssistedAction(moved, { playerId: CASH1981, action: 'claimBarbarian', requestId: 'a', payload: { offerId: offer?.id ?? '', choice: 'army' } }))
+    const undone = unwrap(reverseAssistedAction(taken, taken.assistedActions.at(-1)?.id ?? '', undefined, false))
+    const armies = (s: GameState) => s.board.pieces.filter((piece) => piece.category === 'figure' && piece.assetId.endsWith('army')).length
+    const result = undoLastBoardChange(undone, CASH1981)
+    if (result.ok) expect(armies(result.value)).toBe(armies(undone))
+  })
+})
+
+describe('the Draw button for villages', () => {
+  it('draws a Great Person at once for a Great person village, and says so in the log', () => {
+    const { state } = scene('Great person')
+    const drawn = unwrap(drawResolvingVillage(state, { playerId: CASH1981, sheetName: 'VILLAGES', confirmedOutOfTurn: true }))
+    expect(me(drawn).items.some((item) => item.sheetName === 'VILLAGES')).toBe(false)
+    expect(me(drawn).items.some((item) => item.sheetName === 'GREAT_PERSON')).toBe(true)
+    expect(drawn.log.some((line) => line.publicLog.includes('drew a great person from a village'))).toBe(true)
+  })
+
+  it('does not let the board Undo take the marker off and leave the card in the hand', () => {
+    const { state } = scene('Great person')
+    const drawn = unwrap(drawResolvingVillage(state, { playerId: CASH1981, sheetName: 'VILLAGES', confirmedOutOfTurn: true }))
+    const result = undoLastBoardChange(drawn, CASH1981)
+    expect(result.ok).toBe(false)
+  })
+
+  it('leaves any other village in the hand', () => {
+    const { state } = scene('Iron')
+    const drawn = unwrap(drawResolvingVillage(state, { playerId: CASH1981, sheetName: 'VILLAGES', confirmedOutOfTurn: true }))
+    expect(me(drawn).items.some((item) => item.sheetName === 'VILLAGES')).toBe(true)
+  })
+})

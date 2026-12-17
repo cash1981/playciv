@@ -98,6 +98,7 @@ export type {
   AgriculturePayload,
   AssignScoutPayload,
   ChooseRewardPayload,
+  ClaimBarbarianPayload,
   ClaimConquestPayload,
   CombustionPayload,
   CommunismPayload,
@@ -131,6 +132,7 @@ export * from './battle-cards.js'
 export * from './chinese-save.js'
 export * from './government.js'
 export * from './actions/draw.js'
+export { drawResolvingVillage } from './actions/village-reward.js'
 export * from './actions/player.js'
 export * from './actions/undo.js'
 export * from './actions/turn.js'

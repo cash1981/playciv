@@ -57,6 +57,7 @@ import type { Government } from './government.js'
 import { availableActionsFor, publicAssistedActions } from './assisted.js'
 import type { ResourcePaymentOption } from './assisted-resources.js'
 import { livePendingRewards } from './assisted-culture.js'
+import { barbarianOfferViewsOf } from './assisted-barbarian.js'
 import { conquestOfferViewsOf } from './assisted-conquest.js'
 import { lootClaimViewsOf, publicLootClaimsOf } from './loot.js'
 import type { RemovedPiece } from './card-removal.js'
@@ -518,6 +519,8 @@ export type AssistedActionKind =
   | 'assignScout'
   // The answer to a conquest offer (the Romans' free advance, the Chinese 3 culture, or no thanks): `conquest.ts`
   | 'claimConquest'
+  // The free unit or figure a Friendly Barbarian hut gives (`assisted-barbarian.ts`, issue #411)
+  | 'claimBarbarian'
   | 'devoteToTheArts'
   | 'harvest'
   | 'communism'
@@ -754,6 +757,13 @@ export type AssistedEffect =
        * the board history entries of its moves and the square it stands on after the last one. They belong to the city like `historyId`, so the board Undo leaves them alone.
        */
       readonly placed?: readonly { readonly pieceId: string; readonly historyIds: readonly string[]; readonly column: number; readonly row: number }[]
+    }
+  | {
+      /** The choice made for a Friendly Barbarian offer; the offer is kept as it stood, so an undo opens it again. */
+      readonly kind: 'barbarianClaim'
+      readonly offer: BarbarianOffer
+      readonly unit: { readonly unitType: string; readonly card: { readonly itemId: string; readonly sheetName: SheetName } } | null
+      readonly figure: { readonly kind: 'army' | 'scout'; readonly pieceId: string; readonly historyId: string } | null
     }
   | {
       /** The answer to a conquest offer. The offer is kept as it stood, so an undo opens it again. */
@@ -1579,6 +1589,31 @@ export interface ConquestOfferView extends Omit<ConquestOffer, 'playerId'> {
   readonly villageGone: boolean
 }
 
+/**
+ * A Friendly Barbarian hut that was drawn and not answered yet (issue #411): a free unit of any unlocked type, or a free army or
+ * scout on the square where the hut lay. Public in effect (the log says it was found), shown to its owner to answer.
+ */
+export interface BarbarianOffer {
+  readonly id: string
+  readonly playerId: string
+  readonly square: string
+  readonly column: number
+  readonly row: number
+}
+
+/** One answer to a barbarian offer, and why it is stopped now (`null` when it can be chosen). */
+export interface BarbarianChoiceView {
+  readonly choice: 'army' | 'scout' | 'infantry' | 'artillery' | 'mounted' | 'aircraft' | 'none'
+  readonly label: string
+  readonly blocked: string | null
+}
+
+export interface BarbarianOfferView {
+  readonly id: string
+  readonly square: string
+  readonly choices: readonly BarbarianChoiceView[]
+}
+
 /** A hut or village piece a draw can be made from (`drawTokens` in the view). Positions are public. */
 export interface DrawTokenView {
   readonly pieceId: string
@@ -1759,6 +1794,8 @@ export interface GameState {
   readonly pendingConquests?: readonly PendingConquest[]
   /** The conquests won and not answered yet. Each owner sees their own in the view (`you.conquestOffers`), nobody else's. */
   readonly conquestOffers?: readonly ConquestOffer[]
+  /** The Friendly Barbarian huts found and not answered yet. Each owner sees their own in the view (`you.barbarianOffers`). */
+  readonly barbarianOffers?: readonly BarbarianOffer[]
   /**
    * The loot the winners of battles have received and not taken yet (`loot.ts`). The winner sees theirs with the effects open
    * (`you.lootClaims`), everyone a summary (`lootClaims`); the hidden-item picks and what was taken never leave the server.
@@ -2389,6 +2426,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * viewer's own, like `pendingRewards`; empty for a replayed revision.
    */
   readonly conquestOffers: readonly ConquestOfferView[]
+  /** The viewer's own open Friendly Barbarian offers, with each answer and why it is stopped. Empty for a replayed revision. */
+  readonly barbarianOffers: readonly BarbarianOfferView[]
   /** The loot the viewer has won and not finished with, with the effects open to them. Only ever the viewer's own; empty for a replayed revision. */
   readonly lootClaims: readonly LootClaimView[]
   /**
@@ -2681,6 +2720,7 @@ export function toPlayerView(
           repositionableFigures: repositionableFiguresOf(state, player),
           pendingRewards: pendingRewardViews(player),
           conquestOffers: conquestOfferViewsOf(state, player),
+          barbarianOffers: barbarianOfferViewsOf(state, player),
           lootClaims: lootClaimViewsOf(state, player),
           chineseSave: chineseSaveViewOf(state, player),
           setup: setupViewOf(state, player),

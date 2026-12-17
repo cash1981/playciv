@@ -25,7 +25,7 @@ export const TOKEN_ASSET_IDS: Readonly<Record<'hut' | 'village', string>> = {
 }
 
 const isTokenPiece = (piece: BoardPiece): boolean =>
-  piece.assetId === TOKEN_ASSET_IDS.hut || piece.assetId === TOKEN_ASSET_IDS.village || piece.category === 'relic'
+  piece.assetId === TOKEN_ASSET_IDS.hut || piece.assetId === TOKEN_ASSET_IDS.village || piece.category === 'relic' || piece.category === 'citystate'
 
 /** Whether the tile sits exactly on a map slot, as a laid tile does. */
 export function tileOnMap(board: Board, tile: BoardPiece): boolean {
@@ -100,7 +100,13 @@ function tokensOnTile(
       piece.tileId === tile.id &&
       centred &&
       !collected.has(piece.id) &&
-      printed.some((square) => square.row === row && square.column === column && square.assetId === piece.assetId)
+      printed.some(
+        (square) =>
+          square.row === row &&
+          square.column === column &&
+          // A city-state a village gave (issue #411) lies where the village token lay, and goes with the tile too
+          (square.assetId === piece.assetId || (piece.category === 'citystate' && (square.assetId === TOKEN_ASSET_IDS.hut || square.assetId === TOKEN_ASSET_IDS.village))),
+      )
     ) {
       found.push({ piece, row, column })
     }

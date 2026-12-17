@@ -40,7 +40,7 @@ import {
   undoDiscardBarbarians,
   discardItem,
   discardRandomGreatPerson,
-  draw,
+  drawResolvingVillage,
   drawBarbarians,
   drawUnitsForBattle,
   drawWonder,
@@ -545,7 +545,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
       const playerId = currentPlayer(c).id
       return ALL_WONDERS.has(sheetName)
         ? drawWonder(state, { playerId, sheetName, confirmedOutOfTurn })
-        : draw(state, {
+        : drawResolvingVillage(state, {
             playerId,
             sheetName,
             confirmedOutOfTurn,
