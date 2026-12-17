@@ -207,6 +207,23 @@ describe('Friendly Barbarians (a hut)', () => {
     const undone = unwrap(reverseAssistedAction(taken, taken.assistedActions.at(-1)?.id ?? '', undefined, false))
     expect(undone.barbarianOffers).toHaveLength(1)
     expect(me(undone).items.some((item) => item.sheetName === 'MOUNTED')).toBe(false)
+    // The card returns with a fresh item number, so the number in the public draw line names nobody's later card
+    const drawnId = taken.assistedActions.at(-1)?.effect.kind === 'barbarianClaim' ? taken.assistedActions.at(-1)?.effect : undefined
+    const itemId = drawnId?.kind === 'barbarianClaim' ? drawnId.unit?.card.itemId : undefined
+    const before = me(taken).items.find((item) => item.id === itemId)
+    const back = undone.items.find((item) => item.id === itemId)
+    expect(back).toBeDefined()
+    expect(back?.itemNumber).not.toBe(before?.itemNumber)
+  })
+
+  it('offers no free figure on the centre of a city', () => {
+    const { moved } = found()
+    const city = put(moved, 'cities/redcity2', 3, 1)
+    const view = toPlayerView(city, CASH1981).you?.barbarianOffers[0]
+    expect(view?.choices.find((choice) => choice.choice === 'army')?.blocked).toContain('centre of a city')
+    expect(view?.choices.find((choice) => choice.choice === 'scout')?.blocked).toContain('centre of a city')
+    expect(view?.choices.find((choice) => choice.choice === 'infantry')?.blocked).toBeNull()
+    expect(claim(city, 'army').ok).toBe(false)
   })
 
   it('does not give aircraft without Flight', () => {
@@ -227,6 +244,8 @@ describe('a Great Person village with a choice (Greeks)', () => {
     const moved = collect(greeks, armyId)
     const reward = me(moved).pendingRewards[0]
     expect(reward?.candidateIds.length).toBeGreaterThanOrEqual(2)
+    // The id is transport-safe (the server's REQUEST_ID) whatever the square says
+    expect(reward?.id).toMatch(/^[A-Za-z0-9._:-]{1,64}$/)
     const before = moved.board.pieces.length
     const kept = unwrap(
       performAssistedAction(moved, {
@@ -239,6 +258,8 @@ describe('a Great Person village with a choice (Greeks)', () => {
     expect(me(kept).pendingRewards).toHaveLength(0)
     // The Great Person marker was taken into the area
     expect(kept.board.pieces.length).toBe(before + 1)
+    // No assisted action owns that marker: the board Undo must not take it off and leave the card in the hand
+    expect(undoLastBoardChange(kept, CASH1981).ok).toBe(false)
   })
 })
 
@@ -273,6 +294,13 @@ describe('the Draw button for villages', () => {
     expect(me(drawn).items.some((item) => item.sheetName === 'VILLAGES')).toBe(false)
     expect(me(drawn).items.some((item) => item.sheetName === 'GREAT_PERSON')).toBe(true)
     expect(drawn.log.some((line) => line.publicLog.includes('drew a great person from a village'))).toBe(true)
+  })
+
+  it('does not let the board Undo take the marker off and leave the card in the hand', () => {
+    const { state } = scene('Great person')
+    const drawn = unwrap(drawResolvingVillage(state, { playerId: CASH1981, sheetName: 'VILLAGES', confirmedOutOfTurn: true }))
+    const result = undoLastBoardChange(drawn, CASH1981)
+    expect(result.ok).toBe(false)
   })
 
   it('leaves any other village in the hand', () => {

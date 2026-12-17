@@ -129,8 +129,10 @@ function offerBarbarian(state: GameState, player: Playerhand, token: MapToken, s
 }
 
 function gainFromVillage(state: GameState, player: Playerhand, where: string, at: string | undefined): Worked | undefined {
-  const requestId = `village:${where}:${state.board.history.length}`
-  const gained = gainGreatPerson(state, player, {
+  // A transport-safe id (the server accepts `[A-Za-z0-9._:-]`, at most 64) that is unique per draw, whatever `where` says
+  const [unique, rng] = nextId(state.rng)
+  const requestId = `village:${unique}`
+  const gained = gainGreatPerson({ ...state, rng }, player, {
     requestId,
     at,
     count: rewardDrawCount(state, player, 'greatPerson'),
@@ -166,5 +168,9 @@ export function drawResolvingVillage(state: GameState, input: DrawInput): Return
   if (gained === undefined) return drawn
   // The card was seen and spent: its draw line cannot be voted back on its own
   const sealed = { ...gained.state, log: gained.state.log.map((line) => (line.item?.id === card.id && line.logType === 'ITEM' ? { ...line, undo: null, superseded: true } : line)) }
-  return { ok: true, value: countLinesIn(sealed, gained.countedIds) }
+  // A marker placed here belongs to no assisted action: the board Undo must not take it off and leave the card in the hand
+  const floored = gained.countedIds.some((id) => id !== undefined)
+    ? { ...sealed, board: { ...sealed.board, redo: [], undoFloor: sealed.board.history.length } }
+    : sealed
+  return { ok: true, value: countLinesIn(floored, gained.countedIds) }
 }

@@ -11,8 +11,9 @@
 import { blocked, lastLogId, playerOf, rejected, techBlock, withPlayerHand } from './assisted-core.js'
 import type { AssistedActionDefinition, AssistedPayload } from './assisted-core.js'
 import { drawCandidates, shuffleSheetTwice } from './assisted-culture.js'
-import { mapCellOf } from './blockade.js'
+import { cityCenterCells, mapCellOf } from './blockade.js'
 import { figureSpotIn, figureBelongsTo, occupancyOf } from './movement.js'
+import { deckWith } from './item-number.js'
 import { UNIT_TYPES } from './build-item.js'
 import type { UnitType } from './build-item.js'
 import { figureAssetIdOf, unitCardAvailable, unitSheetOf } from './build-options.js'
@@ -55,6 +56,11 @@ function figureBlock(state: GameState, player: Playerhand, offer: BarbarianOffer
   const asset = colour === undefined ? undefined : findBoardAsset(figureAssetIdOf(colour, figure))
   if (asset === undefined) return 'You have no colour yet, so there is no figure to place.'
   if ((remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers) ?? 1) <= 0) return `No ${figure} is left in your supply.`
+  // Nobody stands on the centre of a city or metropolis (`actions/board.ts`): a hut inside one offers units only
+  const inCity = state.board.pieces.some(
+    (piece) => piece.category === 'city' && cityCenterCells(state.board, piece)?.some((cell) => cell.column === offer.column && cell.row === offer.row) === true,
+  )
+  if (inCity) return `${offer.square} is the centre of a city: take a unit instead.`
   const occupancy = occupancyOf(state.board, player)
   const key = `${offer.column},${offer.row}`
   if (occupancy.foreignArmies.has(key)) return `Another player's army stands on ${offer.square}.`
@@ -163,9 +169,10 @@ const claimBarbarian: AssistedActionDefinition = {
     if (effect.unit !== null) {
       const found = player.items.find((candidate) => candidate.id === effect.unit?.card.itemId)
       if (found === undefined) return refuse('The free unit card is no longer in your hand, so it cannot be undone.')
+      // A fresh item number, as for the Military Tradition undo: the old one is in the public draw line
       const returned: GameState = {
         ...withPlayerHand(state, { ...player, items: player.items.filter((candidate) => candidate.id !== found.id) }),
-        items: [...state.items, { ...found, hidden: true, ownerId: null }],
+        ...deckWith(state, [found]),
       }
       working = shuffleSheetTwice(returned, effect.unit.card.sheetName)
     }

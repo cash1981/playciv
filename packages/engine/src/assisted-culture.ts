@@ -1189,8 +1189,11 @@ export const chooseReward: AssistedActionDefinition = {
         (aztec === undefined || aztec.privateText === '' ? '' : `. ${aztec.privateText}`),
       createdAt: context.at ?? null,
     })
+    // A marker no assisted action owns (a village's Great Person) must not be taken off by the board Undo while the card stays
+    const sealed: GameState =
+      marker !== null && origin === undefined ? { ...logged, board: { ...logged.board, redo: [], undoFloor: logged.board.history.length } } : logged
     return ok({
-      state: countLinesIn(logged, [marker?.historyId]),
+      state: countLinesIn(sealed, [marker?.historyId]),
       effect: {
         kind: 'chooseReward',
         rewardId: reward.id,
