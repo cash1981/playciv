@@ -134,6 +134,8 @@ export interface GameSummary {
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
   /** House rules (issue #402): public text the creator attached, listed even for a private game. */
   readonly houseRules: readonly HouseRule[]
+  /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
+  readonly finishedAt: string | null
 }
 
 /** The public lobby summary. It deliberately has no viewer-specific fields. */
@@ -157,6 +159,8 @@ export interface PublicGameSummary {
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
   /** House rules (issue #402): public text the creator attached, listed even for a private game. */
   readonly houseRules: readonly HouseRule[]
+  /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
+  readonly finishedAt: string | null
 }
 
 function availableColors(game: GameState): readonly string[] {
@@ -169,6 +173,20 @@ function availableColors(game: GameState): readonly string[] {
 /** Ranks come from the same evidence the rating system uses, so the list and the ratings agree. */
 function placementsOf(game: GameState): GameSummary['placements'] {
   return resultFromGame(game)?.participants ?? []
+}
+
+/**
+ * When a finished game ended: the newest time in its log, because the line that ends a game ("... Ended this game") is
+ * the last one written and every line is stamped when it is saved. `null` for an active game, and for a game that
+ * ended before log lines were stamped.
+ */
+export function finishedAtOf(game: GameState): string | null {
+  if (game.active) return null
+  let newest: string | null = null
+  for (const entry of game.log) {
+    if (entry.createdAt !== null && (newest === null || entry.createdAt > newest)) newest = entry.createdAt
+  }
+  return newest
 }
 
 function toSummary(game: GameState, viewerId: string): GameSummary {
@@ -191,6 +209,7 @@ function toSummary(game: GameState, viewerId: string): GameSummary {
     availableColors: availableColors(game),
     placements: placementsOf(game),
     houseRules: game.houseRules,
+    finishedAt: finishedAtOf(game),
   }
 }
 
@@ -220,6 +239,7 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
     availableColors: availableColors(game),
     placements: placementsOf(game),
     houseRules: game.houseRules,
+    finishedAt: finishedAtOf(game),
   }
 }
 

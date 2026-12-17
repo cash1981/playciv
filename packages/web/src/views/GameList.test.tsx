@@ -250,12 +250,61 @@ describe('GameList', () => {
     expect(headers()).toEqual([
       '#',
       'Created',
+      'Finished',
       'Name',
       'Rules',
       'Number of players',
       'Players',
       'Winner and placements',
     ])
+  })
+
+  it('numbers the games by creation, oldest first, and sorts on # with the newest first', () => {
+    const games = [
+      game({ id: 'a', name: 'Alpha', createdAt: '2026-03-01T10:00:00.000Z' }),
+      game({ id: 'b', name: 'Beta', createdAt: '2026-01-01T10:00:00.000Z' }),
+      game({ id: 'c', name: 'Gamma', createdAt: '2026-06-01T10:00:00.000Z' }),
+    ]
+    render(<GameList games={games} player={player} busy={false} onOpenGame={noop} onJoin={noop} />)
+
+    const numberOf = (name: string): string | null | undefined =>
+      Array.from(document.querySelectorAll('tbody tr'))
+        .find((row) => row.textContent?.includes(name))
+        ?.querySelectorAll('td')[1]?.textContent
+    // The number is the game's own: it does not change with the order the rows are shown in
+    expect(['Beta', 'Alpha', 'Gamma'].map(numberOf)).toEqual(['1', '2', '3'])
+
+    fireEvent.click(screen.getByRole('button', { name: '#' }))
+    expect(names()).toEqual(['Gamma', 'Alpha', 'Beta'])
+    fireEvent.click(screen.getByRole('button', { name: /^#/ }))
+    expect(names()).toEqual(['Beta', 'Alpha', 'Gamma'])
+    // A search does not renumber the games
+    fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'gamma' } })
+    expect(numberOf('Gamma')).toBe('3')
+  })
+
+  it('shows when a finished game ended and sorts on it, the latest first on the first click', () => {
+    const ended = { active: false, winner: 'cash1981' }
+    const games = [
+      game({ id: 'a', name: 'Alpha', ...ended, finishedAt: '2026-05-02T10:00:00.000Z' }),
+      game({ id: 'b', name: 'Beta', ...ended, finishedAt: '2026-08-09T10:00:00.000Z' }),
+      game({ id: 'c', name: 'Gamma', ...ended, finishedAt: null }),
+      game({ id: 'd', name: 'Delta', ...ended, finishedAt: '2026-06-01T10:00:00.000Z' }),
+    ]
+    render(<GameList games={games} player={player} busy={false} onOpenGame={noop} onJoin={noop} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Finished games' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finished' }))
+    expect(names()).toEqual(['Beta', 'Delta', 'Alpha', 'Gamma'])
+    fireEvent.click(screen.getByRole('button', { name: /^Finished(?! games)/ }))
+    expect(names()).toEqual(['Gamma', 'Alpha', 'Delta', 'Beta'])
+
+    const finishedCells = Array.from(document.querySelectorAll('tbody tr')).map(
+      (row) => row.querySelectorAll('td')[2]?.textContent,
+    )
+    // The game with no end time has a blank cell; the others show a date
+    expect(finishedCells[0]).toBe('')
+    expect(finishedCells.slice(1).every((cell) => (cell ?? '') !== '')).toBe(true)
   })
 
   it('lists every placement of a finished game, sharing a rank on a tie', () => {

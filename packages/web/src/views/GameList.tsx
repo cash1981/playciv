@@ -20,8 +20,11 @@
  * - The `Type` column is gone (issue #402; every game is Wisdom and Warfare).
  *   `Rules` takes its place: an icon and a chip that opens the game's house
  *   rules, or "Standard". On a phone the chip sits under the name instead.
- * - `#` is the row's position in the whole filtered/sorted list, not the old
- *   active table's page-local `$index`.
+ * - `#` is the game's own number: its place in the order the games were created
+ *   (the oldest is 1), the same in every filter and sort. It is sortable, so the
+ *   newest game is one click away. The old client showed the row position.
+ * - The Finished table has a `Finished` column, the time the game ended, that
+ *   is sortable too (newest first on the first click).
  * - The Active games table puts its **Action** column first, so the Open / Join
  *   buttons are reachable on a narrow screen without scrolling sideways; the
  *   old client had Action last. The Finished table has no Action column.
@@ -75,6 +78,14 @@ function RulesIcon(): React.JSX.Element {
       </svg>
     </span>
   )
+}
+
+/** Each game's number: 1 for the oldest, counted over every game so it does not change with the filter or the sort. */
+function gameNumbers(games: readonly PublicGameSummary[]): ReadonlyMap<string, number> {
+  const oldestFirst = [...games].sort(
+    (a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id),
+  )
+  return new Map(oldestFirst.map((game, index) => [game.id, index + 1]))
 }
 
 const NO_RULES: readonly HouseRule[] = []
@@ -209,6 +220,8 @@ interface ColumnOptions {
   readonly onRequestJoin: (game: PublicGameSummary, button: HTMLButtonElement) => void
   readonly onOpenGame: (gameId: string) => void
   readonly onViewRules: (game: PublicGameSummary, button: HTMLButtonElement) => void
+  /** Each game's number: its place in the order the games were created. */
+  readonly numbers: ReadonlyMap<string, number>
   /** A phone has no room for the Rules column: the chip goes under the name. */
   readonly narrow: boolean
 }
@@ -241,7 +254,10 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
     {
       key: 'index',
       header: '#',
-      render: (_game, index) => index + 1,
+      sortValue: (game) => options.numbers.get(game.id) ?? 0,
+      // Numeric, so the newest game (the highest number) comes first on the first click
+      initialDirection: 'desc',
+      render: (game) => options.numbers.get(game.id) ?? '',
     },
     {
       key: 'created',
@@ -251,6 +267,18 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
       sortValue: (game) => game.createdAt ?? '',
       render: (game) => formatTimestamp(game.createdAt),
     },
+    ...(options.withAction
+      ? []
+      : [
+          {
+            key: 'finished',
+            header: 'Finished',
+            // A game that ended before times were kept has none; it sorts as the oldest and shows a blank cell
+            sortValue: (game: PublicGameSummary) => game.finishedAt ?? '',
+            initialDirection: 'desc' as const,
+            render: (game: PublicGameSummary) => formatTimestamp(game.finishedAt ?? null),
+          },
+        ]),
     {
       key: 'name',
       header: 'Name',
@@ -358,6 +386,7 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
   const [viewingRulesGameId, setViewingRulesGameId] = useState<string | null>(null)
   const viewRulesButtonRef = useRef<HTMLElement | null>(null)
   const narrow = useNarrowScreen()
+  const numbers = useMemo(() => gameNumbers(games), [games])
   const viewingRulesGame = viewingRulesGameId === null
     ? null
     : games.find((game) => game.id === viewingRulesGameId) ?? null
@@ -431,9 +460,10 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       onRequestJoin: requestJoin,
       onOpenGame,
       onViewRules: viewRules,
+      numbers,
       narrow,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, narrow],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow],
   )
   const finishedColumns = useMemo(
     () => columnsFor({
@@ -443,9 +473,10 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       onRequestJoin: requestJoin,
       onOpenGame,
       onViewRules: viewRules,
+      numbers,
       narrow,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, narrow],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow],
   )
 
   return (

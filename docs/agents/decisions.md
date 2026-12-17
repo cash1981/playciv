@@ -1507,6 +1507,15 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - Source: `packages/engine/src/state.ts` (`HouseRule`), `packages/server/src/routes/games.ts` (`readHouseRules`),
   `store/house-rules.ts`, `packages/worker/migrations/0009_house_rules.sql`, `packages/web/src/views/HouseRules*.tsx`.
 
+## Games list numbers and end time
+
+- `#` is a game's own number: its place in the order the games were created (the oldest is 1), counted over every listed
+  game, so it does not change with the filter, the sort or the tab. It is sortable and opens descending, so the newest
+  game is one click away (human). The old client showed the row's position.
+- The Finished tab has a **Finished** column, sortable and opening with the latest first (human). A game has no stored end
+  time: the list takes the newest time in its log, whose last line is the one that ends it (`finishedAtOf` in
+  `packages/server/src/routes/games.ts`). A game that ended before log lines were stamped has none and shows a blank cell.
+
 ## Site menu and Docs references (#428)
 
 - The hamburger menu's **Docs** submenu (alongside **Rules**) holds **Great persons**, **Culture cards**, and **Wonders**

@@ -342,6 +342,8 @@ export interface GameSummary {
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
   /** House rules (issue #402): plain text fixed at creation. Empty is a standard game. */
   readonly houseRules: readonly HouseRule[]
+  /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
+  readonly finishedAt?: string | null
 }
 
 export interface PublicGameSummary {
@@ -363,6 +365,8 @@ export interface PublicGameSummary {
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
   /** House rules (issue #402): plain text fixed at creation. Empty is a standard game. */
   readonly houseRules: readonly HouseRule[]
+  /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
+  readonly finishedAt?: string | null
 }
 
 export interface LogEntryDto {
