@@ -86,6 +86,23 @@ No FFG rules involved: house rules are player-written text.
 - [ ] Hidden information: rules are public by design; a test shows private games still hide them from non-invited viewers only if the game is unlisted (it is not: private games are listed, so rules show)
 - [ ] Browser check: create dialog, table, View, Join dialog at desktop and mobile width
 
+## Catalog seed
+
+Seeded by migration `0009`, in this order (title: description). Edited by the
+human from the admin panel afterwards. The list is the human's own wording,
+cleaned up.
+
+1. **No Tile 13:** Tile 13 is banned.
+2. **No Relics:** Maps with relics are not allowed.
+3. **City next to city state:** Building a city next to a city state is allowed. The city state is disbanded for 3 culture.
+4. **Advanced Variant:** Play with the full advanced variant rules (Civilization FAQ v2.0): https://playciv.app/help/Civilization%20FAQ_v2.0.pdf
+5. **Egypt Wonder:** Egypt's starting wonder cannot be made obsolete by Monarchy.
+6. **Nerf Spain:** Spain only gets free buildings in its capital.
+7. **No Marie Curie:** Play without the Great Person Marie Curie.
+8. **Free building:** When learning a tech that grants a non-star building, build that building for free.
+9. **Nerf coin discard:** You need 2 loot to take or discard a coin. Makes it a little easier to win an economic victory. (Wording is the human's; the effect reads odd for a "nerf", confirm.)
+10. **Nerf Arabs:** The Arabs start with 2 optional resources from the market instead of 4.
+
 ## Open questions
 
-- Initial catalog seed contents (the human wants "some"): proposed list to confirm.
+None blocking. Seed item 9's sentence about economic victory to be confirmed with the human.
