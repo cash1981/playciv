@@ -1469,3 +1469,13 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   spectate, and a finished game still counts in the highscore; the invitation only controls who may play.
 - On the board, a player's area is filled with their colour and the shared Wonders area with the wonder accent, in every
   theme.
+
+## Site menu and Docs references (#428)
+
+- The hamburger menu's **Docs** submenu (alongside **Rules**) holds **Great persons**, **Culture cards**, and **Wonders**
+  as text-only reference dialogs (`GreatPersonsDialog`, `CultureCardsDialog`, `WondersDialog`).
+- All three dialogs read only static deck catalogues (`GREAT_PERSON_REFERENCE`, `CULTURE_EVENT_REFERENCE`, `WONDER_REFERENCE`)
+  from `gamedata-faf-waw.json` and the engine's `WONDER_DATA` table (so Angkor Wat displays its corrected 15-hammer
+  Theology discount rather than the raw sheet's 10); they take no game state or player props.
+- Source: `packages/engine/src/gamedata.ts`, `packages/engine/src/create-game.ts`, `packages/web/src/views/Navigation.tsx`,
+  `CultureCardsDialog.tsx`, `WondersDialog.tsx`.

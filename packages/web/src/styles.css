@@ -2422,12 +2422,15 @@ ul.history > li {
   gap: 1rem;
 }
 
+.reference .tabs {
+  margin-top: 0.7rem;
+}
+
 .reference-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr));
   align-items: start;
   gap: 1.2rem;
-  margin-top: 0.7rem;
 }
 
 .reference-card {

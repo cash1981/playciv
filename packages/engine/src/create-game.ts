@@ -10,8 +10,8 @@
 import gamedataWaw from '../data/gamedata-faf-waw.json' with { type: 'json' }
 
 import { createBoardForPlayers } from './board.js'
-import type { GameDataFile, GreatPersonReference, WonderReference } from './gamedata.js'
-import { greatPersonReference, readDeck, wonderReference } from './gamedata.js'
+import type { CultureEventReference, GameDataFile, GreatPersonReference, WonderReference } from './gamedata.js'
+import { cultureEventReference, greatPersonReference, readDeck, wonderReference } from './gamedata.js'
 import type { Item, SocialPolicyItem, TechItem } from './item.js'
 import type { Rng } from './random.js'
 import { nextIntBetween, nextId, seedFrom, shuffle } from './random.js'
@@ -22,6 +22,11 @@ import { DEFAULT_GOVERNMENT } from './government.js'
 
 /** Every great person's printed text in print order, computed once for the menu reference. */
 export const GREAT_PERSON_REFERENCE: readonly GreatPersonReference[] = greatPersonReference(
+  gamedataWaw as GameDataFile,
+)
+
+/** Every unique culture event card across stages I–III in print order with deck counts. */
+export const CULTURE_EVENT_REFERENCE: readonly CultureEventReference[] = cultureEventReference(
   gamedataWaw as GameDataFile,
 )
 
@@ -37,6 +42,9 @@ const GAMEDATA: Readonly<Record<GameType, GameDataFile>> = {
  * this reads straight from `gamedataWaw` rather than inventing wording.
  */
 const WONDER_ENTRIES = wonderReference(GAMEDATA.WAW)
+
+/** Every wonder's name, era and printed text in print order, computed once for the menu reference. */
+export const WONDER_REFERENCE: readonly WonderReference[] = WONDER_ENTRIES
 
 export const WONDER_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fromEntries(
   WONDER_ENTRIES
