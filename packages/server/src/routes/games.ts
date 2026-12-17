@@ -3,7 +3,7 @@
  * join, withdraw, end, chat.
  */
 
-import type { GameState } from '@civ/engine'
+import type { GameState, HouseRule } from '@civ/engine'
 import {
   canInitiateUndo,
   createGame,
@@ -43,6 +43,13 @@ import {
   stampLog,
 } from '../context.js'
 import { sendEngineError, sendError } from '../errors.js'
+import {
+  HOUSE_RULE_DESCRIPTION_MAX,
+  HOUSE_RULES_MAX,
+  HOUSE_RULE_TITLE_MAX,
+  checkedRuleText,
+  normalizedRuleKey,
+} from '../store/house-rules.js'
 import { resultFromGame } from '../store/rating.js'
 import type { ChatMessage, GameRevision, GameRevisionMetadata } from '../store/types.js'
 
@@ -126,6 +133,8 @@ export interface GameSummary {
   readonly availableColors: readonly string[]
   /** Final standings of an ended game with a winner, best first; empty otherwise. */
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
+  /** House rules (issue #402): public text the creator attached, listed even for a private game. */
+  readonly houseRules: readonly HouseRule[]
 }
 
 /** The public lobby summary. It deliberately has no viewer-specific fields. */
@@ -147,6 +156,8 @@ export interface PublicGameSummary {
   readonly availableColors: readonly string[]
   /** Final standings of an ended game with a winner, best first; empty otherwise. */
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
+  /** House rules (issue #402): public text the creator attached, listed even for a private game. */
+  readonly houseRules: readonly HouseRule[]
 }
 
 function availableColors(game: GameState): readonly string[] {
@@ -180,6 +191,7 @@ function toSummary(game: GameState, viewerId: string): GameSummary {
     mayJoin: mayJoin(game, viewerId),
     availableColors: availableColors(game),
     placements: placementsOf(game),
+    houseRules: game.houseRules,
   }
 }
 
@@ -208,6 +220,7 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
     mayJoin: mayJoin(game, viewerId),
     availableColors: availableColors(game),
     placements: placementsOf(game),
+    houseRules: game.houseRules,
   }
 }
 
@@ -305,6 +318,52 @@ const SPECTATOR = { id: '', username: 'Spectator' }
 
 const PLAYER_SEARCH_LIMIT = 8
 
+/**
+ * The `houseRules` of a create request (issue #402): each entry is `{ catalogId }` (copied from the admin catalog as it
+ * is now) or `{ title, description }` (the creator's own). Fails closed: anything malformed is an error message, never
+ * a game with fewer rules than were asked for. Catalog text is snapshotted, so later catalog edits never reach the game.
+ */
+async function readHouseRules(
+  body: Record<string, unknown>,
+  context: AppContext,
+): Promise<readonly HouseRule[] | string> {
+  const raw = body['houseRules']
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) return 'houseRules must be a list'
+  if (raw.length > HOUSE_RULES_MAX) return `A game can have at most ${HOUSE_RULES_MAX} house rules`
+  const catalog = new Map((await context.repo.listHouseRuleCatalog()).map((entry) => [entry.id, entry]))
+  const rules: HouseRule[] = []
+  const catalogIds = new Set<string>()
+  const customKeys = new Set<string>()
+  for (const entry of raw) {
+    const record = asRecord(entry)
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return 'Each house rule must be an object'
+    if ('catalogId' in record) {
+      if ('title' in record || 'description' in record) {
+        return 'A house rule is either a catalogId or a title and description, not both'
+      }
+      const catalogId = record['catalogId']
+      const found = typeof catalogId === 'string' ? catalog.get(catalogId) : undefined
+      if (found === undefined) return 'Unknown or disabled house rule catalogId'
+      if (catalogIds.has(found.id)) return `The house rule ${found.title} is listed twice`
+      catalogIds.add(found.id)
+      rules.push({ id: newId(), title: found.title, description: found.description, catalogId: found.id })
+      continue
+    }
+    const title = checkedRuleText(record['title'], HOUSE_RULE_TITLE_MAX)
+    if (title === undefined) return `A house rule title must be 1-${HOUSE_RULE_TITLE_MAX} characters`
+    const description = checkedRuleText(record['description'], HOUSE_RULE_DESCRIPTION_MAX)
+    if (description === undefined) {
+      return `A house rule description must be 1-${HOUSE_RULE_DESCRIPTION_MAX} characters`
+    }
+    const key = normalizedRuleKey(title, description)
+    if (customKeys.has(key)) return `The house rule ${title} is listed twice`
+    customKeys.add(key)
+    rules.push({ id: newId(), title, description, catalogId: null })
+  }
+  return rules
+}
+
 export function registerGameRoutes(app: App, context: AppContext): void {
   const auth = authenticateWith(context)
   // Read-only routes accept an absent or non-member viewer (issue #81): the
@@ -342,6 +401,12 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     return c.json(matches)
   })
 
+  /** The rules a creator can pick from (issue #402), in the admin's order; disabled ones are not offered. */
+  app.get('/api/house-rules/catalog', auth, async (c) => {
+    const catalog = await context.repo.listHouseRuleCatalog()
+    return c.json(catalog.map(({ id, title, description }) => ({ id, title, description })))
+  })
+
   /** Java: `GameResource.createGame` with `CreateNewGameDTO`. */
   app.post('/api/games', auth, async (c) => {
     const body = asRecord(await c.req.json().catch(() => ({})))
@@ -360,6 +425,9 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (numOfPlayers < 2 || numOfPlayers > 5) {
       return sendError(c, 400, 'BAD_REQUEST', 'numOfPlayers must be between 2 and 5')
     }
+
+    const houseRules = await readHouseRules(body, context)
+    if (typeof houseRules === 'string') return sendError(c, 400, 'BAD_REQUEST', houseRules)
 
     const me = currentPlayer(c)
 
@@ -406,6 +474,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       secret: newId(),
       players: [],
       createdAt: new Date().toISOString(),
+      houseRules,
     })
     const empty = invitedPlayerIds === undefined ? created : { ...created, invitedPlayerIds }
 
