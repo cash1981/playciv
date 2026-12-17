@@ -633,6 +633,8 @@ export const api = {
   }) => post<AdminHouseRuleDto>('/api/admin/house-rules', rule),
   updateAdminHouseRule: (id: string, changes: AdminHouseRuleUpdate) =>
     patch<AdminHouseRuleDto>(`/api/admin/house-rules/${encodeURIComponent(id)}`, changes),
+  /** Sets the whole catalog order in one request: `ids` lists every catalog rule, first to last. */
+  reorderAdminHouseRules: (ids: readonly string[]) => put<AdminHouseRuleDto[]>('/api/admin/house-rules/order', { ids }),
   houseRuleUsage: () => get<HouseRuleUsageDto[]>('/api/admin/house-rules/usage'),
   mailSettings: () => get<MailSettingsDto>('/api/admin/mail-settings'),
   saveMailSettings: (changes: MailSettingsUpdate) =>

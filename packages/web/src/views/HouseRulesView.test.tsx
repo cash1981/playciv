@@ -25,7 +25,7 @@ describe('HouseRulesView', () => {
   it('turns an http(s) address into a link that opens safely in a new tab', () => {
     render(
       <HouseRulesView
-        rules={[rule({ id: 'a', description: 'See https://playciv.app/help/Civilization%20FAQ_v2.0.pdf, then play.' })]}
+        rules={[rule({ id: 'a', catalogId: 'c1', description: 'See https://playciv.app/help/Civilization%20FAQ_v2.0.pdf, then play.' })]}
       />,
     )
     const link = screen.getByRole('link')
@@ -37,6 +37,12 @@ describe('HouseRulesView', () => {
     expect(link.parentElement?.textContent).toBe('See https://playciv.app/help/Civilization%20FAQ_v2.0.pdf, then play.')
   })
 
+  it("shows a player's own rule as plain text, even when it holds an address", () => {
+    render(<HouseRulesView rules={[rule({ id: 'a', description: 'Rules: https://phish.example/login' })]} />)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(document.querySelector('.house-rule-item p')?.textContent).toBe('Rules: https://phish.example/login')
+  })
+
   it.each([
     'javascript:alert(1)',
     'JaVaScRiPt:alert(document.cookie)',
@@ -46,7 +52,7 @@ describe('HouseRulesView', () => {
     '//evil.example/path',
     '<a href="javascript:alert(1)">click</a>',
   ])('does not make a link of %s', (text) => {
-    render(<HouseRulesView rules={[rule({ id: 'a', description: text })]} />)
+    render(<HouseRulesView rules={[rule({ id: 'a', catalogId: 'c1', description: text })]} />)
     expect(screen.queryByRole('link')).toBeNull()
     expect(document.querySelector('a')).toBeNull()
     // It is shown as the plain text it is
@@ -65,7 +71,7 @@ describe('HouseRulesView', () => {
   })
 
   it('shows the address the browser will open, so the text and the target cannot differ', () => {
-    render(<HouseRulesView rules={[rule({ id: 'a', description: 'Go to HTTPS://Example.COM and \u202Ehttps://evil.example/gnp.txt' })]} />)
+    render(<HouseRulesView rules={[rule({ id: 'a', catalogId: 'c1', description: 'Go to HTTPS://Example.COM and \u202Ehttps://evil.example/gnp.txt' })]} />)
     const links = screen.getAllByRole('link')
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['https://example.com/', 'https://evil.example/gnp.txt'])
     for (const link of links) expect(link.textContent).toBe(link.getAttribute('href'))

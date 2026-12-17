@@ -183,6 +183,10 @@ describe('HouseRulesDialog', () => {
     }
     fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
+    for (const number of [1, 2]) {
+      fireEvent.change(screen.getByLabelText(`Title for rule ${number}`), { target: { value: `Own ${number}` } })
+      fireEvent.change(screen.getByLabelText(`Description for rule ${number}`), { target: { value: `Text ${number}` } })
+    }
 
     // Ten in total: no further own rule, and the unchecked cards are locked
     expect((screen.getByRole('button', { name: 'Add your own rule' }) as HTMLButtonElement).disabled).toBe(true)
@@ -191,6 +195,42 @@ describe('HouseRulesDialog', () => {
     // A chosen card can still be unchecked, which frees a place
     fireEvent.click(screen.getByRole('checkbox', { name: /^Rule 0\b/ }))
     expect((screen.getByRole('button', { name: 'Add your own rule' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('does not let an empty row use up a place: only rules that would be sent count', async () => {
+    const catalog = Array.from({ length: 12 }, (_unused, index) => ({ id: `c${index}`, title: `Rule ${index}`, description: `d${index}` }))
+    apiMocks.houseRuleCatalog.mockResolvedValue(catalog)
+    open()
+    for (let index = 0; index < 9; index += 1) {
+      fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`^Rule ${index}\\b`) }))
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
+
+    // Nine rules and an empty row: no more rows, but the tenth place is still free on the list
+    expect((screen.getByRole('button', { name: 'Add your own rule' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('Remove an empty row to add another rule.')).toBeTruthy()
+    expect((screen.getByRole('checkbox', { name: /^Rule 9\b/ }) as HTMLInputElement).disabled).toBe(false)
+    expect(screen.queryByText('A game can have at most 10 rules.')).toBeNull()
+  })
+
+  it('warns when the list goes past ten and blocks Done until some are removed', async () => {
+    const catalog = Array.from({ length: 10 }, (_unused, index) => ({ id: `c${index}`, title: `Rule ${index}`, description: `d${index}` }))
+    apiMocks.houseRuleCatalog.mockResolvedValue(catalog)
+    const { onDone } = open()
+    for (let index = 0; index < 9; index += 1) {
+      fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`^Rule ${index}\\b`) }))
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
+    // The empty row held a place, so the tenth card is still open: ticking it and then filling the row makes eleven
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Rule 9\b/ }))
+    fireEvent.change(screen.getByLabelText('Title for rule 1'), { target: { value: 'Extra' } })
+    fireEvent.change(screen.getByLabelText('Description for rule 1'), { target: { value: 'Extra text.' } })
+
+    expect(screen.getByText(/That is more than 10 rules/)).toBeTruthy()
+    const done = screen.getByRole('button', { name: /^Done/ }) as HTMLButtonElement
+    expect(done.disabled).toBe(true)
+    fireEvent.click(done)
+    expect(onDone).not.toHaveBeenCalled()
   })
 
   it('Cancel throws the changes away and does not call Done', async () => {
@@ -217,6 +257,30 @@ describe('HouseRulesDialog', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
     expect(second.onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not treat a pick the list no longer offers as an edit when it drops the pick', async () => {
+    const { onCancel } = open({ catalogIds: ['c1', 'gone'], own: [] })
+    await screen.findByRole('checkbox', { name: /No Relics/ })
+    await waitFor(() => expect(doneButton().textContent).toBe('Done (1)'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('names two ticked catalog rules that say the same thing, and blocks Done', async () => {
+    apiMocks.houseRuleCatalog.mockResolvedValue([
+      { id: 'c1', title: 'No Relics', description: 'Map tiles with relics are not used.' },
+      { id: 'c9', title: 'no  relics', description: 'Map tiles with relics are  not used.' },
+    ])
+    const { onDone } = open()
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^No Relics/ }))
+    expect(screen.queryByText(/are the same rule/)).toBeNull()
+    fireEvent.click(screen.getAllByRole('checkbox')[1] as HTMLElement)
+    expect(screen.getByText(/are the same rule/).textContent).toContain('No Relics')
+    expect(doneButton().disabled).toBe(true)
+    fireEvent.click(doneButton())
+    expect(onDone).not.toHaveBeenCalled()
   })
 
   it('keeps the earlier selection when the dialog is opened again', async () => {

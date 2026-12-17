@@ -1,7 +1,8 @@
 /**
  * House rules (issue #402), read-only: the rules a creator attached to a game, shown in the games table, the Join
  * dialog and a panel in the game. The rules are plain text written by players, so nothing here is trusted: React
- * escapes the text, and only `http(s)` addresses become links.
+ * escapes the text, and only an admin catalog rule's `http(s)` addresses become links. A player's own wording is
+ * plain text, so nobody can publish a link to the public lobby without review.
  */
 
 import type { ReactNode, RefObject } from 'react'
@@ -65,7 +66,7 @@ export function linkifyHouseRuleText(text: string): ReactNode[] {
   return parts
 }
 
-type RuleText = Pick<HouseRule, 'title' | 'description'>
+type RuleText = Pick<HouseRule, 'title' | 'description'> & { readonly catalogId?: string | null }
 
 interface ViewProps {
   readonly rules: readonly (RuleText & { readonly id?: string })[]
@@ -83,7 +84,11 @@ export function HouseRulesView({ rules, headingLevel = 3, scrollable = false }: 
       {rules.map((rule, index) => (
         <li key={rule.id ?? index} className="house-rule-item">
           <Heading>{stripBidiControls(rule.title)}</Heading>
-          <p>{linkifyHouseRuleText(stripBidiControls(rule.description))}</p>
+          <p>
+            {rule.catalogId == null
+              ? stripBidiControls(rule.description)
+              : linkifyHouseRuleText(stripBidiControls(rule.description))}
+          </p>
         </li>
       ))}
     </ul>

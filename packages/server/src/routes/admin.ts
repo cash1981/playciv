@@ -11,6 +11,7 @@ import {
   HOUSE_RULE_DESCRIPTION_MAX,
   HOUSE_RULE_TITLE_MAX,
   checkedRuleText,
+  normalizedRuleKey,
 } from '../store/house-rules.js'
 import { mailDay } from '../mail-failover.js'
 import {
@@ -643,10 +644,13 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
     if (position !== undefined && !Number.isSafeInteger(position)) {
       return sendError(c, 400, 'BAD_REQUEST', 'position must be an integer')
     }
-    const last = (await context.repo.listHouseRuleCatalog({ includeDisabled: true })).reduce(
-      (max, entry) => Math.max(max, entry.position),
-      0,
-    )
+    const all = await context.repo.listHouseRuleCatalog({ includeDisabled: true })
+    // Two entries with the same text could not be ticked together by a creator
+    const key = normalizedRuleKey(title, description)
+    if (all.some((entry) => normalizedRuleKey(entry.title, entry.description) === key)) {
+      return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
+    }
+    const last = all.reduce((max, entry) => Math.max(max, entry.position), 0)
     const entry = {
       id: `hr-${newId()}`,
       title,
@@ -692,9 +696,35 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
     if (Object.keys(changes).length === 0) {
       return sendError(c, 400, 'BAD_REQUEST', 'Nothing to change: give title, description, enabled or position')
     }
+    if (changes.title !== undefined || changes.description !== undefined) {
+      const all = await context.repo.listHouseRuleCatalog({ includeDisabled: true })
+      const current = all.find((entry) => entry.id === id)
+      if (current !== undefined) {
+        const key = normalizedRuleKey(changes.title ?? current.title, changes.description ?? current.description)
+        if (all.some((entry) => entry.id !== id && normalizedRuleKey(entry.title, entry.description) === key)) {
+          return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
+        }
+      }
+    }
     const updated = await context.repo.updateHouseRuleCatalogEntry(id, changes)
     if (updated === undefined) return sendError(c, 404, 'NOT_FOUND', `No house rule with id ${id}`)
     return c.json(updated)
+  })
+
+  /** Sets the whole catalog order in one step: `ids` must be every catalog rule once, so a half-applied order cannot happen. */
+  app.put('/api/admin/house-rules/order', admin, async (c) => {
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const ids = body['ids']
+    if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) {
+      return sendError(c, 400, 'BAD_REQUEST', 'ids must be a list of house rule ids')
+    }
+    const all = await context.repo.listHouseRuleCatalog({ includeDisabled: true })
+    const known = new Set(all.map((entry) => entry.id))
+    if (ids.length !== all.length || new Set(ids).size !== ids.length || !ids.every((id) => known.has(id))) {
+      return sendError(c, 409, 'CONFLICT', 'The list of house rules has changed. Reload it and try again')
+    }
+    await context.repo.reorderHouseRuleCatalog(ids)
+    return c.json(await context.repo.listHouseRuleCatalog({ includeDisabled: true }))
   })
 
   /** Every house rule ever used, grouped by identical normalised text, newest first: the input for the later grouping pass. */

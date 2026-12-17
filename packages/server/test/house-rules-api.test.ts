@@ -320,4 +320,71 @@ describe('admin house rule routes', () => {
     expect(['No  rush', 'no rush']).toContain(rush?.title)
     expect(['No early attacks.', 'No  early attacks.']).toContain(rush?.description)
   })
+
+  it('refuse a catalog rule whose text another entry already has, on create and on edit', async () => {
+    const adminToken = await admin()
+    const post = (payload: Record<string, unknown>) =>
+      inject(app, { method: 'POST', url: '/api/admin/house-rules', headers: bearer(adminToken), payload })
+    // Same text as the seeded 'No Relics', other case and spacing
+    const duplicate = await post({ title: 'no  RELICS', description: 'Map tiles with relics are  not used.' })
+    expect(duplicate.status).toBe(409)
+
+    const fresh = (await (await post({ title: 'Fresh', description: 'Fresh text.' })).json()) as { id: string }
+    const edit = await inject(app, {
+      method: 'PATCH',
+      url: `/api/admin/house-rules/${fresh.id}`,
+      headers: bearer(adminToken),
+      payload: { title: 'No Relics', description: 'Map tiles with relics are not used.' },
+    })
+    expect(edit.status).toBe(409)
+    // Editing a rule to its own text is not a clash
+    const same = await inject(app, {
+      method: 'PATCH', url: `/api/admin/house-rules/${fresh.id}`, headers: bearer(adminToken), payload: { title: 'Fresh' },
+    })
+    expect(same.status).toBe(200)
+  })
+
+  it('set the whole catalog order in one request, and refuse a list that is not every rule once', async () => {
+    const adminToken = await admin()
+    const list = async () =>
+      (await (await inject(app, { url: '/api/admin/house-rules', headers: bearer(adminToken) })).json()) as { id: string }[]
+    const ids = (await list()).map((entry) => entry.id)
+    const put = (payload: unknown) =>
+      inject(app, { method: 'PUT', url: '/api/admin/house-rules/order', headers: bearer(adminToken), payload })
+
+    const reversed = [...ids].reverse()
+    const ok = await put({ ids: reversed })
+    expect(ok.status).toBe(200)
+    expect((await list()).map((entry) => entry.id)).toEqual(reversed)
+
+    for (const bad of [ids.slice(1), [...ids, ids[0]], [...ids.slice(1), 'hr-unknown']]) {
+      expect((await put({ ids: bad })).status).toBe(409)
+    }
+    expect((await put({ ids: 'nope' })).status).toBe(400)
+    expect((await put({ ids: [1, 2] })).status).toBe(400)
+    // Nothing changed after the refusals
+    expect((await list()).map((entry) => entry.id)).toEqual(reversed)
+
+    const player = await register('not-an-admin')
+    const forbidden = await inject(app, {
+      method: 'PUT', url: '/api/admin/house-rules/order', headers: bearer(player.token), payload: { ids: reversed },
+    })
+    expect(forbidden.status).toBe(403)
+  })
+})
+
+describe('invisible characters in rule text', () => {
+  it('are removed, so a rule that differs only by them is a duplicate', async () => {
+    const { token } = await register('rules-invisible')
+    const response = await create(
+      token,
+      withRules('Invisible', [{ catalogId: 'hr-no-relics' }, { title: 'No Relics\u202E', description: 'Map tiles with relics\u200B are not used.' }]),
+    )
+    expect(response.status).toBe(400)
+
+    const stored = await create(token, withRules('Invisible clean', [{ title: 'No\u202E rush\u200B', description: 'Cafe\u0301' }]))
+    expect(stored.status).toBe(201)
+    const rules = ((await stored.json()) as Summary).houseRules
+    expect(rules.map((rule) => [rule.title, rule.description])).toEqual([['No rush', 'Caf\u00E9']])
+  })
 })

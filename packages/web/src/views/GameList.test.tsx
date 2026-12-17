@@ -387,7 +387,7 @@ describe('GameList', () => {
 describe('GameList house rules (issue #402)', () => {
   const RULES = [
     { id: 'r1', title: 'No Relics', description: 'Map tiles with relics are not used.', catalogId: 'c1' },
-    { id: 'r2', title: 'Egypt Wonder', description: 'See https://example.com/egypt for the details.', catalogId: null },
+    { id: 'r2', title: 'Egypt Wonder', description: 'See https://example.com/egypt for the details.', catalogId: 'c2' },
     { id: 'r3', title: 'Nerf Arabs', description: 'Two optional resources instead of four.', catalogId: 'c3' },
   ]
   const ruled = (overrides: Partial<PublicGameSummary> = {}): PublicGameSummary =>

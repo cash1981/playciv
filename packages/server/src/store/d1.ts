@@ -34,8 +34,7 @@ import {
   summarizeCompaction,
   utf8Length,
 } from './revision-chain.js'
-import type { HouseRuleUseRow } from './house-rules.js'
-import { groupHouseRuleUsage, houseRuleUseRows } from './house-rules.js'
+import { HOUSE_RULE_USAGE_LIMIT, houseRuleUseRows } from './house-rules.js'
 import { DEFAULT_MAIL_SETTINGS, MAIL_PROVIDERS, normalizeChatMessage } from './types.js'
 import type {
   BroadcastCounts,
@@ -559,27 +558,45 @@ export class D1Repository implements Repository {
     return this.findHouseRuleCatalogEntry(id)
   }
 
+  async reorderHouseRuleCatalog(ids: readonly string[]): Promise<void> {
+    await this.db.batch(
+      ids.map((id, index) =>
+        this.db.prepare('UPDATE house_rule_catalog SET position = ? WHERE id = ?').bind(index + 1, id),
+      ),
+    )
+  }
+
   async houseRuleUsage(): Promise<readonly HouseRuleUsageGroup[]> {
-    // Grouped in code: the raw text shown is the newest use's, which plain SQL aggregates cannot pick.
+    // Grouped in SQL, newest texts first and capped, so the Worker never reads the whole table. The raw text shown is
+    // the newest use's: the newest by created_at, then game id and position, as `groupHouseRuleUsage` orders it.
+    const newest = (column: string, where: string): string =>
+      `(SELECT u.${column} FROM house_rule_use u WHERE u.normalized_key = g.normalized_key${where}
+        ORDER BY u.created_at DESC, u.game_id, u.position LIMIT 1)`
     const result = await this.db
       .prepare(
-        `SELECT game_id, position, catalog_id, title, description, normalized_key, cluster_id, created_at
-         FROM house_rule_use`,
+        `SELECT g.normalized_key, g.uses, g.first_used_at, g.last_used_at,
+                ${newest('title', '')} AS title,
+                ${newest('description', '')} AS description,
+                ${newest('catalog_id', ' AND u.catalog_id IS NOT NULL')} AS catalog_id,
+                ${newest('cluster_id', ' AND u.cluster_id IS NOT NULL')} AS cluster_id
+         FROM (SELECT normalized_key, COUNT(*) AS uses, MIN(created_at) AS first_used_at, MAX(created_at) AS last_used_at
+               FROM house_rule_use GROUP BY normalized_key
+               ORDER BY last_used_at DESC, normalized_key LIMIT ?) g
+         ORDER BY g.last_used_at DESC, g.normalized_key`,
       )
-      .all<HouseRuleUseDbRow>()
-    return groupHouseRuleUsage(
-      result.results.map(
-        (row): HouseRuleUseRow => ({
-          gameId: row.game_id,
-          position: row.position,
-          catalogId: row.catalog_id,
-          title: row.title,
-          description: row.description,
-          normalizedKey: row.normalized_key,
-          clusterId: row.cluster_id,
-          createdAt: row.created_at,
-        }),
-      ),
+      .bind(HOUSE_RULE_USAGE_LIMIT)
+      .all<HouseRuleUsageDbRow>()
+    return result.results.map(
+      (row): HouseRuleUsageGroup => ({
+        normalizedKey: row.normalized_key,
+        title: row.title,
+        description: row.description,
+        catalogId: row.catalog_id,
+        clusterId: row.cluster_id,
+        count: row.uses,
+        firstUsedAt: row.first_used_at,
+        lastUsedAt: row.last_used_at,
+      }),
     )
   }
 
@@ -1603,15 +1620,15 @@ interface HouseRuleCatalogRow {
   readonly created_at: string
 }
 
-interface HouseRuleUseDbRow {
-  readonly game_id: string
-  readonly position: number
-  readonly catalog_id: string | null
+interface HouseRuleUsageDbRow {
+  readonly normalized_key: string
+  readonly uses: number
+  readonly first_used_at: string
+  readonly last_used_at: string
   readonly title: string
   readonly description: string
-  readonly normalized_key: string
+  readonly catalog_id: string | null
   readonly cluster_id: string | null
-  readonly created_at: string
 }
 
 function toCatalogEntry(row: HouseRuleCatalogRow): HouseRuleCatalogEntry {

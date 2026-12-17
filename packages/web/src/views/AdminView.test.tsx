@@ -25,6 +25,7 @@ vi.mock('../lib/api.js', async (importOriginal) => ({
     adminHouseRules: vi.fn(),
     createAdminHouseRule: vi.fn(),
     updateAdminHouseRule: vi.fn(),
+    reorderAdminHouseRules: vi.fn(),
     houseRuleUsage: vi.fn(),
     updateAdminUser: vi.fn(),
     deleteAdminUser: vi.fn(),
@@ -932,38 +933,32 @@ describe('admin house rules (issue #402)', () => {
     expect(api.updateAdminHouseRule).not.toHaveBeenCalled()
   })
 
-  it('moves a rule down and renumbers it with its neighbour', async () => {
+  it('moves a rule down by sending the whole new order in one request', async () => {
     vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
-    vi.mocked(api.updateAdminHouseRule).mockResolvedValue(rule({ id: 'a' }))
+    vi.mocked(api.reorderAdminHouseRules).mockResolvedValue(catalog())
     await panel()
 
     fireEvent.click(screen.getByRole('button', { name: 'Move No Relics down' }))
 
-    await waitFor(() => expect(api.updateAdminHouseRule).toHaveBeenCalledTimes(2))
-    expect(vi.mocked(api.updateAdminHouseRule).mock.calls).toEqual([
-      ['b', { position: 1 }],
-      ['a', { position: 2 }],
-    ])
+    await waitFor(() => expect(api.reorderAdminHouseRules).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.reorderAdminHouseRules).mock.calls).toEqual([[['b', 'a', 'c']]])
+    expect(api.updateAdminHouseRule).not.toHaveBeenCalled()
   })
 
-  it('numbers the whole list when positions had gaps or ties, so the order is unambiguous', async () => {
+  it('sends the order of the whole list when positions had gaps or ties', async () => {
     vi.mocked(api.adminHouseRules).mockResolvedValue([
       rule({ id: 'a', position: 4 }),
       rule({ id: 'b', position: 4, createdAt: '2026-12-02T00:00:00.000Z' }),
       rule({ id: 'c', position: 9 }),
     ])
-    vi.mocked(api.updateAdminHouseRule).mockResolvedValue(rule({ id: 'a' }))
+    vi.mocked(api.reorderAdminHouseRules).mockResolvedValue([])
     await panel()
 
     // Order is a, b, c (the tie goes to the lower id, as on the server); moving c up gives a, c, b
     fireEvent.click(screen.getByRole('button', { name: 'Move Rule c up' }))
 
-    await waitFor(() => expect(api.updateAdminHouseRule).toHaveBeenCalledTimes(3))
-    expect(vi.mocked(api.updateAdminHouseRule).mock.calls).toEqual([
-      ['a', { position: 1 }],
-      ['c', { position: 2 }],
-      ['b', { position: 3 }],
-    ])
+    await waitFor(() => expect(api.reorderAdminHouseRules).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.reorderAdminHouseRules).mock.calls).toEqual([[['a', 'c', 'b']]])
   })
 
   it('settles equal positions by id, as the server does, not by creation time', async () => {
@@ -980,7 +975,7 @@ describe('admin house rules (issue #402)', () => {
 
   it('says a reorder failed, with the server message, and shows the order the server has', async () => {
     vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
-    vi.mocked(api.updateAdminHouseRule).mockRejectedValue(new ApiError(500, 'INTERNAL', 'Database busy'))
+    vi.mocked(api.reorderAdminHouseRules).mockRejectedValue(new ApiError(500, 'INTERNAL', 'Database busy'))
     await panel()
 
     fireEvent.click(screen.getByRole('button', { name: 'Move No Relics down' }))

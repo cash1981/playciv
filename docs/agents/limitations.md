@@ -130,11 +130,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - Mail failover: the turn reminders send at most 5 a day per run (`TURN_REMINDER_SCAN_LIMIT`), because one send through
   the failover costs 3 to 6 subrequests (6 on a 429 fallback) and the free plan allows 50; the worst case is
   2 + 5 * 9 = 47.
-- House rules (#402): apply migration `0009_house_rules.sql` with the deploy; until then creating a game fails, because
-  the create route reads the catalog. Nothing is promoted from usage to the catalog and no grouping of similar wording is
-  done (the human does that later). An admin can give two catalog entries identical text; a creator who ticks both gets
-  an error on create and no hint which to untick. The usage list reads the whole `house_rule_use` table without paging.
-  Rules are text: no rule is enforced by the engine, and a rule such as "No Tile 13" is only an agreement between players.
+- House rules (#402): apply migration `0009_house_rules.sql` with the deploy. Until then a game without rules is created
+  as before, but the create dialog's catalog list and creating a game with rules fail. Nothing is promoted from usage to
+  the catalog and no grouping of similar wording is done (the human does that later). The usage list holds the newest
+  1000 different texts. Rules are text: no rule is enforced by the engine, and "No Tile 13" is only an agreement
+  between players. Only a catalog rule's web addresses become links; a player's own wording is plain text.
 - Production deployment, D1 migration and scheduled-mail status must be checked in the target environment.
 
 ## Scope

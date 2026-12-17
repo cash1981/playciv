@@ -132,6 +132,15 @@ describe.each(implementations)('house rule storage: %s', (_name, make) => {
     expect(await repo.updateHouseRuleCatalogEntry('hr-nope', { title: 'x' })).toBeUndefined()
   })
 
+  it('numbers the whole catalog 1..n in the order given, in one step', async () => {
+    const ids = (await repo.listHouseRuleCatalog({ includeDisabled: true })).map((entry) => entry.id)
+    const reversed = [...ids].reverse()
+    await repo.reorderHouseRuleCatalog(reversed)
+    const after = await repo.listHouseRuleCatalog({ includeDisabled: true })
+    expect(after.map((entry) => entry.id)).toEqual(reversed)
+    expect(after.map((entry) => entry.position)).toEqual(ids.map((_id, index) => index + 1))
+  })
+
   it('adds a rule, and refuses a taken id', async () => {
     const entry = {
       id: 'hr-new', title: 'New', description: 'Text.', enabled: true, position: 12, useCount: 0,

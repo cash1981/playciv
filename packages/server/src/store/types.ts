@@ -498,6 +498,8 @@ export interface Repository {
   createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<boolean>
   /** Edits, disables or re-enables a catalog rule. Games that copied it are unaffected. `undefined` for an unknown id. */
   updateHouseRuleCatalogEntry(id: string, changes: HouseRuleCatalogUpdate): Promise<HouseRuleCatalogEntry | undefined>
+  /** Gives the catalog rules positions 1..n in the order of `ids` in one step; `ids` is every catalog rule. */
+  reorderHouseRuleCatalog(ids: readonly string[]): Promise<void>
   /** Every recorded use grouped by normalised text, newest first, with the raw text of the newest use. */
   houseRuleUsage(): Promise<readonly HouseRuleUsageGroup[]>
 

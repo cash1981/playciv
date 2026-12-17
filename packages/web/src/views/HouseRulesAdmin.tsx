@@ -188,10 +188,7 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
     await reloadAfter(ok)
   }
 
-  /**
-   * Swap with the neighbour, then number the whole list 1..n and write only what changed, so the order is
-   * unambiguous even when positions had gaps or ties.
-   */
+  /** Swap with the neighbour and send the whole order in one request, so a failure changes nothing. */
   async function move(index: number, by: -1 | 1): Promise<void> {
     if (rules === null) return
     const target = index + by
@@ -201,15 +198,11 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
     const next = [...rules]
     next[index] = other
     next[target] = moved
-    const changes = next
-      .map((rule, at) => ({ rule, position: at + 1 }))
-      .filter((entry) => entry.rule.position !== entry.position)
     const ok = await act(async () => {
       try {
-        for (const entry of changes) await api.updateAdminHouseRule(entry.rule.id, { position: entry.position })
+        await api.reorderAdminHouseRules(next.map((rule) => rule.id))
       } catch (caught) {
         if (isUnauthorized(caught)) throw caught
-        // Some of the writes may have gone through: say so, the list is read again below
         throw new Error(`Reorder failed, the list shows the current order. ${errorMessage(caught)}`)
       }
     })

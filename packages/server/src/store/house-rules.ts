@@ -141,9 +141,18 @@ export const SEED_HOUSE_RULE_CATALOG: readonly HouseRuleCatalogEntry[] = SEED.ma
   createdAt: SEED_CREATED_AT,
 }))
 
-/** A title or description trimmed and length-checked; `undefined` when it is not a string or out of range. */
+/** The most different rule texts the usage list returns, newest first; older ones stay in the table. */
+export const HOUSE_RULE_USAGE_LIMIT = 1000
+
+/** Control, zero-width and bidirectional characters: invisible, so two texts that differ only by them would look alike. */
+const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g
+
+/**
+ * A title or description in NFC without invisible characters, trimmed and length-checked; `undefined` when it is not
+ * a string or out of range. What is checked, counted and shown is the same string.
+ */
 export function checkedRuleText(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined
-  const text = value.trim()
+  const text = value.normalize('NFC').replace(INVISIBLE, '').trim()
   return text.length >= 1 && text.length <= max ? text : undefined
 }

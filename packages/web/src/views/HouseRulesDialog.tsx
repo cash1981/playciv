@@ -10,7 +10,12 @@ import type { RefObject } from 'react'
 
 import { api } from '../lib/api.js'
 import type { HouseRuleCatalogDto, HouseRuleInput } from '../lib/api.js'
-import { MAX_HOUSE_RULES, MAX_HOUSE_RULE_DESCRIPTION, MAX_HOUSE_RULE_TITLE } from '../lib/houseRules.js'
+import {
+  INVISIBLE_RULE_CHARS,
+  MAX_HOUSE_RULES,
+  MAX_HOUSE_RULE_DESCRIPTION,
+  MAX_HOUSE_RULE_TITLE,
+} from '../lib/houseRules.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 import './HouseRules.css'
 
@@ -54,13 +59,25 @@ interface Draft {
 
 /** Same folding as the server's duplicate check: case and spacing do not make a rule different. */
 function fold(text: string): string {
-  return text.trim().replace(/\s+/g, ' ').toLowerCase()
+  return text.normalize('NFC').replace(INVISIBLE_RULE_CHARS, '').trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
 type DraftProblem = 'title' | 'description' | 'duplicate' | 'catalog-duplicate'
 
 function ruleKey(title: string, description: string): string {
   return `${fold(title)}\n${fold(description)}`
+}
+
+/** The first two ticked catalog rules that say the same thing, if any: the server refuses to list one rule twice. */
+function catalogClashOf(rules: readonly HouseRuleCatalogDto[]): readonly [string, string] | null {
+  const seen = new Map<string, string>()
+  for (const rule of rules) {
+    const key = ruleKey(rule.title, rule.description)
+    const first = seen.get(key)
+    if (first !== undefined) return [first, rule.title]
+    seen.set(key, rule.title)
+  }
+  return null
 }
 
 function problemOf(
@@ -100,6 +117,8 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
   const [catalog, setCatalog] = useState<readonly HouseRuleCatalogDto[] | null>(null)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [catalogIds, setCatalogIds] = useState<readonly string[]>(value.catalogIds)
+  // What the dialog counts as unchanged: the opening picks, less any the list no longer offers
+  const [initialCatalogIds, setInitialCatalogIds] = useState<readonly string[]>(value.catalogIds)
   const [drafts, setDrafts] = useState<readonly Draft[]>(() => value.own.map(makeDraft))
   const [showProblems, setShowProblems] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -120,6 +139,7 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
         // A rule that was switched off since the last opening is no longer offered, and the server would refuse it
         const offered = new Set(rules.map((rule) => rule.id))
         setCatalogIds((ids) => ids.filter((id) => offered.has(id)))
+        setInitialCatalogIds((ids) => ids.filter((id) => offered.has(id)))
       })
       .catch((caught: unknown) => {
         if (!current) return
@@ -146,15 +166,18 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
     }
   }, [confirmDiscard])
 
-  const total = catalogIds.length + drafts.length
-  const full = total >= MAX_HOUSE_RULES
   const filled = drafts.filter((draft) => draft.title.trim() !== '' || draft.description.trim() !== '')
   const doneCount = catalogIds.length + filled.length
+  // Empty rows are dropped on Done, so only the rules that would be sent fill the list; a row still takes a place
+  const full = doneCount >= MAX_HOUSE_RULES
+  const rowsFull = catalogIds.length + drafts.length >= MAX_HOUSE_RULES
+  const tooMany = doneCount > MAX_HOUSE_RULES
   const chosenFromList = (catalog ?? []).filter((rule) => catalogIds.includes(rule.id))
   const problems = new Map(drafts.map((draft) => [draft.key, problemOf(draft, drafts, chosenFromList)] as const))
   const hasProblem = [...problems.values()].some((problem) => problem !== null)
+  const catalogClash = catalogClashOf(chosenFromList)
 
-  const initialKeys = JSON.stringify([value.catalogIds, value.own.map((rule) => [rule.title, rule.description])])
+  const initialKeys = JSON.stringify([initialCatalogIds, value.own.map((rule) => [rule.title, rule.description])])
   const dirty =
     JSON.stringify([catalogIds, drafts.map((draft) => [draft.title, draft.description])]) !== initialKeys
 
@@ -177,6 +200,7 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
   }
 
   function done(): void {
+    if (tooMany || catalogClash !== null) return
     if (hasProblem) {
       setShowProblems(true)
       const firstBad = drafts.find((draft) => problems.get(draft.key) !== null)
@@ -230,6 +254,11 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
                 </li>
               ))}
             </ul>
+          )}
+          {catalogClash !== null && (
+            <p className="house-rule-problem" role="alert">
+              {catalogClash[0]} and {catalogClash[1]} are the same rule. Untick one of them.
+            </p>
           )}
           {catalog !== null && catalog.length === 0 && <p className="muted">There are no rules in the list yet.</p>}
           {catalog !== null && catalog.length > 0 && (
@@ -312,10 +341,16 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
               )
             })}
           </ul>
-          <button type="button" className="house-rule-add" disabled={full} onClick={addOwn}>
+          <button type="button" className="house-rule-add" disabled={rowsFull} onClick={addOwn}>
             Add your own rule
           </button>
           {full && <p className="muted">A game can have at most {MAX_HOUSE_RULES} rules.</p>}
+          {rowsFull && !full && <p className="muted">Remove an empty row to add another rule.</p>}
+          {tooMany && (
+            <p className="house-rule-problem" role="alert">
+              That is more than {MAX_HOUSE_RULES} rules. Remove some before you press Done.
+            </p>
+          )}
         </section>
       </div>
 
@@ -335,7 +370,13 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
             <button type="button" onClick={onCancel}>
               Cancel
             </button>
-            <button ref={doneRef} type="button" className="primary" onClick={done}>
+            <button
+              ref={doneRef}
+              type="button"
+              className="primary"
+              disabled={tooMany || catalogClash !== null}
+              onClick={done}
+            >
               Done ({doneCount})
             </button>
           </>

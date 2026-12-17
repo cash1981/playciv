@@ -1497,7 +1497,9 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - A creator picks rules from a catalog the admin manages (`house_rule_catalog`, seeded by migration 0009, edited in the
   admin panel) and writes their own. A catalog rule is copied into the game, so editing or disabling it later never
   changes a game that has it. A game cannot list the same rule twice, compared on title and description folded for case
-  and spacing, a catalog rule and an own rule included.
+  and spacing, a catalog rule and an own rule included. Control, zero-width and bidirectional characters are removed from
+  rule text when it is stored, and two catalog entries cannot have the same text. Only a catalog rule's web addresses are
+  shown as links; a player's own text never is, since it is public and unreviewed.
 - Every rule used is stored with the raw text typed (`house_rule_use`, one row per rule per game, kept when a game is
   deleted) and counted, catalog or own. `normalized_key` groups identical text; `cluster_id` is left empty for a later
   pass by the human that groups similar wording with a language model. The admin panel lists the most used texts but

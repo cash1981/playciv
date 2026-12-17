@@ -18,7 +18,12 @@ import { gameHasStarted, migrateGameState } from '@civ/engine'
 import type { RevisionCodec } from '../revision-delta.js'
 import { defaultRevisionCodec } from '../revision-delta.js'
 import type { HouseRuleUseRow } from './house-rules.js'
-import { SEED_HOUSE_RULE_CATALOG, groupHouseRuleUsage, houseRuleUseRows } from './house-rules.js'
+import {
+  HOUSE_RULE_USAGE_LIMIT,
+  SEED_HOUSE_RULE_CATALOG,
+  groupHouseRuleUsage,
+  houseRuleUseRows,
+} from './house-rules.js'
 import { ratedHighscore, resultFromGame } from './rating.js'
 import type { RevisionEncoding, RevisionKind, RevisionTail } from './revision-chain.js'
 import type { CompactionRow } from './revision-chain.js'
@@ -460,8 +465,16 @@ export class JsonFileRepository implements Repository {
     return updated
   }
 
+  async reorderHouseRuleCatalog(ids: readonly string[]): Promise<void> {
+    ids.forEach((id, index) => {
+      const entry = this.houseRuleCatalog.get(id)
+      if (entry !== undefined) this.houseRuleCatalog.set(id, { ...entry, position: index + 1 })
+    })
+    this.scheduleWrite()
+  }
+
   async houseRuleUsage(): Promise<readonly HouseRuleUsageGroup[]> {
-    return groupHouseRuleUsage(this.houseRuleUse)
+    return groupHouseRuleUsage(this.houseRuleUse).slice(0, HOUSE_RULE_USAGE_LIMIT)
   }
 
   async ensureGameRevision(
