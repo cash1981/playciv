@@ -48,7 +48,7 @@
 }
 
 .join-house-rules h3 {
-  margin: 0;
+  margin: 0.7rem 0 0;
   font-size: 1rem;
 }
 
@@ -85,6 +85,8 @@
   overflow-y: auto;
   margin: 0.6rem 0;
   padding-right: 0.2rem;
+  /* The default light scrollbar track looks like a white stripe on the dark theme */
+  scrollbar-color: var(--line) transparent;
 }
 
 .house-rules-body > p {
@@ -344,7 +346,13 @@
   display: block;
 }
 
+.house-rule-admin-text span:last-child {
+  margin-top: 0.2rem;
+  font-size: 0.8rem;
+}
+
 .house-rule-admin-text span {
+  display: block;
   color: var(--muted);
   font-size: 0.9rem;
   white-space: pre-line;
