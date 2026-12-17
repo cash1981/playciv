@@ -482,7 +482,18 @@ export class D1Repository implements Repository {
 
   /** One use row per rule plus `use_count + 1` for each catalog rule the game copied. */
   private houseRuleUseStatements(game: GameState): D1PreparedStatement[] {
+    // The counter goes first and only while this game's row is not there yet, so a row the INSERT OR IGNORE skips is never counted.
     return houseRuleUseRows(game).flatMap((row) => [
+      ...(row.catalogId === null
+        ? []
+        : [
+            this.db
+              .prepare(
+                `UPDATE house_rule_catalog SET use_count = use_count + 1
+                 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM house_rule_use WHERE game_id = ? AND position = ?)`,
+              )
+              .bind(row.catalogId, row.gameId, row.position),
+          ]),
       this.db
         .prepare(
           `INSERT OR IGNORE INTO house_rule_use
@@ -490,9 +501,6 @@ export class D1Repository implements Repository {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(row.gameId, row.position, row.catalogId, row.title, row.description, row.normalizedKey, row.clusterId, row.createdAt),
-      ...(row.catalogId === null
-        ? []
-        : [this.db.prepare(`UPDATE house_rule_catalog SET use_count = use_count + 1 WHERE id = ?`).bind(row.catalogId)]),
     ])
   }
 

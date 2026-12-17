@@ -334,7 +334,8 @@ async function readHouseRules(
   const catalog = new Map((await context.repo.listHouseRuleCatalog()).map((entry) => [entry.id, entry]))
   const rules: HouseRule[] = []
   const catalogIds = new Set<string>()
-  const customKeys = new Set<string>()
+  // Catalog and own rules share one set: an own rule that repeats a picked catalog rule's text is a duplicate too.
+  const seenKeys = new Set<string>()
   for (const entry of raw) {
     const record = asRecord(entry)
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return 'Each house rule must be an object'
@@ -346,7 +347,10 @@ async function readHouseRules(
       const found = typeof catalogId === 'string' ? catalog.get(catalogId) : undefined
       if (found === undefined) return 'Unknown or disabled house rule catalogId'
       if (catalogIds.has(found.id)) return `The house rule ${found.title} is listed twice`
+      const catalogKey = normalizedRuleKey(found.title, found.description)
+      if (seenKeys.has(catalogKey)) return `The house rule ${found.title} is listed twice`
       catalogIds.add(found.id)
+      seenKeys.add(catalogKey)
       rules.push({ id: newId(), title: found.title, description: found.description, catalogId: found.id })
       continue
     }
@@ -357,8 +361,8 @@ async function readHouseRules(
       return `A house rule description must be 1-${HOUSE_RULE_DESCRIPTION_MAX} characters`
     }
     const key = normalizedRuleKey(title, description)
-    if (customKeys.has(key)) return `The house rule ${title} is listed twice`
-    customKeys.add(key)
+    if (seenKeys.has(key)) return `The house rule ${title} is listed twice`
+    seenKeys.add(key)
     rules.push({ id: newId(), title, description, catalogId: null })
   }
   return rules

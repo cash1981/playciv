@@ -417,9 +417,9 @@ export class JsonFileRepository implements Repository {
   /** Issue #402: the use rows and catalog counters of a game being created, as D1 writes them in the same batch. */
   private recordHouseRuleUse(game: GameState): void {
     for (const row of houseRuleUseRows(game)) {
-      if (!this.houseRuleUse.some((used) => used.gameId === row.gameId && used.position === row.position)) {
-        this.houseRuleUse.push(row)
-      }
+      // Counted only when the row is new, like the D1 batch
+      if (this.houseRuleUse.some((used) => used.gameId === row.gameId && used.position === row.position)) continue
+      this.houseRuleUse.push(row)
       const entry = row.catalogId === null ? undefined : this.houseRuleCatalog.get(row.catalogId)
       if (entry !== undefined) this.houseRuleCatalog.set(entry.id, { ...entry, useCount: entry.useCount + 1 })
     }

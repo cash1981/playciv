@@ -92,6 +92,20 @@ describe('creating a game with house rules', () => {
       'the same own rule twice, whatever the case or spacing',
       [{ title: 'Slow', description: 'No rush.' }, { title: 'slow ', description: 'no  rush.' }],
     ],
+    [
+      'an own rule that repeats the text of a catalog rule picked in the same request',
+      [
+        { catalogId: 'hr-no-tile-13' },
+        { title: ' NO tile 13', description: 'Tile 13 is banned  and is not used on the map.' },
+      ],
+    ],
+    [
+      'a catalog rule picked after an own rule with the same text',
+      [
+        { title: 'No Tile 13', description: 'Tile 13 is banned and is not used on the map.' },
+        { catalogId: 'hr-no-tile-13' },
+      ],
+    ],
     ['a catalog id with text beside it', [{ catalogId: 'hr-no-relics', title: 'Mine', description: 'Edited.' }]],
   ])('rejects %s and creates no game', async (_label, houseRules) => {
     const { token } = await register('rules-validate')
@@ -108,6 +122,20 @@ describe('creating a game with house rules', () => {
       description: i === 0 ? 'y'.repeat(500) : 'Text.',
     }))
     expect((await create(token, withRules('Ten rules', rules))).status).toBe(201)
+  })
+
+  it('allows an own rule equal to a catalog rule that was not picked', async () => {
+    const { token } = await register('rules-unpicked')
+    const response = await create(
+      token,
+      withRules('Own copy', [
+        { catalogId: 'hr-no-relics' },
+        { title: 'No Tile 13', description: 'Tile 13 is banned and is not used on the map.' },
+      ]),
+    )
+    expect(response.status).toBe(201)
+    const summary = (await response.json()) as Summary
+    expect(summary.houseRules.map((rule) => rule.catalogId)).toEqual(['hr-no-relics', null])
   })
 
   it('refuses a disabled catalog rule', async () => {

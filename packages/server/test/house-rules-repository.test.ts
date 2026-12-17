@@ -197,6 +197,18 @@ describe.each(implementations)('house rule storage: %s', (_name, make) => {
     expect((await repo.houseRuleUsage())[0]?.count).toBe(1)
   })
 
+  it('re-creating a deleted game id does not count its rules a second time', async () => {
+    const game = gameWith('Recreated', '2026-12-18T10:00:00.000Z', [
+      { id: 'r1', title: 'No Relics', description: 'x', catalogId: 'hr-no-relics' },
+    ])
+    expect(await create(repo, game)).toBe(true)
+    expect(await repo.deleteGame(game.id)).toBe(true)
+    // The use record outlives the game, so the same (game, position) row already exists
+    expect(await create(repo, game)).toBe(true)
+    expect((await repo.findHouseRuleCatalogEntry('hr-no-relics'))?.useCount).toBe(1)
+    expect((await repo.houseRuleUsage())[0]?.count).toBe(1)
+  })
+
   it('keeps catalog edits, counts and usage through a restart', async () => {
     await repo.updateHouseRuleCatalogEntry('hr-no-relics', { enabled: false })
     await create(repo, gameWith('Persisted', '2026-12-18T10:00:00.000Z', [
