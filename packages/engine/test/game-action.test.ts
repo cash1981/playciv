@@ -307,11 +307,25 @@ describe('withdrawFromGame', () => {
     expect(state.log.at(-1)?.publicLog).toBe('Karandras1 withdrew from game')
   })
 
-  it('the game creator passes the role on', () => {
-    const state = unwrap(withdrawFromGame(firstCivGame(), CASH1981))
+  it('the game creator passes the role on and does not leave it on the withdrawn seat', () => {
+    const withdrawn = unwrap(withdrawFromGame(firstCivGame(), CASH1981))
 
-    expect(state.players.filter((player) => player.gameCreator)).toHaveLength(1)
-    expect(state.log.some((entry) => entry.publicLog.includes('Is now game creator'))).toBe(true)
+    expect(withdrawn.players.filter((player) => player.gameCreator)).toHaveLength(1)
+    expect(withdrawn.withdrawnPlayers[0]?.gameCreator).toBe(false)
+    expect(withdrawn.log.some((entry) => entry.publicLog.includes('Is now game creator'))).toBe(true)
+
+    const rejoined = unwrap(joinGame(withdrawn, { playerId: 'newcomer', username: 'Newcomer' }))
+    expect(findPlayer(rejoined, 'newcomer')?.gameCreator).toBe(false)
+    expect(rejoined.players.filter((player) => player.gameCreator)).toHaveLength(1)
+
+    // Even a saved game whose withdrawnPlayers entry still carried gameCreator: true clears it on join
+    const legacyWithdrawn = {
+      ...withdrawn,
+      withdrawnPlayers: withdrawn.withdrawnPlayers.map((entry) => ({ ...entry, gameCreator: true })),
+    }
+    const legacyRejoined = unwrap(joinGame(legacyWithdrawn, { playerId: 'newcomer', username: 'Newcomer' }))
+    expect(findPlayer(legacyRejoined, 'newcomer')?.gameCreator).toBe(false)
+    expect(legacyRejoined.players.filter((player) => player.gameCreator)).toHaveLength(1)
   })
 
   it('the last player, being the creator, has to end the game instead', () => {

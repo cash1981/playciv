@@ -95,6 +95,7 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
     joined = {
       ...withdrawn,
       color,
+      gameCreator: false,
       playerId: input.playerId,
       username: input.username,
       email: input.email ?? null,
@@ -292,7 +293,7 @@ export function withdrawFromGame(state: GameState, playerId: string): ActionResu
   next = {
     ...next,
     players: next.players.filter((candidate) => candidate.playerId !== playerId),
-    withdrawnPlayers: [...next.withdrawnPlayers, player],
+    withdrawnPlayers: [...next.withdrawnPlayers, { ...player, gameCreator: false }],
   }
 
   // The player may have been the one holding the turn back; the turn then rolls over
