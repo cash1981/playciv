@@ -1486,6 +1486,25 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - On the board, a player's area is filled with their colour and the shared Wonders area with the wonder accent, in every
   theme.
 
+## House rules (#402)
+
+- A game may carry house rules: plain text, a title (1-60 characters) and a description (1-500), at most 10, with no
+  effect in the engine. They are fixed when the game is created and nothing edits them afterwards (human).
+- Joining is the acceptance (human; the BoardGameArena model): the Join dialog shows the rules with "By joining you
+  accept these rules.", there is no checkbox and nothing about acceptance is stored. A View button beside Join, also for
+  signed-out visitors, shows them without joining. The games table lost its Type column (every game is Wisdom and
+  Warfare); a Rules column with an icon and a chip took its place, "Standard" meaning no rules.
+- A creator picks rules from a catalog the admin manages (`house_rule_catalog`, seeded by migration 0009, edited in the
+  admin panel) and writes their own. A catalog rule is copied into the game, so editing or disabling it later never
+  changes a game that has it. A game cannot list the same rule twice, compared on title and description folded for case
+  and spacing, a catalog rule and an own rule included.
+- Every rule used is stored with the raw text typed (`house_rule_use`, one row per rule per game, kept when a game is
+  deleted) and counted, catalog or own. `normalized_key` groups identical text; `cluster_id` is left empty for a later
+  pass by the human that groups similar wording with a language model. The admin panel lists the most used texts but
+  nothing is promoted to the catalog by itself (human).
+- Source: `packages/engine/src/state.ts` (`HouseRule`), `packages/server/src/routes/games.ts` (`readHouseRules`),
+  `store/house-rules.ts`, `packages/worker/migrations/0009_house_rules.sql`, `packages/web/src/views/HouseRules*.tsx`.
+
 ## Site menu and Docs references (#428)
 
 - The hamburger menu's **Docs** submenu (alongside **Rules**) holds **Great persons**, **Culture cards**, and **Wonders**
