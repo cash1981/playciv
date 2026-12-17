@@ -459,6 +459,7 @@ export function migrateGameState(state: GameState): GameState {
     sealedThrough: stored?.sealedThrough ?? 0,
     events: stored?.events ?? [],
     requests: stored?.requests ?? [],
+    ...(stored?.pending == null ? {} : { pending: stored.pending }),
   } }
 }
 

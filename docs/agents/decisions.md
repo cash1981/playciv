@@ -280,6 +280,30 @@ blocked. Printed texts are in `gamedata-faf-waw.json`.
   since it rewinds to before the cancellation, a cancelled ability's cost is not spent twice. Later gameplay shows in the
   log as "Undone:", never deleted; current notes and orders survive. Turns before the target keep their completion flags,
   and a counter keeps what was written in earlier turns; from the target turn on, restored phase flags reopen affected work.
+- **Play after the cancelled action** (human 2026-12-16): when play went on after the action (anything but cancellation
+  events, undo requests and votes), a cancellation takes back only that action, as an undo vote would
+  (`reverseAssistedAction`), keeps its cost spent as above, and leaves what was played after it. The action's owner is then
+  asked, in "Your actions" (`LaterUndoPrompt`, `view.cancellations.laterUndo`, `POST /cancellations/answer`), whether to undo
+  everything played after it too: Undo is the full rewind above from the saved revision before the action, Keep closes the
+  question. It is a question to the owner only; nothing pauses. Playing on without answering is "keep": the question lapses
+  in the engine as soon as the owner's own play follows (a log line, a record or a board change of theirs; votes and
+  cancellation lines do not count), so it can never rewind new work, and the web asks first ("counts as keeping it").
+  Another player's play does not lapse it. When the action cannot be taken back alone (the reversal or the kept cost is
+  refused) the cancellation rewinds everything after it at once, as before, and asks nothing. With nothing after the action it
+  is the plain rewind. Every event ends an open question. The sealing below still covers everything before the event, so
+  an action played between the target and the cancellation cannot itself be cancelled later.
+- **History is kept** (human 2026-12-16): a rewind never deletes what happened. The log lines after the saved game stay,
+  marked "Undone:", and the event writes its own line. The board history stays too: the changes made after the saved
+  game are taken back by one more System entry (`undoOf`, which holds those changes and reverts them when applied), so the map
+  goes back and stepping through the history shows the moves and then their undoing. The board Undo cannot walk into it
+  (`undoFloor`). Only when the history no longer extends the saved one, or reverting it does not give exactly the saved
+  pieces (a board Undo changed it in between), the saved board and its history are used as they were.
+  Because the board Undo is a stack, protecting the new entry also puts the moves before it out of its reach: after a rewind
+  the board Undo cannot take back a move made before the cancelled action (intentional; the undo vote still can).
+- **Open undo votes:** a request to undo the cancelled action is given up with it. A counter restores the game as it was
+  before the cancellation, and the votes still open on the action's line and after it are withdrawn there, or the
+  request would come back as a question to the owner of an action nobody wanted undone any more (2026-12-16: a player was
+  asked to undo their own Mass Defection after a counter).
 - **Sealing:** eligibility starts at the turn cancellation was adopted, and every event seals the log through itself, so a
   later rewind cannot refund its cards. There is no explicit history confirmation (human); older corrections and roster
   changes need table agreement. Board entries written after a rewind cannot be board-undone. Bread and Circuses reads the

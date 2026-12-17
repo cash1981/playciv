@@ -11,6 +11,7 @@ import { ApiError, api } from '../lib/api.js'
 import type { GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
 import { clearToasts, showToast } from '../lib/toasts.js'
 import { ToastRegion } from './ToastRegion.js'
+import { LATER_UNDO_WARNING } from './LaterUndoPrompt.js'
 import type { GameMenuActions } from './Navigation.js'
 import { BOARD_PANEL_ID } from './PhaseSummary.js'
 import type { PickSquares } from './BoardView.js'
@@ -1610,6 +1611,45 @@ describe('the game page (issue #215)', () => {
       fireEvent.click(drawButton('Huts'))
       await waitFor(() => expect(draw).toHaveBeenCalledExactlyOnceWith('game-1', 'HUTS'))
       expect(screen.queryByRole('group', { name: 'Draw a hut from' })).toBeNull()
+    })
+  })
+
+  describe('playing on while a cancellation asks about what was played after the cancelled action', () => {
+    const asked = { cancellations: { laterUndo: { eventId: 'c1', by: 'Bob', card: 'Mark Twain', action: 'Alice played Supply Drop' }, responseCards: [], techCancels: [] } }
+
+    it('warns that playing on counts as keeping it, and plays on after Yes', async () => {
+      const draw = vi.spyOn(api, 'draw').mockResolvedValue(chatView('Alice'))
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+      await renderGame(chatView('Alice', asked))
+
+      fireEvent.click(drawButton('Civ'))
+
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(LATER_UNDO_WARNING)
+      await waitFor(() => expect(draw).toHaveBeenCalledExactlyOnceWith('game-1', 'CIV'))
+    })
+
+    it('sends nothing after No, and the question stays', async () => {
+      const draw = vi.spyOn(api, 'draw').mockResolvedValue(chatView('Alice'))
+      vi.spyOn(window, 'confirm').mockReturnValue(false)
+      await renderGame(chatView('Alice', asked))
+
+      fireEvent.click(drawButton('Civ'))
+
+      expect(window.confirm).toHaveBeenCalledOnce()
+      await Promise.resolve()
+      expect(draw).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Keep what was played' })).toBeTruthy()
+    })
+
+    it('does not warn when nothing is asked', async () => {
+      const draw = vi.spyOn(api, 'draw').mockResolvedValue(chatView('Alice'))
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+      await renderGame(chatView('Alice'))
+
+      fireEvent.click(drawButton('Civ'))
+
+      await waitFor(() => expect(draw).toHaveBeenCalledExactlyOnceWith('game-1', 'CIV'))
+      expect(confirm).not.toHaveBeenCalled()
     })
   })
 

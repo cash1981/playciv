@@ -469,6 +469,11 @@ export type BoardChange =
       readonly marker: BoardPiece | null
     }
   /**
+   * A cancellation took these later changes back (oldest first, as the history holds them) as one step: applying it reverts
+   * each, newest first, and reverting it applies them again. The history of what happened stays, and the board goes back.
+   */
+  | { readonly kind: 'undoOf'; readonly changes: readonly BoardChange[] }
+  /**
    * The clear action was removed in issue #14, but games cleared before then
    * still carry this entry in their history, so replay and undo must keep
    * handling it. No code produces a new one.
@@ -1405,6 +1410,8 @@ export function applyChange(
       const rest = withoutPiece(pieces, change.figure.id)
       return change.marker === null ? rest : [...rest, change.marker]
     }
+    case 'undoOf':
+      return change.changes.reduceRight<readonly BoardPiece[]>((current, earlier) => revertChange(current, earlier), pieces)
     // Kept for games cleared before the clear action was removed (issue #14).
     case 'clear':
       return []
@@ -1459,6 +1466,8 @@ export function revertChange(
       const rest = change.marker === null ? pieces : withoutPiece(pieces, change.marker.id)
       return insertAt(rest, change.index, change.figure)
     }
+    case 'undoOf':
+      return change.changes.reduce<readonly BoardPiece[]>((current, later) => applyChange(current, later), pieces)
     // Kept for games cleared before the clear action was removed (issue #14).
     case 'clear':
       return change.pieces

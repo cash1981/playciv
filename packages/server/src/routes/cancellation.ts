@@ -1,4 +1,4 @@
-import { applyCancellation, cancellationBaselineRevision } from '@civ/engine'
+import { answerLaterUndo, applyCancellation, cancellationBaselineRevision, laterUndoBaselineRevision } from '@civ/engine'
 import type { CancellationCommand, GameState } from '@civ/engine'
 import type { Hono } from 'hono'
 import { applyToGame, asRecord, authenticateWith, currentPlayer, optionalNumber, requireString } from '../context.js'
@@ -82,5 +82,35 @@ export function registerCancellationRoutes(app: Hono<{ Variables: Variables }>, 
         ...state, assistedActions: state.assistedActions.map((r) => r.id === record?.id ? record : r),
       }, { playerId, requestId, command }, baseline), rev,
       { description: 'Cancellation', skipSaveWhenUnchanged: true, allowIdempotentRetry: true, snapshotRewind: true })
+  })
+
+  /**
+   * The owner of a cancelled action answers whether what was played after it is undone too. Body: `{ undo, rev, requestId }`.
+   * "Undo" rewinds to before the action, so the exact saved game is loaded; "keep" only closes the question.
+   */
+  app.post('/api/games/:gameId/cancellations/answer', auth, async (c) => {
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const requestId = requireString(body, 'requestId')
+    const rev = optionalNumber(body, 'rev')
+    const undo = body['undo']
+    if (requestId === undefined || !ID.test(requestId) || rev === undefined || !Number.isInteger(rev) || rev < 0 || typeof undo !== 'boolean') {
+      return sendError(c, 400, 'BAD_REQUEST', 'requestId, a boolean undo and a non-negative integer rev are required')
+    }
+    const gameId = c.req.param('gameId')
+    const game = await context.repo.findGame(gameId)
+    if (game === undefined) return sendError(c, 404, 'GAME_NOT_FOUND', 'Game not found')
+    const playerId = currentPlayer(c).id
+    let baseline: GameState | undefined
+    const baselineRevision = undo ? laterUndoBaselineRevision(game) : undefined
+    if (baselineRevision !== undefined) {
+      try {
+        baseline = (await context.repo.findGameRevision(gameId, baselineRevision))?.state
+      } catch {
+        return sendError(c, 409, 'CONFLICT', 'Saved history could not be restored. Nothing was changed.')
+      }
+    }
+    return applyToGame(context, c, gameId, (state) => answerLaterUndo(state, { playerId, requestId, undo }, baseline), rev,
+      { description: undo ? 'Cancellation: undo what was played after it' : 'Cancellation: keep what was played after it',
+        skipSaveWhenUnchanged: true, allowIdempotentRetry: true, snapshotRewind: undo })
   })
 }

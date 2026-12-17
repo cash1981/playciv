@@ -30,6 +30,7 @@ import type { ChatAuthor } from './ChatOrdersPanel.js'
 import { CoinsPanel } from './CoinsPanel.js'
 import { ChineseSavePrompt } from './ChineseSavePrompt.js'
 import { ConquestPrompt } from './ConquestPrompt.js'
+import { LATER_UNDO_WARNING } from './LaterUndoPrompt.js'
 import { ItemCard } from './ItemCard.js'
 import { LogPanel } from './LogPanel.js'
 import type { GameMenuActions } from './Navigation.js'
@@ -298,6 +299,8 @@ export function GameView({
   })
   const liveRevisionRef = useRef(-1)
   const latestStoredRevisionRef = useRef(-1)
+  // Whether the viewer has an open question about what was played after their cancelled action (`LaterUndoPrompt`)
+  const laterUndoOpenRef = useRef(false)
   const revisionRequestEpochRef = useRef(0)
   const pollPendingRef = useRef(false)
   const viewerId = player?.id ?? null
@@ -417,9 +420,15 @@ export function GameView({
   // takes it away so the next page or the next person on the device does not see it.
   useEffect(() => clearToasts, [gameId, viewerId])
 
+  useEffect(() => {
+    laterUndoOpenRef.current = view?.cancellations?.laterUndo != null
+  }, [view])
+
   /** Runs an action, then reloads a consistent live game/history pair. */
   const run = useCallback(
-    async (action: () => Promise<PlayerView | unknown>) => {
+    async (action: () => Promise<PlayerView | unknown>, options?: RunOptions) => {
+      // A cancellation of the player's action left a question: playing on answers it as "keep", so it is asked first
+      if (options?.playsOn !== false && laterUndoOpenRef.current && !window.confirm(LATER_UNDO_WARNING)) return
       setBusy(true)
       setError(null)
       const revisionBefore = latestStoredRevisionRef.current
@@ -933,7 +942,14 @@ async function confirmationFor(gameId: string, revisionBefore: number, viewerNam
   }
 }
 
-export type Run = (action: () => Promise<PlayerView | unknown>) => Promise<void>
+/**
+ * `playsOn: false` marks a request that is not play (an answer to the cancellation question, a vote or a request to undo, a
+ * cancellation, a trade offer or the typed trade total): it never triggers the warning that playing on, without answering, counts as keeping what was played.
+ */
+export interface RunOptions {
+  readonly playsOn?: boolean
+}
+export type Run = (action: () => Promise<PlayerView | unknown>, options?: RunOptions) => Promise<void>
 
 interface PanelProps {
   readonly gameId: string

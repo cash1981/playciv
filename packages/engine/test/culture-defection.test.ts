@@ -8,11 +8,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { markPhasesDone } from '../src/actions/turn.js'
-import { applyCancellation } from '../src/cancellation.js'
-import { placePiece, removePiece, setWonderOwner, undoLastBoardChange } from '../src/actions/board.js'
+import { draw } from '../src/actions/draw.js'
+import { answerLaterUndo, applyCancellation } from '../src/cancellation.js'
+import { placePiece, removePiece, setWonderOwner, travelFigure, undoLastBoardChange } from '../src/actions/board.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
-import { SQUARE_SIZE, findBoardAsset, mapTop, remainingBoardAssetCount } from '../src/board.js'
+import { SQUARE_SIZE, findBoardAsset, mapTop, piecesAtStep, remainingBoardAssetCount } from '../src/board.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, Playerhand } from '../src/state.js'
@@ -457,5 +458,66 @@ describe('the figures it kills', () => {
 
     const countered = unwrap(applyCancellation(cancelled, { playerId: RED, requestId: 'counter', command: { logId: 'cancellation:cancel', itemId: tv.itemId } }, played))
     expect(reds(countered)).toHaveLength(0)
+  })
+
+  it('is taken back alone when play went on after it: later play stays, and the owner is asked about it', () => {
+    const { itemId, state: base } = withCardInHand(scene(), 'Defection', BLUE)
+    const joust = withCardInHand(base, 'Jousting Tourney', ITCHI)
+    const baseline = joust.state
+    const played = unwrap(play(baseline, itemId, { column: 3, row: 1, pieceIds: idsOf(baseline, 'figures/redarmy') }))
+    expect(reds(played)).toHaveLength(0)
+    const strikeLog = played.assistedActions.find((record) => record.id === 'req-1')?.logId ?? ''
+    // The striker plays on: a draw after the card, in the log
+    const later = unwrap(draw(played, { playerId: BLUE, sheetName: 'HUTS', confirmedOutOfTurn: true }))
+    const hand = (state: GameState): number => state.players.find((p) => p.playerId === BLUE)?.items.length ?? 0
+
+    const cancelled = unwrap(applyCancellation(later, { playerId: ITCHI, requestId: 'cancel', command: { logId: strikeLog, itemId: joust.itemId } }, baseline))
+    // The struck figures are back, what the striker drew afterwards is still in their hand
+    expect(reds(cancelled)).toEqual(reds(baseline))
+    expect(hand(cancelled)).toBe(hand(later))
+    expect(cancelled.assistedActions.find((record) => record.id === 'req-1')?.status).toBe('cancelled')
+    expect(cancelled.cancellations?.pending).toMatchObject({ ownerId: BLUE })
+
+    // Undo everything after it: the draw goes too, the struck figures stay back
+    const undone = unwrap(answerLaterUndo(cancelled, { playerId: BLUE, requestId: 'answer', undo: true }, baseline))
+    expect(reds(undone)).toEqual(reds(baseline))
+    expect(hand(undone)).toBe(hand(baseline) - 1)
+  })
+
+  it('undoes the moves on the map too when the owner undoes everything after it, and the board history stays', () => {
+    const { itemId, state: base } = withCardInHand(scene(), 'Defection', BLUE)
+    const joust = withCardInHand(base, 'Jousting Tourney', ITCHI)
+    const tv = withCardInHand(joust.state, 'Primetime TV', RED)
+    const baseline = tv.state
+    const played = unwrap(play(baseline, itemId, { column: 3, row: 1, pieceIds: idsOf(baseline, 'figures/redarmy') }))
+    const strikeLog = played.assistedActions.find((record) => record.id === 'req-1')?.logId ?? ''
+    const army = played.board.pieces.find((piece) => piece.assetId === 'figures/bluearmy')
+    if (army === undefined) throw new Error('no army')
+    const moved = unwrap(travelFigure(played, { playerId: BLUE, pieceId: army.id, column: 1, row: 1 }))
+    const armyAt = (state: GameState) => state.board.pieces.find((piece) => piece.id === army.id)
+    expect(armyAt(moved)).not.toMatchObject({ x: armyAt(baseline)?.x })
+
+    const cancelled = unwrap(applyCancellation(moved, { playerId: ITCHI, requestId: 'cancel', command: { logId: strikeLog, itemId: joust.itemId } }, baseline))
+    // Kept: the army stays where it moved
+    expect(armyAt(cancelled)).toEqual(armyAt(moved))
+    const undone = unwrap(answerLaterUndo(cancelled, { playerId: BLUE, requestId: 'answer', undo: true }, baseline))
+    // Undone: the army is back, the struck figures stay back
+    expect(armyAt(undone)).toEqual(armyAt(baseline))
+    expect(reds(undone)).toEqual(reds(baseline))
+    // The history of what happened is still there, with the undoing added, and replaying it gives the board
+    const history = undone.board.history
+    expect(history.slice(0, moved.board.history.length)).toEqual(moved.board.history)
+    expect(history.at(-1)).toMatchObject({ playerId: 'System', change: { kind: 'undoOf' } })
+    expect(history.at(-1)?.description).toContain('moved Blue army')
+    expect(piecesAtStep(history, history.length)).toEqual(undone.board.pieces)
+    // Stepping back one entry shows the board as it was before the undoing
+    expect(piecesAtStep(history, history.length - 1)).toEqual(piecesAtStep(cancelled.board.history, cancelled.board.history.length))
+    // The board Undo cannot walk back into it
+    expect(unwrapErr(undoLastBoardChange(undone, BLUE)).kind).toBeDefined()
+    // A counter brings the move back, still with the whole history
+    const countered = unwrap(applyCancellation(undone, { playerId: RED, requestId: 'counter', command: { logId: 'cancellation:cancel', itemId: tv.itemId } }, moved))
+    expect(armyAt(countered)).toEqual(armyAt(moved))
+    expect(piecesAtStep(countered.board.history, countered.board.history.length)).toEqual(countered.board.pieces)
+    expect(countered.board.history.length).toBeGreaterThan(undone.board.history.length)
   })
 })

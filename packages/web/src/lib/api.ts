@@ -1020,6 +1020,12 @@ export const api = {
   /** Cancels an action, or undoes the latest cancellation, with one of the player's cards; takes effect at once. */
   cancellation: (gameId: string, command: CancellationCommand, rev: number, requestId: string) =>
     post<PlayerView>(`/api/games/${gameId}/cancellations`, { ...command, rev, requestId }),
+  /**
+   * The owner of a cancelled action answers whether what was played after it is undone too (`undo`), or kept. Playing on
+   * without answering counts as keep, so only the Undo button needs this to take effect.
+   */
+  cancellationAnswer: (gameId: string, undo: boolean, rev: number, requestId: string) =>
+    post<PlayerView>(`/api/games/${gameId}/cancellations/answer`, { undo, rev, requestId }),
   pendingUndos: (gameId: string) => get<PendingUndoDto[]>(`/api/games/${gameId}/undo/pending`),
 
   boardAssets: () => get<BoardAsset[]>('/api/board/assets'),

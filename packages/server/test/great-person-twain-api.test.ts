@@ -122,6 +122,10 @@ const logIdOf = async (t: Table, requestId: string): Promise<string> => {
 const cancelWith = (token: string, t: Table, payload: Record<string, unknown>) =>
   post(token, `/api/games/${t.gameId}/cancellations`, payload)
 
+/** The owner of the cancelled action answers whether what was played after it is undone too. */
+const answerLater = async (t: Table, undo: boolean, requestId = 'answer') =>
+  post(t.starter, `/api/games/${t.gameId}/cancellations/answer`, { undo, requestId, rev: (await repo.findGame(t.gameId))?.rev })
+
 describe('cancellation over HTTP', () => {
   it('refuses an admin participant a cancellation after the game ends without removing correction privileges', async () => {
     const t = await table('Ended')
@@ -194,6 +198,7 @@ describe('cancellation over HTTP', () => {
     // The cancellation rewinds to the game before the reveal: card and Movement come back together and are not adjusted again
     const rev = (await view(t.gameId, t.other)).rev
     expect((await cancelWith(t.other, t, { itemId: t.twainId, logId, rev, requestId: 'cancel-ford' })).status).toBe(200)
+    expect((await answerLater(t, true)).status).toBe(200)
     const after = (await repo.findGame(t.gameId))?.players.find((p) => p.playerId === t.starterId)
     expect(after?.items.find((item) => item.id === ford.id)?.hidden).toBe(true)
     expect(after?.stats.mvmt).toBe(mvmtBefore)
@@ -341,6 +346,8 @@ describe('cancellation over HTTP', () => {
     const rev = (await repo.findGame(t.gameId))?.rev
 
     expect((await cancelWith(t.other, t, { itemId: t.twainId, logId, rev, requestId: 'cancel' })).status).toBe(200)
+    // The starter is asked about what was played after the action, and answers that it is undone too
+    expect((await answerLater(t, true)).status).toBe(200)
     const restored = await repo.findGame(t.gameId)
     const other = restored?.players.find((p) => p.playerId === t.otherId)
     expect(other?.gamenote).toBe('private writing')
@@ -351,6 +358,33 @@ describe('cancellation over HTTP', () => {
     // No pause: gameplay goes on right away
     expect((await post(t.other, `/api/games/${t.gameId}/techs/choose`, { name: 'Writing' })).status).toBe(200)
     expect((await post(t.other, `/api/games/${t.gameId}/chat`, { message: 'Carry on' })).status).toBe(201)
+  })
+
+  it('takes back only the cancelled action when play went on, asks its owner, and keeps the rest on keep', async () => {
+    const t = await table('Keep')
+    expect((await startProgram(t, 'sp-1')).status).toBe(200)
+    const logId = await logIdOf(t, 'sp-1')
+    expect((await post(t.other, `/api/games/${t.gameId}/techs/choose`, { name: 'Pottery' })).status).toBe(200)
+    const rev = (await repo.findGame(t.gameId))?.rev
+    expect((await cancelWith(t.other, t, { itemId: t.twainId, logId, rev, requestId: 'cancel' })).status).toBe(200)
+
+    const kept = await repo.findGame(t.gameId)
+    // The action is taken back, what the other player did afterwards stays
+    expect(kept?.board.pieces.some((piece) => piece.assetId === 'markers/Building Program')).toBe(false)
+    expect(kept?.assistedActions.map((record) => record.status)).toEqual(['cancelled'])
+    expect(kept?.players.find((p) => p.playerId === t.otherId)?.techsChosen.some((tech) => tech.name === 'Pottery')).toBe(true)
+    // Only the starter is asked
+    const starterView = await view(t.gameId, t.starter) as unknown as { cancellations: { laterUndo: { by: string } | null } }
+    const otherView = await view(t.gameId, t.other) as unknown as { cancellations: { laterUndo: unknown } }
+    expect(starterView.cancellations.laterUndo).toMatchObject({ by: expect.stringMatching(/^Keep-[ab]$/), card: 'Mark Twain' })
+    expect(otherView.cancellations.laterUndo).toBeNull()
+    expect((await post(t.other, `/api/games/${t.gameId}/cancellations/answer`, { undo: true, requestId: 'x', rev: kept?.rev })).status).toBe(400)
+
+    expect((await answerLater(t, false)).status).toBe(200)
+    const after = await repo.findGame(t.gameId)
+    expect(after?.players.find((p) => p.playerId === t.otherId)?.techsChosen.some((tech) => tech.name === 'Pottery')).toBe(true)
+    expect(after?.cancellations?.pending).toBeUndefined()
+    expect(((await view(t.gameId, t.starter)) as unknown as { cancellations: { laterUndo: unknown } }).cancellations.laterUndo).toBeNull()
   })
 
   it('lets King undo the cancellation through the saved revision before it', async () => {

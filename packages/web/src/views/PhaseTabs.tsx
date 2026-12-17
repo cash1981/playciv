@@ -31,6 +31,7 @@ import { ConquestPrompt } from './ConquestPrompt.js'
 import { EndTurn } from './EndTurn.js'
 import { FreeTechPicker } from './FreeTechPicker.js'
 import type { Run } from './GameView.js'
+import { LaterUndoPrompt } from './LaterUndoPrompt.js'
 import { LootPanel } from './LootPanel.js'
 import { turnTitle } from './ChatOrdersPanel.js'
 import { goToPanel } from './PhaseSummary.js'
@@ -201,6 +202,8 @@ export function PhaseActionsPanel({
     waiting +
     (view.you.conquestOffers?.length ?? 0) +
     ((view.you.chineseSave?.units.length ?? 0) > 0 ? 1 : 0) +
+    // A cancellation of the viewer's action that asks about what was played after it
+    (view.cancellations?.laterUndo != null ? 1 : 0) +
     // Loot the winner has not taken yet
     (view.you.lootClaims ?? []).filter((claim) => claim.open).length +
     // A free building the Spanish earned by exploring: asked for here, in any phase
@@ -268,6 +271,7 @@ export function PhaseActionsPanel({
           onKept={() => bodyRef.current?.focus()}
         />
 
+        <LaterUndoPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <ConquestPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <LootPanel gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <ChineseSavePrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
