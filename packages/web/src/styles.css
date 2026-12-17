@@ -216,6 +216,11 @@ button.danger {
   color: var(--bad);
 }
 
+button.good {
+  border-color: var(--good);
+  color: var(--good);
+}
+
 /* The front page's game actions. `info` is the old front page's `btn-info`
    teal (Open); `success` is the green for Join. Both share `.small`, and the
    hover rules keep their own fill instead of the generic accent border. */

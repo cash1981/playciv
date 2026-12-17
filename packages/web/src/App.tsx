@@ -240,6 +240,7 @@ export function App(): React.JSX.Element {
           gameId={screen.gameId}
           player={player}
           onUnauthorized={signOut}
+          onSignIn={openSignIn}
           onDeleted={backToGames}
           onWithdrawn={backToGames}
           onEnded={backToGames}

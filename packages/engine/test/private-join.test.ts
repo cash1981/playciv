@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { createGame, joinGame, withdrawFromGame } from '../src/index.js'
+import { PLAYER_COLORS, createGame, joinGame, toPlayerView, withdrawFromGame } from '../src/index.js'
 import { migrateGameState } from '../src/migrate.js'
 import type { GameState } from '../src/index.js'
 
@@ -40,5 +40,37 @@ describe('joinGame in a private game', () => {
 
   it('survives a migration', () => {
     expect(migrateGameState(state as unknown as GameState).invitedPlayerIds).toEqual(['a', 'b'])
+  })
+
+  it('projects private, mayJoin, and availableColors onto PlayerView without leaking invitedPlayerIds', () => {
+    const joinedA = joinGame(state, { playerId: 'a', username: 'a', color: 'Red' })
+    if (!joinedA.ok) throw new Error('join failed')
+
+    const publicView = toPlayerView(base, 'stranger')
+    expect(publicView.private).toBe(false)
+    expect(publicView.mayJoin).toBe(true)
+    expect(publicView.availableColors).toEqual([...PLAYER_COLORS])
+
+    const invitedView = toPlayerView(joinedA.value, 'b')
+    expect(invitedView.private).toBe(true)
+    expect(invitedView.mayJoin).toBe(true)
+    expect(invitedView.availableColors).toEqual(PLAYER_COLORS.filter((color) => color !== 'Red'))
+    expect(JSON.stringify(invitedView)).not.toContain('invitedPlayerIds')
+
+    const strangerView = toPlayerView(joinedA.value, 'c')
+    expect(strangerView.private).toBe(true)
+    expect(strangerView.mayJoin).toBe(false)
+
+    const anonView = toPlayerView(joinedA.value, '')
+    expect(anonView.private).toBe(true)
+    expect(anonView.mayJoin).toBe(false)
+
+    // After a withdrawal, availableColors narrows to only the withdrawn player's color
+    const joinedB = joinGame(joinedA.value, { playerId: 'b', username: 'b', color: 'Blue' })
+    if (!joinedB.ok) throw new Error('join failed')
+    const left = withdrawFromGame(joinedB.value, 'b')
+    if (!left.ok) throw new Error('withdraw failed')
+    const replacementView = toPlayerView(left.value, 'b')
+    expect(replacementView.availableColors).toEqual(['Blue'])
   })
 })

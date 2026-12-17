@@ -2556,8 +2556,35 @@ export interface PlayerView {
   readonly battleSummary: readonly BattleSideSummary[]
   /** The loot claims of won battles: who won it from whom and how much is left. No effects and nothing taken: those are the winner's (`you.lootClaims`). */
   readonly lootClaims: readonly LootClaimSummary[]
+  /** A private game (issue #348): only invited players can join. */
+  readonly private?: boolean
+  /** False for a private game the viewer is not invited to: they can watch, not join. */
+  readonly mayJoin?: boolean
+  /** Colors a joining player may pick (only the withdrawn player's color when a seat was vacated). */
+  readonly availableColors?: readonly string[]
   /** Current revision counter — sent back so the client can include it in writes. */
   readonly rev: number
+}
+
+/**
+ * Colors a player joining `state` may choose: when a player has withdrawn, the
+ * replacement must take that withdrawn player's color; otherwise any unused
+ * color in `PLAYER_COLORS`.
+ */
+export function availablePlayerColors(state: GameState): readonly string[] {
+  const withdrawn = state.withdrawnPlayers[0]
+  if (withdrawn !== undefined) return withdrawn.color === null ? [] : [withdrawn.color]
+  const taken = new Set(state.players.map((player) => player.color))
+  return PLAYER_COLORS.filter((color) => !taken.has(color))
+}
+
+/**
+ * Whether `viewerId` is allowed to take a seat: any viewer in a public game,
+ * only an invited player in a private one (issue #348).
+ */
+export function mayJoinGame(state: GameState, viewerId: string | undefined): boolean {
+  if (state.invitedPlayerIds === undefined) return true
+  return viewerId !== undefined && viewerId !== '' && state.invitedPlayerIds.includes(viewerId)
 }
 
 /**
@@ -2757,6 +2784,9 @@ export function toPlayerView(
     lastBattle: lastBattleOf(state),
     battleSummary: battleSummaries(state),
     lootClaims: publicLootClaimsOf(state),
+    private: state.invitedPlayerIds !== undefined,
+    mayJoin: mayJoinGame(state, viewerId),
+    availableColors: availablePlayerColors(state),
     rev: state.rev,
   }
 }
