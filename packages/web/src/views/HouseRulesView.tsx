@@ -12,7 +12,14 @@ import { ReferenceDialog } from './ReferenceDialog.js'
 import './HouseRules.css'
 
 const URL_PATTERN = /https?:\/\/[^\s<>"']+/gi
+// Bidirectional controls (embeddings, overrides, isolates) can make text read in another order than it is written,
+// e.g. to disguise an address; plain text rules have no use for them.
+const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g
 const TRAILING_PUNCTUATION = /[.,;:!?]$/
+
+export function stripBidiControls(text: string): string {
+  return text.replace(BIDI_CONTROLS, '')
+}
 
 /**
  * A link target for `candidate`, and the punctuation after it that belongs to the sentence, not the address. `null`
@@ -31,7 +38,8 @@ function linkTarget(candidate: string): { readonly href: string; readonly text: 
   try {
     const url = new URL(text)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
-    return { href: url.href, text, rest }
+    // The text is the address the browser will really open (host in punycode, no hidden parts), not what was typed
+    return { href: url.href, text: url.href, rest }
   } catch {
     return null
   }
@@ -61,16 +69,21 @@ type RuleText = Pick<HouseRule, 'title' | 'description'>
 
 interface ViewProps {
   readonly rules: readonly (RuleText & { readonly id?: string })[]
+  /** The level of each rule's title: one below the heading the list sits under. */
+  readonly headingLevel?: 3 | 4
+  /** A list that scrolls inside a dialog must be reachable with the keyboard to be scrolled. */
+  readonly scrollable?: boolean
 }
 
 /** Title and description of each rule, in the order the creator listed them. */
-export function HouseRulesView({ rules }: ViewProps): React.JSX.Element {
+export function HouseRulesView({ rules, headingLevel = 3, scrollable = false }: ViewProps): React.JSX.Element {
+  const Heading = headingLevel === 4 ? 'h4' : 'h3'
   return (
-    <ul className="house-rules-view" aria-label="House rules">
+    <ul className="house-rules-view" aria-label="House rules" {...(scrollable ? { tabIndex: 0 } : {})}>
       {rules.map((rule, index) => (
         <li key={rule.id ?? index} className="house-rule-item">
-          <h3>{rule.title}</h3>
-          <p>{linkifyHouseRuleText(rule.description)}</p>
+          <Heading>{stripBidiControls(rule.title)}</Heading>
+          <p>{linkifyHouseRuleText(stripBidiControls(rule.description))}</p>
         </li>
       ))}
     </ul>

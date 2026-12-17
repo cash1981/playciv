@@ -53,6 +53,29 @@ describe('HouseRulesView', () => {
     expect(document.querySelector('.house-rule-item p')?.textContent).toBe(text)
   })
 
+  it('removes bidirectional control characters from the title and the description', () => {
+    render(
+      <HouseRulesView
+        rules={[rule({ id: 'a', title: 'No\u202E Relics\u2066', description: 'Read\u202D this\u2069 \u202Aplain\u202C' })]}
+      />,
+    )
+    const item = document.querySelector('.house-rule-item') as HTMLElement
+    expect(item.querySelector('h3')?.textContent).toBe('No Relics')
+    expect(item.querySelector('p')?.textContent).toBe('Read this plain')
+  })
+
+  it('shows the address the browser will open, so the text and the target cannot differ', () => {
+    render(<HouseRulesView rules={[rule({ id: 'a', description: 'Go to HTTPS://Example.COM and \u202Ehttps://evil.example/gnp.txt' })]} />)
+    const links = screen.getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['https://example.com/', 'https://evil.example/gnp.txt'])
+    for (const link of links) expect(link.textContent).toBe(link.getAttribute('href'))
+  })
+
+  it('puts the rule titles at the requested heading level', () => {
+    render(<HouseRulesView rules={[rule({ id: 'a' })]} headingLevel={4} />)
+    expect(screen.getByRole('heading', { level: 4, name: 'Title a' })).toBeTruthy()
+  })
+
   it('never inserts the text of a rule as markup', () => {
     render(<HouseRulesView rules={[rule({ id: 'a', title: '<img src=x onerror=alert(1)>', description: '<b>bold</b>' })]} />)
     expect(document.querySelector('img')).toBeNull()

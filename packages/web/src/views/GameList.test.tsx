@@ -445,7 +445,7 @@ describe('GameList house rules (issue #402)', () => {
 
     const cell = document.querySelector('tbody td.action-cell') as HTMLElement
     expect(within(cell).getByRole('button', { name: 'Join' })).toBeTruthy()
-    fireEvent.click(within(cell).getByRole('button', { name: 'View' }))
+    fireEvent.click(within(cell).getByRole('button', { name: 'View the house rules of Ruled' }))
 
     expect(screen.getByRole('dialog', { name: 'House rules' })).toBeTruthy()
     expect(screen.queryByText('By joining you accept these rules.')).toBeNull()
@@ -457,13 +457,13 @@ describe('GameList house rules (issue #402)', () => {
 
     const cell = document.querySelector('tbody td.action-cell') as HTMLElement
     expect(within(cell).getByText('Sign in to join')).toBeTruthy()
-    fireEvent.click(within(cell).getByRole('button', { name: 'View' }))
+    fireEvent.click(within(cell).getByRole('button', { name: 'View the house rules of Ruled' }))
     expect(screen.getByRole('dialog', { name: 'House rules' })).toBeTruthy()
   })
 
   it('has no View button for a game without rules', () => {
     renderList([game({ id: 'plain', name: 'Plain' })])
-    expect(screen.queryByRole('button', { name: 'View' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^View/ })).toBeNull()
     expect(document.querySelector('tbody td.action-cell')?.textContent).toBe('Join')
   })
 
@@ -483,6 +483,30 @@ describe('GameList house rules (issue #402)', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Join game' }))
     expect(onJoin).toHaveBeenCalledWith('ruled', 'Green')
+  })
+
+  it('lets the keyboard reach the rules list of the Join dialog, with rule titles one level below its heading', () => {
+    renderList([ruled()])
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+    const dialog = screen.getByRole('dialog', { name: 'Join Ruled' })
+    const list = within(dialog).getByRole('list', { name: 'House rules' })
+    expect(list.getAttribute('tabindex')).toBe('0')
+    expect(within(dialog).getByRole('heading', { name: 'House rules', level: 3 })).toBeTruthy()
+    expect(within(list).getAllByRole('heading').map((heading) => heading.tagName)).toEqual(['H4', 'H4', 'H4'])
+  })
+
+  it('treats a summary without houseRules as a standard game', () => {
+    const { houseRules: _missing, ...legacy } = game({ id: 'old', name: 'Old' })
+    render(
+      <GameList games={[legacy as unknown as PublicGameSummary]} player={player} busy={false} onOpenGame={noop} onJoin={noop} />,
+    )
+    expect(screen.getByText('Standard')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^View/ })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'relics' } })
+    expect(names()).toEqual([])
+    fireEvent.change(screen.getByLabelText('Search games'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+    expect(screen.getByRole('dialog', { name: 'Join Old' })).toBeTruthy()
   })
 
   it('shows no rules section in the Join dialog of a standard game', () => {

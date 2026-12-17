@@ -127,6 +127,53 @@ describe('HouseRulesDialog', () => {
     expect(onDone).not.toHaveBeenCalled()
   })
 
+  it('blocks an own rule that is the same as a rule chosen from the list, whatever the case and spacing', async () => {
+    const { onDone } = open()
+    fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
+    fireEvent.change(screen.getByLabelText('Title for rule 1'), { target: { value: ' no  RELICS ' } })
+    fireEvent.change(screen.getByLabelText('Description for rule 1'), { target: { value: 'Map tiles with relics  are not used.' } })
+    fireEvent.click(doneButton())
+
+    expect(screen.getByRole('alert').textContent).toContain('same as a rule you chose from the list')
+    expect(onDone).not.toHaveBeenCalled()
+    // Untick the list rule and the typed one is fine
+    fireEvent.click(screen.getByRole('checkbox', { name: /No Relics/ }))
+    fireEvent.click(doneButton())
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows an own rule that is not chosen from the list even if it matches an unchosen list rule', async () => {
+    const { onDone } = open()
+    await screen.findByRole('checkbox', { name: /No Relics/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
+    fireEvent.change(screen.getByLabelText('Title for rule 1'), { target: { value: 'No Relics' } })
+    fireEvent.change(screen.getByLabelText('Description for rule 1'), { target: { value: 'Map tiles with relics are not used.' } })
+    fireEvent.click(doneButton())
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows rules kept from the list as removable when the list could not be loaded', async () => {
+    apiMocks.houseRuleCatalog.mockRejectedValue(new Error('Network down'))
+    const { onDone } = open({ catalogIds: ['c1', 'c2'], own: [] })
+    await screen.findByRole('alert')
+    expect(screen.getByText('Kept from the list: c1')).toBeTruthy()
+    expect(doneButton().textContent).toBe('Done (2)')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove c1' }))
+    expect(screen.queryByText('Kept from the list: c1')).toBeNull()
+    expect(doneButton().textContent).toBe('Done (1)')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove c2' }))
+    fireEvent.click(doneButton())
+    expect(onDone).toHaveBeenCalledWith({ catalogIds: [], own: [] })
+  })
+
+  it('shows no kept rules when the list loaded', async () => {
+    open({ catalogIds: ['c1'], own: [] })
+    await screen.findByRole('checkbox', { name: /No Relics/ })
+    expect(screen.queryByText(/Kept from the list/)).toBeNull()
+  })
+
   it('allows at most ten rules in total, catalog and own together', async () => {
     const catalog = Array.from({ length: 12 }, (_unused, index) => ({ id: `c${index}`, title: `Rule ${index}`, description: `d${index}` }))
     apiMocks.houseRuleCatalog.mockResolvedValue(catalog)

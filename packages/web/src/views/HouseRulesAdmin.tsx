@@ -19,10 +19,10 @@ function times(count: number): string {
   return `${count} ${count === 1 ? 'time' : 'times'}`
 }
 
-/** The catalog in the order creators see it. A tie in `position` (two rules added at once) is settled by creation time. */
+/** The catalog in the order creators see it. A tie in `position` (two rules added at once) is settled by id, as the server does. */
 function inOrder(rules: readonly AdminHouseRuleDto[]): readonly AdminHouseRuleDto[] {
   return [...rules].sort(
-    (a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+    (a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   )
 }
 
@@ -114,16 +114,25 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
   const [editingId, setEditingId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
 
+  const [usageError, setUsageError] = useState<string | null>(null)
+
+  // The catalog and the usage list are separate reads: a failing usage list must not hide the catalog.
   // `keepError`: the reload after a failed write must not wipe the message that explains it
   const load = useCallback(async (keepError = false): Promise<void> => {
-    try {
-      const [catalog, used] = await Promise.all([api.adminHouseRules(), api.houseRuleUsage()])
-      setRules(inOrder(catalog))
-      setUsage(used)
+    const [catalogResult, usageResult] = await Promise.allSettled([api.adminHouseRules(), api.houseRuleUsage()])
+    if (catalogResult.status === 'fulfilled') {
+      setRules(inOrder(catalogResult.value))
       if (!keepError) setError(null)
-    } catch (caught) {
-      if (isUnauthorized(caught)) return onUnauthorized()
-      setError(errorMessage(caught))
+    } else {
+      if (isUnauthorized(catalogResult.reason)) return onUnauthorized()
+      setError(errorMessage(catalogResult.reason))
+    }
+    if (usageResult.status === 'fulfilled') {
+      setUsage(usageResult.value)
+      setUsageError(null)
+    } else {
+      if (isUnauthorized(usageResult.reason)) return onUnauthorized()
+      setUsageError(errorMessage(usageResult.reason))
     }
   }, [onUnauthorized])
 
@@ -196,7 +205,13 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
       .map((rule, at) => ({ rule, position: at + 1 }))
       .filter((entry) => entry.rule.position !== entry.position)
     const ok = await act(async () => {
-      for (const entry of changes) await api.updateAdminHouseRule(entry.rule.id, { position: entry.position })
+      try {
+        for (const entry of changes) await api.updateAdminHouseRule(entry.rule.id, { position: entry.position })
+      } catch (caught) {
+        if (isUnauthorized(caught)) throw caught
+        // Some of the writes may have gone through: say so, the list is read again below
+        throw new Error(`Reorder failed, the list shows the current order. ${errorMessage(caught)}`)
+      }
     })
     await reloadAfter(ok)
   }
@@ -302,6 +317,11 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
       </div>
 
       <h3 style={{ marginTop: '1.2rem' }}>Most used (by text)</h3>
+      {usageError !== null && (
+        <div className="error" role="alert">
+          The usage list could not be loaded: {usageError}
+        </div>
+      )}
       <p className="muted">
         Every rule a game was created with, catalog or written by the creator, counted by identical text (case and
         spacing ignored). Shown as typed.

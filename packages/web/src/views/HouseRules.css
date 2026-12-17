@@ -17,7 +17,7 @@
   background: var(--panel-2);
 }
 
-.house-rule-item h3 {
+.house-rule-item :is(h3, h4) {
   margin: 0 0 0.2rem;
   font-size: 1rem;
 }
@@ -47,6 +47,11 @@
   overflow-y: auto;
 }
 
+.join-house-rules .house-rules-view:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .join-house-rules h3 {
   margin: 0.7rem 0 0;
   font-size: 1rem;
@@ -55,18 +60,6 @@
 .join-house-rules .accept-rules {
   margin: 0.6rem 0 0;
   font-weight: 600;
-}
-
-/* --- The create form --- */
-.house-rules-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.house-rules-field > span {
-  color: var(--muted);
-  font-size: 0.85rem;
 }
 
 /* --- The create dialog: a modal on a desktop, a full-screen sheet on a phone --- */

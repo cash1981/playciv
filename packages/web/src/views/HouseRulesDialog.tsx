@@ -57,16 +57,26 @@ function fold(text: string): string {
   return text.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
-type DraftProblem = 'title' | 'description' | 'duplicate'
+type DraftProblem = 'title' | 'description' | 'duplicate' | 'catalog-duplicate'
 
-function problemOf(draft: Draft, all: readonly Draft[]): DraftProblem | null {
+function ruleKey(title: string, description: string): string {
+  return `${fold(title)}\n${fold(description)}`
+}
+
+function problemOf(
+  draft: Draft,
+  all: readonly Draft[],
+  chosen: readonly HouseRuleCatalogDto[],
+): DraftProblem | null {
   const title = draft.title.trim()
   const description = draft.description.trim()
   if (title === '' && description === '') return null
   if (title === '') return 'title'
   if (description === '') return 'description'
-  const key = `${fold(title)}\n${fold(description)}`
-  const first = all.find((other) => `${fold(other.title)}\n${fold(other.description)}` === key)
+  const key = ruleKey(title, description)
+  // The server refuses a rule that is listed twice, whether it came from the list or was typed
+  if (chosen.some((rule) => ruleKey(rule.title, rule.description) === key)) return 'catalog-duplicate'
+  const first = all.find((other) => ruleKey(other.title, other.description) === key)
   return first !== undefined && first.key !== draft.key ? 'duplicate' : null
 }
 
@@ -74,6 +84,7 @@ const PROBLEM_TEXT: Readonly<Record<DraftProblem, string>> = {
   title: 'Add a title, or remove this rule.',
   description: 'Add a description, or remove this rule.',
   duplicate: 'This rule is already in your list.',
+  'catalog-duplicate': 'This is the same as a rule you chose from the list. Untick that one or change this rule.',
 }
 
 interface Props {
@@ -139,7 +150,8 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
   const full = total >= MAX_HOUSE_RULES
   const filled = drafts.filter((draft) => draft.title.trim() !== '' || draft.description.trim() !== '')
   const doneCount = catalogIds.length + filled.length
-  const problems = new Map(drafts.map((draft) => [draft.key, problemOf(draft, drafts)] as const))
+  const chosenFromList = (catalog ?? []).filter((rule) => catalogIds.includes(rule.id))
+  const problems = new Map(drafts.map((draft) => [draft.key, problemOf(draft, drafts, chosenFromList)] as const))
   const hasProblem = [...problems.values()].some((problem) => problem !== null)
 
   const initialKeys = JSON.stringify([value.catalogIds, value.own.map((rule) => [rule.title, rule.description])])
@@ -206,6 +218,19 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
               The list of rules could not be loaded ({catalogError}). You can still write your own below.
             </p>
           )}
+          {/* Without the list the picks cannot be unticked, so they are shown here to be removed */}
+          {catalog === null && catalogError !== null && catalogIds.length > 0 && (
+            <ul className="own-rule-list" aria-label="Rules kept from the list">
+              {catalogIds.map((id) => (
+                <li key={id} className="own-rule">
+                  <span>Kept from the list: {id}</span>
+                  <button type="button" className="house-rule-remove" onClick={() => toggleCatalog(id)}>
+                    Remove {id}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {catalog !== null && catalog.length === 0 && <p className="muted">There are no rules in the list yet.</p>}
           {catalog !== null && catalog.length > 0 && (
             <ul className="house-rule-cards">
@@ -253,7 +278,7 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
                       }}
                       value={draft.title}
                       maxLength={MAX_HOUSE_RULE_TITLE}
-                      aria-invalid={problem === 'title' || problem === 'duplicate'}
+                      aria-invalid={problem === 'title' || problem === 'duplicate' || problem === 'catalog-duplicate'}
                       aria-describedby={`${idPrefix}-th${draft.key}${problem === null ? '' : ` ${errorId}`}`}
                       onChange={(event) => change(draft.key, 'title', event.target.value)}
                     />

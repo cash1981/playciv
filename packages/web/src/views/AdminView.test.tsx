@@ -955,7 +955,7 @@ describe('admin house rules (issue #402)', () => {
     vi.mocked(api.updateAdminHouseRule).mockResolvedValue(rule({ id: 'a' }))
     await panel()
 
-    // Order is a, b, c (the tie goes to the older rule); moving c up gives a, c, b
+    // Order is a, b, c (the tie goes to the lower id, as on the server); moving c up gives a, c, b
     fireEvent.click(screen.getByRole('button', { name: 'Move Rule c up' }))
 
     await waitFor(() => expect(api.updateAdminHouseRule).toHaveBeenCalledTimes(3))
@@ -964,6 +964,40 @@ describe('admin house rules (issue #402)', () => {
       ['c', { position: 2 }],
       ['b', { position: 3 }],
     ])
+  })
+
+  it('settles equal positions by id, as the server does, not by creation time', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue([
+      rule({ id: 'b', position: 2, createdAt: '2026-12-01T00:00:00.000Z' }),
+      rule({ id: 'a', position: 2, createdAt: '2026-12-09T00:00:00.000Z' }),
+    ])
+    const section = await panel()
+    const titles = within(within(section).getByRole('list', { name: 'House rule catalog' }))
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('strong')?.textContent)
+    expect(titles).toEqual(['Rule a', 'Rule b'])
+  })
+
+  it('says a reorder failed, with the server message, and shows the order the server has', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.updateAdminHouseRule).mockRejectedValue(new ApiError(500, 'INTERNAL', 'Database busy'))
+    await panel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move No Relics down' }))
+
+    const alert = await screen.findByText(/Reorder failed/)
+    expect(alert.textContent).toBe('Reorder failed, the list shows the current order. Database busy')
+    await waitFor(() => expect(api.adminHouseRules).toHaveBeenCalledTimes(2))
+    expect(alert.isConnected).toBe(true)
+  })
+
+  it('shows the catalog even when the usage list cannot be loaded, and says so next to the usage list', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.houseRuleUsage).mockRejectedValue(new ApiError(500, 'INTERNAL', 'Usage table missing'))
+    const section = await panel()
+
+    expect(within(section).getByText('No Relics')).toBeTruthy()
+    expect((await within(section).findByText(/The usage list could not be loaded: Usage table missing/)).getAttribute('role')).toBe('alert')
   })
 
   it('cannot move the first rule up or the last rule down', async () => {

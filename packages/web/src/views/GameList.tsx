@@ -32,7 +32,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { PlayerDto, PublicGameSummary } from '../lib/api.js'
+import type { HouseRule, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
 import { SortableTable } from './SortableTable.js'
 import type { SortableColumn } from './SortableTable.js'
@@ -73,6 +73,13 @@ function RulesIcon(): React.JSX.Element {
   )
 }
 
+const NO_RULES: readonly HouseRule[] = []
+
+/** A summary from before house rules existed (a stale cache, an older server) has none. */
+function rulesOf(game: PublicGameSummary): readonly HouseRule[] {
+  return game.houseRules ?? NO_RULES
+}
+
 function ruleCountLabel(count: number): string {
   return `${count} ${count === 1 ? 'rule' : 'rules'}`
 }
@@ -88,10 +95,10 @@ function RulesChip({
     <button
       type="button"
       className="small rules-chip"
-      aria-label={`${ruleCountLabel(game.houseRules.length)}, view the house rules of ${game.name}`}
+      aria-label={`${ruleCountLabel(rulesOf(game).length)}, view the house rules of ${game.name}`}
       onClick={(event) => onView(game, event.currentTarget)}
     >
-      {ruleCountLabel(game.houseRules.length)}
+      {ruleCountLabel(rulesOf(game).length)}
     </button>
   )
 }
@@ -117,7 +124,7 @@ function matchesQuery(game: PublicGameSummary, query: string): boolean {
   if (needle === '') return true
   return (
     game.name.toLowerCase().includes(needle) ||
-    game.houseRules.some((rule) => rule.title.toLowerCase().includes(needle)) ||
+    rulesOf(game).some((rule) => rule.title.toLowerCase().includes(needle)) ||
     game.players.some((player) => player.username.toLowerCase().includes(needle))
   )
 }
@@ -132,8 +139,13 @@ function actionCell(
 ): React.ReactNode {
   // BGA style: with rules, a View button beside Join shows them before the player commits to a colour
   const viewButton =
-    game.houseRules.length === 0 ? null : (
-      <button type="button" className="small" onClick={(event) => onViewRules(game, event.currentTarget)}>
+    rulesOf(game).length === 0 ? null : (
+      <button
+        type="button"
+        className="small"
+        aria-label={`View the house rules of ${game.name}`}
+        onClick={(event) => onViewRules(game, event.currentTarget)}
+      >
         View
       </button>
     )
@@ -259,7 +271,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
         >
           {game.name}
         </a>
-        {options.narrow && game.houseRules.length > 0 && (
+        {options.narrow && rulesOf(game).length > 0 && (
           <div className="rules-under-name">
             <RulesIcon />
             <RulesChip game={game} onView={options.onViewRules} />
@@ -275,10 +287,10 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
             key: 'rules',
             header: 'Rules',
             // Most rules first on the first click, like the other numeric column
-            sortValue: (game: PublicGameSummary) => game.houseRules.length,
+            sortValue: (game: PublicGameSummary) => rulesOf(game).length,
             initialDirection: 'desc' as const,
             render: (game: PublicGameSummary) =>
-              game.houseRules.length === 0 ? (
+              rulesOf(game).length === 0 ? (
                 <span className="muted">Standard</span>
               ) : (
                 <span className="rules-cell">
@@ -486,10 +498,10 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
           returnFocusTo={joinButtonRef}
         >
           <div className="join-color-content">
-            {joiningGame.houseRules.length > 0 && (
+            {rulesOf(joiningGame).length > 0 && (
               <section className="join-house-rules" aria-label="House rules of this game">
                 <h3>House rules</h3>
-                <HouseRulesView rules={joiningGame.houseRules} />
+                <HouseRulesView rules={rulesOf(joiningGame)} headingLevel={4} scrollable />
                 <p className="accept-rules">By joining you accept these rules.</p>
               </section>
             )}
@@ -531,10 +543,10 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
         </ReferenceDialog>
       )}
 
-      {viewingRulesGame !== null && viewingRulesGame.houseRules.length > 0 && (
+      {viewingRulesGame !== null && rulesOf(viewingRulesGame).length > 0 && (
         <HouseRulesReadDialog
           gameName={viewingRulesGame.name}
-          rules={viewingRulesGame.houseRules}
+          rules={rulesOf(viewingRulesGame)}
           onClose={() => setViewingRulesGameId(null)}
           returnFocusTo={viewRulesButtonRef}
         />
