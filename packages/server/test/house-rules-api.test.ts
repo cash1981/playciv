@@ -78,7 +78,7 @@ describe('creating a game with house rules', () => {
   it.each([
     ['not a list', 'No Tile 13'],
     ['an entry that is not an object', ['hr-no-tile-13']],
-    ['more than ten rules', Array.from({ length: 11 }, (_, i) => ({ title: `Rule ${i}`, description: 'Text.' }))],
+    ['more than twenty rules', Array.from({ length: 21 }, (_, i) => ({ title: `Rule ${i}`, description: 'Text.' }))],
     ['an empty title', [{ title: '   ', description: 'Text.' }]],
     ['a title over 60 characters', [{ title: 'x'.repeat(61), description: 'Text.' }]],
     ['no description', [{ title: 'Title' }]],
@@ -115,9 +115,9 @@ describe('creating a game with house rules', () => {
     expect(await repo.allGames()).toHaveLength(0)
   })
 
-  it('accepts exactly ten rules and the boundary lengths', async () => {
+  it('accepts exactly twenty rules and the boundary lengths', async () => {
     const { token } = await register('rules-limits')
-    const rules = Array.from({ length: 10 }, (_, i) => ({
+    const rules = Array.from({ length: 20 }, (_, i) => ({
       title: i === 0 ? 'x'.repeat(60) : `Rule ${i}`,
       description: i === 0 ? 'y'.repeat(500) : 'Text.',
     }))

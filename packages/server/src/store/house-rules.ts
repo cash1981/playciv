@@ -112,7 +112,7 @@ export function groupHouseRuleUsage(rows: readonly HouseRuleUseRow[]): readonly 
 
 export const HOUSE_RULE_TITLE_MAX = 60
 export const HOUSE_RULE_DESCRIPTION_MAX = 500
-export const HOUSE_RULES_MAX = 10
+export const HOUSE_RULES_MAX = 20
 
 const SEED_CREATED_AT = '2026-12-17T00:00:00.000Z'
 

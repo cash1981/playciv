@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { MAX_HOUSE_RULES } from '../lib/houseRules.js'
 import { NO_HOUSE_RULES, HouseRulesDialog, houseRulesSummary, toHouseRuleInputs } from './HouseRulesDialog.js'
 import type { HouseRulesSelection } from './HouseRulesDialog.js'
 
@@ -174,13 +175,16 @@ describe('HouseRulesDialog', () => {
     expect(screen.queryByText(/Kept from the list/)).toBeNull()
   })
 
-  it('allows at most ten rules in total, catalog and own together', async () => {
-    const catalog = Array.from({ length: 12 }, (_unused, index) => ({ id: `c${index}`, title: `Rule ${index}`, description: `d${index}` }))
-    apiMocks.houseRuleCatalog.mockResolvedValue(catalog)
+  const manyRules = (count: number) =>
+    Array.from({ length: count }, (_unused, index) => ({ id: `c${index}`, title: `Rule ${index}`, description: `d${index}` }))
+  const tick = async (index: number): Promise<void> => {
+    fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`^Rule ${index}\\b`) }))
+  }
+
+  it('allows at most the limit in total, catalog and own together', async () => {
+    apiMocks.houseRuleCatalog.mockResolvedValue(manyRules(MAX_HOUSE_RULES + 2))
     open()
-    for (let index = 0; index < 8; index += 1) {
-      fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`^Rule ${index}\\b`) }))
-    }
+    for (let index = 0; index < MAX_HOUSE_RULES - 2; index += 1) await tick(index)
     fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
     for (const number of [1, 2]) {
@@ -188,45 +192,39 @@ describe('HouseRulesDialog', () => {
       fireEvent.change(screen.getByLabelText(`Description for rule ${number}`), { target: { value: `Text ${number}` } })
     }
 
-    // Ten in total: no further own rule, and the unchecked cards are locked
+    // The limit is reached: no further own rule, and the unchecked cards are locked
     expect((screen.getByRole('button', { name: 'Add your own rule' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('checkbox', { name: /^Rule 9\b/ }) as HTMLInputElement).disabled).toBe(true)
-    expect(screen.getByText('A game can have at most 10 rules.')).toBeTruthy()
+    expect((screen.getByRole('checkbox', { name: new RegExp(`^Rule ${MAX_HOUSE_RULES - 1}\\b`) }) as HTMLInputElement).disabled).toBe(true)
+    expect(screen.getByText(`A game can have at most ${MAX_HOUSE_RULES} rules.`)).toBeTruthy()
     // A chosen card can still be unchecked, which frees a place
     fireEvent.click(screen.getByRole('checkbox', { name: /^Rule 0\b/ }))
     expect((screen.getByRole('button', { name: 'Add your own rule' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('does not let an empty row use up a place: only rules that would be sent count', async () => {
-    const catalog = Array.from({ length: 12 }, (_unused, index) => ({ id: `c${index}`, title: `Rule ${index}`, description: `d${index}` }))
-    apiMocks.houseRuleCatalog.mockResolvedValue(catalog)
+    apiMocks.houseRuleCatalog.mockResolvedValue(manyRules(MAX_HOUSE_RULES + 2))
     open()
-    for (let index = 0; index < 9; index += 1) {
-      fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`^Rule ${index}\\b`) }))
-    }
+    for (let index = 0; index < MAX_HOUSE_RULES - 1; index += 1) await tick(index)
     fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
 
-    // Nine rules and an empty row: no more rows, but the tenth place is still free on the list
+    // One place is left, and an empty row holds it: no more rows, but the last card is still open
     expect((screen.getByRole('button', { name: 'Add your own rule' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText('Remove an empty row to add another rule.')).toBeTruthy()
-    expect((screen.getByRole('checkbox', { name: /^Rule 9\b/ }) as HTMLInputElement).disabled).toBe(false)
-    expect(screen.queryByText('A game can have at most 10 rules.')).toBeNull()
+    expect((screen.getByRole('checkbox', { name: new RegExp(`^Rule ${MAX_HOUSE_RULES - 1}\\b`) }) as HTMLInputElement).disabled).toBe(false)
+    expect(screen.queryByText(`A game can have at most ${MAX_HOUSE_RULES} rules.`)).toBeNull()
   })
 
-  it('warns when the list goes past ten and blocks Done until some are removed', async () => {
-    const catalog = Array.from({ length: 10 }, (_unused, index) => ({ id: `c${index}`, title: `Rule ${index}`, description: `d${index}` }))
-    apiMocks.houseRuleCatalog.mockResolvedValue(catalog)
+  it('warns when the list goes past the limit and blocks Done until some are removed', async () => {
+    apiMocks.houseRuleCatalog.mockResolvedValue(manyRules(MAX_HOUSE_RULES))
     const { onDone } = open()
-    for (let index = 0; index < 9; index += 1) {
-      fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`^Rule ${index}\\b`) }))
-    }
+    for (let index = 0; index < MAX_HOUSE_RULES - 1; index += 1) await tick(index)
     fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
-    // The empty row held a place, so the tenth card is still open: ticking it and then filling the row makes eleven
-    fireEvent.click(screen.getByRole('checkbox', { name: /^Rule 9\b/ }))
+    // The empty row held a place, so the last card is still open: ticking it and then filling the row goes over
+    await tick(MAX_HOUSE_RULES - 1)
     fireEvent.change(screen.getByLabelText('Title for rule 1'), { target: { value: 'Extra' } })
     fireEvent.change(screen.getByLabelText('Description for rule 1'), { target: { value: 'Extra text.' } })
 
-    expect(screen.getByText(/That is more than 10 rules/)).toBeTruthy()
+    expect(screen.getByText(new RegExp(`That is more than ${MAX_HOUSE_RULES} rules`))).toBeTruthy()
     const done = screen.getByRole('button', { name: /^Done/ }) as HTMLButtonElement
     expect(done.disabled).toBe(true)
     fireEvent.click(done)

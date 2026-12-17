@@ -1488,7 +1488,7 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 ## House rules (#402)
 
-- A game may carry house rules: plain text, a title (1-60 characters) and a description (1-500), at most 10, with no
+- A game may carry house rules: plain text, a title (1-60 characters) and a description (1-500), at most 20, with no
   effect in the engine. They are fixed when the game is created and nothing edits them afterwards (human).
 - Joining is the acceptance (human; the BoardGameArena model): the Join dialog shows the rules with "By joining you
   accept these rules.", there is no checkbox and nothing about acceptance is stored. A View button beside Join, also for
