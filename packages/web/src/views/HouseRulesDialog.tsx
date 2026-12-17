@@ -12,7 +12,6 @@ import { api } from '../lib/api.js'
 import type { HouseRuleCatalogDto, HouseRuleInput } from '../lib/api.js'
 import {
   INVISIBLE_RULE_CHARS,
-  MAX_HOUSE_RULES,
   MAX_HOUSE_RULE_DESCRIPTION,
   MAX_HOUSE_RULE_TITLE,
 } from '../lib/houseRules.js'
@@ -29,6 +28,9 @@ export interface HouseRulesSelection {
   readonly catalogIds: readonly string[]
   readonly own: readonly OwnHouseRule[]
 }
+
+/** How many unticked catalog rules one page shows. */
+export const CARDS_PER_PAGE = 6
 
 export const NO_HOUSE_RULES: HouseRulesSelection = { catalogIds: [], own: [] }
 
@@ -121,6 +123,7 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
   const [initialCatalogIds, setInitialCatalogIds] = useState<readonly string[]>(value.catalogIds)
   const [drafts, setDrafts] = useState<readonly Draft[]>(() => value.own.map(makeDraft))
   const [showProblems, setShowProblems] = useState(false)
+  const [pageIndex, setPage] = useState(0)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [focusKey, setFocusKey] = useState<number | null>(null)
   const titleFields = useRef(new Map<number, HTMLInputElement>())
@@ -168,11 +171,27 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
 
   const filled = drafts.filter((draft) => draft.title.trim() !== '' || draft.description.trim() !== '')
   const doneCount = catalogIds.length + filled.length
-  // Empty rows are dropped on Done, so only the rules that would be sent fill the list; a row still takes a place
-  const full = doneCount >= MAX_HOUSE_RULES
-  const rowsFull = catalogIds.length + drafts.length >= MAX_HOUSE_RULES
-  const tooMany = doneCount > MAX_HOUSE_RULES
   const chosenFromList = (catalog ?? []).filter((rule) => catalogIds.includes(rule.id))
+  // The cards: the ticked ones first and always shown, the others a page at a time
+  const chosenCards = chosenFromList
+  const otherCards = (catalog ?? []).filter((rule) => !catalogIds.includes(rule.id))
+  const pageCount = Math.max(1, Math.ceil(otherCards.length / CARDS_PER_PAGE))
+  const page = Math.min(pageIndex, pageCount - 1)
+  const pageCards = otherCards.slice(page * CARDS_PER_PAGE, (page + 1) * CARDS_PER_PAGE)
+  const renderCard = (rule: HouseRuleCatalogDto): React.JSX.Element => {
+    const checked = catalogIds.includes(rule.id)
+    return (
+      <li key={rule.id}>
+        <label className={`house-rule-card${checked ? ' selected' : ''}`}>
+          <input type="checkbox" checked={checked} onChange={() => toggleCatalog(rule.id)} />
+          <span className="house-rule-card-text">
+            <strong>{rule.title}</strong>
+            <span>{rule.description}</span>
+          </span>
+        </label>
+      </li>
+    )
+  }
   const problems = new Map(drafts.map((draft) => [draft.key, problemOf(draft, drafts, chosenFromList)] as const))
   const hasProblem = [...problems.values()].some((problem) => problem !== null)
   const catalogClash = catalogClashOf(chosenFromList)
@@ -200,7 +219,7 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
   }
 
   function done(): void {
-    if (tooMany || catalogClash !== null) return
+    if (catalogClash !== null) return
     if (hasProblem) {
       setShowProblems(true)
       const firstBad = drafts.find((draft) => problems.get(draft.key) !== null)
@@ -262,28 +281,34 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
           )}
           {catalog !== null && catalog.length === 0 && <p className="muted">There are no rules in the list yet.</p>}
           {catalog !== null && catalog.length > 0 && (
-            <ul className="house-rule-cards">
-              {catalog.map((rule) => {
-                const checked = catalogIds.includes(rule.id)
-                const locked = full && !checked
-                return (
-                  <li key={rule.id}>
-                    <label className={`house-rule-card${checked ? ' selected' : ''}${locked ? ' locked' : ''}`}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={locked}
-                        onChange={() => toggleCatalog(rule.id)}
-                      />
-                      <span className="house-rule-card-text">
-                        <strong>{rule.title}</strong>
-                        <span>{rule.description}</span>
+            <>
+              {/* Ticked rules stay together at the top, outside the pages, so none is lost on another page */}
+              {chosenCards.length > 0 && (
+                <>
+                  <h4>Chosen ({chosenCards.length})</h4>
+                  <ul className="house-rule-cards">{chosenCards.map(renderCard)}</ul>
+                </>
+              )}
+              {otherCards.length > 0 && (
+                <>
+                  {chosenCards.length > 0 && <h4>More rules</h4>}
+                  <ul className="house-rule-cards">{pageCards.map(renderCard)}</ul>
+                  {pageCount > 1 && (
+                    <nav className="house-rule-pager" aria-label="Pages of rules">
+                      <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                        Previous
+                      </button>
+                      <span aria-live="polite">
+                        Page {page + 1} of {pageCount}
                       </span>
-                    </label>
-                  </li>
-                )
-              })}
-            </ul>
+                      <button type="button" disabled={page >= pageCount - 1} onClick={() => setPage(page + 1)}>
+                        Next
+                      </button>
+                    </nav>
+                  )}
+                </>
+              )}
+            </>
           )}
         </section>
 
@@ -341,16 +366,9 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
               )
             })}
           </ul>
-          <button type="button" className="house-rule-add" disabled={rowsFull} onClick={addOwn}>
+          <button type="button" className="house-rule-add" onClick={addOwn}>
             Add your own rule
           </button>
-          {full && <p className="muted">A game can have at most {MAX_HOUSE_RULES} rules.</p>}
-          {rowsFull && !full && <p className="muted">Remove an empty row to add another rule.</p>}
-          {tooMany && (
-            <p className="house-rule-problem" role="alert">
-              That is more than {MAX_HOUSE_RULES} rules. Remove some before you press Done.
-            </p>
-          )}
         </section>
       </div>
 
@@ -374,7 +392,7 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
               ref={doneRef}
               type="button"
               className="primary"
-              disabled={tooMany || catalogClash !== null}
+              disabled={catalogClash !== null}
               onClick={done}
             >
               Done ({doneCount})

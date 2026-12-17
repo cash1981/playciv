@@ -78,7 +78,6 @@ describe('creating a game with house rules', () => {
   it.each([
     ['not a list', 'No Tile 13'],
     ['an entry that is not an object', ['hr-no-tile-13']],
-    ['more than twenty rules', Array.from({ length: 21 }, (_, i) => ({ title: `Rule ${i}`, description: 'Text.' }))],
     ['an empty title', [{ title: '   ', description: 'Text.' }]],
     ['a title over 60 characters', [{ title: 'x'.repeat(61), description: 'Text.' }]],
     ['no description', [{ title: 'Title' }]],
@@ -115,13 +114,13 @@ describe('creating a game with house rules', () => {
     expect(await repo.allGames()).toHaveLength(0)
   })
 
-  it('accepts exactly twenty rules and the boundary lengths', async () => {
+  it('has no limit on the number of rules, and accepts the boundary lengths', async () => {
     const { token } = await register('rules-limits')
-    const rules = Array.from({ length: 20 }, (_, i) => ({
+    const rules = Array.from({ length: 60 }, (_, i) => ({
       title: i === 0 ? 'x'.repeat(60) : `Rule ${i}`,
       description: i === 0 ? 'y'.repeat(500) : 'Text.',
     }))
-    expect((await create(token, withRules('Ten rules', rules))).status).toBe(201)
+    expect((await create(token, withRules('Many rules', rules))).status).toBe(201)
   })
 
   it('allows an own rule equal to a catalog rule that was not picked', async () => {

@@ -3,8 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { MAX_HOUSE_RULES } from '../lib/houseRules.js'
-import { NO_HOUSE_RULES, HouseRulesDialog, houseRulesSummary, toHouseRuleInputs } from './HouseRulesDialog.js'
+import { CARDS_PER_PAGE, NO_HOUSE_RULES, HouseRulesDialog, houseRulesSummary, toHouseRuleInputs } from './HouseRulesDialog.js'
 import type { HouseRulesSelection } from './HouseRulesDialog.js'
 
 const apiMocks = vi.hoisted(() => ({ houseRuleCatalog: vi.fn() }))
@@ -177,58 +176,69 @@ describe('HouseRulesDialog', () => {
 
   const manyRules = (count: number) =>
     Array.from({ length: count }, (_unused, index) => ({ id: `c${index}`, title: `Rule ${index}`, description: `d${index}` }))
-  const tick = async (index: number): Promise<void> => {
-    fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`^Rule ${index}\\b`) }))
-  }
+  const cardTitles = (): string[] =>
+    screen.getAllByRole('checkbox').map((box) => box.closest('label')?.querySelector('strong')?.textContent ?? '')
 
-  it('allows at most the limit in total, catalog and own together', async () => {
-    apiMocks.houseRuleCatalog.mockResolvedValue(manyRules(MAX_HOUSE_RULES + 2))
-    open()
-    for (let index = 0; index < MAX_HOUSE_RULES - 2; index += 1) await tick(index)
-    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
-    for (const number of [1, 2]) {
+  it('has no limit on the number of rules: every catalog rule and any number of own rules can be picked', async () => {
+    const total = CARDS_PER_PAGE * 2 + 1
+    const ownCount = 12
+    apiMocks.houseRuleCatalog.mockResolvedValue(manyRules(total))
+    const { onDone } = open()
+    await screen.findAllByRole('checkbox')
+    // Each tick moves the card up under Chosen, so the next unticked card is always on the first page
+    for (let index = 0; index < total; index += 1) {
+      const next = screen.getAllByRole('checkbox').find((box) => !(box as HTMLInputElement).checked)
+      fireEvent.click(next ?? document.body)
+    }
+    for (let number = 1; number <= ownCount; number += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
       fireEvent.change(screen.getByLabelText(`Title for rule ${number}`), { target: { value: `Own ${number}` } })
       fireEvent.change(screen.getByLabelText(`Description for rule ${number}`), { target: { value: `Text ${number}` } })
     }
-
-    // The limit is reached: no further own rule, and the unchecked cards are locked
-    expect((screen.getByRole('button', { name: 'Add your own rule' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('checkbox', { name: new RegExp(`^Rule ${MAX_HOUSE_RULES - 1}\\b`) }) as HTMLInputElement).disabled).toBe(true)
-    expect(screen.getByText(`A game can have at most ${MAX_HOUSE_RULES} rules.`)).toBeTruthy()
-    // A chosen card can still be unchecked, which frees a place
-    fireEvent.click(screen.getByRole('checkbox', { name: /^Rule 0\b/ }))
     expect((screen.getByRole('button', { name: 'Add your own rule' }) as HTMLButtonElement).disabled).toBe(false)
-  })
+    expect(doneButton().textContent).toBe(`Done (${total + ownCount})`)
+    fireEvent.click(doneButton())
+    expect(onDone).toHaveBeenCalledTimes(1)
+  }, 20000)
 
-  it('does not let an empty row use up a place: only rules that would be sent count', async () => {
-    apiMocks.houseRuleCatalog.mockResolvedValue(manyRules(MAX_HOUSE_RULES + 2))
+  it('shows the unticked rules a page at a time, with Previous and Next', async () => {
+    apiMocks.houseRuleCatalog.mockResolvedValue(manyRules(CARDS_PER_PAGE + 3))
     open()
-    for (let index = 0; index < MAX_HOUSE_RULES - 1; index += 1) await tick(index)
-    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
+    await screen.findAllByRole('checkbox')
+    expect(cardTitles()).toEqual(Array.from({ length: CARDS_PER_PAGE }, (_u, i) => `Rule ${i}`))
+    expect(screen.getByText(`Page 1 of 2`)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Previous' }) as HTMLButtonElement).disabled).toBe(true)
 
-    // One place is left, and an empty row holds it: no more rows, but the last card is still open
-    expect((screen.getByRole('button', { name: 'Add your own rule' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText('Remove an empty row to add another rule.')).toBeTruthy()
-    expect((screen.getByRole('checkbox', { name: new RegExp(`^Rule ${MAX_HOUSE_RULES - 1}\\b`) }) as HTMLInputElement).disabled).toBe(false)
-    expect(screen.queryByText(`A game can have at most ${MAX_HOUSE_RULES} rules.`)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(cardTitles()).toEqual(['Rule 6', 'Rule 7', 'Rule 8'])
+    expect(screen.getByText('Page 2 of 2')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('warns when the list goes past the limit and blocks Done until some are removed', async () => {
-    apiMocks.houseRuleCatalog.mockResolvedValue(manyRules(MAX_HOUSE_RULES))
-    const { onDone } = open()
-    for (let index = 0; index < MAX_HOUSE_RULES - 1; index += 1) await tick(index)
-    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
-    // The empty row held a place, so the last card is still open: ticking it and then filling the row goes over
-    await tick(MAX_HOUSE_RULES - 1)
-    fireEvent.change(screen.getByLabelText('Title for rule 1'), { target: { value: 'Extra' } })
-    fireEvent.change(screen.getByLabelText('Description for rule 1'), { target: { value: 'Extra text.' } })
+  it('has no pager when everything fits on one page', async () => {
+    open()
+    await screen.findByRole('checkbox', { name: /No Relics/ })
+    expect(screen.queryByRole('navigation', { name: 'Pages of rules' })).toBeNull()
+  })
 
-    expect(screen.getByText(new RegExp(`That is more than ${MAX_HOUSE_RULES} rules`))).toBeTruthy()
-    const done = screen.getByRole('button', { name: /^Done/ }) as HTMLButtonElement
-    expect(done.disabled).toBe(true)
-    fireEvent.click(done)
-    expect(onDone).not.toHaveBeenCalled()
+  it('puts the ticked rules first, outside the pages, so one picked on page 2 does not disappear', async () => {
+    apiMocks.houseRuleCatalog.mockResolvedValue(manyRules(CARDS_PER_PAGE + 3))
+    open()
+    await screen.findAllByRole('checkbox')
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Rule 7\b/ }))
+
+    // Rule 7 is now the first card, under Chosen, and the pages hold the rest
+    expect(within(dialog()).getByRole('heading', { name: 'Chosen (1)' })).toBeTruthy()
+    expect(cardTitles()[0]).toBe('Rule 7')
+    expect((screen.getByRole('checkbox', { name: /^Rule 7\b/ }) as HTMLInputElement).checked).toBe(true)
+    // The page is still valid (the last page shrank to two cards) and Rule 7 is not repeated below
+    expect(cardTitles().filter((title) => title === 'Rule 7')).toHaveLength(1)
+
+    // Unticking sends it back among the others
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Rule 7\b/ }))
+    expect(screen.queryByRole('heading', { name: /^Chosen/ })).toBeNull()
+    expect(cardTitles()).toContain('Rule 7')
   })
 
   it('Cancel throws the changes away and does not call Done', async () => {

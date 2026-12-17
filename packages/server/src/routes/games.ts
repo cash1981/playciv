@@ -45,7 +45,6 @@ import {
 import { sendEngineError, sendError } from '../errors.js'
 import {
   HOUSE_RULE_DESCRIPTION_MAX,
-  HOUSE_RULES_MAX,
   HOUSE_RULE_TITLE_MAX,
   checkedRuleText,
   normalizedRuleKey,
@@ -330,7 +329,6 @@ async function readHouseRules(
   const raw = body['houseRules']
   if (raw === undefined) return []
   if (!Array.isArray(raw)) return 'houseRules must be a list'
-  if (raw.length > HOUSE_RULES_MAX) return `A game can have at most ${HOUSE_RULES_MAX} house rules`
   const catalog = new Map((await context.repo.listHouseRuleCatalog()).map((entry) => [entry.id, entry]))
   const rules: HouseRule[] = []
   const catalogIds = new Set<string>()

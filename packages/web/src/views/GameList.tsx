@@ -60,14 +60,18 @@ function useNarrowScreen(): boolean {
   return narrow
 }
 
-/** A scroll with writing on it: the game has house rules. */
+/**
+ * The "scroll-text" icon of Lucide (https://lucide.dev, ISC licence; the notice is in `THIRD_PARTY_NOTICES.md`):
+ * the game has house rules.
+ */
 function RulesIcon(): React.JSX.Element {
   return (
     <span className="rules-icon" role="img" aria-label="This game has house rules">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-        <path d="M8 3h10a2 2 0 0 1 2 2v12a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-1h3" />
-        <path d="M8 3a2 2 0 0 0-2 2v11" />
-        <path d="M11 8h6M11 12h6M11 16h3" />
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M15 12h-5" />
+        <path d="M15 8h-5" />
+        <path d="M19 17V5a2 2 0 0 0-2-2H4" />
+        <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
       </svg>
     </span>
   )

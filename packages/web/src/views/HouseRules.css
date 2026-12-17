@@ -130,11 +130,6 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.house-rule-card.locked {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .house-rule-card:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -272,8 +267,8 @@
 }
 
 .rules-icon svg {
-  width: 1.1rem;
-  height: 1.1rem;
+  width: 1.5rem;
+  height: 1.5rem;
 }
 
 .game-list button.rules-chip {
@@ -391,4 +386,17 @@
 .house-rule-usage li {
   margin-bottom: 0.4rem;
   overflow-wrap: anywhere;
+}
+
+.house-rule-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+
+.house-rule-pager button {
+  min-height: 44px;
+  min-width: 44px;
 }
