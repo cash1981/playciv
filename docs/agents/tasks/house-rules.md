@@ -102,6 +102,7 @@ cleaned up.
 8. **Free building:** When learning a tech that grants a non-star building, build that building for free.
 9. **Nerf coin discard:** You need 2 loot to take or discard a coin. Makes it a little easier to win an economic victory. (Wording is the human's; the effect reads odd for a "nerf", confirm.)
 10. **Nerf Arabs:** The Arabs start with 2 optional resources from the market instead of 4.
+11. **Indian starting tech:** India starts with Mysticism instead of Agriculture, but they have Metropolis.
 
 ## Open questions
 
