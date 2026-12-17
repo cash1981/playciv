@@ -24,6 +24,7 @@ import { err, ok } from '../result.js'
 import type { GameState, Playerhand } from '../state.js'
 import { DEFAULT_PLAYER_STATS } from '../state.js'
 import { startMissingTurns } from './new-turn.js'
+import { gameHasStarted } from '../turn.js'
 import { BOARD_SYSTEM_ACTOR, movePieceUnchecked, placeStartMarker, rotatePieceUnchecked } from './board.js'
 import { civTileAssetId, startingCorner } from '../board.js'
 import {
@@ -73,12 +74,27 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
   let joined: Playerhand
 
   if (withdrawn !== undefined) {
-    if (input.color !== undefined && input.color !== withdrawn.color) {
-      return err({ kind: 'WITHDRAWN_PLAYER_COLOR_MISMATCH', color: withdrawn.color })
+    let color = withdrawn.color
+    if (gameHasStarted(state)) {
+      if (input.color !== undefined && input.color !== withdrawn.color) {
+        return err({ kind: 'WITHDRAWN_PLAYER_COLOR_MISMATCH', color: withdrawn.color })
+      }
+    } else {
+      const fallback =
+        withdrawn.color !== null && !state.players.some((player) => player.color === withdrawn.color)
+          ? withdrawn.color
+          : nextAvailableColor(state)
+      const chosen = input.color ?? fallback
+      if (chosen === undefined) return err({ kind: 'NO_COLOR_AVAILABLE' })
+      if (state.players.some((player) => player.color === chosen)) {
+        return err({ kind: 'PLAYER_COLOR_TAKEN', color: chosen })
+      }
+      color = chosen
     }
     // Java: takes over the hand and rewrites log entries to the new username
     joined = {
       ...withdrawn,
+      color,
       playerId: input.playerId,
       username: input.username,
       email: input.email ?? null,

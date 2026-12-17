@@ -65,12 +65,24 @@ describe('joinGame in a private game', () => {
     expect(anonView.private).toBe(true)
     expect(anonView.mayJoin).toBe(false)
 
-    // After a withdrawal, availableColors narrows to only the withdrawn player's color
+    // Before the game starts, a withdrawal leaves all untaken colors available
     const joinedB = joinGame(joinedA.value, { playerId: 'b', username: 'b', color: 'Blue' })
     if (!joinedB.ok) throw new Error('join failed')
-    const left = withdrawFromGame(joinedB.value, 'b')
-    if (!left.ok) throw new Error('withdraw failed')
-    const replacementView = toPlayerView(left.value, 'b')
+    const leftBeforeStart = withdrawFromGame(joinedB.value, 'b')
+    if (!leftBeforeStart.ok) throw new Error('withdraw failed')
+    const preStartView = toPlayerView(leftBeforeStart.value, 'b')
+    expect(preStartView.availableColors).toEqual(PLAYER_COLORS.filter((color) => color !== 'Red'))
+
+    // Once all seats fill and the game starts, a withdrawal narrows availableColors to that seat's color
+    const rejoinedB = joinGame(leftBeforeStart.value, { playerId: 'b', username: 'b', color: 'Blue' })
+    if (!rejoinedB.ok) throw new Error('join failed')
+    const startedWithA = joinGame({ ...rejoinedB.value, invitedPlayerIds: ['a', 'b', 'c'] }, {
+      playerId: 'c', username: 'c', color: 'Purple',
+    })
+    if (!startedWithA.ok) throw new Error('join failed')
+    const leftStarted = withdrawFromGame(startedWithA.value, 'b')
+    if (!leftStarted.ok) throw new Error('withdraw failed')
+    const replacementView = toPlayerView(leftStarted.value, 'b')
     expect(replacementView.availableColors).toEqual(['Blue'])
   })
 })

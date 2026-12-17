@@ -2567,13 +2567,16 @@ export interface PlayerView {
 }
 
 /**
- * Colors a player joining `state` may choose: when a player has withdrawn, the
- * replacement must take that withdrawn player's color; otherwise any unused
- * color in `PLAYER_COLORS`.
+ * Colors a player joining `state` may choose: once the game has started and a
+ * player has withdrawn, the replacement must take that withdrawn player's color;
+ * before the game starts (or with no withdrawn seat), any unused color in
+ * `PLAYER_COLORS`.
  */
 export function availablePlayerColors(state: GameState): readonly string[] {
   const withdrawn = state.withdrawnPlayers[0]
-  if (withdrawn !== undefined) return withdrawn.color === null ? [] : [withdrawn.color]
+  if (withdrawn !== undefined && gameHasStarted(state)) {
+    return withdrawn.color === null ? [] : [withdrawn.color]
+  }
   const taken = new Set(state.players.map((player) => player.color))
   return PLAYER_COLORS.filter((color) => !taken.has(color))
 }

@@ -175,6 +175,21 @@ describe('joinGame', () => {
     }))
     expect(findPlayer(replacement, 'replacement')?.color).toBe('Red')
   })
+
+  it('allows picking any untaken color when taking a withdrawn seat before the game starts', () => {
+    const waiting = unwrap(joinGame(newGameWithCreator(), {
+      playerId: KARANDRAS1, username: 'Karandras1', color: 'Blue',
+    }))
+    const numOfPlayers3 = { ...waiting, numOfPlayers: 3 }
+    const withdrawn = unwrap(withdrawFromGame(numOfPlayers3, KARANDRAS1))
+    expect(unwrapErr(joinGame(withdrawn, {
+      playerId: 'taken', username: 'Taken', color: 'Green',
+    }))).toEqual({ kind: 'PLAYER_COLOR_TAKEN', color: 'Green' })
+    const replacement = unwrap(joinGame(withdrawn, {
+      playerId: 'replacement', username: 'Replacement', color: 'Red',
+    }))
+    expect(findPlayer(replacement, 'replacement')?.color).toBe('Red')
+  })
 })
 
 describe('nextAvailableColor', () => {

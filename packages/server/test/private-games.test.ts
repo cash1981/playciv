@@ -137,7 +137,16 @@ describe('private games', () => {
     expect(anonView.private).toBe(true)
     expect(anonView.mayJoin).toBe(false)
 
-    // After a seated player withdraws, availableColors narrows to that withdrawn player's color.
+    // Before the 3-player game starts, a withdrawal keeps all untaken colors available.
+    const withdrawBeforeStart = await inject(app, {
+      method: 'POST', url: `/api/games/${summary.id}/withdraw`, headers: bearer(friendToken),
+    })
+    expect(withdrawBeforeStart.status).toBe(200)
+    expect((await viewFor(friendToken)).availableColors).toHaveLength(4)
+
+    // Once the game fills and starts, withdrawing narrows availableColors to that withdrawn player's color.
+    expect((await join(friendToken, summary.id)).status).toBe(200)
+    expect((await join(secondToken, summary.id)).status).toBe(200)
     const withdrawnColor = (await repo.findGame(summary.id))?.players.find(
       (player) => player.username === 'priv-friend',
     )?.color

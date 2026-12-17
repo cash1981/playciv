@@ -1488,7 +1488,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   active open game gets a green outlined **Join** button (`small good`) immediately after the Auto-refresh switch in `GameView`,
   opening the shared `JoinGameDialog` color picker and transitioning into the game in place. Signed-out visitors on an open
   public game see **Sign in to join** in the same slot (hidden on private games), and joinability is judged from the live view
-  with the button disabled while replaying.
+  with the button disabled while replaying. Both `availablePlayerColors` and `joinGame` lock a replacement seat to a withdrawn
+  player's color only after the game has started (`gameHasStarted`); before the game starts, any untaken color may be chosen.
 - On the board, a player's area is filled with their colour and the shared Wonders area with the wonder accent, in every
   theme.
 
