@@ -100,12 +100,9 @@ panel afterwards.
 6. **Nerf Spain:** Spain only gets its free buildings in its capital.
 7. **No Marie Curie:** The Great Person Marie Curie is removed from the game.
 8. **Free building:** When a player learns a tech that grants a building without a star, that building is built for free.
-9. **Nerf coin discard:** Taking or discarding a coin costs 2 loot.
+9. **Boost economic victory:** Taking or discarding a coin costs 2 loot, which makes an economic victory a little easier.
 10. **Nerf Arabs:** The Arabs start with 2 optional resources from the market instead of 4.
 11. **Indian starting tech:** India starts with Mysticism instead of Agriculture, but they have Metropolis.
-
-Rule 9 dropped the human's sentence about economic victory (it read oddly for a
-"nerf"); the human can add it back in the admin panel.
 
 ## Open questions
 
