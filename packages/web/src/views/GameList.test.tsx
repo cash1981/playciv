@@ -36,6 +36,7 @@ function game(
     youAreIn: false,
     availableColors: ['Green', 'Yellow', 'Purple', 'Red', 'Blue'],
     placements: [],
+    houseRules: [],
     ...overrides,
   }
 }
@@ -80,16 +81,14 @@ describe('GameList', () => {
     expect(screen.getByText('Total number of games finished: 1')).toBeTruthy()
   })
 
-  it('filters on the game name, the type and a player username', () => {
+  it('filters on the game name, the title of a house rule and a player username', () => {
     const games = [
-      game({ id: 'a', name: 'Alpha', gameType: 'WAW' }),
-      // A different type string so the type search has something to exclude;
-      // the real engine only ships WAW, but the field is a plain string.
+      game({ id: 'a', name: 'Alpha' }),
       game({
         id: 'b',
         name: 'Beta',
-        gameType: 'FAF',
         players: [{ username: 'Andrius', color: 'Blue' }],
+        houseRules: [{ id: 'r1', title: 'No Relics', description: 'Map tiles with relics are not used.', catalogId: null }],
       }),
     ]
 
@@ -100,8 +99,12 @@ describe('GameList', () => {
     fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'andri' } })
     expect(names()).toEqual(['Beta'])
 
+    fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'relics' } })
+    expect(names()).toEqual(['Beta'])
+
+    // The type is no longer searchable: every game is Wisdom and Warfare.
     fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'waw' } })
-    expect(names()).toEqual(['Alpha'])
+    expect(names()).toEqual([])
   })
 
   it('lists a private game for everyone but offers Join only to the invited (issue #348)', () => {
@@ -212,7 +215,7 @@ describe('GameList', () => {
       <GameList games={games} player={player} busy={false} onOpenGame={noop} onJoin={noop} />,
     )
 
-    // Action, #, Created, Name, Type, Number of players, Players.
+    // Action, #, Created, Name, Rules, Number of players, Players.
     const cells = Array.from(document.querySelectorAll('tbody tr td'))
     expect(cells[2]?.textContent).toBe('')
   })
@@ -234,7 +237,7 @@ describe('GameList', () => {
       '#',
       'Created',
       'Name',
-      'Type',
+      'Rules',
       'Number of players',
       'Players',
     ])
@@ -248,7 +251,7 @@ describe('GameList', () => {
       '#',
       'Created',
       'Name',
-      'Type',
+      'Rules',
       'Number of players',
       'Players',
       'Winner and placements',
@@ -380,3 +383,153 @@ describe('GameList', () => {
     expect(screen.getByRole('button', { name: 'Join' }).className).toContain('small')
   })
 })
+
+describe('GameList house rules (issue #402)', () => {
+  const RULES = [
+    { id: 'r1', title: 'No Relics', description: 'Map tiles with relics are not used.', catalogId: 'c1' },
+    { id: 'r2', title: 'Egypt Wonder', description: 'See https://example.com/egypt for the details.', catalogId: null },
+    { id: 'r3', title: 'Nerf Arabs', description: 'Two optional resources instead of four.', catalogId: 'c3' },
+  ]
+  const ruled = (overrides: Partial<PublicGameSummary> = {}): PublicGameSummary =>
+    game({ id: 'ruled', name: 'Ruled', houseRules: RULES, ...overrides })
+  const renderList = (games: PublicGameSummary[], signedIn: PlayerDto | null = player, onJoin = noop): void => {
+    render(<GameList games={games} player={signedIn} busy={false} onOpenGame={noop} onJoin={onJoin} />)
+  }
+
+  it('has no Type column; Rules takes its place after the name', () => {
+    renderList([game({ id: 'a', name: 'Alpha' })])
+    expect(headers()).not.toContain('Type')
+    expect(headers()).toEqual(['Action', '#', 'Created', 'Name', 'Rules', 'Number of players', 'Players'])
+    expect(screen.queryByText('WAW')).toBeNull()
+  })
+
+  it('shows an icon and a chip with the number of rules, and "Standard" for a game without', () => {
+    renderList([ruled(), game({ id: 'plain', name: 'Plain' })])
+
+    const rows = Array.from(document.querySelectorAll('tbody tr'))
+    const ruledRow = rows.find((row) => row.textContent?.includes('Ruled')) as HTMLElement
+    const plainRow = rows.find((row) => row.textContent?.includes('Plain')) as HTMLElement
+    expect(within(ruledRow).getByRole('img', { name: 'This game has house rules' })).toBeTruthy()
+    expect(within(ruledRow).getByRole('button', { name: /^3 rules/ }).textContent).toBe('3 rules')
+    expect(within(ruledRow).queryByText('Standard')).toBeNull()
+    expect(within(plainRow).getByText('Standard')).toBeTruthy()
+    expect(within(plainRow).queryByRole('img')).toBeNull()
+    expect(within(plainRow).queryByRole('button', { name: /rule/ })).toBeNull()
+  })
+
+  it('says "1 rule" for a single rule', () => {
+    renderList([ruled({ houseRules: [RULES[0] as (typeof RULES)[number]] })])
+    expect(screen.getByRole('button', { name: /^1 rule,/ }).textContent).toBe('1 rule')
+  })
+
+  it('opens the rules of the game from the chip, with a link that opens safely', () => {
+    renderList([ruled()])
+    fireEvent.click(screen.getByRole('button', { name: /^3 rules/ }))
+
+    const dialog = screen.getByRole('dialog', { name: 'House rules' })
+    expect(within(dialog).getByText('Ruled')).toBeTruthy()
+    expect(within(dialog).getAllByRole('listitem').map((item) => item.querySelector('h3')?.textContent)).toEqual([
+      'No Relics',
+      'Egypt Wonder',
+      'Nerf Arabs',
+    ])
+    expect(within(dialog).getByRole('link').getAttribute('rel')).toBe('noopener noreferrer')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('puts a View button beside Join for a signed-in player; it shows the rules without joining', () => {
+    const onJoin = vi.fn()
+    renderList([ruled()], player, onJoin)
+
+    const cell = document.querySelector('tbody td.action-cell') as HTMLElement
+    expect(within(cell).getByRole('button', { name: 'Join' })).toBeTruthy()
+    fireEvent.click(within(cell).getByRole('button', { name: 'View' }))
+
+    expect(screen.getByRole('dialog', { name: 'House rules' })).toBeTruthy()
+    expect(screen.queryByText('By joining you accept these rules.')).toBeNull()
+    expect(onJoin).not.toHaveBeenCalled()
+  })
+
+  it('offers View to a signed-out visitor too, next to the sign-in hint', () => {
+    renderList([ruled()], null)
+
+    const cell = document.querySelector('tbody td.action-cell') as HTMLElement
+    expect(within(cell).getByText('Sign in to join')).toBeTruthy()
+    fireEvent.click(within(cell).getByRole('button', { name: 'View' }))
+    expect(screen.getByRole('dialog', { name: 'House rules' })).toBeTruthy()
+  })
+
+  it('has no View button for a game without rules', () => {
+    renderList([game({ id: 'plain', name: 'Plain' })])
+    expect(screen.queryByRole('button', { name: 'View' })).toBeNull()
+    expect(document.querySelector('tbody td.action-cell')?.textContent).toBe('Join')
+  })
+
+  it('shows the rules above the colours in the Join dialog, with the acceptance sentence and no checkbox', () => {
+    const onJoin = vi.fn()
+    renderList([ruled()], player, onJoin)
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Join Ruled' })
+    const rules = within(dialog).getByRole('region', { name: 'House rules of this game' })
+    expect(within(rules).getByText('No Relics')).toBeTruthy()
+    expect(within(rules).getByText('By joining you accept these rules.')).toBeTruthy()
+    // Nothing to tick: joining is the acceptance
+    expect(within(dialog).queryByRole('checkbox')).toBeNull()
+    const colours = within(dialog).getByRole('group', { name: 'Available colors' })
+    expect(rules.compareDocumentPosition(colours) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Join game' }))
+    expect(onJoin).toHaveBeenCalledWith('ruled', 'Green')
+  })
+
+  it('shows no rules section in the Join dialog of a standard game', () => {
+    renderList([game({ id: 'plain', name: 'Plain' })])
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+    const dialog = screen.getByRole('dialog', { name: 'Join Plain' })
+    expect(within(dialog).queryByText('By joining you accept these rules.')).toBeNull()
+    expect(within(dialog).queryByRole('region')).toBeNull()
+  })
+
+  it('sorts by the number of rules, most first on the first click', () => {
+    renderList([
+      game({ id: 'a', name: 'Alpha' }),
+      ruled({ id: 'b', name: 'Beta', houseRules: RULES.slice(0, 1) }),
+      ruled({ id: 'c', name: 'Gamma' }),
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Rules' }))
+    expect(names()).toEqual(['Gamma', 'Beta', 'Alpha'])
+    fireEvent.click(screen.getByRole('button', { name: /^Rules/ }))
+    expect(names()).toEqual(['Alpha', 'Beta', 'Gamma'])
+  })
+
+  it('searches the titles of the rules, not their descriptions', () => {
+    renderList([game({ id: 'a', name: 'Alpha' }), ruled({ name: 'Beta' })])
+    fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'nerf arabs' } })
+    expect(names()).toEqual(['Beta'])
+    fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'optional resources' } })
+    expect(names()).toEqual([])
+  })
+
+  it('on a narrow screen puts the chip under the name instead of a Rules column', () => {
+    const original = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(max-width: 600px)',
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia
+    try {
+      renderList([ruled()])
+      expect(headers()).not.toContain('Rules')
+      const nameCell = document.querySelector('tbody tr td a')?.closest('td') as HTMLElement
+      expect(within(nameCell).getByRole('button', { name: /^3 rules/ })).toBeTruthy()
+      expect(within(nameCell).getByRole('img', { name: 'This game has house rules' })).toBeTruthy()
+    } finally {
+      window.matchMedia = original
+    }
+  })
+})
+

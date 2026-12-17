@@ -11,13 +11,15 @@
  * - "Show my games" is a real filter on membership (`youAreIn`), not the old
  *   trick of typing the username into the free-text search.
  * - The search and "Show my games" apply to both tabs (old: the active tab
- *   only), and the search matches name / type / usernames (the old filter
- *   matched every property on the game).
+ *   only), and the search matches name / house rule titles / usernames (the
+ *   old filter matched every property on the game).
  * - Both tables default to Name ascending, the order the server returns, not
  *   the old finished table's no-op `totalWins desc`.
- * - `Type` is sortable (the old finished table sorted only Created / Name /
- *   Number of players), and a numeric column opens descending on the first
- *   click (old ng-table: ascending).
+ * - A numeric column opens descending on the first click (old ng-table:
+ *   ascending).
+ * - The `Type` column is gone (issue #402; every game is Wisdom and Warfare).
+ *   `Rules` takes its place: an icon and a chip that opens the game's house
+ *   rules, or "Standard". On a phone the chip sits under the name instead.
  * - `#` is the row's position in the whole filtered/sorted list, not the old
  *   active table's page-local `$index`.
  * - The Active games table puts its **Action** column first, so the Open / Join
@@ -34,8 +36,65 @@ import type { PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
 import { SortableTable } from './SortableTable.js'
 import type { SortableColumn } from './SortableTable.js'
+import { HouseRulesReadDialog, HouseRulesView } from './HouseRulesView.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 import { Tabs } from './Tabs.js'
+import './HouseRules.css'
+
+/** The width at which the table's Rules column gives way to a chip under the name (the site's phone breakpoint). */
+const NARROW_QUERY = '(max-width: 600px)'
+
+/** Without `matchMedia` (a test DOM) the screen counts as wide. */
+function useNarrowScreen(): boolean {
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(NARROW_QUERY).matches,
+  )
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia(NARROW_QUERY)
+    const onChange = (): void => setNarrow(query.matches)
+    onChange()
+    query.addEventListener?.('change', onChange)
+    return () => query.removeEventListener?.('change', onChange)
+  }, [])
+  return narrow
+}
+
+/** A scroll with writing on it: the game has house rules. */
+function RulesIcon(): React.JSX.Element {
+  return (
+    <span className="rules-icon" role="img" aria-label="This game has house rules">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M8 3h10a2 2 0 0 1 2 2v12a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-1h3" />
+        <path d="M8 3a2 2 0 0 0-2 2v11" />
+        <path d="M11 8h6M11 12h6M11 16h3" />
+      </svg>
+    </span>
+  )
+}
+
+function ruleCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'rule' : 'rules'}`
+}
+
+function RulesChip({
+  game,
+  onView,
+}: {
+  readonly game: PublicGameSummary
+  readonly onView: (game: PublicGameSummary, button: HTMLButtonElement) => void
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className="small rules-chip"
+      aria-label={`${ruleCountLabel(game.houseRules.length)}, view the house rules of ${game.name}`}
+      onClick={(event) => onView(game, event.currentTarget)}
+    >
+      {ruleCountLabel(game.houseRules.length)}
+    </button>
+  )
+}
 
 type Tab = 'active' | 'finished'
 
@@ -52,13 +111,13 @@ interface Props {
   readonly onJoin: (gameId: string, color: string) => void
 }
 
-/** Case-insensitive substring over the name, the type and every player. */
+/** Case-insensitive substring over the name, the titles of the house rules and every player. */
 function matchesQuery(game: PublicGameSummary, query: string): boolean {
   const needle = query.trim().toLowerCase()
   if (needle === '') return true
   return (
     game.name.toLowerCase().includes(needle) ||
-    game.gameType.toLowerCase().includes(needle) ||
+    game.houseRules.some((rule) => rule.title.toLowerCase().includes(needle)) ||
     game.players.some((player) => player.username.toLowerCase().includes(needle))
   )
 }
@@ -69,7 +128,22 @@ function actionCell(
   busy: boolean,
   onOpenGame: (gameId: string) => void,
   onRequestJoin: (game: PublicGameSummary, button: HTMLButtonElement) => void,
+  onViewRules: (game: PublicGameSummary, button: HTMLButtonElement) => void,
 ): React.ReactNode {
+  // BGA style: with rules, a View button beside Join shows them before the player commits to a colour
+  const viewButton =
+    game.houseRules.length === 0 ? null : (
+      <button type="button" className="small" onClick={(event) => onViewRules(game, event.currentTarget)}>
+        View
+      </button>
+    )
+  const withView = (main: React.ReactNode): React.ReactNode =>
+    viewButton === null ? main : (
+      <span className="game-actions">
+        {main}
+        {viewButton}
+      </span>
+    )
   const full = game.players.length >= game.numOfPlayers
   // A private game (issue #348) is listed for everyone, but only the invited can join it, so others get no Join.
   const closed = game.private === true && game.mayJoin === false
@@ -85,7 +159,7 @@ function actionCell(
     // Listed, but nothing to press: only the invited can join a private game.
     if (game.active && !full && closed) return null
     if (game.active && !full) {
-      return (
+      return withView(
         <button
           type="button"
           className="small success"
@@ -93,7 +167,7 @@ function actionCell(
           onClick={(event) => onRequestJoin(game, event.currentTarget)}
         >
           Join
-        </button>
+        </button>,
       )
     }
     if (game.active) {
@@ -109,7 +183,7 @@ function actionCell(
   // The old client only offered Join to a signed-in user; keep the current
   // "sign in to join" hint rather than a button that cannot work.
   if (game.active && !full && closed) return null
-  return game.active && !full ? <span className="muted">Sign in to join</span> : null
+  return game.active && !full ? withView(<span className="muted">Sign in to join</span>) : null
 }
 
 interface ColumnOptions {
@@ -118,12 +192,15 @@ interface ColumnOptions {
   readonly busy: boolean
   readonly onRequestJoin: (game: PublicGameSummary, button: HTMLButtonElement) => void
   readonly onOpenGame: (gameId: string) => void
+  readonly onViewRules: (game: PublicGameSummary, button: HTMLButtonElement) => void
+  /** A phone has no room for the Rules column: the chip goes under the name. */
+  readonly narrow: boolean
 }
 
 /**
  * The Active table's column order puts **Action** first — the human moved it
  * there so the buttons are reachable on a narrow screen without scrolling
- * sideways — then the old client's #, Created, Name, Type, Number of players,
+ * sideways — then the old client's #, Created, Name, Rules, Number of players,
  * Players. The Finished table has no Action column, so it keeps that order.
  */
 function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameSummary>[] {
@@ -139,6 +216,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
         options.busy,
         options.onOpenGame,
         options.onRequestJoin,
+        options.onViewRules,
       ),
     })
   }
@@ -162,6 +240,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
       header: 'Name',
       sortValue: (game) => game.name,
       render: (game) => (
+        <>
         <a
           href={`/game/${encodeURIComponent(game.id)}`}
           onClick={(event) => {
@@ -180,14 +259,35 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
         >
           {game.name}
         </a>
+        {options.narrow && game.houseRules.length > 0 && (
+          <div className="rules-under-name">
+            <RulesIcon />
+            <RulesChip game={game} onView={options.onViewRules} />
+          </div>
+        )}
+        </>
       ),
     },
-    {
-      key: 'type',
-      header: 'Type',
-      sortValue: (game) => game.gameType,
-      render: (game) => game.gameType,
-    },
+    ...(options.narrow
+      ? []
+      : [
+          {
+            key: 'rules',
+            header: 'Rules',
+            // Most rules first on the first click, like the other numeric column
+            sortValue: (game: PublicGameSummary) => game.houseRules.length,
+            initialDirection: 'desc' as const,
+            render: (game: PublicGameSummary) =>
+              game.houseRules.length === 0 ? (
+                <span className="muted">Standard</span>
+              ) : (
+                <span className="rules-cell">
+                  <RulesIcon />
+                  <RulesChip game={game} onView={options.onViewRules} />
+                </span>
+              ),
+          },
+        ]),
     {
       key: 'players-count',
       header: 'Number of players',
@@ -239,6 +339,12 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
   const [joiningGameId, setJoiningGameId] = useState<string | null>(null)
   const [joiningColor, setJoiningColor] = useState('')
   const joinButtonRef = useRef<HTMLElement | null>(null)
+  const [viewingRulesGameId, setViewingRulesGameId] = useState<string | null>(null)
+  const viewRulesButtonRef = useRef<HTMLElement | null>(null)
+  const narrow = useNarrowScreen()
+  const viewingRulesGame = viewingRulesGameId === null
+    ? null
+    : games.find((game) => game.id === viewingRulesGameId) ?? null
   const joiningGame = joiningGameId === null
     ? null
     : games.find((game) => game.id === joiningGameId) ?? null
@@ -265,6 +371,11 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
     },
     [selectedColors],
   )
+
+  const viewRules = useCallback((game: PublicGameSummary, button: HTMLButtonElement): void => {
+    viewRulesButtonRef.current = button
+    setViewingRulesGameId(game.id)
+  }, [])
 
   const chooseJoinColor = useCallback((color: string): void => {
     if (!availableJoiningColors.includes(color) || joiningGameId === null) return
@@ -303,8 +414,10 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       busy,
       onRequestJoin: requestJoin,
       onOpenGame,
+      onViewRules: viewRules,
+      narrow,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, narrow],
   )
   const finishedColumns = useMemo(
     () => columnsFor({
@@ -313,8 +426,10 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       busy,
       onRequestJoin: requestJoin,
       onOpenGame,
+      onViewRules: viewRules,
+      narrow,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, narrow],
   )
 
   return (
@@ -371,6 +486,13 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
           returnFocusTo={joinButtonRef}
         >
           <div className="join-color-content">
+            {joiningGame.houseRules.length > 0 && (
+              <section className="join-house-rules" aria-label="House rules of this game">
+                <h3>House rules</h3>
+                <HouseRulesView rules={joiningGame.houseRules} />
+                <p className="accept-rules">By joining you accept these rules.</p>
+              </section>
+            )}
             <p className="muted">Choose your color for this game.</p>
             <fieldset className="join-color-fieldset">
               <legend>Available colors</legend>
@@ -407,6 +529,15 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
             </div>
           </div>
         </ReferenceDialog>
+      )}
+
+      {viewingRulesGame !== null && viewingRulesGame.houseRules.length > 0 && (
+        <HouseRulesReadDialog
+          gameName={viewingRulesGame.name}
+          rules={viewingRulesGame.houseRules}
+          onClose={() => setViewingRulesGameId(null)}
+          returnFocusTo={viewRulesButtonRef}
+        />
       )}
     </div>
   )

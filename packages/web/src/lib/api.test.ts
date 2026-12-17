@@ -343,6 +343,58 @@ describe('api timeline and admin calls (issue #215)', () => {
   })
 })
 
+describe('api house rule calls (issue #402)', () => {
+  const lastCall = (fetchMock: ReturnType<typeof vi.fn>): { path: unknown; method: unknown; body: unknown } => {
+    const [path, init] = fetchMock.mock.calls[0] as [unknown, { method?: string; body?: string } | undefined]
+    return { path, method: init?.method, body: init?.body === undefined ? undefined : JSON.parse(init.body) }
+  }
+
+  it('sends house rules with a new game, and nothing extra when there are none', async () => {
+    const withRules = respondWith(200, '{}')
+    await api.createGame('G', 3, 'Red', undefined, [{ catalogId: 'c1' }, { title: 'T', description: 'D' }])
+    expect(lastCall(withRules).body).toEqual({
+      name: 'G',
+      numOfPlayers: 3,
+      color: 'Red',
+      houseRules: [{ catalogId: 'c1' }, { title: 'T', description: 'D' }],
+    })
+
+    const none = respondWith(200, '{}')
+    await api.createGame('G', 3, 'Red', ['bob'], [])
+    expect(lastCall(none).body).toEqual({ name: 'G', numOfPlayers: 3, color: 'Red', invitedUsernames: ['bob'] })
+
+    const plain = respondWith(200, '{}')
+    await api.createGame('G', 3)
+    expect(lastCall(plain).body).toEqual({ name: 'G', numOfPlayers: 3 })
+  })
+
+  it('reads the catalog and the admin catalog, and writes through POST and PATCH', async () => {
+    const catalog = respondWith(200, '[]')
+    await api.houseRuleCatalog()
+    expect(lastCall(catalog)).toEqual({ path: '/api/house-rules/catalog', method: 'GET', body: undefined })
+
+    const list = respondWith(200, '[]')
+    await api.adminHouseRules()
+    expect(lastCall(list).path).toBe('/api/admin/house-rules')
+
+    const created = respondWith(201, '{}')
+    await api.createAdminHouseRule({ title: 'T', description: 'D' })
+    expect(lastCall(created)).toEqual({
+      path: '/api/admin/house-rules',
+      method: 'POST',
+      body: { title: 'T', description: 'D' },
+    })
+
+    const updated = respondWith(200, '{}')
+    await api.updateAdminHouseRule('hr 1', { enabled: false })
+    expect(lastCall(updated)).toEqual({ path: '/api/admin/house-rules/hr%201', method: 'PATCH', body: { enabled: false } })
+
+    const usage = respondWith(200, '[]')
+    await api.houseRuleUsage()
+    expect(lastCall(usage).path).toBe('/api/admin/house-rules/usage')
+  })
+})
+
 describe('api requests and the global spinner', () => {
   /** A fetch that answers only when the test says so. */
   function heldFetch(): { release: (status: number, body: string) => void } {

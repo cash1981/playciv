@@ -50,6 +50,7 @@ import { focusPlayer } from './turnFocus.js'
 import { AutoRefreshSwitch } from './AutoRefresh.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
+import { HouseRulesPanel } from './HouseRulesView.js'
 import { PanelStack } from './PanelStack.js'
 import { DigitInput } from './DigitInput.js'
 import { groupByOldClientBucket } from './itemBuckets.js'
@@ -797,6 +798,8 @@ export function GameView({
             authors={chatAuthors}
           />
         )}
+        {/* Public to everyone, spectators included; absent for a standard game */}
+        <HouseRulesPanel rules={displayedView.houseRules ?? []} />
         <OpponentHandPanel opponents={displayedView.opponents} />
         <BattlePanel
           gameId={gameId}
