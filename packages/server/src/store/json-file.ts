@@ -17,6 +17,8 @@ import { gameHasStarted, migrateGameState } from '@civ/engine'
 
 import type { RevisionCodec } from '../revision-delta.js'
 import { defaultRevisionCodec } from '../revision-delta.js'
+import type { HouseRuleUseRow } from './house-rules.js'
+import { SEED_HOUSE_RULE_CATALOG, groupHouseRuleUsage, houseRuleUseRows } from './house-rules.js'
 import { ratedHighscore, resultFromGame } from './rating.js'
 import type { RevisionEncoding, RevisionKind, RevisionTail } from './revision-chain.js'
 import type { CompactionRow } from './revision-chain.js'
@@ -47,6 +49,9 @@ import type {
   FinishedGameRevisionUsage,
   GameRevision,
   GameRevisionMetadata,
+  HouseRuleCatalogEntry,
+  HouseRuleCatalogUpdate,
+  HouseRuleUsageGroup,
   MailProvider,
   MailSettings,
   MailState,
@@ -90,6 +95,9 @@ interface Snapshot {
   /** Mail provider failover (issue #384): the admin's choice and the mails sent per UTC day. */
   readonly mailSettings?: MailSettings
   readonly mailUsage?: Readonly<Record<string, Partial<Record<MailProvider, number>>>>
+  /** House rules (issue #402). A file from before them has neither; the catalog then starts from the seed. */
+  readonly houseRuleCatalog?: readonly HouseRuleCatalogEntry[]
+  readonly houseRuleUse?: readonly HouseRuleUseRow[]
 }
 
 /** Days of mail counts kept in the file; only today's matters, a few more help when debugging. */
@@ -151,6 +159,10 @@ export class JsonFileRepository implements Repository {
   private mailSettings: MailSettings = DEFAULT_MAIL_SETTINGS
   /** UTC day to the mails sent that day, per provider. */
   private readonly mailUsage = new Map<string, Record<MailProvider, number>>()
+  private readonly houseRuleCatalog = new Map<string, HouseRuleCatalogEntry>(
+    SEED_HOUSE_RULE_CATALOG.map((entry) => [entry.id, entry]),
+  )
+  private houseRuleUse: HouseRuleUseRow[] = []
   private chat: ChatMessage[] = []
   private highscoreCache: HighscoreResult | undefined
   private highscoreGeneration = 0
@@ -232,6 +244,12 @@ export class JsonFileRepository implements Repository {
     for (const [day, counts] of Object.entries(snapshot.mailUsage ?? {})) {
       this.mailUsage.set(day, { resend: counts.resend ?? 0, mailjet: counts.mailjet ?? 0 })
     }
+    // A saved catalog replaces the seed whole, so a rule the admin deleted from the file stays gone
+    if (snapshot.houseRuleCatalog !== undefined) {
+      this.houseRuleCatalog.clear()
+      for (const entry of snapshot.houseRuleCatalog) this.houseRuleCatalog.set(entry.id, entry)
+    }
+    this.houseRuleUse = [...(snapshot.houseRuleUse ?? [])]
     for (const broadcast of snapshot.broadcasts ?? []) this.broadcasts.set(broadcast.id, broadcast)
     for (const recipient of snapshot.broadcastRecipients ?? []) {
       this.broadcastRecipients.set(this.recipientKey(recipient.broadcastId, recipient.playerId), recipient)
@@ -391,8 +409,59 @@ export class JsonFileRepository implements Repository {
         ? undefined
         : this.encodeRevision(revision, previous)
     this.revisions.set(revisionKey, this.toRow(revision, encoding))
+    if (expectedRevision === null) this.recordHouseRuleUse(game)
     this.scheduleWrite()
     return true
+  }
+
+  /** Issue #402: the use rows and catalog counters of a game being created, as D1 writes them in the same batch. */
+  private recordHouseRuleUse(game: GameState): void {
+    for (const row of houseRuleUseRows(game)) {
+      if (!this.houseRuleUse.some((used) => used.gameId === row.gameId && used.position === row.position)) {
+        this.houseRuleUse.push(row)
+      }
+      const entry = row.catalogId === null ? undefined : this.houseRuleCatalog.get(row.catalogId)
+      if (entry !== undefined) this.houseRuleCatalog.set(entry.id, { ...entry, useCount: entry.useCount + 1 })
+    }
+  }
+
+  async listHouseRuleCatalog(options?: { readonly includeDisabled?: boolean }): Promise<readonly HouseRuleCatalogEntry[]> {
+    return [...this.houseRuleCatalog.values()]
+      .filter((entry) => options?.includeDisabled === true || entry.enabled)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+  }
+
+  async findHouseRuleCatalogEntry(id: string): Promise<HouseRuleCatalogEntry | undefined> {
+    return this.houseRuleCatalog.get(id)
+  }
+
+  async createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<boolean> {
+    if (this.houseRuleCatalog.has(entry.id)) return false
+    this.houseRuleCatalog.set(entry.id, entry)
+    this.scheduleWrite()
+    return true
+  }
+
+  async updateHouseRuleCatalogEntry(
+    id: string,
+    changes: HouseRuleCatalogUpdate,
+  ): Promise<HouseRuleCatalogEntry | undefined> {
+    const entry = this.houseRuleCatalog.get(id)
+    if (entry === undefined) return undefined
+    const updated: HouseRuleCatalogEntry = {
+      ...entry,
+      title: changes.title ?? entry.title,
+      description: changes.description ?? entry.description,
+      enabled: changes.enabled ?? entry.enabled,
+      position: changes.position ?? entry.position,
+    }
+    this.houseRuleCatalog.set(id, updated)
+    this.scheduleWrite()
+    return updated
+  }
+
+  async houseRuleUsage(): Promise<readonly HouseRuleUsageGroup[]> {
+    return groupHouseRuleUsage(this.houseRuleUse)
   }
 
   async ensureGameRevision(
@@ -988,6 +1057,8 @@ export class JsonFileRepository implements Repository {
       broadcastRecipients: [...this.broadcastRecipients.values()],
       mailSettings: this.mailSettings,
       mailUsage: Object.fromEntries(this.mailUsage),
+      houseRuleCatalog: [...this.houseRuleCatalog.values()],
+      houseRuleUse: this.houseRuleUse,
       ...(this.highscoreCache === undefined ? {} : { highscore: this.highscoreCache }),
     }
 

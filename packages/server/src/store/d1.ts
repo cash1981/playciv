@@ -34,6 +34,8 @@ import {
   summarizeCompaction,
   utf8Length,
 } from './revision-chain.js'
+import type { HouseRuleUseRow } from './house-rules.js'
+import { groupHouseRuleUsage, houseRuleUseRows } from './house-rules.js'
 import { DEFAULT_MAIL_SETTINGS, MAIL_PROVIDERS, normalizeChatMessage } from './types.js'
 import type {
   BroadcastCounts,
@@ -44,6 +46,9 @@ import type {
   FinishedGameRevisionUsage,
   GameRevision,
   GameRevisionMetadata,
+  HouseRuleCatalogEntry,
+  HouseRuleCatalogUpdate,
+  HouseRuleUsageGroup,
   MailProvider,
   MailSettings,
   MailState,
@@ -435,7 +440,9 @@ export class D1Repository implements Repository {
              VALUES (?, ?, ?, ?, ?, ?)`,
           )
           .bind(...gameParams(game))
-        await this.db.batch([insertGame, insertRevision])
+        // The house-rule use rows ride in the same batch (issue #402): a lost race on the
+        // game id rolls them back too, so a rule is never counted for a game that was not created.
+        await this.db.batch([insertGame, insertRevision, ...this.houseRuleUseStatements(game)])
         return true
       }
 
@@ -471,6 +478,101 @@ export class D1Repository implements Repository {
       if (isUniqueViolation(error)) return false
       throw error
     }
+  }
+
+  /** One use row per rule plus `use_count + 1` for each catalog rule the game copied. */
+  private houseRuleUseStatements(game: GameState): D1PreparedStatement[] {
+    return houseRuleUseRows(game).flatMap((row) => [
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO house_rule_use
+             (game_id, position, catalog_id, title, description, normalized_key, cluster_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(row.gameId, row.position, row.catalogId, row.title, row.description, row.normalizedKey, row.clusterId, row.createdAt),
+      ...(row.catalogId === null
+        ? []
+        : [this.db.prepare(`UPDATE house_rule_catalog SET use_count = use_count + 1 WHERE id = ?`).bind(row.catalogId)]),
+    ])
+  }
+
+  async listHouseRuleCatalog(options?: { readonly includeDisabled?: boolean }): Promise<readonly HouseRuleCatalogEntry[]> {
+    const result = await this.db
+      .prepare(
+        `SELECT id, title, description, enabled, position, use_count, created_at FROM house_rule_catalog
+         ${options?.includeDisabled === true ? '' : 'WHERE enabled = 1'}
+         ORDER BY position, id`,
+      )
+      .all<HouseRuleCatalogRow>()
+    return result.results.map(toCatalogEntry)
+  }
+
+  async findHouseRuleCatalogEntry(id: string): Promise<HouseRuleCatalogEntry | undefined> {
+    const row = await this.db
+      .prepare(
+        `SELECT id, title, description, enabled, position, use_count, created_at FROM house_rule_catalog WHERE id = ?`,
+      )
+      .bind(id)
+      .first<HouseRuleCatalogRow>()
+    return row === null ? undefined : toCatalogEntry(row)
+  }
+
+  async createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO house_rule_catalog (id, title, description, enabled, position, use_count, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(entry.id, entry.title, entry.description, entry.enabled ? 1 : 0, entry.position, entry.useCount, entry.createdAt)
+      .run()
+    return changes(result) > 0
+  }
+
+  async updateHouseRuleCatalogEntry(
+    id: string,
+    update: HouseRuleCatalogUpdate,
+  ): Promise<HouseRuleCatalogEntry | undefined> {
+    // COALESCE keeps a column the caller left out; one statement, so two edits cannot interleave.
+    await this.db
+      .prepare(
+        `UPDATE house_rule_catalog SET
+           title = COALESCE(?, title), description = COALESCE(?, description),
+           enabled = COALESCE(?, enabled), position = COALESCE(?, position)
+         WHERE id = ?`,
+      )
+      .bind(
+        update.title ?? null,
+        update.description ?? null,
+        update.enabled === undefined ? null : update.enabled ? 1 : 0,
+        update.position ?? null,
+        id,
+      )
+      .run()
+    return this.findHouseRuleCatalogEntry(id)
+  }
+
+  async houseRuleUsage(): Promise<readonly HouseRuleUsageGroup[]> {
+    // Grouped in code: the raw text shown is the newest use's, which plain SQL aggregates cannot pick.
+    const result = await this.db
+      .prepare(
+        `SELECT game_id, position, catalog_id, title, description, normalized_key, cluster_id, created_at
+         FROM house_rule_use`,
+      )
+      .all<HouseRuleUseDbRow>()
+    return groupHouseRuleUsage(
+      result.results.map(
+        (row): HouseRuleUseRow => ({
+          gameId: row.game_id,
+          position: row.position,
+          catalogId: row.catalog_id,
+          title: row.title,
+          description: row.description,
+          normalizedKey: row.normalized_key,
+          clusterId: row.cluster_id,
+          createdAt: row.created_at,
+        }),
+      ),
+    )
   }
 
   /**
@@ -1480,6 +1582,39 @@ function toStoredBroadcastRecipient(row: BroadcastRecipientRow): StoredBroadcast
     status,
     sentAt: row.sent_at,
     error: row.error,
+  }
+}
+
+interface HouseRuleCatalogRow {
+  readonly id: string
+  readonly title: string
+  readonly description: string
+  readonly enabled: number
+  readonly position: number
+  readonly use_count: number
+  readonly created_at: string
+}
+
+interface HouseRuleUseDbRow {
+  readonly game_id: string
+  readonly position: number
+  readonly catalog_id: string | null
+  readonly title: string
+  readonly description: string
+  readonly normalized_key: string
+  readonly cluster_id: string | null
+  readonly created_at: string
+}
+
+function toCatalogEntry(row: HouseRuleCatalogRow): HouseRuleCatalogEntry {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    enabled: row.enabled !== 0,
+    position: row.position,
+    useCount: row.use_count,
+    createdAt: row.created_at,
   }
 }
 
