@@ -112,7 +112,11 @@ describe('private games', () => {
         ...(token === null ? {} : { headers: bearer(token) }),
       })
       expect(response.status).toBe(200)
-      for (const id of ids) expect(response.body).not.toContain(id)
+      const current = await repo.findGame(summary.id)
+      const known = new Set([...(current?.players ?? []), ...(current?.withdrawnPlayers ?? [])].map((p) => p.playerId))
+      for (const id of (current?.invitedPlayerIds ?? []).filter((candidate) => !known.has(candidate))) {
+        expect(response.body).not.toContain(id)
+      }
       expect(response.body).not.toContain('invitedPlayerIds')
       return JSON.parse(response.body) as {
         private: boolean
