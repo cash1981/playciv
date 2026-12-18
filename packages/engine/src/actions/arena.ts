@@ -1168,6 +1168,17 @@ export interface EndBattleTurnInput {
   readonly playerId: string
 }
 
+/** The placement log's note on `attackBonus`: the civilization's part, and the rest from Himeji Samurai Castle. */
+function attackBonusNote(owner: Playerhand, u: ArenaUnit): string {
+  if (u.attackBonus === undefined) return ''
+  const civilization = civilizationAttackBonus(owner, u.unit)
+  const sources = [
+    ...(civilization > 0 ? ['Japanese strength'] : []),
+    ...(u.attackBonus > civilization ? ['Himeji Samurai Castle'] : []),
+  ]
+  return ` (+${u.attackBonus} ${sources.join(' and ')})`
+}
+
 /**
  * Logs every placement `playerId` made that the log has not named yet, and
  * marks those units announced. Called when their battle turn (or the battle)
@@ -1184,7 +1195,7 @@ function announcePlacements(state: GameState, playerId: string): GameState {
       next,
       owner.username,
       owner.playerId,
-      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner.username, u.unit)} (${u.attack}/${u.health})${u.attackBonus === undefined ? '' : ` (+${u.attackBonus} Japanese strength)`} into the arena`,
+      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner.username, u.unit)} (${u.attack}/${u.health})${attackBonusNote(owner, u)} into the arena`,
     )
   }
   const markAnnounced = (u: ArenaUnit): ArenaUnit =>

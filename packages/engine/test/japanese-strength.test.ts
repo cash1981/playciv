@@ -220,4 +220,15 @@ describe('Himeji Samurai Castle', () => {
     const start = withOwnedWonder(battle({ attacker: 'infantry', defender: 'infantry' }, [CASH1981]), HIMEJI_ASSET_ID)
     expect(arenaUnit(place(start, CASH1981), CASH1981).attackBonus).toBe(2)
   })
+
+  it('names its share of the bonus in the placement log line', () => {
+    const announced = (start: GameState): string => {
+      const state = unwrap(endBattleTurn(unwrap(endBattleTurn(place(start, CASH1981), { playerId: KARANDRAS1 })), { playerId: CASH1981 }))
+      return state.log.map((e) => e.publicLog).find((text) => text.includes('into the arena')) ?? ''
+    }
+    const himeji = withOwnedWonder(battle({ attacker: 'artillery', defender: 'infantry' }, []), HIMEJI_ASSET_ID)
+    expect(announced(himeji)).toMatch(/\(\d+\/\d+\) \(\+1 Himeji Samurai Castle\) into the arena$/)
+    const both = withOwnedWonder(battle({ attacker: 'infantry', defender: 'infantry' }, [CASH1981]), HIMEJI_ASSET_ID)
+    expect(announced(both)).toMatch(/\(\d+\/\d+\) \(\+2 Japanese strength and Himeji Samurai Castle\) into the arena$/)
+  })
 })
