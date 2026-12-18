@@ -266,6 +266,14 @@ describe('Sydney Opera House', () => {
     expect(status(used, 'sot:sydneyOperaHouse').status).toBe('used')
   })
 
+  it('does not advance again when the board Undo follows the vote-undo (#369)', () => {
+    const start = owned()
+    const stepBefore = cultureMarkerOf(start, me(start))?.step
+    const undone = undoByVote(unwrap(act(start, 'sot:sydneyOperaHouse')), 'req-1')
+    expect(cultureMarkerOf(undone, me(undone))?.step).toBe(stepBefore)
+    expect(unwrapErr(undoLastBoardChange(undone, CASH1981)).kind).toBe('NOTHING_TO_UNDO_ON_BOARD')
+  })
+
   it('lets the card choice of Mysticism go through its record', () => {
     const state = withWonder(sotTurn({ step: 9, techs: ['Mysticism'] }), 'wonders/sydneyoperahouse')
     const used = unwrap(act(state, 'sot:sydneyOperaHouse'))

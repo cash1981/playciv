@@ -594,6 +594,16 @@ describe('undoing an advance with the vote', () => {
     expect(me(undone).items).toHaveLength(me(ready).items.length)
   })
 
+  it('does not move the leader marker forward again when the board Undo follows the vote-undo (#369)', () => {
+    const ready = advanceTurn({ step: 7, culture: 20, trade: 20 })
+    const undone = undoByVote(advance(ready, 'req-1'), 'req-1')
+    const after = undoLastBoardChange(undone, CASH1981)
+    const settled = after.ok ? after.value : undone
+    expect(cultureMarkerLevelOf(settled, CASH1981)).toBe(7)
+    expect(me(settled).stats.culture).toBe(20)
+    expect(me(settled).stats.trade).toBe(20)
+  })
+
   it('shuffles the deck the way an item undo does', () => {
     const done = advance(advanceTurn(), 'req-1')
     const undone = undoByVote(done, 'req-1')
@@ -746,11 +756,10 @@ describe('the board history and a culture advance', () => {
     expect(JSON.stringify(done)).toBe(snapshot)
   })
 
-  it('an ordinary move of the marker before the advance can still be undone once the advance is undone', () => {
+  it('stops the board Undo at the vote-undo of an advance, as it does for Philosophy (#369)', () => {
     const undone = undoByVote(advance(advanceTurn(), 'req-1'), 'req-1')
-    // The move back is an ordinary board change again, and so is the placing before it
-    const back = unwrap(undoLastBoardChange(undone, CASH1981))
-    expect(back.board.history.length).toBe(undone.board.history.length - 1)
+    // The move back is sealed: undoing it would move the marker forward again with the price refunded
+    expect(unwrapErr(undoLastBoardChange(undone, CASH1981)).kind).toBe('NOTHING_TO_UNDO_ON_BOARD')
     expect(unwrapErr(undoLastBoardChange(advance(advanceTurn(), 'req-1'), CASH1981)).kind).toBe('BOARD_UNDO_ASSISTED')
   })
 })

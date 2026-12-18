@@ -770,13 +770,11 @@ describe('the manual paths stay', () => {
     expect(me(trade).stats.trade).toBe(7)
   })
 
-  it('the board Undo still works on a manual change made before the advance', () => {
+  it('the board Undo stops at the vote-undo of the advance, even past a manual change before it (#369)', () => {
     const ready = withTop(gpTurn(), [SCIENTIST])
     const manual = withPieceInArea(ready, 'great people/artist').state
-    // An advance after it protects only its own entries; once undone the older one is ordinary
     const undone = undoByVote(advance(manual, 'req-1'), 'req-1')
-    const back = unwrap(undoLastBoardChange(undone, CASH1981))
-    expect(back.board.history.length).toBe(undone.board.history.length - 1)
+    expect(unwrapErr(undoLastBoardChange(undone, CASH1981)).kind).toBe('NOTHING_TO_UNDO_ON_BOARD')
   })
 })
 
