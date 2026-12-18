@@ -1489,7 +1489,10 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   opening the shared `JoinGameDialog` color picker and transitioning into the game in place. Signed-out visitors on an open
   public game see **Sign in to join** in the same slot (hidden on private games), and joinability is judged from the live view
   with the button disabled while replaying. Both `availablePlayerColors` and `joinGame` lock a replacement seat to a withdrawn
-  player's color only after the game has started (`gameHasStarted`); before the game starts, any untaken color may be chosen.
+  player's color once the game has started (`gameHasStarted`) or while the withdrawn hand carries color-bound state (a revealed
+  civilization or any board piece it placed: the leader marker and the culture track are found by color); before the start, and
+  with a pristine hand, any untaken color may be chosen (`withdrawnSeatLocksColor`). Withdrawn seats store `gameCreator: false`
+  and a replacement never inherits the creator role, so a creator's withdrawal cannot leave two creators.
 - On the board, a player's area is filled with their colour and the shared Wonders area with the wonder accent, in every
   theme.
 

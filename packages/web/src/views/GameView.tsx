@@ -601,7 +601,10 @@ export function GameView({
   useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })
 
   const joinable = canJoinLiveGame(view)
-  const availableJoinColors = joinable ? (view?.availableColors ?? []) : []
+  const availableJoinColors = useMemo(
+    () => (joinable ? (view?.availableColors ?? []) : []),
+    [joinable, view?.availableColors],
+  )
   const selectedJoinColor = availableJoinColors.includes(joinColor)
     ? joinColor
     : availableJoinColors[0] ?? ''

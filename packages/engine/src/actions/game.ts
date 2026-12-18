@@ -22,9 +22,8 @@ import { shuffle } from '../random.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { GameState, Playerhand } from '../state.js'
-import { DEFAULT_PLAYER_STATS } from '../state.js'
+import { DEFAULT_PLAYER_STATS, withdrawnSeatLocksColor } from '../state.js'
 import { startMissingTurns } from './new-turn.js'
-import { gameHasStarted } from '../turn.js'
 import { BOARD_SYSTEM_ACTOR, movePieceUnchecked, placeStartMarker, rotatePieceUnchecked } from './board.js'
 import { civTileAssetId, startingCorner } from '../board.js'
 import {
@@ -75,7 +74,7 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
 
   if (withdrawn !== undefined) {
     let color = withdrawn.color
-    if (gameHasStarted(state)) {
+    if (withdrawnSeatLocksColor(state, withdrawn)) {
       if (input.color !== undefined && input.color !== withdrawn.color) {
         return err({ kind: 'WITHDRAWN_PLAYER_COLOR_MISMATCH', color: withdrawn.color })
       }
