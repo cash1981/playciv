@@ -480,7 +480,9 @@ rule.
   when a marker or token moved or a card left the hand. Board Undo refuses every board change an assisted action made.
   Several vote undos that write their own board moves floor board Undo there (a free advance another action holds, a relic
   or Great Person marker taken back, removed or flipped pieces, movement cards, Agriculture, the nuke), so it cannot replay
-  the forward moves; a plain Advance is not sealed, and there is no general guard (see Not built). A player with an undo
+  the forward moves, and so does a plain Advance (#369: Board Undo stops there, as for Philosophy, so an earlier manual board
+  change can no longer be board-undone, but the marker never moves forward again with the price refunded); there is no
+  general guard (see Not built). A player with an undo
   vote waiting gets a notice linking to it on every page load.
 - **Culture advance:** 21 spaces in three levels of seven; Great Person spaces 3, 7, 12 and 18.
   - Cost by destination level: 3 culture; 5 culture and 3 trade; 7 culture and 6 trade. Endowment for the Arts takes 1
@@ -1483,6 +1485,17 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   link once, without the per-game hold. The invite field's search returns usernames only.
 - A private game stays listed for everyone, without a Join button for those not invited. Anyone with the link can still
   spectate, and a finished game still counts in the highscore; the invitation only controls who may play.
+- **In-game Join (#430):** `PlayerView` projects `private`, `mayJoin`, and `availableColors` (derived via shared engine helpers
+  `mayJoinGame` and `availablePlayerColors`, never exposing `invitedPlayerIds`), so an invited or public viewer inside an
+  active open game gets a green outlined **Join** button (`small good`) immediately after the Auto-refresh switch in `GameView`,
+  opening the shared `JoinGameDialog` color picker and transitioning into the game in place. Signed-out visitors on an open
+  public game see **Sign in to join** in the same slot (hidden on private games), and joinability is judged from the live view
+  with the button disabled while replaying. Both `availablePlayerColors` and `joinGame` lock a replacement seat to a withdrawn
+  player's color once the game has started (`gameHasStarted`) or while the withdrawn hand carries color-bound state (a revealed
+  civilization or any board piece it placed: the leader marker and the culture track are found by color); before the start, and
+  with a pristine hand, any untaken color may be chosen (`withdrawnSeatLocksColor`). Withdrawn seats store `gameCreator: false`
+  and a replacement never inherits the creator role, so a creator's withdrawal cannot leave two creators.
+  A replacement also never inherits the withdrawn player's private note (`gamenote`); it takes over the cards, not the notes.
 - On the board, a player's area is filled with their colour and the shared Wonders area with the wonder accent, in every
   theme.
 

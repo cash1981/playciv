@@ -2318,8 +2318,8 @@ export function reverseAssistedAction(
     // A free culture advance another action holds (the Romans' wonder and city, the Arabs' coin, Mother Teresa, Sydney
     // Opera House, a conquest) was taken back by moving the leader marker, and a Great Person marker it placed was
     // removed: the board Undo must not move the marker forward again with the price refunded and the cards back in the deck.
-    // A plain advance of the Advance button is not sealed: its own tests keep the board Undo of the older entries working
-    (effect.kind !== 'cultureAdvance' && advanceEffectOf(record) !== undefined) ||
+    // The same goes for the plain Advance button (#369): its vote-undo moved the marker back too
+    advanceEffectOf(record) !== undefined ||
     // A Zulu city explored huts: the reversal moved the tokens back to their squares and the cards back to the deck
     (effect.kind === 'foundCity' && effect.huts !== undefined && effect.huts.length > 0) ||
     effect.kind === 'steamPower' ||

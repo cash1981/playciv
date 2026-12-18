@@ -5,11 +5,12 @@
 
 import type { GameState, HouseRule } from '@civ/engine'
 import {
+  availablePlayerColors,
   canInitiateUndo,
   createGame,
   endGame,
   joinGame,
-  PLAYER_COLORS,
+  mayJoinGame,
   remainingTechsForPlayer,
   revealedFeed,
   revealedTechsForAllPlayers,
@@ -163,13 +164,6 @@ export interface PublicGameSummary {
   readonly finishedAt: string | null
 }
 
-function availableColors(game: GameState): readonly string[] {
-  const withdrawn = game.withdrawnPlayers[0]
-  if (withdrawn !== undefined) return withdrawn.color === null ? [] : [withdrawn.color]
-  const taken = new Set(game.players.map((player) => player.color))
-  return PLAYER_COLORS.filter((color) => !taken.has(color))
-}
-
 /** Ranks come from the same evidence the rating system uses, so the list and the ratings agree. */
 function placementsOf(game: GameState): GameSummary['placements'] {
   return resultFromGame(game)?.participants ?? []
@@ -205,18 +199,12 @@ function toSummary(game: GameState, viewerId: string): GameSummary {
     nameOfUsersTurn: game.players.find((player) => player.yourTurn)?.username ?? '',
     youAreIn: game.players.some((player) => player.playerId === viewerId),
     private: game.invitedPlayerIds !== undefined,
-    mayJoin: mayJoin(game, viewerId),
-    availableColors: availableColors(game),
+    mayJoin: mayJoinGame(game, viewerId),
+    availableColors: availablePlayerColors(game),
     placements: placementsOf(game),
     houseRules: game.houseRules,
     finishedAt: finishedAtOf(game),
   }
-}
-
-/** Whether the viewer may take a seat: any viewer in a public game, only the invited in a private one (issue #348). */
-function mayJoin(game: GameState, viewerId: string | undefined): boolean {
-  if (game.invitedPlayerIds === undefined) return true
-  return viewerId !== undefined && game.invitedPlayerIds.includes(viewerId)
 }
 
 export function toPublicSummary(game: GameState, viewerId?: string): PublicGameSummary {
@@ -235,8 +223,8 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
     nameOfUsersTurn: game.players.find((player) => player.yourTurn)?.username ?? '',
     youAreIn: viewerId !== undefined && game.players.some((player) => player.playerId === viewerId),
     private: game.invitedPlayerIds !== undefined,
-    mayJoin: mayJoin(game, viewerId),
-    availableColors: availableColors(game),
+    mayJoin: mayJoinGame(game, viewerId),
+    availableColors: availablePlayerColors(game),
     placements: placementsOf(game),
     houseRules: game.houseRules,
     finishedAt: finishedAtOf(game),

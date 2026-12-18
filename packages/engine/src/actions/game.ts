@@ -22,7 +22,7 @@ import { shuffle } from '../random.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { GameState, Playerhand } from '../state.js'
-import { DEFAULT_PLAYER_STATS } from '../state.js'
+import { DEFAULT_PLAYER_STATS, withdrawnSeatLocksColor } from '../state.js'
 import { startMissingTurns } from './new-turn.js'
 import { BOARD_SYSTEM_ACTOR, movePieceUnchecked, placeStartMarker, rotatePieceUnchecked } from './board.js'
 import { civTileAssetId, startingCorner } from '../board.js'
@@ -73,12 +73,30 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
   let joined: Playerhand
 
   if (withdrawn !== undefined) {
-    if (input.color !== undefined && input.color !== withdrawn.color) {
-      return err({ kind: 'WITHDRAWN_PLAYER_COLOR_MISMATCH', color: withdrawn.color })
+    let color = withdrawn.color
+    if (withdrawnSeatLocksColor(state, withdrawn)) {
+      if (input.color !== undefined && input.color !== withdrawn.color) {
+        return err({ kind: 'WITHDRAWN_PLAYER_COLOR_MISMATCH', color: withdrawn.color })
+      }
+    } else {
+      const fallback =
+        withdrawn.color !== null && !state.players.some((player) => player.color === withdrawn.color)
+          ? withdrawn.color
+          : nextAvailableColor(state)
+      const chosen = input.color ?? fallback
+      if (chosen === undefined) return err({ kind: 'NO_COLOR_AVAILABLE' })
+      if (state.players.some((player) => player.color === chosen)) {
+        return err({ kind: 'PLAYER_COLOR_TAKEN', color: chosen })
+      }
+      color = chosen
     }
     // Java: takes over the hand and rewrites log entries to the new username
     joined = {
       ...withdrawn,
+      color,
+      gameCreator: false,
+      // The private note stays with the player who wrote it; the newcomer takes over the cards, not the notes.
+      gamenote: null,
       playerId: input.playerId,
       username: input.username,
       email: input.email ?? null,
@@ -276,7 +294,7 @@ export function withdrawFromGame(state: GameState, playerId: string): ActionResu
   next = {
     ...next,
     players: next.players.filter((candidate) => candidate.playerId !== playerId),
-    withdrawnPlayers: [...next.withdrawnPlayers, player],
+    withdrawnPlayers: [...next.withdrawnPlayers, { ...player, gameCreator: false }],
   }
 
   // The player may have been the one holding the turn back; the turn then rolls over

@@ -8,6 +8,8 @@
 
 import { describe, expect, it } from 'vitest'
 
+import { createGame } from '../src/create-game.js'
+import { joinGame } from '../src/actions/game.js'
 import { placePiece } from '../src/actions/board.js'
 import { draw } from '../src/actions/draw.js'
 import {
@@ -664,6 +666,21 @@ describe('city actions', () => {
       const json = JSON.stringify(toPlayerView(state, viewerId))
       expect(json).not.toContain('"devoteToTheArts"')
       expect(json).not.toContain('Urban Development (')
+    }
+  })
+
+  it('never leaks unseated invitedPlayerIds in a private game projection', () => {
+    const base = createGame({ name: 'secret-table', numOfPlayers: 3, seed: 'secret-table', secret: 's', players: [] })
+    const secretInvitee = 'secret-invitee-id-xyz'
+    const priv = { ...base, invitedPlayerIds: ['seated-owner', 'invited-other', secretInvitee] }
+    const joined = unwrap(joinGame(priv, { playerId: 'seated-owner', username: 'owner' }))
+
+    for (const viewerId of ['seated-owner', 'invited-other', 'stranger-viewer', '']) {
+      const view = toPlayerView(joined, viewerId)
+      const json = JSON.stringify(view)
+      expect(json).not.toContain('invitedPlayerIds')
+      expect(json).not.toContain('invited-other')
+      expect(json).not.toContain(secretInvitee)
     }
   })
 })

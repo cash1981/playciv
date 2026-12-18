@@ -104,6 +104,62 @@ describe('private games', () => {
       expect(body).not.toContain('invitedPlayerIds')
       for (const id of ids) expect(body).not.toContain(id)
     }
+
+    // In-game view (/api/games/:id) also carries joinability and availableColors without leaking invitedPlayerIds.
+    const viewFor = async (token: string | null) => {
+      const response = await inject(app, {
+        url: `/api/games/${summary.id}`,
+        ...(token === null ? {} : { headers: bearer(token) }),
+      })
+      expect(response.status).toBe(200)
+      const current = await repo.findGame(summary.id)
+      const known = new Set([...(current?.players ?? []), ...(current?.withdrawnPlayers ?? [])].map((p) => p.playerId))
+      for (const id of (current?.invitedPlayerIds ?? []).filter((candidate) => !known.has(candidate))) {
+        expect(response.body).not.toContain(id)
+      }
+      expect(response.body).not.toContain('invitedPlayerIds')
+      return JSON.parse(response.body) as {
+        private: boolean
+        mayJoin: boolean
+        availableColors: string[]
+      }
+    }
+    const secondLogin = await inject(app, {
+      method: 'POST', url: '/api/auth/login', payload: { username: 'priv-second', password: 'hemmelig' },
+    })
+    const secondToken = ((await secondLogin.json()) as { token: string }).token
+    const secondView = await viewFor(secondToken)
+    expect(secondView.private).toBe(true)
+    expect(secondView.mayJoin).toBe(true)
+    expect(secondView.availableColors).toHaveLength(3)
+
+    const strangerView = await viewFor(stranger)
+    expect(strangerView.private).toBe(true)
+    expect(strangerView.mayJoin).toBe(false)
+
+    const anonView = await viewFor(null)
+    expect(anonView.private).toBe(true)
+    expect(anonView.mayJoin).toBe(false)
+
+    // Before the 3-player game starts, a withdrawal keeps all untaken colors available.
+    const withdrawBeforeStart = await inject(app, {
+      method: 'POST', url: `/api/games/${summary.id}/withdraw`, headers: bearer(friendToken),
+    })
+    expect(withdrawBeforeStart.status).toBe(200)
+    expect((await viewFor(friendToken)).availableColors).toHaveLength(4)
+
+    // Once the game fills and starts, withdrawing narrows availableColors to that withdrawn player's color.
+    expect((await join(friendToken, summary.id)).status).toBe(200)
+    expect((await join(secondToken, summary.id)).status).toBe(200)
+    const withdrawnColor = (await repo.findGame(summary.id))?.players.find(
+      (player) => player.username === 'priv-friend',
+    )?.color
+    expect(withdrawnColor).toBeTruthy()
+    const withdrawResponse = await inject(app, {
+      method: 'POST', url: `/api/games/${summary.id}/withdraw`, headers: bearer(friendToken),
+    })
+    expect(withdrawResponse.status).toBe(200)
+    expect((await viewFor(friendToken)).availableColors).toEqual([withdrawnColor])
   })
 
   it('rejects an unknown invitee, an empty list and too many invitees', async () => {

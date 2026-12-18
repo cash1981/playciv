@@ -49,6 +49,7 @@ import { TechPanel } from './TechPanel.js'
 import { focusPlayer } from './turnFocus.js'
 import { AutoRefreshSwitch } from './AutoRefresh.js'
 import { EndGameDialog } from './EndGameDialog.js'
+import { JoinGameDialog } from './JoinGameDialog.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { HouseRulesPanel } from './HouseRulesView.js'
 import { PanelStack } from './PanelStack.js'
@@ -120,6 +121,7 @@ interface Props {
   /** `null` for a spectator watching without an account (issue #81). */
   readonly player: PlayerDto | null
   readonly onUnauthorized: () => void
+  readonly onSignIn?: () => void
   readonly onDeleted: () => void
   readonly onWithdrawn: () => void
   /** The game was ended by this viewer; leave the now read-only game. */
@@ -269,10 +271,24 @@ export function gameMenuGate(
   }
 }
 
+export function canJoinLiveGame(
+  view: Pick<PlayerView, 'active' | 'you' | 'opponents' | 'numOfPlayers' | 'private' | 'mayJoin' | 'availableColors'> | null,
+): boolean {
+  return (
+    view !== null &&
+    view.active &&
+    view.you === null &&
+    view.opponents.length < view.numOfPlayers &&
+    view.mayJoin === true &&
+    (view.availableColors?.length ?? 0) > 0
+  )
+}
+
 export function GameView({
   gameId,
   player,
   onUnauthorized,
+  onSignIn,
   onDeleted,
   onWithdrawn,
   onEnded,
@@ -284,6 +300,9 @@ export function GameView({
   // The same actions the site menu gets, so End game can also sit in the header.
   const [menuActions, setMenuActions] = useState<GameMenuActions | null>(null)
   const [showEndGame, setShowEndGame] = useState(false)
+  const [showJoin, setShowJoin] = useState(false)
+  const [joinColor, setJoinColor] = useState('')
+  const joinButtonRef = useRef<HTMLButtonElement | null>(null)
   const [historical, setHistorical] = useState<GameRevisionView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -383,6 +402,8 @@ export function GameView({
     setView(null)
     setRevisions([])
     setSelectedRevision(null)
+    setShowJoin(false)
+    setJoinColor('')
     setHistorical(null)
     setBusy(false)
     setError(null)
@@ -580,6 +601,34 @@ export function GameView({
   // Revealing Agriculture opens the capital's side pick on the map, as the button does (not on a replayed revision)
   useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })
 
+  const joinable = canJoinLiveGame(view)
+  const availableJoinColors = useMemo(
+    () => (joinable ? (view?.availableColors ?? []) : []),
+    [joinable, view?.availableColors],
+  )
+  const selectedJoinColor = availableJoinColors.includes(joinColor)
+    ? joinColor
+    : availableJoinColors[0] ?? ''
+
+  useEffect(() => {
+    if (!joinable || selectedRevision !== null) setShowJoin(false)
+  }, [joinable, selectedRevision])
+
+  const confirmJoin = useCallback(() => {
+    if (!joinable || !availableJoinColors.includes(selectedJoinColor)) return
+    setShowJoin(false)
+    const color = selectedJoinColor
+    void run(async () => {
+      try {
+        return await api.join(gameId, color)
+      } catch (caught) {
+        // 409 already reloads in run(); also refresh on 400 (e.g. GAME_IS_FULL or WITHDRAWN_PLAYER_COLOR_MISMATCH).
+        if (caught instanceof ApiError && caught.status !== 409 && caught.status !== 401) await reload()
+        throw caught
+      }
+    })
+  }, [availableJoinColors, gameId, joinable, reload, run, selectedJoinColor])
+
   if (view === null) {
     return (
       <>
@@ -651,6 +700,18 @@ export function GameView({
           }}
         />
       )}
+      {showJoin && joinable && player !== null && !replaying && (
+        <JoinGameDialog
+          gameName={view.name}
+          availableColors={availableJoinColors}
+          selectedColor={selectedJoinColor}
+          busy={busy}
+          returnFocusTo={joinButtonRef}
+          onSelectColor={setJoinColor}
+          onClose={() => setShowJoin(false)}
+          onConfirm={confirmJoin}
+        />
+      )}
       <div className="panel">
         <div className="row" style={{ alignItems: 'baseline' }}>
           {/* Civ, then colour, then the name in the title: who is up (the
@@ -670,6 +731,30 @@ export function GameView({
             seconds={AUTO_REFRESH_MS / 1000}
             onToggle={() => setAutoRefresh((v) => !v)}
           />
+          {joinable && player !== null && (
+            <button
+              ref={joinButtonRef}
+              type="button"
+              className="small good"
+              disabled={busy || replaying}
+              onClick={() => {
+                setJoinColor(selectedJoinColor)
+                setShowJoin(true)
+              }}
+            >
+              Join
+            </button>
+          )}
+          {joinable && player === null && onSignIn !== undefined && (
+            <button
+              type="button"
+              className="small good"
+              disabled={busy || replaying}
+              onClick={onSignIn}
+            >
+              Sign in to join
+            </button>
+          )}
           {/* A shortcut to the menu's End game: players missed it in the hamburger menu. */}
           {menuActions !== null && menuActions.canEnd && (
             <button

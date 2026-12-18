@@ -23,7 +23,7 @@ import { createGame } from '../src/create-game.js'
 import { itemName } from '../src/item.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
-import { findPlayer, findPlayerByUsername } from '../src/state.js'
+import { availablePlayerColors, findPlayer, findPlayerByUsername, toPlayerView } from '../src/state.js'
 import { startPlayerName, startPlayerOf, turnStatus } from '../src/turn.js'
 
 import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
@@ -175,6 +175,134 @@ describe('joinGame', () => {
     }))
     expect(findPlayer(replacement, 'replacement')?.color).toBe('Red')
   })
+
+  it('allows picking any untaken color when taking a withdrawn seat before the game starts', () => {
+    const waiting = unwrap(joinGame(newGameWithCreator(), {
+      playerId: KARANDRAS1, username: 'Karandras1', color: 'Blue',
+    }))
+    const numOfPlayers3 = { ...waiting, numOfPlayers: 3 }
+    const withdrawn = unwrap(withdrawFromGame(numOfPlayers3, KARANDRAS1))
+    expect(unwrapErr(joinGame(withdrawn, {
+      playerId: 'taken', username: 'Taken', color: 'Green',
+    }))).toEqual({ kind: 'PLAYER_COLOR_TAKEN', color: 'Green' })
+    const replacement = unwrap(joinGame(withdrawn, {
+      playerId: 'replacement', username: 'Replacement', color: 'Red',
+    }))
+    expect(findPlayer(replacement, 'replacement')?.color).toBe('Red')
+  })
+
+  it('does not hand the withdrawn player\'s private note to the replacement', () => {
+    const noted = (state: GameState, playerId: string): GameState => ({
+      ...state,
+      players: state.players.map((player) =>
+        player.playerId === playerId ? { ...player, gamenote: 'my secret plan' } : player,
+      ),
+    })
+
+    // After the start, where the colour is locked
+    const started = unwrap(withdrawFromGame(noted(firstCivGame(), KARANDRAS1), KARANDRAS1))
+    expect(started.withdrawnPlayers[0]?.gamenote).toBe('my secret plan')
+    const startedReplacement = unwrap(joinGame(started, { playerId: 'replacement', username: 'Replacement' }))
+    expect(findPlayer(startedReplacement, 'replacement')?.gamenote).toBeNull()
+    expect(JSON.stringify(toPlayerView(startedReplacement, 'replacement'))).not.toContain('my secret plan')
+
+    // Before the start, where the colour may change
+    const waiting = createGame({
+      name: 'Waiting note',
+      numOfPlayers: 3,
+      seed: 'waiting-note',
+      players: [
+        { playerId: CASH1981, username: 'cash1981', color: 'Green', gameCreator: true },
+        { playerId: KARANDRAS1, username: 'Karandras1', color: 'Blue' },
+      ],
+    })
+    const left = unwrap(withdrawFromGame(noted(waiting, KARANDRAS1), KARANDRAS1))
+    const waitingReplacement = unwrap(joinGame(left, { playerId: 'replacement', username: 'Replacement', color: 'Red' }))
+    expect(findPlayer(waitingReplacement, 'replacement')?.gamenote).toBeNull()
+  })
+
+  describe('taking a withdrawn seat before the game starts', () => {
+    /** Three of four seats filled, so the game is still waiting for its last player. */
+    function waitingGame(): GameState {
+      return createGame({
+        name: 'Waiting game',
+        numOfPlayers: 4,
+        seed: 'waiting-withdraw',
+        players: [
+          { playerId: CASH1981, username: 'cash1981', color: 'Green', gameCreator: true },
+          { playerId: KARANDRAS1, username: 'Karandras1', color: 'Blue' },
+          { playerId: 'third', username: 'Third', color: 'Yellow' },
+        ],
+      })
+    }
+
+    it('keeps the withdrawn color when no color is asked for and it is still free', () => {
+      const withdrawn = unwrap(withdrawFromGame(waitingGame(), KARANDRAS1))
+      const replacement = unwrap(joinGame(withdrawn, { playerId: 'replacement', username: 'Replacement' }))
+      expect(findPlayer(replacement, 'replacement')?.color).toBe('Blue')
+    })
+
+    it('falls back to the next available color when the withdrawn color was taken meanwhile', () => {
+      let state = unwrap(withdrawFromGame(waitingGame(), KARANDRAS1))
+      state = unwrap(withdrawFromGame(state, 'third'))
+      // The first replacement fills Karandras1's seat but picks the color Third left behind
+      state = unwrap(joinGame(state, { playerId: 'first', username: 'First', color: 'Yellow' }))
+      const second = unwrap(joinGame(state, { playerId: 'second', username: 'Second' }))
+      const color = findPlayer(second, 'second')?.color
+      expect(color).not.toBe('Yellow')
+      expect(color).toBe(nextAvailableColor(state))
+    })
+
+    it('offers exactly the colors joinGame accepts', () => {
+      const withdrawn = unwrap(withdrawFromGame(waitingGame(), KARANDRAS1))
+      const offered = availablePlayerColors(withdrawn)
+      expect(offered).toEqual(expect.arrayContaining(['Blue', 'Red', 'Purple']))
+      expect(offered).not.toContain('Green')
+      expect(offered).not.toContain('Yellow')
+      for (const color of offered) {
+        expect(joinGame(withdrawn, { playerId: 'replacement', username: 'Replacement', color }).ok).toBe(true)
+      }
+    })
+
+    it('keeps the withdrawn color once a civilization was revealed, so its leader marker is still found', () => {
+      const drawn = unwrap(draw(waitingGame(), { playerId: KARANDRAS1, sheetName: 'CIV', confirmedOutOfTurn: true }))
+      const civ = findPlayer(drawn, KARANDRAS1)?.items.find((item) => item.kind === 'civ')
+      if (civ?.kind !== 'civ') throw new Error('no civ in the hand')
+      const revealed = unwrap(
+        revealItem(drawn, { playerId: KARANDRAS1, sheetName: 'CIV', itemNumber: civ.itemNumber }),
+      )
+      const withdrawn = unwrap(withdrawFromGame(revealed, KARANDRAS1))
+
+      expect(availablePlayerColors(withdrawn)).toEqual(['Blue'])
+      expect(unwrapErr(joinGame(withdrawn, {
+        playerId: 'replacement', username: 'Replacement', color: 'Red',
+      }))).toEqual({ kind: 'WITHDRAWN_PLAYER_COLOR_MISMATCH', color: 'Blue' })
+      const replacement = unwrap(joinGame(withdrawn, { playerId: 'replacement', username: 'Replacement' }))
+      expect(findPlayer(replacement, 'replacement')?.color).toBe('Blue')
+    })
+
+    it('keeps the withdrawn color when the withdrawn player placed a piece on the board', () => {
+      const withdrawn = unwrap(withdrawFromGame(waitingGame(), KARANDRAS1))
+      const withPiece = {
+        ...withdrawn,
+        board: {
+          ...withdrawn.board,
+          pieces: [
+            ...withdrawn.board.pieces,
+            {
+              id: 'placed-by-withdrawn', assetId: 'test', path: 'test.png', label: 'Test',
+              category: 'marker' as const, x: 0, y: 0, width: 1, height: 1, rotation: 0 as const,
+              placedBy: KARANDRAS1,
+            },
+          ],
+        },
+      }
+      expect(availablePlayerColors(withPiece)).toEqual(['Blue'])
+      expect(unwrapErr(joinGame(withPiece, {
+        playerId: 'replacement', username: 'Replacement', color: 'Red',
+      }))).toEqual({ kind: 'WITHDRAWN_PLAYER_COLOR_MISMATCH', color: 'Blue' })
+    })
+  })
 })
 
 describe('nextAvailableColor', () => {
@@ -292,11 +420,25 @@ describe('withdrawFromGame', () => {
     expect(state.log.at(-1)?.publicLog).toBe('Karandras1 withdrew from game')
   })
 
-  it('the game creator passes the role on', () => {
-    const state = unwrap(withdrawFromGame(firstCivGame(), CASH1981))
+  it('the game creator passes the role on and does not leave it on the withdrawn seat', () => {
+    const withdrawn = unwrap(withdrawFromGame(firstCivGame(), CASH1981))
 
-    expect(state.players.filter((player) => player.gameCreator)).toHaveLength(1)
-    expect(state.log.some((entry) => entry.publicLog.includes('Is now game creator'))).toBe(true)
+    expect(withdrawn.players.filter((player) => player.gameCreator)).toHaveLength(1)
+    expect(withdrawn.withdrawnPlayers[0]?.gameCreator).toBe(false)
+    expect(withdrawn.log.some((entry) => entry.publicLog.includes('Is now game creator'))).toBe(true)
+
+    const rejoined = unwrap(joinGame(withdrawn, { playerId: 'newcomer', username: 'Newcomer' }))
+    expect(findPlayer(rejoined, 'newcomer')?.gameCreator).toBe(false)
+    expect(rejoined.players.filter((player) => player.gameCreator)).toHaveLength(1)
+
+    // Even a saved game whose withdrawnPlayers entry still carried gameCreator: true clears it on join
+    const legacyWithdrawn = {
+      ...withdrawn,
+      withdrawnPlayers: withdrawn.withdrawnPlayers.map((entry) => ({ ...entry, gameCreator: true })),
+    }
+    const legacyRejoined = unwrap(joinGame(legacyWithdrawn, { playerId: 'newcomer', username: 'Newcomer' }))
+    expect(findPlayer(legacyRejoined, 'newcomer')?.gameCreator).toBe(false)
+    expect(legacyRejoined.players.filter((player) => player.gameCreator)).toHaveLength(1)
   })
 
   it('the last player, being the creator, has to end the game instead', () => {
