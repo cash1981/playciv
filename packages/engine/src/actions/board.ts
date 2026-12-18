@@ -1504,6 +1504,8 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if (effect.kind === 'feudalismHarvest' || effect.kind === 'sotCoin') {
       if (effect.historyId === entry.id) return true
     }
+    // The Great Wall turned a city marker to its walled side: only the vote on its line turns it back
+    if (effect.kind === 'sotWalls' && effect.walls.historyId === entry.id) return true
     // A culture advance, or the free one another action holds (Romans, Arabs, Sydney Opera House)
     const advance = effect.kind === 'cultureAdvance' ? effect : 'advance' in effect ? effect.advance : null
     if (advance !== null && advance !== undefined) {

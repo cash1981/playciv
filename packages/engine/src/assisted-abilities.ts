@@ -9,9 +9,10 @@
  *
  * - **Adds trade or culture** (Stonehenge, The Colossus, The Louvre, Lorenzo de' Medici,
  *   Alan Turing): the numbers change, through `statGainAction`.
- * - **A free advance, a coin on a wonder, cards drawn, a free tech, free investment
- *   markers** (Sydney Opera House, Panama Canal, Cristo Redentor, Statue of Liberty,
- *   Teacher, Atlantis, Seven Cities of Gold): what can be counted is counted.
+ * - **A free advance, a coin on a wonder, a free city-marker flip, cards drawn, a free
+ *   tech, free investment markers** (Sydney Opera House, Panama Canal, The Great Wall,
+ *   Cristo Redentor, Statue of Liberty, Teacher, Atlantis, Seven Cities of Gold): what can
+ *   be counted or turned on the board is applied directly.
  * - **Everything else** (a free building or figure on the map, a resource from the market,
  *   a changed square): only a log line, once per turn. The player does it on the map, as
  *   they do for a culture card, because the choice is on the board.
@@ -24,7 +25,7 @@
  * they do for the Pyramids.
  */
 
-import { setWonderCoinTokens } from './actions/board.js'
+import { flipPieceUnchecked, setWonderCoinTokens } from './actions/board.js'
 import {
   REPEAT_NOTE,
   ROMAN,
@@ -55,6 +56,8 @@ import { startOfTurnGate, statGainAction } from './assisted-sot.js'
 import type { StatGainSpec } from './assisted-sot.js'
 import { blockadedPieceIds, greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
 import { findBoardAsset, remainingBoardAssetCount, whiteFigureFor } from './board.js'
+import { walledAssetIdOf } from './build-options.js'
+import { cityProductionsOf } from './city-production.js'
 import { activeWonderOwnerIds, coinSourcesOf, totalCoins } from './coins.js'
 import { cultureHandBlock, cultureHandWarning } from './culture-hand.js'
 import { cultureMarkerOf, rewardDrawCount } from './culture-track.js'
@@ -370,15 +373,6 @@ const cardWarning = (resource: string) =>
   }
 
 const NOTES: readonly NoteSpec[] = [
-  {
-    id: 'greatWall',
-    label: 'The Great Wall',
-    group: WONDERS,
-    usageKey: 'wonder:greatwall',
-    block: wonderBlock('wonders/greatwall', 'The Great Wall'),
-    summary: 'Build city walls in one of your cities for free',
-    logText: 'built city walls in one of their cities for free',
-  },
   {
     id: 'hangingGardens',
     label: 'The Hanging Gardens',
@@ -725,6 +719,130 @@ const panamaCanal: AssistedActionDefinition = {
 }
 
 // ---------------------------------------------------------------------------
+// The Great Wall: free City Walls in one unwalled city
+// ---------------------------------------------------------------------------
+
+/** Whether any of the player's cities on the map can still turn to its walled side. */
+function hasUnwalledCity(state: GameState, cities: readonly { readonly pieceId: string }[]): boolean {
+  return cities.some((city) => {
+    const piece = state.board.pieces.find((candidate) => candidate.id === city.pieceId && candidate.category === 'city')
+    const walledAssetId = piece === undefined ? undefined : walledAssetIdOf(piece.assetId)
+    return walledAssetId !== undefined && findBoardAsset(walledAssetId) !== undefined
+  })
+}
+
+const GREAT_WALL: AbilityBase = {
+  id: 'greatWall',
+  label: 'The Great Wall',
+  group: WONDERS,
+  usageKey: 'wonder:greatwall',
+  block: wonderBlock('wonders/greatwall', 'The Great Wall'),
+  check(state, player) {
+    const cities = cityProductionsOf(state, player)
+    if (cities.length === 0) {
+      return blocked('unavailable', 'You have no city on the map to build City Walls in.')
+    }
+    if (!hasUnwalledCity(state, cities)) {
+      return blocked('unavailable', 'All of your cities already have City Walls.')
+    }
+    return undefined
+  },
+}
+
+const greatWall: AssistedActionDefinition = {
+  ...shared(GREAT_WALL),
+
+  availability: availabilityOf(
+    GREAT_WALL,
+    () => 'Build City Walls in one of your unwalled cities for free, turning its marker over to its walled side.',
+  ),
+
+  apply(state, player, context) {
+    const opened = openGate(state, player, GREAT_WALL, context.confirmedRepeat)
+    if ('blocked' in opened) return dismissed(GREAT_WALL, opened)
+    const cityPieceId =
+      context.payload !== undefined && 'cityPieceId' in context.payload && typeof context.payload.cityPieceId === 'string'
+        ? context.payload.cityPieceId
+        : undefined
+    const city = cityProductionsOf(state, player).find((candidate) => candidate.pieceId === cityPieceId)
+    if (city === undefined) {
+      return err(rejected(kindOf(GREAT_WALL.id), blocked('unavailable', 'Choose one of your cities on the map.')))
+    }
+    const piece = state.board.pieces.find((candidate) => candidate.id === city.pieceId && candidate.category === 'city')
+    if (piece === undefined) {
+      return err(rejected(kindOf(GREAT_WALL.id), blocked('unavailable', 'That city is no longer on the board.')))
+    }
+    const walled = walledAssetIdOf(piece.assetId)
+    if (walled === undefined) {
+      return err(rejected(kindOf(GREAT_WALL.id), blocked('unavailable', `${city.label} already has City Walls.`)))
+    }
+    if (findBoardAsset(walled) === undefined) {
+      return err(rejected(kindOf(GREAT_WALL.id), blocked('unavailable', 'The walled city marker is not in the game data.')))
+    }
+    const flipped = flipPieceUnchecked(state, {
+      playerId: player.playerId,
+      pieceId: piece.id,
+      assetId: walled,
+      ...(context.at === undefined ? {} : { at: context.at }),
+    })
+    const entry = flipped?.board.history.at(-1)
+    if (flipped === undefined || entry === undefined || entry.change.kind !== 'flip') {
+      return err(rejected(kindOf(GREAT_WALL.id), blocked('unavailable', 'The city marker could not be turned over to its walled side.')))
+    }
+    const used = markUsed(flipped, player, opened.turn, GREAT_WALL)
+    const logged = announce(
+      used,
+      player,
+      context,
+      `${player.username} used ${GREAT_WALL.label}: built City Walls in ${city.label} for free, turning the city marker over to its walled side`,
+    )
+    const counted = countLinesIn(logged, [entry.id])
+    return ok({
+      state: counted,
+      effect: {
+        kind: 'sotWalls',
+        subject: GREAT_WALL.label,
+        cityLabel: city.label,
+        walls: { pieceId: piece.id, from: entry.change.from, to: entry.change.to, historyId: entry.id },
+      },
+      logId: lastLogId(logged),
+    })
+  },
+
+  reverse(state, player, record, at) {
+    const effect = record.effect
+    if (effect.kind === 'sotNote') {
+      return ok({
+        state,
+        text: `${player.username}'s ${effect.subject} was undone: take back by hand what you did on the map`,
+      })
+    }
+    if (effect.kind !== 'sotWalls') return err({ kind: 'NOTHING_TO_UNDO', logId: record.logId })
+    const refused = (reason: string) => err({ kind: 'ASSISTED_UNDO_BLOCKED' as const, logId: record.logId, reason })
+    const city = state.board.pieces.find((candidate) => candidate.id === effect.walls.pieceId)
+    if (city === undefined) {
+      return refused('The city is no longer on the board, so The Great Wall cannot be undone.')
+    }
+    if (city.assetId !== effect.walls.to.assetId) {
+      return refused('The city marker is not on its walled side any more, so The Great Wall cannot be undone.')
+    }
+    const flipped = flipPieceUnchecked(state, {
+      playerId: record.playerId,
+      pieceId: city.id,
+      assetId: effect.walls.from.assetId,
+      ...(at === null ? {} : { at }),
+    })
+    if (flipped === undefined) {
+      return refused('The city marker could not be turned back.')
+    }
+    return ok({
+      state: flipped,
+      text: `${player.username}'s ${effect.subject} was undone: ${effect.cityLabel}'s marker was turned back to its unwalled side`,
+    })
+  },
+}
+
+// ---------------------------------------------------------------------------
 // Cristo Redentor: two culture events from a deck of the player's choice
 // ---------------------------------------------------------------------------
 
@@ -940,6 +1058,7 @@ export const ABILITY_ACTIONS: readonly AssistedActionDefinition[] = [
   ...STAT_GAINS.map(statGainAction),
   sydneyOperaHouse,
   panamaCanal,
+  greatWall,
   ...([1, 2, 3] as const).map(cristoRedentor),
   ...GRANTS.map(grantAction),
   ...NOTES.map(noteAction),

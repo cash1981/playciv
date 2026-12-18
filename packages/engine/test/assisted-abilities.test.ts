@@ -13,15 +13,17 @@ import { initiateUndo, vote } from '../src/actions/undo.js'
 import { assistedAvailability, availableActionsFor, performAssistedAction } from '../src/assisted.js'
 import { ABILITY_ACTIONS, ABILITY_KINDS } from '../src/assisted-abilities.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
+import type { BoardPiece } from '../src/board.js'
 import { coinSourcesOf } from '../src/coins.js'
 import { cultureMarkerOf } from '../src/culture-track.js'
 import { tradeCeilingOf } from '../src/limits.js'
+import { appendLog } from '../src/log.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { AssistedActionKind, GameState } from '../src/state.js'
 import { toPlayerView } from '../src/state.js'
 
 import { withCardInHand, withHutInHand } from './assisted-fixture.js'
-import { AT, me, put, sotTurn } from './sot-fixture.js'
+import { AT, me, put, sotTurn, withAmerica } from './sot-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1 } from './fixture.js'
 
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
@@ -504,7 +506,6 @@ describe('Cristo Redentor', () => {
 
 describe('abilities that only log', () => {
   it.each([
-    ['sot:greatWall', 'wonders/greatwall', 'The Great Wall', 'built city walls in one of their cities for free'],
     ['sot:hangingGardens', 'wonders/hanginggardens', 'The Hanging Gardens', 'built a figure for free in the square of the Hanging Gardens'],
     ['sot:tajMahal', 'wonders/tajmahal', 'Taj Mahal', 'built an unlocked building for free in one of their cities'],
     ['sot:bigBen', 'wonders/bigben', 'Big Ben', 'gained one of every resource in the market'],
@@ -672,6 +673,160 @@ describe('the Seven Cities of Gold', () => {
     const undone = undoByVote(used, 'req-1')
     expect(me(undone).stats.pe).toBe(1)
     expect(me(undone).techGrants).toEqual([])
+  })
+})
+
+describe('The Great Wall', () => {
+  const greatWallOnBoard = (options?: Parameters<typeof sotTurn>[0]) => withWonder(withAmerica(sotTurn(options)), 'wonders/greatwall')
+  const cityAt = (state: GameState, assetId: string, column: number, row: number, ownerId = CASH1981): { state: GameState; piece: BoardPiece } => {
+    const placed = put(state, ownerId, assetId, column, row)
+    const piece = placed.board.pieces.at(-1)
+    if (piece === undefined || piece.assetId !== assetId) throw new Error(`${assetId} was not placed`)
+    return { state: placed, piece }
+  }
+  const actWall = (state: GameState, cityPieceId: string, requestId = 'req-1', confirmedRepeat = false) =>
+    performAssistedAction(state, {
+      playerId: CASH1981,
+      action: 'sot:greatWall',
+      requestId,
+      at: AT,
+      payload: { cityPieceId },
+      ...(confirmedRepeat ? { confirmedRepeat: true } : {}),
+    })
+
+  it('is unavailable when the player has no city on the map or all of their cities already have walls', () => {
+    const noCities = greatWallOnBoard()
+    expect(status(noCities, 'sot:greatWall')).toEqual({
+      status: 'unavailable',
+      reason: 'You have no city on the map to build City Walls in.',
+    })
+
+    const { state: walledOnly } = cityAt(greatWallOnBoard({ civ: 'Chinese' }), 'cities/redcapitalwalled2', 1, 1)
+    expect(status(walledOnly, 'sot:greatWall')).toEqual({
+      status: 'unavailable',
+      reason: 'All of your cities already have City Walls.',
+    })
+  })
+
+  it('flips a capital, regular city or metropolis to its walled side without Masonry, once per turn', () => {
+    for (const [assetId, expectedAsset] of [
+      ['cities/redcapital2', 'cities/redcapitalwalled2'],
+      ['cities/redcity2', 'cities/redcitywalled2'],
+      ['cities/redmetropolis2', 'cities/redmetropoliswalled2'],
+    ] as const) {
+      const { state, piece } = cityAt(greatWallOnBoard(), assetId, 1, 1)
+      expect(status(state, 'sot:greatWall').status).toBe('ready')
+      const used = unwrap(actWall(state, piece.id))
+      const flipped = used.board.pieces.find((candidate) => candidate.id === piece.id)
+      expect(flipped?.assetId).toBe(expectedAsset)
+      expect(flipped).toBeDefined()
+      if (flipped !== undefined) {
+        expect(flipped.x + flipped.width / 2).toBe(piece.x + piece.width / 2)
+        expect(flipped.y + flipped.height / 2).toBe(piece.y + piece.height / 2)
+      }
+      expect(used.log.at(-1)?.publicLog).toMatch(
+        /^cash1981 used The Great Wall: built City Walls in (Capital|City|Metropolis) B2 for free, turning the city marker over to its walled side$/,
+      )
+      expect(used.board.history.at(-1)?.logLength).toBe(used.log.length)
+      const opponentView = JSON.stringify(toPlayerView(used, KARANDRAS1))
+      expect(opponentView).not.toContain('"effect"')
+      expect(opponentView).not.toContain('sotWalls')
+      expect(opponentView).not.toContain('selectedInputs')
+      expect(status(used, 'sot:greatWall').status).toBe('used')
+      // Even with a second unwalled city, The Great Wall is strictly once per turn
+      const { state: withSecond, piece: second } = cityAt(used, 'cities/redcity2', 3, 3)
+      expect(unwrapErr(actWall(withSecond, second.id, 'req-2', true))).toMatchObject({ kind: 'ASSISTED_ACTION_REJECTED' })
+    }
+  })
+
+  it('rejects missing payload, an already-walled city, or another player city', () => {
+    const { state: s1, piece: ownWalled } = cityAt(greatWallOnBoard(), 'cities/redcapitalwalled2', 1, 1)
+    const { state: s2, piece: ownUnwalled } = cityAt(s1, 'cities/redcity2', 3, 3)
+    const { state: s3, piece: foreignCity } = cityAt(s2, 'cities/bluecity2', 0, 3, KARANDRAS1)
+
+    expect(reasonOf(act(s3, 'sot:greatWall'))).toBe('Choose one of your cities on the map.')
+    expect(reasonOf(actWall(s3, ownWalled.id))).toContain('already has City Walls')
+    expect(reasonOf(actWall(s3, foreignCity.id))).toBe('Choose one of your cities on the map.')
+    expect(s3.board.pieces.find((candidate) => candidate.id === ownUnwalled.id)?.assetId).toBe('cities/redcity2')
+  })
+
+  it('blocks solo board Undo, turns the marker back on vote undo and seals undoFloor', () => {
+    const { state, piece } = cityAt(greatWallOnBoard(), 'cities/redcity2', 1, 1)
+    const used = unwrap(actWall(state, piece.id))
+
+    expect(unwrapErr(undoLastBoardChange(used, CASH1981))).toEqual({ kind: 'BOARD_UNDO_ASSISTED' })
+
+    const undone = undoByVote(used, 'req-1')
+    expect(undone.board.pieces.find((candidate) => candidate.id === piece.id)?.assetId).toBe('cities/redcity2')
+    expect(undone.assistedActions[0]?.status).toBe('undone')
+    expect(undone.log.at(-1)?.publicLog).toBe(
+      "System: cash1981's The Great Wall was undone: City B2's marker was turned back to its unwalled side",
+    )
+    expect(status(undone, 'sot:greatWall').status).toBe('ready')
+    expect(undone.board.undoFloor).toBe(undone.board.history.length)
+    expect(unwrapErr(undoLastBoardChange(undone, CASH1981))).toEqual({ kind: 'NOTHING_TO_UNDO_ON_BOARD' })
+  })
+
+  it('refuses undo vote when the city was removed or changed side', () => {
+    const { state, piece } = cityAt(greatWallOnBoard(), 'cities/redcity2', 1, 1)
+    const used = unwrap(actWall(state, piece.id))
+
+    const removed = unwrap(removePiece(used, { playerId: CASH1981, pieceId: piece.id }))
+    expect(undoRefusal(removed, 'req-1')).toMatchObject({
+      kind: 'ASSISTED_UNDO_BLOCKED',
+      reason: 'The city is no longer on the board, so The Great Wall cannot be undone.',
+    })
+
+    // Simulate Combustion or hand edit flipping the marker back to plain before the undo vote
+    const { state: withPlain } = cityAt(removed, 'cities/redcity2', 1, 1)
+    const replacedIdState: GameState = {
+      ...withPlain,
+      board: {
+        ...withPlain.board,
+        pieces: withPlain.board.pieces.map((candidate) =>
+          candidate.assetId === 'cities/redcity2' ? { ...candidate, id: piece.id } : candidate,
+        ),
+      },
+    }
+    expect(undoRefusal(replacedIdState, 'req-1')).toMatchObject({
+      kind: 'ASSISTED_UNDO_BLOCKED',
+      reason: 'The city marker is not on its walled side any more, so The Great Wall cannot be undone.',
+    })
+  })
+
+  it('still undoes a legacy sotNote Great Wall record cleanly', () => {
+    const base = greatWallOnBoard()
+    const withLog = appendLog(base, {
+      username: 'cash1981',
+      playerId: CASH1981,
+      publicLog: 'cash1981 used The Great Wall: built city walls in one of their cities for free',
+      privateLog: '',
+      createdAt: AT,
+      assistedActionId: 'req-legacy',
+    })
+    const logId = withLog.log.at(-1)?.id ?? ''
+    const legacyState: GameState = {
+      ...withLog,
+      assistedActions: [
+        {
+          id: 'req-legacy',
+          kind: 'sot:greatWall',
+          playerId: CASH1981,
+          turnNumber: 1,
+          phase: 'SOT',
+          usageKey: 'wonder:greatwall',
+          at: AT,
+          logId,
+          status: 'applied',
+          effect: { kind: 'sotNote', subject: 'The Great Wall', spent: null },
+        },
+      ],
+    }
+    const undone = undoByVote(legacyState, 'req-legacy')
+    expect(undone.assistedActions[0]?.status).toBe('undone')
+    expect(undone.log.at(-1)?.publicLog).toBe(
+      "System: cash1981's The Great Wall was undone: take back by hand what you did on the map",
+    )
   })
 })
 

@@ -723,8 +723,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
 - **Start of Turn abilities:** Stonehenge, Colossus, Louvre, Lorenzo de' Medici and Alan Turing add their numbers (Turing
   counts Russia's white army, human); Sydney Opera House advances free; Panama Canal adds a coin to the wonder that cannot
   be invested; Cristo Redentor draws two events of a chosen level. Statue of Liberty, the Teacher hut and Atlantis grant a
-  free tech; Seven Cities of Gold put 2 markers on a chosen investment, with no coin and no free Arab advance (human). Great
-  Wall, Hanging Gardens, Taj Mahal, Big Ben, Machu Picchu, Plastics and Ecology only log, once per turn. Wonder obsolescence
+  free tech; Seven Cities of Gold put 2 markers on a chosen investment, with no coin and no free Arab advance (human). The Great
+  Wall flips a chosen unwalled city marker to its walled side for free (once per turn; Masonry is not required). Hanging Gardens,
+  Taj Mahal, Big Ben, Machu Picchu, Plastics and Ecology only log, once per turn. Wonder obsolescence
   is not tracked (human).
 - **Judgements not settled with the human:** a card over the hand size can still be played (base p. 18 says discard first);
   a passive Great Person with a timing word is listed and only turned faceup by "use"; a tech grant is spent by the first

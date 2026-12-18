@@ -1532,3 +1532,86 @@ describe('Friendly Workers (#421)', () => {
     expect(send.mock.calls[0]?.slice(1, 5)).toEqual(['friendlyWorkers', expect.any(String), 5, { cityPieceId: 'city-2' }])
   })
 })
+
+describe('The Great Wall (#432)', () => {
+  const greatWallAction: Action = {
+    action: 'sot:greatWall',
+    label: 'The Great Wall',
+    phase: 'SOT',
+    group: 'Wonders',
+    status: 'ready',
+    reason: 'Build City Walls in one of your unwalled cities for free, turning its marker over to its walled side.',
+    repeatable: false,
+  } as unknown as Action
+
+  it('offers only unwalled cities in the picker, updates the summary, and sends cityPieceId as args', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const view = {
+      ...withYou(viewWith([greatWallAction]), {
+        cities: [
+          cityOf({ pieceId: 'city-walled', label: 'Capital D5' }),
+          cityOf({ pieceId: 'city-plain', label: 'City F6' }),
+          cityOf({ pieceId: 'city-plain-2', label: 'Metropolis G7' }),
+        ],
+      }),
+      board: {
+        pieces: [
+          { id: 'city-walled', category: 'city', assetId: 'cities/redcapitalwalled2' },
+          { id: 'city-plain', category: 'city', assetId: 'cities/redcity2' },
+          { id: 'city-plain-2', category: 'city', assetId: 'cities/redmetropolis2' },
+        ],
+      },
+    } as unknown as PlayerView
+
+    render(
+      <AssistedActionButton
+        gameId="game-1"
+        view={view}
+        action="sot:greatWall"
+        busy={false}
+        readOnly={false}
+        run={run}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use The Great Wall' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getAllByRole('option').map((option) => option.textContent)).toEqual(['City F6', 'Metropolis G7'])
+    expect(send).not.toHaveBeenCalled()
+
+    fireEvent.change(within(dialog).getByLabelText('City'), { target: { value: 'city-plain-2' } })
+    expect(within(dialog).getByText('Build City Walls in Metropolis G7')).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await waitFor(() => expect(send).toHaveBeenCalled())
+    expect(send.mock.calls[0]?.slice(1, 5)).toEqual(['sot:greatWall', expect.any(String), 5, { cityPieceId: 'city-plain-2' }])
+  })
+
+  it('shows an inline hint without opening a dialog when all cities already have walls', () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const view = {
+      ...withYou(viewWith([greatWallAction]), {
+        cities: [cityOf({ pieceId: 'city-walled', label: 'Capital D5' })],
+      }),
+      board: {
+        pieces: [{ id: 'city-walled', category: 'city', assetId: 'cities/redcapitalwalled2' }],
+      },
+    } as unknown as PlayerView
+
+    render(
+      <AssistedActionButton
+        gameId="game-1"
+        view={view}
+        action="sot:greatWall"
+        busy={false}
+        readOnly={false}
+        run={run}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use The Great Wall' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+    expect(screen.getByText('None of your cities on the map can receive City Walls.')).toBeTruthy()
+  })
+})

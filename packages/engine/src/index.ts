@@ -106,6 +106,7 @@ export type {
   MonarchyPayload,
   MysticismPayload,
   FriendlyWorkersPayload,
+  GreatWallPayload,
   ProductionBoostPayload,
   ResourcesPayload,
   TargetPlayerPayload,

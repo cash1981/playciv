@@ -31,11 +31,13 @@ import {
   nukeTargetsOf,
   obsoletableWondersOf,
   destroyableBuildingsOf,
+  findBoardAsset,
   occupancyOf,
   squareLabel,
   steamPowerDestinations,
   steamPowerFiguresAt,
   steamPowerSources,
+  walledAssetIdOf,
 } from '@civ/engine'
 import type { AssistedActionKind, Item, CombustionTarget, PendingRewardView, ResourcePaymentChoice, TechPicker, TurnPhase } from '@civ/engine'
 
@@ -238,6 +240,7 @@ type TechPick =
       readonly buildingPieceId: string
     }
   | { readonly kind: 'city'; readonly cityPieceId: string }
+  | { readonly kind: 'unwalledCity'; readonly cityPieceId: string }
   | { readonly kind: 'player'; readonly targetId: string; readonly note: string }
   | { readonly kind: 'coin'; readonly targetId: string; readonly source: string }
   | { readonly kind: 'monarchy'; readonly mode: 'obsolete' | 'kill'; readonly targetId: string; readonly wonderPieceId: string }
@@ -286,6 +289,16 @@ function nukeTargetsInView(view: PlayerView) {
   if (me === null) return []
   const owners = [me, ...(view.opponents ?? [])].map((player) => ({ playerId: player.playerId, username: player.username, color: player.color }))
   return nukeTargetsOf({ board: view.board, players: [] }, me.playerId, owners)
+}
+
+/** The viewer's own cities on the map whose marker can still turn to its walled side. */
+function unwalledCitiesInView(view: PlayerView) {
+  const cities = view.you?.cities ?? []
+  return cities.filter((city) => {
+    const piece = view.board.pieces.find((candidate) => candidate.id === city.pieceId && candidate.category === 'city')
+    const walled = piece === undefined ? undefined : walledAssetIdOf(piece.assetId)
+    return walled !== undefined && findBoardAsset(walled) !== undefined
+  })
 }
 
 /** The coin counters of an opponent that hold a coin token (the public status board), with what is on each. */
@@ -419,6 +432,27 @@ function TechPickerForm({ pick, setPick, view, label, canSubmit, picker, payment
             {paid}
           </p>
         )}
+      </>,
+    )
+  }
+
+  if (pick.kind === 'unwalledCity') {
+    const cities = unwalledCitiesInView(view)
+    const cityId = stillThere(cities.map((city) => city.pieceId), pick.cityPieceId)
+    const chosen = cities.find((city) => city.pieceId === cityId)
+    return popup(
+      cityId === '',
+      () => send({ cityPieceId: cityId }),
+      <>
+        <select aria-label="City" value={cityId} onChange={(event) => setPick({ kind: 'unwalledCity', cityPieceId: event.target.value })}>
+          {cities.map((city) => (
+            <option key={city.pieceId} value={city.pieceId}>
+              {city.label}
+            </option>
+          ))}
+        </select>
+        <p className="muted">The city marker is turned over to its walled side. Only the undo vote turns it back.</p>
+        <p className="choice-summary">Build City Walls in {chosen?.label ?? 'this city'}</p>
       </>,
     )
   }
@@ -994,6 +1028,15 @@ export function AssistedActionButton({
           return
         }
         setPick({ kind: 'city', cityPieceId: city.pieceId })
+        return
+      }
+      case 'unwalledCity': {
+        const city = unwalledCitiesInView(view)[0]
+        if (city === undefined) {
+          setHint('None of your cities on the map can receive City Walls.')
+          return
+        }
+        setPick({ kind: 'unwalledCity', cityPieceId: city.pieceId })
         return
       }
       case 'player': {

@@ -58,6 +58,8 @@ export type TechPicker =
   | { readonly kind: 'arenaUnit' }
   /** Atomic Theory: extra city actions, or a nuke on a city of another player that is not their capital. */
   | { readonly kind: 'atomic' }
+  /** The Great Wall: one of the player's own unwalled cities on the map. */
+  | { readonly kind: 'unwalledCity' }
 
 export const ASSISTED_TECH_PICKERS: ReadonlyMap<AssistedActionKind, TechPicker> = new Map<AssistedActionKind, TechPicker>([
   ['gunpowder', { kind: 'gunpowder' }],
@@ -76,4 +78,5 @@ export const ASSISTED_TECH_PICKERS: ReadonlyMap<AssistedActionKind, TechPicker> 
   ['monarchy', { kind: 'monarchy' }],
   ['metalworking', { kind: 'arenaUnit' }],
   ['atomicTheory', { kind: 'atomic' }],
+  ['sot:greatWall', { kind: 'unwalledCity' }],
 ])

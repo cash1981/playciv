@@ -2342,7 +2342,8 @@ export function reverseAssistedAction(
     // The great person the Americans drew in setup took a marker the same way
     (effect.kind === 'setupGreatPerson' && effect.marker !== null) ||
     (effect.kind === 'gunpowder' && (effect.wonder !== undefined || effect.building !== undefined)) ||
-    (effect.kind === 'combustion' && (effect.building !== undefined || effect.unwalled !== undefined))
+    (effect.kind === 'combustion' && (effect.building !== undefined || effect.unwalled !== undefined)) ||
+    effect.kind === 'sotWalls'
   ) {
     return ok({ ...counted, board: { ...counted.board, redo: [], undoFloor: counted.board.history.length } })
   }

@@ -834,6 +834,20 @@ export type AssistedEffect =
       readonly historyId: string
     }
   | {
+      /** City Walls built for free on a city marker (The Great Wall). */
+      readonly kind: 'sotWalls'
+      readonly subject: string
+      /** The city as the log named it, for example "Capital B3", kept for the undo line. */
+      readonly cityLabel: string
+      /** The city marker before and after flipping, and the board history entry that flipped it. */
+      readonly walls: {
+        readonly pieceId: string
+        readonly from: PieceFace
+        readonly to: PieceFace
+        readonly historyId: string
+      }
+    }
+  | {
       /** Culture events drawn from the deck of the player's choice (Cristo Redentor). */
       readonly kind: 'sotDraw'
       readonly subject: string

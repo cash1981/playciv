@@ -23,6 +23,7 @@ import type {
   MonarchyPayload,
   MysticismPayload,
   FriendlyWorkersPayload,
+  GreatWallPayload,
   ProductionBoostPayload,
   ResourcesPayload,
   TargetPlayerPayload,
@@ -371,8 +372,8 @@ function parseGunpowder(args: Record<string, unknown>): GunpowderPayload | strin
   return { resources: resources as readonly string[], mode, buildingPieceId: args['buildingPieceId'] }
 }
 
-function parseProductionBoost(action: string) {
-  return (args: Record<string, unknown>): ProductionBoostPayload | string => {
+function parseCityTarget(action: string) {
+  return (args: Record<string, unknown>): ProductionBoostPayload | GreatWallPayload | string => {
     const extra = extraKeys(args, ['cityPieceId'])
     if (extra.length > 0) return `${action} takes only cityPieceId, not ${extra.join(', ')}`
     if (!isId(args['cityPieceId'])) return 'cityPieceId is required: 1 to 64 characters, letters, digits and . _ : -'
@@ -572,10 +573,11 @@ const PARSERS: ReadonlyMap<string, Parser> = new Map<string, Parser>([
   ['combustion', parseCombustion],
   ['gunpowder', parseGunpowder],
   ['friendlyWorkers', parseFriendlyWorkers],
-  ['animalHusbandry', parseProductionBoost('animalHusbandry')],
-  ['construction', parseProductionBoost('construction')],
-  ['banking', parseProductionBoost('banking')],
-  ['plastics', parseProductionBoost('plastics')],
+  ['animalHusbandry', parseCityTarget('animalHusbandry')],
+  ['construction', parseCityTarget('construction')],
+  ['banking', parseCityTarget('banking')],
+  ['plastics', parseCityTarget('plastics')],
+  ['sot:greatWall', parseCityTarget('sot:greatWall')],
   ['pottery', parseResources('pottery', 2)],
   ['philosophy', parseResources('philosophy', 3)],
   ['horsebackRiding', parseTargetPlayer('horsebackRiding', false)],

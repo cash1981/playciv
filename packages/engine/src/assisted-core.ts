@@ -332,6 +332,11 @@ export interface ProductionBoostPayload {
   readonly cityPieceId: string
 }
 
+/** What `sot:greatWall` carries: the unwalled city that gets City Walls for free. */
+export interface GreatWallPayload {
+  readonly cityPieceId: string
+}
+
 /** What Friendly Workers carries (#421): the city that produces more this turn, and which village item of that name to use (the first when absent). */
 export interface FriendlyWorkersPayload {
   readonly cityPieceId: string
@@ -426,6 +431,7 @@ export type AssistedPayload = (
   | ResourcesPayload
   | ProductionBoostPayload
   | FriendlyWorkersPayload
+  | GreatWallPayload
   | TargetPlayerPayload
   | MysticismPayload
   | MonarchyPayload

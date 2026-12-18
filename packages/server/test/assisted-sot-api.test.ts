@@ -5,6 +5,7 @@
  */
 
 import type { App } from '../src/app.js'
+import { SQUARE_SIZE, findBoardAsset, mapTop, placePiece, slotOrigin, unwrap } from '@civ/engine'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestApp } from '../src/app.js'
@@ -35,7 +36,8 @@ interface View {
       readonly techGrants: readonly { id: string; source: string; level: number | null }[]
     } | null
   } | null
-  readonly assistedActions: readonly { id: string; kind: string; status: string; text: string }[]
+  readonly assistedActions: readonly { id: string; kind: string; status: string; logId?: string; text: string }[]
+  readonly board?: { readonly pieces: readonly { readonly id: string; readonly assetId: string }[] }
 }
 
 async function register(username: string): Promise<string> {
@@ -283,6 +285,75 @@ describe('wonder, Great Person, tech, hut and relic abilities through the action
     const withArgs = await post(t.starter, actions(t.gameId), { action: 'sot:stonehenge', requestId: 'req-3', rev, args: { x: 1 } })
     expect(withArgs.status).toBe(400)
     expect((await repo.findGame(t.gameId))?.assistedActions).toHaveLength(0)
+  })
+
+  it('builds City Walls with The Great Wall, rejects malformed args, shares public view, and undoes via vote', async () => {
+    const t = await table('greatwall')
+    const saved = await repo.findGame(t.gameId)
+    if (saved === undefined) throw new Error('game missing')
+    const starter = saved.players.find((player) => player.playerId === t.starterId)
+    const colour = (starter?.color ?? 'Red').toLowerCase()
+    const slot = saved.board.slots[0]
+    if (slot === undefined) throw new Error('board has no slots')
+    const [slotX, slotY] = slotOrigin(saved.board, slot)
+    let state = unwrap(placePiece(saved, { playerId: t.starterId, assetId: 'tiles/america', x: slotX, y: slotY }))
+    const cityAssetId = `cities/${colour}city2`
+    const asset = findBoardAsset(cityAssetId)
+    if (asset === undefined) throw new Error(`missing asset ${cityAssetId}`)
+    state = unwrap(
+      placePiece(state, {
+        playerId: t.starterId,
+        assetId: cityAssetId,
+        x: 1 * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2,
+        y: mapTop(state.board) + 1 * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2,
+      }),
+    )
+    const cityPiece = state.board.pieces.at(-1)
+    if (cityPiece === undefined) throw new Error('city missing')
+    await repo.saveGame(state)
+
+    const wonderResp = await post(t.starter, `/api/games/${t.gameId}/board/pieces`, { assetId: 'wonders/greatwall', x: 600, y: 600 })
+    expect(wonderResp.status).toBe(200)
+    const wonderPiece = (await repo.findGame(t.gameId))?.board.pieces.find((piece) => piece.assetId === 'wonders/greatwall')
+    if (wonderPiece === undefined) throw new Error('wonder missing')
+    expect((await post(t.starter, `/api/games/${t.gameId}/board/pieces/${wonderPiece.id}/owner`, { ownerId: t.starterId })).status).toBe(200)
+
+    const before = await view(t.gameId, t.starter)
+    expect(before.you?.availableActions.find((candidate) => candidate.action === 'sot:greatWall')?.status).toBe('ready')
+
+    for (const [index, args] of [undefined, {}, { cityPieceId: 'bad id!' }, { cityPieceId: cityPiece.id, extra: 1 }].entries()) {
+      const bad = await post(t.starter, actions(t.gameId), {
+        action: 'sot:greatWall', requestId: `req-bad-${index}`, rev: before.rev, ...(args === undefined ? {} : { args }),
+      })
+      expect(bad.status).toBe(400)
+    }
+
+    const applied = await post(t.starter, actions(t.gameId), {
+      action: 'sot:greatWall', requestId: 'req-gw-1', rev: before.rev, args: { cityPieceId: cityPiece.id },
+    })
+    expect(applied.status).toBe(200)
+    const after = await applied.json<View>()
+    expect(after.board?.pieces.find((piece) => piece.id === cityPiece.id)?.assetId).toBe(`cities/${colour}citywalled2`)
+    expect(after.assistedActions[0]).toMatchObject({ id: 'req-gw-1', kind: 'sot:greatWall', status: 'applied' })
+    expect(after.assistedActions[0]?.text).toContain('built City Walls in City B2 for free')
+    expect(after.you?.availableActions.find((candidate) => candidate.action === 'sot:greatWall')?.status).toBe('used')
+    const afterSaved = await repo.findGame(t.gameId)
+    expect(afterSaved?.board.history.at(-1)?.logLength).toBe(afterSaved?.log.length)
+
+    const theirs = await view(t.gameId, t.other)
+    expect(theirs.board?.pieces.find((piece) => piece.id === cityPiece.id)?.assetId).toBe(`cities/${colour}citywalled2`)
+    expect(theirs.assistedActions[0]?.text).toContain('built City Walls in City B2 for free')
+    const theirsJson = JSON.stringify(theirs)
+    expect(theirsJson).not.toContain('"effect"')
+    expect(theirsJson).not.toContain('sotWalls')
+    expect(theirsJson).not.toContain('selectedInputs')
+
+    const logId = theirs.assistedActions[0]?.logId as string
+    expect((await post(t.other, `/api/games/${t.gameId}/undo/${logId}`, {})).status).toBe(200)
+    expect((await post(t.starter, `/api/games/${t.gameId}/undo/${logId}/vote`, { vote: true })).status).toBe(200)
+
+    const undone = await repo.findGame(t.gameId)
+    expect(undone?.board.pieces.find((piece) => piece.id === cityPiece.id)?.assetId).toBe(`cities/${colour}city2`)
   })
 })
 
