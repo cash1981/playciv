@@ -1493,6 +1493,7 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   civilization or any board piece it placed: the leader marker and the culture track are found by color); before the start, and
   with a pristine hand, any untaken color may be chosen (`withdrawnSeatLocksColor`). Withdrawn seats store `gameCreator: false`
   and a replacement never inherits the creator role, so a creator's withdrawal cannot leave two creators.
+  A replacement also never inherits the withdrawn player's private note (`gamenote`); it takes over the cards, not the notes.
 - On the board, a player's area is filled with their colour and the shared Wonders area with the wonder accent, in every
   theme.
 

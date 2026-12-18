@@ -23,7 +23,7 @@ import { createGame } from '../src/create-game.js'
 import { itemName } from '../src/item.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
-import { availablePlayerColors, findPlayer, findPlayerByUsername } from '../src/state.js'
+import { availablePlayerColors, findPlayer, findPlayerByUsername, toPlayerView } from '../src/state.js'
 import { startPlayerName, startPlayerOf, turnStatus } from '../src/turn.js'
 
 import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
@@ -189,6 +189,36 @@ describe('joinGame', () => {
       playerId: 'replacement', username: 'Replacement', color: 'Red',
     }))
     expect(findPlayer(replacement, 'replacement')?.color).toBe('Red')
+  })
+
+  it('does not hand the withdrawn player\'s private note to the replacement', () => {
+    const noted = (state: GameState, playerId: string): GameState => ({
+      ...state,
+      players: state.players.map((player) =>
+        player.playerId === playerId ? { ...player, gamenote: 'my secret plan' } : player,
+      ),
+    })
+
+    // After the start, where the colour is locked
+    const started = unwrap(withdrawFromGame(noted(firstCivGame(), KARANDRAS1), KARANDRAS1))
+    expect(started.withdrawnPlayers[0]?.gamenote).toBe('my secret plan')
+    const startedReplacement = unwrap(joinGame(started, { playerId: 'replacement', username: 'Replacement' }))
+    expect(findPlayer(startedReplacement, 'replacement')?.gamenote).toBeNull()
+    expect(JSON.stringify(toPlayerView(startedReplacement, 'replacement'))).not.toContain('my secret plan')
+
+    // Before the start, where the colour may change
+    const waiting = createGame({
+      name: 'Waiting note',
+      numOfPlayers: 3,
+      seed: 'waiting-note',
+      players: [
+        { playerId: CASH1981, username: 'cash1981', color: 'Green', gameCreator: true },
+        { playerId: KARANDRAS1, username: 'Karandras1', color: 'Blue' },
+      ],
+    })
+    const left = unwrap(withdrawFromGame(noted(waiting, KARANDRAS1), KARANDRAS1))
+    const waitingReplacement = unwrap(joinGame(left, { playerId: 'replacement', username: 'Replacement', color: 'Red' }))
+    expect(findPlayer(waitingReplacement, 'replacement')?.gamenote).toBeNull()
   })
 
   describe('taking a withdrawn seat before the game starts', () => {

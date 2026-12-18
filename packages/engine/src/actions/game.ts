@@ -95,6 +95,8 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
       ...withdrawn,
       color,
       gameCreator: false,
+      // The private note stays with the player who wrote it; the newcomer takes over the cards, not the notes.
+      gamenote: null,
       playerId: input.playerId,
       username: input.username,
       email: input.email ?? null,
