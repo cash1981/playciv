@@ -2077,7 +2077,7 @@ export function availableActionsFor(state: GameState, playerId: string): readonl
       payment: {
         cost: definition.cost,
         options: resourcePaymentOptions(state, playerId, definition.cost)
-          .filter((option) => definition.itemPaymentsOnly !== true || option.choice.kind !== 'piece'),
+          .filter((option) => definition.itemPaymentsOnly !== true || (option.choice.kind !== 'piece' && option.usesPiece !== true)),
       },
     }),
     repeatable: definition.strictOnce !== true,

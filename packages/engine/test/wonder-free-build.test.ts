@@ -143,15 +143,26 @@ describe('Taj Mahal', () => {
 describe('The Great Wall', () => {
   const cityIds = (state: GameState) => state.board.pieces.filter((piece) => piece.category === 'city').map((piece) => piece.id)
 
-  it('needs Masonry, as City Walls do everywhere else', () => {
+  it('needs no Masonry: the wonder does the work of the tech', () => {
     const state = withWonder(scene(), WALL)
-    expect(status(state, 'greatWallWalls')).toMatchObject({ status: 'unavailable' })
-    expect(status(state, 'greatWallWalls').reason).toContain('Masonry')
-    expect(view(state)?.greatWall).toMatchObject({ status: 'unavailable', cities: [] })
+    expect(state.players.find((p) => p.playerId === CASH1981)?.techsChosen.some((tech) => tech.name === 'Masonry')).toBe(false)
+    expect(status(state, 'greatWallWalls').status).toBe('ready')
+    expect(view(state)?.greatWall).toMatchObject({ status: 'ready' })
+    expect(view(state)?.greatWall?.cities).toHaveLength(2)
+  })
+
+  it('stops with the wonder when it is made obsolete (Monarchy, Gunpowder): the disabled wonder has no owner', () => {
+    const state = withWonder(scene(), WALL)
+    const piece = state.board.pieces.find((candidate) => candidate.assetId === WALL)
+    if (piece === undefined) throw new Error('no wonder')
+    const obsolete = unwrap(setWonderOwner(state, { playerId: CASH1981, pieceId: piece.id, ownerId: null, disable: true }))
+    expect(obsolete.board.pieces.find((candidate) => candidate.id === piece.id)).toMatchObject({ disabled: true, ownerId: null })
+    expect(status(obsolete, 'greatWallWalls').status).toBe('not-owned')
+    expect(unwrapErr(act(obsolete, 'greatWallWalls', { cityPieceId: cityIds(obsolete)[0] ?? '' }))).toBeDefined()
   })
 
   it('turns a chosen city marker to its walled side for free, once a turn', () => {
-    const state = withWonder(scene(['Masonry']), WALL)
+    const state = withWonder(scene(), WALL)
     const target = view(state)?.greatWall
     expect(target?.status).toBe('ready')
     expect(target?.cities).toHaveLength(2)
@@ -172,7 +183,7 @@ describe('The Great Wall', () => {
   })
 
   it('does not offer a city that has walls already, and refuses an unknown city', () => {
-    const state = withWonder(scene(['Masonry']), WALL)
+    const state = withWonder(scene(), WALL)
     const [cityId, otherId] = cityIds(state)
     if (cityId === undefined || otherId === undefined) throw new Error('no cities')
     const city = state.board.pieces.find((piece) => piece.id === cityId)

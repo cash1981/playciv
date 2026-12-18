@@ -69,6 +69,22 @@ describe('shared resource-payment choices', () => {
     })
   })
 
+  it('keeps a Spy paid with The Kremlin as a last resort, keyed by both resources, and never reuses either of them', () => {
+    const spy = token('Spy', 'spy')
+    const pair = (first: string, second: string): ResourcePaymentOption => ({
+      choice: { resource: 'Spy', kind: 'kremlin', id: first, second },
+      label: `The Kremlin: ${first} and ${second}, instead of a Spy`,
+    })
+    const ironWheat = pair('iron', 'wheat')
+    const ironSilk = pair('iron', 'silk')
+    expect(paymentKey(ironWheat.choice)).not.toBe(paymentKey(ironSilk.choice))
+    expect(resourcePaymentSelection({ cost: ['Spy'], options: [ironWheat, spy] }).map((option) => option.choice.kind)).toEqual(['hut'])
+    expect(resourcePaymentSelection({ cost: ['Spy'], options: [ironWheat] })).toEqual([ironWheat])
+    // The two Spy slots cannot share a token, and The Kremlin pays once a turn
+    expect(resourcePaymentSelection({ cost: ['Spy', 'Spy'], options: [ironWheat, ironSilk, pair('gold', 'tea')] })).toEqual([])
+    expect(resourcePaymentSelection({ cost: ['Spy', 'Spy'], options: [ironWheat, spy] }).map((option) => option.choice.id)).toEqual(['spy', 'iron'])
+  })
+
   it('pays two copies of a resource and one Gift using three distinct sources', () => {
     const payment = { cost: [null, null, null], options: [token('Wheat', 'w1'), token('Wheat', 'w2', 'piece'), gift('Iron'), gift('Silk')] }
     const selected = resourcePaymentSelection(payment)

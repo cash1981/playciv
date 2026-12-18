@@ -1,6 +1,6 @@
 /**
  * Wonders whose card text is a number the engine can apply (decisions.md, "Wonder effects"). Like the Statue of Zeus,
- * a wonder counts only for its explicit owner and not while it is blockaded; whether it was made obsolete is not tracked.
+ * a wonder counts only for its explicit owner and not while it is blockaded. An obsolete wonder is disabled and has no owner.
  */
 
 import { blockadedPieceIds } from './blockade.js'
@@ -24,6 +24,9 @@ export const GREAT_WALL_ASSET_ID = 'wonders/greatwall'
 
 /** The Pentagon: "Battle: Your units cannot be trumped" (`ArenaUnit.untrumpable`, `faceOffDamage`). */
 export const PENTAGON_ASSET_ID = 'wonders/pentagon'
+
+/** The Kremlin: "Any Time: Once per turn, you may spend any two resources instead of a spy" (`assisted-resources.ts`). */
+export const KREMLIN_ASSET_ID = 'wonders/kremlin'
 
 /** The Oracle: "Battle: Your opponent must play with his or her hand faceup for you to see". */
 export const ORACLE_ASSET_ID = 'wonders/oracle'

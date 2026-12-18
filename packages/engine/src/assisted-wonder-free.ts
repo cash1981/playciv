@@ -4,7 +4,7 @@
  * - Taj Mahal: "Build a building you've unlocked in one of your cities for free." Placed like A. P. Giannini's free
  *   building (`assisted-free-building.ts`), with the same choices and the same effect kind.
  * - The Great Wall: "Build city walls in one of your cities for free." The city marker is turned to its walled side.
- *   City Walls need Masonry, as they do when they are built or given to the Egyptians (decisions.md, Wonder effects).
+ *   The wonder does the work of Masonry, so no tech is needed (human ruling, decisions.md, Wonder effects).
  * - The Hanging Gardens: "Build a figure in the square containing the Hanging Gardens for free." An army or a scout is
  *   put on the wonder's square (ruling 219); the player may decline by not pressing (ruling 220).
  *
@@ -13,7 +13,7 @@
  */
 
 import { flipPieceUnchecked, placeUnchecked, removePiece } from './actions/board.js'
-import { blocked, lastLogId, playerOf, rejected, techBlock, useTurnAction } from './assisted-core.js'
+import { blocked, lastLogId, playerOf, rejected, useTurnAction } from './assisted-core.js'
 import type { AssistedActionDefinition, AssistedAvailability, BlockedAvailability, Reversed } from './assisted-core.js'
 import { countLinesIn } from './assisted-culture.js'
 import { placeFreeBuilding, reverseFreeBuilding, withArticle } from './assisted-free-building.js'
@@ -36,7 +36,7 @@ import type { PlayerTurn } from './turn.js'
 
 const WONDERS = 'Wonders'
 
-/** An explicitly owned wonder that no enemy figure blockades. Obsolescence is not tracked. */
+/** An explicitly owned wonder that no enemy figure blockades. An obsolete wonder is disabled and has no owner. */
 export const wonderBlock =
   (assetId: string, label: string) =>
   (state: GameState, player: Playerhand): BlockedAvailability | undefined => {
@@ -177,9 +177,8 @@ export function tajMahalViewOf(state: GameState, player: Playerhand) {
 // The Great Wall
 // ---------------------------------------------------------------------------
 
-/** The own cities that have no walls yet, with the label the player knows them by. Empty without Masonry. */
+/** The own cities that have no walls yet, with the label the player knows them by. */
 function wallableCities(state: GameState, player: Playerhand): readonly { readonly pieceId: string; readonly label: string }[] {
-  if (techBlock(player, 'Masonry') !== undefined) return []
   const labels = new Map(cityProductionsOf(state, player).map((city) => [city.pieceId, city.label]))
   return ownCityPieces(state, player)
     .filter((piece) => walledAssetIdOf(piece.assetId) !== undefined)
@@ -189,9 +188,6 @@ function wallableCities(state: GameState, player: Playerhand): readonly { readon
 function greatWallAvailability(state: GameState, player: Playerhand): AssistedAvailability {
   const open = gateOf(state, player, GREAT_WALL)
   if ('blocked' in open) return open.blocked
-  if (techBlock(player, 'Masonry') !== undefined) {
-    return blocked('unavailable', 'City Walls need Masonry, and it must be revealed.')
-  }
   if (wallableCities(state, player).length === 0) {
     return blocked('unavailable', 'Every city of yours on the map has City Walls already.')
   }
@@ -220,7 +216,6 @@ const greatWallWalls: AssistedActionDefinition = {
     if (typeof cityPieceId !== 'string') return err(failed('Choose the city that gets the walls.'))
     const open = gateOf(state, player, GREAT_WALL)
     if ('blocked' in open) return err(rejected('greatWallWalls', open.blocked))
-    if (techBlock(player, 'Masonry') !== undefined) return err(failed('City Walls need Masonry, and it must be revealed.'))
     const city = wallableCities(state, player).find((candidate) => candidate.pieceId === cityPieceId)
     const piece = state.board.pieces.find((candidate) => candidate.id === cityPieceId && candidate.category === 'city')
     if (city === undefined || piece === undefined) {

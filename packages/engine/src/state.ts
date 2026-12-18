@@ -267,6 +267,11 @@ export interface Playerhand {
    */
   readonly curieSubstitute: string | null
   /**
+   * The turn in which The Kremlin paid a Spy, so it is used once a turn. Kept on the hand and not in the turn record, which an
+   * action that paid first writes back whole. Private bookkeeping: never in a view.
+   */
+  readonly kremlinTurn?: number
+  /**
    * The one-time setup before turn 1 (issue #374). Absent in a game saved before it existed: such a player has no setup,
    * no gate and no Setup tab. Private bookkeeping: opponents and spectators never get it, and the owner's view carries
    * `PlayerViewSelf.setup` instead.
@@ -604,11 +609,21 @@ export type SpentResource =
       /** The Indians spent this token as the named resource (incense, iron, silk or wheat); `resource` is what it really is. */
       readonly asResource?: string
       readonly arabCulture?: number
+      readonly kremlin?: KremlinPart
     }
-  | { readonly kind: 'piece'; readonly resource: string; readonly piece: BoardPiece; readonly curieSubstitute?: string; readonly asResource?: string; readonly arabCulture?: number }
+  | { readonly kind: 'piece'; readonly resource: string; readonly piece: BoardPiece; readonly curieSubstitute?: string; readonly asResource?: string; readonly arabCulture?: number; readonly kremlin?: KremlinPart }
   // A culture card played as the resource (A Gift from Afar, A Generous Gift, A Princely Gift), discarded like a played card.
   // `gift`: A Gift from Afar also put a coin token in the chosen player's area; an undo takes exactly that coin back.
-  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number; readonly gift?: GiftCoin }
+  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number; readonly gift?: GiftCoin; readonly kremlin?: KremlinPart }
+
+/**
+ * The Kremlin paid this spend as a Spy with two resources: the spend itself is the first, `second` the other, and `turnNumber`
+ * the turn whose once-a-turn use it took, which an undo frees.
+ */
+export interface KremlinPart {
+  readonly second: SpentResource
+  readonly turnNumber: number
+}
 
 /**
  * The coin token A Gift from Afar gave: the player who received it, the `markers/coin1` piece put in that player's area

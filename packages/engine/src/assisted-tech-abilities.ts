@@ -38,6 +38,7 @@ import {
   anyResourcesAvailability,
   eachResourceAvailability,
   itemPaymentIds,
+  kremlinItemChoices,
   missingEachText,
   joinList,
   paymentFailureText,
@@ -745,7 +746,7 @@ function cancelAbility(spec: CancelSpec): AssistedActionDefinition {
     availability(state, playerId) {
       const base = definition.availability(state, playerId)
       if (base.status === 'used') return { ...base, reason: `${spec.techName} has already been used this turn.` }
-      if (base.status === 'ready' && itemPaymentIds(state, playerId, 'Spy').length === 0) {
+      if (base.status === 'ready' && itemPaymentIds(state, playerId, 'Spy').length === 0 && kremlinItemChoices(state, playerId).length === 0) {
         return blocked('needs-resource', 'A Spy that is only a piece in your player area cannot cancel: use a Spy token in your hand, or a culture card that can be played as one.')
       }
       return base

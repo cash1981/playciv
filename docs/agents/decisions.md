@@ -190,7 +190,7 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   Gunpowder or Monarchy) clears its owner, keeps the piece crossed out and grants no owner benefits; assigning an owner
   re-enables it; its culture token is unaffected. Assigning and disabling are public lines.
 - **Wonder effects** (`wonder-effects.ts`; interpretations of the card texts, not confirmed with the rulebook): a wonder
-  counts for its explicit owner while it is not blockaded (`ownsActiveWonder`); obsolescence is not tracked.
+  counts for its explicit owner while it is not blockaded (`ownsActiveWonder`). A wonder made obsolete (Monarchy, Gunpowder or by hand) is disabled and has no owner, so every effect below stops (tests per family).
   Leonardo's Workshop caps the cost of every unit card, aircraft included, at 5 production. Himeji Samurai Castle adds 1 to
   the attack ("strength") of each of its owner's units when placed, as the Japanese infantry bonus does (they stack; a
   barbarian-controlled unit gets none). The Great Wall takes 1 off the loot its owner's opponent gains from a battle the
@@ -212,7 +212,7 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   Taj Mahal, The Great Wall and The Hanging Gardens each get a button in Start of Turn (once a turn; `assisted-wonder-free.ts`).
   Taj Mahal builds an unlocked building on a legal square like A. P. Giannini's free building (same choices, replacing a
   starred building or Great Person as Build does). The Great Wall turns one of the owner's unwalled city markers to its walled
-  side; it needs a revealed Masonry, as City Walls do when built and for the Egyptians (no ruling; the card does not say).
+  side. It needs no Masonry: the wonder does the work of the tech (human ruling; City Walls built the usual way still need it).
   The Hanging Gardens puts an army or a scout on the wonder's square, in the outskirts of the owner's city that holds it
   (ruling 219), with the usual stacking, water, blockade (scouts) and supply limits; declining is not pressing the button
   (ruling 220). An army is placed even where an enemy figure stands, with a note in the log line, as Build does. For all
@@ -228,8 +228,14 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   Japanese discounts do not apply to the 6). With several techs researched this turn the costs are added (no ruling).
   The engine spends no trade for research, so the button only checks the sum. The public line names neither the tech nor its
   level. Undo is by vote only while the tech is hidden.
-  The Kremlin ("spend any two resources instead of a spy") stays manual: every Spy payment (Mysticism, Writing, Communism,
-  cancellations) pays one slot with one token, and a two-resource payment would need all of them reworked.
+  The Kremlin ("spend any two resources instead of a spy") is a payment variant of the shared resource layer
+  (`assisted-resources.ts`, choice kind `kremlin` with `id` and `second`), so every Spy payment gets it: Mysticism, Writing,
+  Civil Service, Mass Media, Communism and ability slots. It is never chosen automatically: the player picks the pair, listed
+  last, only when the cost has a Spy slot and no Any slot. Any held token or card counts except a Spy and A Gift from Afar
+  (no ruling; the coin would need a recipient for each). It is once a turn, kept in `Playerhand.kremlinTurn` and not in the
+  turn's `usedActions`, because actions that pay first write their turn record back whole. Undo of the line returns both and
+  frees the use. Arabs gain culture for each of the two resources, as for any spend. The tech cancellations rewind and spend
+  the Spy again, so there the pair may hold items only, never a piece on the map.
 - Panama's coins belong to the physical wonder and count for its active, unblockaded owner.
 - Bank, Great Person and Adam Smith effects derive from board ownership and revealed cards; `placedBy` is never city
   ownership.
@@ -766,7 +772,7 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
   be invested; Cristo Redentor draws two events of a chosen level. Statue of Liberty, the Teacher hut and Atlantis grant a
   free tech; Seven Cities of Gold put 2 markers on a chosen investment, with no coin and no free Arab advance (human). Plastics
   and Ecology only log, once per turn; Great Wall, Hanging Gardens and Taj Mahal build for free (see "Wonder effects"). Big Ben and Machu Picchu move tokens
-  (see "Wonder effects"). Wonder obsolescence is not tracked (human).
+  (see "Wonder effects"). A wonder made obsolete is disabled and loses its effects (see "Wonder effects").
 - **Judgements not settled with the human:** a card over the hand size can still be played (base p. 18 says discard first);
   a passive Great Person with a timing word is listed and only turned faceup by "use"; a tech grant is spent by the first
   matching-level hidden tech revealed in Start of Turn; "a scout placed this turn gathers next turn" is told, not enforced;

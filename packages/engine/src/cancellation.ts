@@ -7,7 +7,7 @@
 import { reverseAssistedAction } from './assisted.js'
 import { cityActionOf, playerOf, resourceAbilityOf, techBlock, useTurnAction } from './assisted-core.js'
 import { currentTurnOf } from './assisted-tech-abilities.js'
-import { itemPaymentIds, joinList, paymentFailureText, spendResource } from './assisted-resources.js'
+import { itemPaymentIds, joinList, kremlinItemChoices, paymentFailureText, spendResource } from './assisted-resources.js'
 import type { ResourcePaymentChoice, SpendChoice } from './assisted-resources.js'
 import { GIFT_CARD, giftRecipientName, giftRecipientsOf } from './culture-gift.js'
 import { shuffleSheetTwice } from './assisted-culture.js'
@@ -214,7 +214,15 @@ const reactionOf = (event: CancellationEvent): Reaction => ({
 function techPayment(state: GameState, playerId: string, payment: ResourcePaymentChoice | undefined): Result<Item, string> {
   if (payment === undefined || payment.resource !== SPY) return err('Choose the Spy to pay with.')
   if (payment.kind === 'piece') return err('A Spy that is only a piece on the board cannot be used here. Use a Spy token in your hand or a culture card that can be played as one.')
-  const held = playerOf(state, playerId)?.items.find((item) => item.id === payment.id)
+  const items = playerOf(state, playerId)?.items
+  const held = items?.find((item) => item.id === payment.id)
+  if (payment.kind === 'kremlin') {
+    // Both resources must be tokens in the hand or cards, as the Spy must: a piece on the board cannot be spent again after a rewind
+    if (held === undefined || items?.some((item) => item.id === payment.second) !== true || !spendResource(state, playerId, SPY, undefined, false, payment).ok) {
+      return err('The Kremlin cannot pay with those resources: use two tokens in your hand or culture cards that can be played as a resource, once a turn.')
+    }
+    return ok(held)
+  }
   if (held === undefined || !spendResource(state, playerId, SPY, undefined, false, payment).ok) {
     return err(paymentFailureText(state, playerId, [payment], 'That Spy is not available.'))
   }
@@ -409,11 +417,15 @@ function keepAbilityCost(state: GameState, record: AssistedActionRecord, spent: 
   let next = state
   for (const resource of spent) {
     // A Uranium spend made with Marie Curie's substitute is chosen as Uranium, as it was made
-    const name = resource.curieSubstitute === undefined ? resource.resource : 'Uranium'
-    const choice: SpendChoice = {
-      resource: name, kind: resource.kind, id: resource.kind === 'piece' ? resource.piece.id : resource.itemId,
-      ...(resource.kind === 'card' ? { skipGift: true as const } : {}),
-    }
+    const name = resource.kremlin !== undefined ? SPY : resource.curieSubstitute === undefined ? resource.resource : 'Uranium'
+    const idOf = (paid: SpentResource): string => paid.kind === 'piece' ? paid.piece.id : paid.itemId
+    // A Spy that The Kremlin paid is paid again by the same two resources
+    const choice: SpendChoice = resource.kremlin !== undefined
+      ? { resource: SPY, kind: 'kremlin', id: idOf(resource), second: idOf(resource.kremlin.second) }
+      : {
+        resource: name, kind: resource.kind, id: idOf(resource),
+        ...(resource.kind === 'card' ? { skipGift: true as const } : {}),
+      }
     const paid = spendResource(next, record.playerId, name, undefined, false, choice)
     if (!paid.ok) return err(rejection('The resources that ability spent cannot be kept spent after the rewind. Nothing was changed.'))
     next = paid.value.state
@@ -720,10 +732,12 @@ export function cancellationView(state: GameState, viewerId: string) {
     // The techs that cancel with a Spy: listed when revealed, unused this turn and a Spy in the hand can pay. Which Spy is the
     // player's choice; `spies` are the ids of those that still can, so a pick that has gone stale is seen.
     techCancels: own === undefined ? [] : TECH_CANCELS.filter((tech) =>
-      techRefusal(state, viewerId, tech) === undefined && itemPaymentIds(state, viewerId, SPY).length > 0)
+      techRefusal(state, viewerId, tech) === undefined && (itemPaymentIds(state, viewerId, SPY).length > 0 || kremlinItemChoices(state, viewerId).length > 0))
       .map((tech) => ({
         tech,
         spies: itemPaymentIds(state, viewerId, SPY),
+        // The pairs of resources The Kremlin may pay a Spy with, as `payment.id` and `payment.second`
+        kremlins: kremlinItemChoices(state, viewerId).map((choice) => ({ id: choice.id, second: choice.second ?? '' })),
         // The spies that are A Gift from Afar need a recipient, sent as `payment.giftTo`: one of `giftRecipients`
         giftSpies: itemPaymentIds(state, viewerId, SPY).filter((id) => own?.items.some((item) => item.id === id && itemName(item) === GIFT_CARD) === true),
         giftRecipients: giftRecipientsOf(state, viewerId),
