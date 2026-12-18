@@ -36,6 +36,7 @@ import { earnTechCoin, returnTechCoin } from '../tech-coins.js'
 import { discardKilledUnits, killedCardOnPile, restoreKilledCard, returnKilledCard } from '../killed-units.js'
 import { chineseSaveCandidates } from '../chinese-save.js'
 import { civilizationAttackBonus } from '../civ-strength.js'
+import { HIMEJI_ASSET_ID, HIMEJI_STRENGTH, ownsActiveWonder } from '../wonder-effects.js'
 import { unitLevelFromTechs } from '../build-item.js'
 import type { TechCoinGrant } from '../tech-coins.js'
 
@@ -711,9 +712,12 @@ export function placeUnitInArena(
   const [arenaUnitId, rng2] = nextId(nextState.rng)
   nextState = { ...nextState, rng: rng2 }
 
-  // A civilization's strength (the Japanese infantry's +1) is added to the printed attack the client sends. A
-  // barbarian unit is not the controller's army.
-  const attackBonus = isBarbController ? 0 : civilizationAttackBonus(player, sourceUnit)
+  // A civilization's strength (the Japanese infantry's +1) and Himeji Samurai Castle's +1 for every unit are added to the
+  // printed attack the client sends. A barbarian unit is not the controller's army.
+  const attackBonus = isBarbController
+    ? 0
+    : civilizationAttackBonus(player, sourceUnit) +
+      (ownsActiveWonder(state, player.playerId, HIMEJI_ASSET_ID) ? HIMEJI_STRENGTH : 0)
   // The unit's level from the player's techs (Chivalry makes mounted level 2, a 3/3 for the printed 2/2): the card is placed
   // already turned to that tier, so a rotate press goes on to the next one. A barbarian unit has no techs behind it: rank I
   // barbarians stand at the printed card, rank II ones (Roaming Horde) one level above it, as a tech's level 2 would be.

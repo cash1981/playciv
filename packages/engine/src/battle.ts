@@ -60,8 +60,8 @@ export interface ArenaUnit {
   /** Current attack value (user-entered, seeded from card). */
   readonly attack: number
   /**
-   * Strength the owner's civilization adds to the printed attack at every level (the Japanese infantry's +1), set
-   * when the unit is placed. Absent when there is none, and on saves from before it existed.
+   * Strength the owner's civilization (the Japanese infantry's +1) and Himeji Samurai Castle (+1 for every unit) add to the
+   * printed attack at every level, set when the unit is placed. Absent when there is none, and on saves from before it existed.
    */
   readonly attackBonus?: number
   /** Current remaining health (user-entered, seeded from card). */

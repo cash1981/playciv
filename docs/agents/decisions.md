@@ -189,6 +189,12 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
 - Wonder ownership and bonuses do not depend on the piece staying in the shared Wonders area. Disabling a wonder (by hand,
   Gunpowder or Monarchy) clears its owner, keeps the piece crossed out and grants no owner benefits; assigning an owner
   re-enables it; its culture token is unaffected. Assigning and disabling are public lines.
+- **Wonder effects** (`wonder-effects.ts`; interpretations of the card texts, not confirmed with the rulebook): a wonder
+  counts for its explicit owner while it is not blockaded (`ownsActiveWonder`); obsolescence is not tracked.
+  Leonardo's Workshop caps the cost of every unit card, aircraft included, at 5 production. Himeji Samurai Castle adds 1 to
+  the attack ("strength") of each of its owner's units when placed, as the Japanese infantry bonus does (they stack; a
+  barbarian-controlled unit gets none). The Great Wall takes 1 off the loot its owner's opponent gains from a battle the
+  owner loses (not a scout kill), before the Mongol bonus; with none left there is no claim and no bonus.
 - Panama's coins belong to the physical wonder and count for its active, unblockaded owner.
 - Bank, Great Person and Adam Smith effects derive from board ownership and revealed cards; `placedBy` is never city
   ownership.
@@ -1165,7 +1171,7 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 - **Spanish free building:** each tile the Spanish explore gives one credit for a free basic building (no upgrade, walls or
   wonder; no unlock needed), placed by Build's rules. Board Undo of the tile takes an unspent credit back and is refused
   once it is spent.
-- **Unit level in the arena** (human 2026-12-09): a unit is placed at the level its owner's techs give (`stats` level or revealed unit techs, e.g. Chivalry for mounted): printed attack and health plus level minus one, the card already turned that many steps, so a rotate press goes on to the next tier. Hidden techs and barbarian units count nothing, aircraft have no levels. The Himeji Samurai Castle's +1 is not automated.
+- **Unit level in the arena** (human 2026-12-09): a unit is placed at the level its owner's techs give (`stats` level or revealed unit techs, e.g. Chivalry for mounted): printed attack and health plus level minus one, the card already turned that many steps, so a rotate press goes on to the next tier. Hidden techs and barbarian units count nothing, aircraft have no levels. The Himeji Samurai Castle's +1 is added at placement (see "Wonder effects").
 - **Japanese strength** (human): infantry has +1 attack, fixed at placement (so it is not in the combat bonus) and kept
   through rotation; Metalworking stacks; barbarian units they control get none; a hand edit wins until the next rotation.
 - **Japanese research discount** (human): 3 less trade at every level, Space Flight included, shown in the tech tree and
@@ -1302,8 +1308,8 @@ the vote undo reverses it. It covers buildings, wonders, figures and unit cards.
 - Only legal choices are listed; the rest are explained. A cost above production is such a reason, and the way out is a
   hand-set production (human). Rush (p. 15): 3 trade per production (Americans 2 per 3), never more than needed.
 - **Unit cost** (p. 15-17): 5/7/9/11 by level, aircraft 12 with revealed Flight; army 4, scout 6. The level is the higher of
-  the status value and the revealed techs; unrevealed techs count for nothing. Card effects on unit cost (Leonardo's
-  Workshop) are not applied: use a hand-set production.
+  the status value and the revealed techs; unrevealed techs count for nothing. Leonardo's Workshop caps a unit card's cost at
+  5 (see "Wonder effects" under Coins, wonders and blockade).
 - A building needs a revealed tech (the human's sheet); once its upgrade is unlocked only the upgrade is built, and its tech
   alone suffices (p. 22).
 - Squares: own outskirts, never a centre or city-state, allowed terrain, nothing built (see Replacing), no enemy figure

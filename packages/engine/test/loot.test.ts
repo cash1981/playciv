@@ -16,11 +16,12 @@ import { describeError } from '../src/errors.js'
 import { itemName } from '../src/item.js'
 import type { LootClaim, LootEffect } from '../src/loot.js'
 import { createLootClaim, dismissLoot, lootAvailability, takeLoot, undoLootTaking } from '../src/loot.js'
+import { GREAT_WALL_ASSET_ID } from '../src/wonder-effects.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, Playerhand } from '../src/state.js'
 import { findPlayer, toPlayerView } from '../src/state.js'
 
-import { withPieceInArea } from './assisted-fixture.js'
+import { withOwnedWonder, withPieceInArea } from './assisted-fixture.js'
 import { withStats } from './culture-advance-fixture.js'
 import { CASH1981, ITCHI, KARANDRAS1 } from './fixture.js'
 import { me, put, sotTurn, withAmerica } from './sot-fixture.js'
@@ -637,5 +638,24 @@ describe('what other players see', () => {
     const state = take(claimOne(), { kind: 'trade', amount: 1 })
     expect(toPlayerView(state, ITCHI).lootClaims[0]?.remaining).toBe(0)
     expect(toPlayerView(state, CASH1981).you?.lootClaims[0]).toMatchObject({ open: false, options: [], taken: [{ effect: 'trade', cost: 1 }] })
+  })
+})
+
+describe('the Great Wall', () => {
+  const walled = (civ?: string): GameState => withOwnedWonder(richLoser(civ), GREAT_WALL_ASSET_ID, KARANDRAS1)
+
+  it('takes 1 off the loot of a battle the owner loses, which can leave none', () => {
+    expect(claimsOf(ended(fight(walled(), KARANDRAS1), 'attacker'))).toEqual([])
+    const claim = onlyClaim(ended(fight(walled(), KARANDRAS1, 'cities/bluecity2'), 'attacker'))
+    expect(claim.total).toBe(1)
+  })
+
+  it('applies before the Mongol bonus, and leaves no bonus when nothing is gained', () => {
+    expect(claimsOf(ended(fight(walled('Mongols'), KARANDRAS1), 'attacker'))).toEqual([])
+    expect(onlyClaim(ended(fight(walled('Mongols'), KARANDRAS1, 'cities/bluecity2'), 'attacker'))).toMatchObject({ total: 2, mongolBonus: true })
+  })
+
+  it('does nothing when its owner wins', () => {
+    expect(onlyClaim(ended(fight(walled(), KARANDRAS1), 'defender')).total).toBe(1)
   })
 })

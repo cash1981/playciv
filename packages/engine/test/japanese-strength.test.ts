@@ -20,6 +20,9 @@ import { findPlayer, withPlayer } from '../src/state.js'
 import type { GameState } from '../src/state.js'
 
 import { withCivilization } from './culture-advance-fixture.js'
+import { HIMEJI_ASSET_ID } from '../src/wonder-effects.js'
+
+import { withOwnedWonder } from './assisted-fixture.js'
 import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
 
 type Kind = 'infantry' | 'artillery' | 'mounted'
@@ -202,5 +205,19 @@ describe('Japanese infantry strength', () => {
     expect(civilizationAttackBonus(japan, { kind: 'aircraft' })).toBe(0)
     expect(civilizationAttackBonus(rome, { kind: 'infantry' })).toBe(0)
     expect(civilizationAttackBonus({ civilization: null }, { kind: 'infantry' })).toBe(0)
+  })
+})
+
+describe('Himeji Samurai Castle', () => {
+  it('adds one to the attack of every unit of its owner, of any kind, and not to the opponent', () => {
+    const start = withOwnedWonder(battle({ attacker: 'artillery', defender: 'infantry' }, []), HIMEJI_ASSET_ID)
+    const state = place(place(start, CASH1981), KARANDRAS1)
+    expect(arenaUnit(state, CASH1981)).toMatchObject({ attack: printed(start, CASH1981).attack + 1, attackBonus: 1 })
+    expect(arenaUnit(state, KARANDRAS1).attack).toBe(printed(start, KARANDRAS1).attack)
+  })
+
+  it('stacks with the Japanese infantry bonus', () => {
+    const start = withOwnedWonder(battle({ attacker: 'infantry', defender: 'infantry' }, [CASH1981]), HIMEJI_ASSET_ID)
+    expect(arenaUnit(place(start, CASH1981), CASH1981).attackBonus).toBe(2)
   })
 })

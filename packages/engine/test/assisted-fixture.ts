@@ -3,7 +3,7 @@
  * is open with Chivalry revealed, and the two kinds of resource token.
  */
 
-import { placePiece } from '../src/actions/board.js'
+import { placePiece, setWonderOwner } from '../src/actions/board.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { playerAreas } from '../src/board.js'
@@ -56,6 +56,12 @@ export function withPieceInArea(
   const piece = placed.board.pieces.at(-1)
   if (piece === undefined || piece.assetId !== assetId) throw new Error('piece was not placed')
   return { state: placed, piece }
+}
+
+/** Puts a wonder in a player's area and makes the player its owner. */
+export function withOwnedWonder(state: GameState, assetId: string, ownerId = CASH1981): GameState {
+  const { state: placed, piece } = withPieceInArea(state, assetId, ownerId)
+  return unwrap(setWonderOwner(placed, { playerId: ownerId, pieceId: piece.id, ownerId }))
 }
 
 /** A hut of the given name, taken from the deck into a player's hand. */
