@@ -30,6 +30,7 @@ import type {
   FoundCityPayload,
   GovernmentPayload,
   FeudalismHarvestPayload,
+  MarketResourcePayload,
   GianniniBuildPayload,
   InvestPayload,
   InvestmentCard,
@@ -527,6 +528,16 @@ function parseHarvest(args: Record<string, unknown>): FeudalismHarvestPayload | 
   return { cityPieceId, resource }
 }
 
+function parseMarketResource(args: Record<string, unknown>): MarketResourcePayload | string {
+  const extra = extraKeys(args, ['marketResource'])
+  if (extra.length > 0) return `this action takes only marketResource, not ${extra.join(', ')}`
+  const { marketResource } = args
+  if (typeof marketResource !== 'string' || marketResource.length === 0 || marketResource.length > 20) {
+    return 'marketResource must be a short text'
+  }
+  return { marketResource }
+}
+
 function parseFoundCity(args: Record<string, unknown>): FoundCityPayload | string {
   const extra = extraKeys(args, ['figurePieceId'])
   if (extra.length > 0) return `foundCity takes only figurePieceId, not ${extra.join(', ')}`
@@ -592,6 +603,7 @@ const PARSERS: ReadonlyMap<string, Parser> = new Map<string, Parser>([
   ['gianniniBuild', parseGianniniBuild],
   ['spanishBuild', parseGianniniBuild],
   ['feudalismHarvest', parseHarvest],
+  ['sot:machuPicchu', parseMarketResource],
   ['foundCity', parseFoundCity],
   ['assignScout', parseAssignScout],
   ['claimConquest', parseClaimConquest],

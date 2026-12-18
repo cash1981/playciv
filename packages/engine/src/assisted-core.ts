@@ -386,6 +386,11 @@ export interface FeudalismHarvestPayload {
   readonly resource: string
 }
 
+/** What Machu Picchu carries: the resource it takes from the market. */
+export interface MarketResourcePayload {
+  readonly marketResource: string
+}
+
 /** What `foundCity` carries: the figure that stands where the city goes. */
 export interface FoundCityPayload {
   readonly figurePieceId: string
@@ -434,6 +439,7 @@ export type AssistedPayload = (
   | AgriculturePayload
   | SteamPowerPayload
   | FeudalismHarvestPayload
+  | MarketResourcePayload
   | FoundCityPayload
   | AssignScoutPayload
   | ClaimConquestPayload

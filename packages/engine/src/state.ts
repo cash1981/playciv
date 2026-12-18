@@ -853,6 +853,16 @@ export type AssistedEffect =
       readonly grantId: string | null
     }
   | {
+      /** Big Ben or Machu Picchu: the tokens taken from the market into the player's area. */
+      readonly kind: 'marketResources'
+      readonly subject: string
+      readonly tokens: readonly {
+        readonly resource: string
+        readonly pieceId: string
+        readonly historyId: string
+      }[]
+    }
+  | {
       /** A resource taken from the market by the Feudalism government. */
       readonly kind: 'feudalismHarvest'
       readonly resource: string

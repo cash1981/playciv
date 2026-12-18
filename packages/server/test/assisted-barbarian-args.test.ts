@@ -15,3 +15,12 @@ describe('claimBarbarian arguments', () => {
     expect(typeof parseActionArgs('claimBarbarian', { offerId: 'offer-1', choice: 'army', extra: 1 })).toBe('string')
   })
 })
+
+describe('Machu Picchu arguments', () => {
+  it('takes the market resource and nothing else', () => {
+    expect(parseActionArgs('sot:machuPicchu', { marketResource: 'silk' })).toEqual({ marketResource: 'silk' })
+    expect(typeof parseActionArgs('sot:machuPicchu', {})).toBe('string')
+    expect(typeof parseActionArgs('sot:machuPicchu', { marketResource: 'silk', extra: 1 })).toBe('string')
+    expect(typeof parseActionArgs('sot:bigBen', { marketResource: 'silk' })).toBe('string')
+  })
+})

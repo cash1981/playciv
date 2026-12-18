@@ -13,6 +13,8 @@ import { initiateUndo, vote } from '../src/actions/undo.js'
 import { assistedAvailability, availableActionsFor, performAssistedAction } from '../src/assisted.js'
 import { ABILITY_ACTIONS, ABILITY_KINDS } from '../src/assisted-abilities.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
+import { findBoardAsset } from '../src/board.js'
+import type { BoardPiece } from '../src/board.js'
 import { coinSourcesOf } from '../src/coins.js'
 import { cultureMarkerOf } from '../src/culture-track.js'
 import { tradeCeilingOf } from '../src/limits.js'
@@ -34,6 +36,30 @@ const act = (state: GameState, action: AssistedActionKind, requestId = 'req-1', 
     at: AT,
     ...(confirmedRepeat ? { confirmedRepeat: true } : {}),
   })
+
+const tokensIn = (state: GameState, assetId: string): number =>
+  state.board.pieces.filter((piece) => piece.assetId === assetId).length
+
+/** Puts every token of the resource on the board, outside any player area, so the market holds none. */
+function withMarketEmptied(state: GameState, assetId: string): GameState {
+  const missing = Math.max(0, Math.min(5, state.numOfPlayers) - tokensIn(state, assetId))
+  const asset = findBoardAsset(assetId)
+  if (asset === undefined) throw new Error(`no asset ${assetId}`)
+  const extra: BoardPiece[] = Array.from({ length: missing }, (_, index) => ({
+    id: `drained-${assetId}-${index}`,
+    assetId,
+    path: asset.path,
+    rotation: 0,
+    category: asset.category,
+    label: asset.label,
+    x: 3000 + index * 60,
+    y: 3000,
+    width: asset.width,
+    height: asset.height,
+    placedBy: null,
+  }))
+  return { ...state, board: { ...state.board, pieces: [...state.board.pieces, ...extra] } }
+}
 
 const status = (state: GameState, action: AssistedActionKind) => assistedAvailability(state, CASH1981, action)
 
@@ -507,7 +533,6 @@ describe('abilities that only log', () => {
     ['sot:greatWall', 'wonders/greatwall', 'The Great Wall', 'built city walls in one of their cities for free'],
     ['sot:hangingGardens', 'wonders/hanginggardens', 'The Hanging Gardens', 'built a figure for free in the square of the Hanging Gardens'],
     ['sot:tajMahal', 'wonders/tajmahal', 'Taj Mahal', 'built an unlocked building for free in one of their cities'],
-    ['sot:bigBen', 'wonders/bigben', 'Big Ben', 'gained one of every resource in the market'],
   ] as const)('%s writes one line, changes no numbers, and is once a turn', (kind, assetId, label, text) => {
     const state = withWonder(sotTurn({ culture: 5, trade: 5 }), assetId)
     expect(status(state, kind).status).toBe('ready')
@@ -537,10 +562,89 @@ describe('abilities that only log', () => {
       }),
     )
     expect(status(invested, 'sot:machuPicchu').status).toBe('ready')
-    const used = unwrap(act(invested, 'sot:machuPicchu'))
-    expect(used.log.at(-1)?.publicLog).toBe(
-      'cash1981 used Machu Picchu: gained a resource of their choice from the market after investing',
+    expect(
+      unwrapErr(performAssistedAction(invested, { playerId: CASH1981, action: 'sot:machuPicchu', requestId: 'req-1', at: AT })),
+    ).toMatchObject({ kind: 'ASSISTED_ACTION_REJECTED' })
+    const used = unwrap(
+      performAssistedAction(invested, {
+        playerId: CASH1981,
+        action: 'sot:machuPicchu',
+        requestId: 'req-1',
+        at: AT,
+        payload: { marketResource: 'silk' },
+      }),
     )
+    expect(used.log.at(-1)?.publicLog).toBe('cash1981 used Machu Picchu: gained Silk from the market after investing')
+    expect(tokensIn(used, 'resources/silk')).toBe(tokensIn(invested, 'resources/silk') + 1)
+    expect(status(used, 'sot:machuPicchu').status).toBe('used')
+    const undone = undoByVote(used, 'req-1')
+    expect(tokensIn(undone, 'resources/silk')).toBe(tokensIn(invested, 'resources/silk'))
+    expect(status(undone, 'sot:machuPicchu').status).toBe('ready')
+  })
+
+  it('refuses a Machu Picchu resource the market has run out of', () => {
+    const base = sotTurn({ stats: { coinSources: { ...me(sotTurn()).stats.coinSources, sheet: 1 } } })
+    const invested = unwrap(
+      performAssistedAction(withWonder(base, 'wonders/machupichu'), {
+        playerId: CASH1981,
+        action: 'invest',
+        requestId: 'req-0',
+        at: AT,
+        payload: { source: 'sheet', card: 'infra' },
+      }),
+    )
+    const drained = withMarketEmptied(invested, 'resources/iron')
+    expect(
+      unwrapErr(
+        performAssistedAction(drained, {
+          playerId: CASH1981,
+          action: 'sot:machuPicchu',
+          requestId: 'req-1',
+          at: AT,
+          payload: { marketResource: 'iron' },
+        }),
+      ),
+    ).toMatchObject({ kind: 'ASSISTED_ACTION_REJECTED' })
+  })
+
+  it('gives Big Ben one token of every resource the market still holds, and takes them back on undo', () => {
+    const state = withMarketEmptied(withWonder(sotTurn(), 'wonders/bigben'), 'resources/wheat')
+    const used = unwrap(act(state, 'sot:bigBen'))
+    expect(used.log.at(-1)?.publicLog).toBe('cash1981 used Big Ben: gained one of every resource in the market (Silk, Incense, Iron)')
+    for (const id of ['resources/silk', 'resources/incense', 'resources/iron']) {
+      expect(tokensIn(used, id)).toBe(tokensIn(state, id) + 1)
+    }
+    expect(tokensIn(used, 'resources/wheat')).toBe(tokensIn(state, 'resources/wheat'))
+    expect(status(used, 'sot:bigBen').status).toBe('used')
+
+    const undone = undoByVote(used, 'req-1')
+    expect(undone.board.pieces.length).toBe(state.board.pieces.length)
+    expect(status(undone, 'sot:bigBen').status).toBe('ready')
+  })
+
+  it('keeps the board Undo from taking back one of the market tokens alone', () => {
+    const used = unwrap(act(withWonder(sotTurn(), 'wonders/bigben'), 'sot:bigBen'))
+    expect(undoLastBoardChange(used, CASH1981).ok).toBe(false)
+  })
+
+  it('refuses to undo Big Ben once a token has left the player area', () => {
+    const used = unwrap(act(withWonder(sotTurn(), 'wonders/bigben'), 'sot:bigBen'))
+    const effect = used.assistedActions[0]?.effect
+    if (effect?.kind !== 'marketResources') throw new Error('not a market effect')
+    const moved: GameState = {
+      ...used,
+      board: {
+        ...used.board,
+        pieces: used.board.pieces.map((piece) => (piece.id === effect.tokens[0]?.pieceId ? { ...piece, x: 5000, y: 5000 } : piece)),
+      },
+    }
+    expect(undoRefusal(moved, 'req-1')).toMatchObject({ kind: 'ASSISTED_UNDO_BLOCKED' })
+  })
+
+  it('has nothing to give Big Ben when the market is empty', () => {
+    let state = withWonder(sotTurn(), 'wonders/bigben')
+    for (const id of ['wheat', 'silk', 'incense', 'iron']) state = withMarketEmptied(state, `resources/${id}`)
+    expect(status(state, 'sot:bigBen')).toMatchObject({ status: 'unavailable', reason: 'The market has no resource token left.' })
   })
 
   it('needs Plastics revealed, and is once a turn', () => {

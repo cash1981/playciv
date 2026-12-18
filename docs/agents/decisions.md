@@ -205,6 +205,10 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   opponent in the owner's view) for a battle against another player the owner takes part in, whichever side the owner
   fights on, until the units are placed (the arena is public anyway). Barbarians have no hand to show, and nobody else
   gets the field. Only the battlehand counts as the hand: the cards in `items` stay hidden.
+  Big Ben puts one token of every resource the market still holds (Wheat, Silk, Incense, Iron; a kind with none left is
+  skipped) in its owner's player area; Machu Picchu puts one token of the chosen resource there, only after an invest
+  this turn. Both are once a turn, need a token in the market, and undo by vote takes the tokens off again, refused when
+  one has left the player area. The board Undo cannot take one back alone. No ruling was found for either wonder.
 - Panama's coins belong to the physical wonder and count for its active, unblockaded owner.
 - Bank, Great Person and Adam Smith effects derive from board ownership and revealed cards; `placedBy` is never city
   ownership.
@@ -740,8 +744,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
   counts Russia's white army, human); Sydney Opera House advances free; Panama Canal adds a coin to the wonder that cannot
   be invested; Cristo Redentor draws two events of a chosen level. Statue of Liberty, the Teacher hut and Atlantis grant a
   free tech; Seven Cities of Gold put 2 markers on a chosen investment, with no coin and no free Arab advance (human). Great
-  Wall, Hanging Gardens, Taj Mahal, Big Ben, Machu Picchu, Plastics and Ecology only log, once per turn. Wonder obsolescence
-  is not tracked (human).
+  Wall, Hanging Gardens, Taj Mahal, Plastics and Ecology only log, once per turn. Big Ben and Machu Picchu move tokens
+  (see "Wonder effects"). Wonder obsolescence is not tracked (human).
 - **Judgements not settled with the human:** a card over the hand size can still be played (base p. 18 says discard first);
   a passive Great Person with a timing word is listed and only turned faceup by "use"; a tech grant is spent by the first
   matching-level hidden tech revealed in Start of Turn; "a scout placed this turn gathers next turn" is told, not enforced;

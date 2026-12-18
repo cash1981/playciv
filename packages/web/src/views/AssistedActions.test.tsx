@@ -1532,3 +1532,43 @@ describe('Friendly Workers (#421)', () => {
     expect(send.mock.calls[0]?.slice(1, 5)).toEqual(['friendlyWorkers', expect.any(String), 5, { cityPieceId: 'city-2' }])
   })
 })
+
+describe('Machu Picchu', () => {
+  const machu: Action = {
+    action: 'sot:machuPicchu',
+    label: 'Machu Picchu',
+    phase: 'SOT',
+    group: 'Wonders',
+    status: 'ready',
+    reason: 'Choose the resource.',
+    repeatable: false,
+  }
+  const token = (assetId: string, id: string) => ({ id, assetId, category: 'resource' })
+  // Two players hold two of each token; the market has no Silk left
+  const market = (): PlayerView =>
+    ({
+      ...viewWith([machu]),
+      numOfPlayers: 2,
+      board: {
+        pieces: [
+          token('resources/silk', 's1'),
+          token('resources/silk', 's2'),
+          token('resources/iron', 'i1'),
+        ],
+      },
+    }) as unknown as PlayerView
+
+  it('offers only the resources the market still holds, and sends the one chosen', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    render(
+      <PhaseActionsPanel gameId="game-1" view={market()} busy={false} readOnly={false} run={run} initialPhase="SOT" />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Use Machu Picchu' }))
+    const resources = screen.getByRole('combobox', { name: 'Resource' }) as HTMLSelectElement
+    expect(within(resources).getAllByRole('option').map((option) => option.textContent)).toEqual(['Wheat', 'Incense', 'Iron'])
+    fireEvent.change(resources, { target: { value: 'iron' } })
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send).toHaveBeenCalledWith('game-1', 'sot:machuPicchu', expect.any(String), 5, { marketResource: 'iron' }, false)
+  })
+})

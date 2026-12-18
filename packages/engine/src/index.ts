@@ -48,6 +48,7 @@ export type { BuildPayOption, HammerBoost, HammerCard, HammerSources } from './b
 export * from './build-reposition.js'
 export * from './limits.js'
 export * from './assisted-techs.js'
+export * from './market-resources.js'
 export * from './building-data.js'
 export * from './wonder-data.js'
 export * from './wonder-effects.js'
@@ -112,6 +113,7 @@ export type {
   TargetPlayerPayload,
   DevoteToTheArtsPayload,
   FeudalismHarvestPayload,
+  MarketResourcePayload,
   FoundCityPayload,
   GianniniBuildPayload,
   GovernmentPayload,
