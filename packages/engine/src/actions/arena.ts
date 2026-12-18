@@ -36,6 +36,7 @@ import { earnTechCoin, returnTechCoin } from '../tech-coins.js'
 import { discardKilledUnits, killedCardOnPile, restoreKilledCard, returnKilledCard } from '../killed-units.js'
 import { chineseSaveCandidates } from '../chinese-save.js'
 import { civilizationAttackBonus } from '../civ-strength.js'
+import { HIMEJI_ASSET_ID, HIMEJI_STRENGTH, PENTAGON_ASSET_ID, ownsActiveWonder } from '../wonder-effects.js'
 import { unitLevelFromTechs } from '../build-item.js'
 import type { TechCoinGrant } from '../tech-coins.js'
 
@@ -371,11 +372,11 @@ export function arenaUnitTier(unit: ArenaUnit): { readonly attack: number; reado
  * One round between two facing units. A trumping unit strikes first: if that
  * is lethal the trumped unit never strikes back and the trumper takes no
  * damage. Otherwise (no trump, or the first strike does not kill) they lock
- * and both take the other's attack.
+ * and both take the other's attack. The Pentagon's owner's units cannot be trumped (`untrumpable`): they trump as usual.
  */
 function faceOffDamage(a: ArenaUnit, b: ArenaUnit): { readonly toA: number; readonly toB: number } {
-  if (TRUMPS[a.unit.kind] === b.unit.kind && a.attack >= b.health) return { toA: 0, toB: a.attack }
-  if (TRUMPS[b.unit.kind] === a.unit.kind && b.attack >= a.health) return { toA: b.attack, toB: 0 }
+  if (TRUMPS[a.unit.kind] === b.unit.kind && b.untrumpable !== true && a.attack >= b.health) return { toA: 0, toB: a.attack }
+  if (TRUMPS[b.unit.kind] === a.unit.kind && a.untrumpable !== true && b.attack >= a.health) return { toA: b.attack, toB: 0 }
   return { toA: b.attack, toB: a.attack }
 }
 
@@ -711,9 +712,12 @@ export function placeUnitInArena(
   const [arenaUnitId, rng2] = nextId(nextState.rng)
   nextState = { ...nextState, rng: rng2 }
 
-  // A civilization's strength (the Japanese infantry's +1) is added to the printed attack the client sends. A
-  // barbarian unit is not the controller's army.
-  const attackBonus = isBarbController ? 0 : civilizationAttackBonus(player, sourceUnit)
+  // A civilization's strength (the Japanese infantry's +1) and Himeji Samurai Castle's +1 for every unit are added to the
+  // printed attack the client sends. A barbarian unit is not the controller's army.
+  const attackBonus = isBarbController
+    ? 0
+    : civilizationAttackBonus(player, sourceUnit) +
+      (ownsActiveWonder(state, player.playerId, HIMEJI_ASSET_ID) ? HIMEJI_STRENGTH : 0)
   // The unit's level from the player's techs (Chivalry makes mounted level 2, a 3/3 for the printed 2/2): the card is placed
   // already turned to that tier, so a rotate press goes on to the next one. A barbarian unit has no techs behind it: rank I
   // barbarians stand at the printed card, rank II ones (Roaming Horde) one level above it, as a tech's level 2 would be.
@@ -725,6 +729,7 @@ export function placeUnitInArena(
     unit: sourceUnit,
     attack: input.attack + attackBonus + techBonus,
     ...(attackBonus > 0 ? { attackBonus } : {}),
+    ...(!isBarbController && ownsActiveWonder(state, player.playerId, PENTAGON_ASSET_ID) ? { untrumpable: true } : {}),
     health: input.health + techBonus,
     placedBy: input.playerId,
     rotation: rotationOfLevel(techBonus),
@@ -1164,6 +1169,17 @@ export interface EndBattleTurnInput {
   readonly playerId: string
 }
 
+/** The placement log's note on `attackBonus`: the civilization's part, and the rest from Himeji Samurai Castle. */
+function attackBonusNote(owner: Playerhand, u: ArenaUnit): string {
+  if (u.attackBonus === undefined) return ''
+  const civilization = civilizationAttackBonus(owner, u.unit)
+  const sources = [
+    ...(civilization > 0 ? ['Japanese strength'] : []),
+    ...(u.attackBonus > civilization ? ['Himeji Samurai Castle'] : []),
+  ]
+  return ` (+${u.attackBonus} ${sources.join(' and ')})`
+}
+
 /**
  * Logs every placement `playerId` made that the log has not named yet, and
  * marks those units announced. Called when their battle turn (or the battle)
@@ -1180,7 +1196,7 @@ function announcePlacements(state: GameState, playerId: string): GameState {
       next,
       owner.username,
       owner.playerId,
-      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner.username, u.unit)} (${u.attack}/${u.health})${u.attackBonus === undefined ? '' : ` (+${u.attackBonus} Japanese strength)`} into the arena`,
+      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner.username, u.unit)} (${u.attack}/${u.health})${attackBonusNote(owner, u)} into the arena`,
     )
   }
   const markAnnounced = (u: ArenaUnit): ArenaUnit =>

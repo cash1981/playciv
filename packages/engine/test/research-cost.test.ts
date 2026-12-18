@@ -22,6 +22,11 @@ describe('researchTradeCostOf', () => {
     expect([1, 2, 3, 4, 5].map((level) => researchTradeCostOf(level, 'Japanese'))).toEqual([3, 8, 13, 18, 24])
   })
 
+  it('is 5 less with the Porcelain Tower, 8 less for the Japanese with it (ruling 92), never below 0', () => {
+    expect([1, 2, 3, 4, 5].map((level) => researchTradeCostOf(level, undefined, true))).toEqual([1, 6, 11, 16, 22])
+    expect([1, 2, 3, 4, 5].map((level) => researchTradeCostOf(level, 'Japanese', true))).toEqual([0, 3, 8, 13, 19])
+  })
+
   it('is null for a level outside 1 to 5', () => {
     for (const level of [0, 6, -1, 1.5, Number.NaN]) {
       expect(researchTradeCostOf(level)).toBeNull()

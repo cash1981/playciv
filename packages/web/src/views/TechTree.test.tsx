@@ -57,6 +57,16 @@ describe('TechTree', () => {
     ])
   })
 
+  it('shows 1, 6, 11, 16 and 22 with a Porcelain Tower, and 0, 3, 8, 13 and 19 for the Japanese with it', () => {
+    const plain = render(<TechTree techs={[]} porcelainTower />)
+    expect(costs(plain.container)).toEqual(['22', '16', '11', '6', '1'])
+    expect(titles(plain.container)[4]).toBe('1 trade needed to learn a level 1 tech (Porcelain Tower: 5 less)')
+    cleanup()
+    const { container } = render(<TechTree techs={[]} civilization="Japanese" porcelainTower />)
+    expect(costs(container)).toEqual(['19', '13', '8', '3', '0'])
+    expect(titles(container)[4]).toBe('0 trade needed to learn a level 1 tech (Japanese and Porcelain Tower: 8 less)')
+  })
+
   it('gives a researched slot the card image, the name as a fallback, and marks a hidden one', () => {
     const techs: readonly TechTreeTech[] = [
       { name: 'Writing', level: 1 },

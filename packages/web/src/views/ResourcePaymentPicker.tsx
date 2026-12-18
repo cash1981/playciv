@@ -4,9 +4,12 @@ import type { AvailableAction, ResourcePaymentChoice, ResourcePaymentOption } fr
 export type ResourcePayment = NonNullable<AvailableAction['payment']>
 
 export const paymentKey = (choice: ResourcePaymentChoice): string =>
-  JSON.stringify([choice.kind, choice.id, choice.resource])
+  JSON.stringify(choice.second === undefined ? [choice.kind, choice.id, choice.resource] : [choice.kind, choice.id, choice.resource, choice.second])
 
 const sourceKey = (choice: ResourcePaymentChoice): string => JSON.stringify([choice.kind, choice.id])
+
+// The physical tokens or cards a payment takes: The Kremlin takes two, so another slot must not take either of them
+const sourceIds = (choice: ResourcePaymentChoice): readonly string[] => choice.second === undefined ? [choice.id] : [choice.id, choice.second]
 
 function optionsFor(payment: ResourcePayment, index: number): readonly ResourcePaymentOption[] {
   const cost = payment.cost[index]
@@ -67,15 +70,17 @@ export function resourcePaymentSelection(
         (wanted !== undefined && paymentKey(option.choice) === paymentKey(wanted)) || (fixed?.index === index && paymentKey(option.choice) === fixed.key))
       .sort((a, b) => {
         const rank = (option: ResourcePaymentOption): number =>
-          wanted !== undefined && paymentKey(option.choice) === paymentKey(wanted) ? -1 : option.choice.kind === 'card' ? 1 : 0
+          wanted !== undefined && paymentKey(option.choice) === paymentKey(wanted) ? -1 : option.choice.kind === 'kremlin' ? 2 : option.choice.kind === 'card' ? 1 : 0
         return rank(a) - rank(b)
       })
     for (const option of options) {
-      const source = sourceKey(option.choice)
-      if (used.has(source) || (curieUsed && option.usesCurie)) continue
+      const sources = sourceIds(option.choice)
+      // The Kremlin may pay once a turn, so only one slot can use it
+      if (sources.some((source) => used.has(source)) || (curieUsed && option.usesCurie) ||
+        (option.choice.kind === 'kremlin' && selected.some((chosen) => chosen.choice.kind === 'kremlin'))) continue
       const giftTo = giftToFor(option, preferred)
       const chosen = giftTo === undefined ? option : { ...option, choice: { ...option.choice, giftTo } }
-      const next = find(index + 1, [...selected, chosen], new Set([...used, source]), curieUsed || option.usesCurie === true, withGifts)
+      const next = find(index + 1, [...selected, chosen], new Set([...used, ...sources]), curieUsed || option.usesCurie === true, withGifts)
       if (next !== undefined) return next
     }
     return undefined
@@ -146,7 +151,7 @@ export function ResourcePaymentPicker({ payment, selected, onChange }: Props): R
           </Fragment>
         )
       })}
-      <span className="muted">Choose tokens from your hand or player area, or a culture card to play and discard.</span>
+      <span className="muted">Choose tokens from your hand or player area, or a culture card to play and discard. The Kremlin pays a Spy with any two of them.</span>
       {selected.length === payment.cost.length && paymentIncomplete(selected) && (
         <span role="status" className="assisted-warning">Choose which player gets the coin token of A Gift from Afar before you pay with it.</span>
       )}

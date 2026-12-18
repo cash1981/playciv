@@ -36,11 +36,14 @@ import type { CityBuildOptions, ReplacedPiece } from './build-options.js'
 import { buildOptionsOf } from './build-options.js'
 import { repositionableFiguresOf } from './build-reposition.js'
 import type { RepositionableFigure } from './build-reposition.js'
+import { notreDameViewOf } from './assisted-notre-dame.js'
+import type { NotreDameView } from './assisted-notre-dame.js'
 import { cityActionsOf, upgradeOptionsOf } from './city-actions.js'
 import type { CityActionOptions, UpgradeFamilyOption } from './city-actions.js'
 import { BASE_CULTURE_HAND_SIZE, cultureHandSizeOf } from './culture-hand.js'
 import type { CoinSourceKey, CoinSources } from './coins.js'
 import { EMPTY_COIN_SOURCES, coinSourcesOf } from './coins.js'
+import { oracleSightOf } from './wonder-effects.js'
 import type { PlayerTurn, TurnPhase } from './turn.js'
 import type { WaitingFor } from './turn.js'
 import {
@@ -263,6 +266,11 @@ export interface Playerhand {
    * Own view only, like the rest of the hand.
    */
   readonly curieSubstitute: string | null
+  /**
+   * The turn in which The Kremlin paid a Spy, so it is used once a turn. Kept on the hand and not in the turn record, which an
+   * action that paid first writes back whole. Private bookkeeping: never in a view.
+   */
+  readonly kremlinTurn?: number
   /**
    * The one-time setup before turn 1 (issue #374). Absent in a game saved before it existed: such a player has no setup,
    * no gate and no Setup tab. Private bookkeeping: opponents and spectators never get it, and the owner's view carries
@@ -511,6 +519,12 @@ export type AssistedActionKind =
   | 'switchGovernment'
   | 'invest'
   | 'gianniniBuild'
+  // The Start of Turn wonders that build for free (assisted-wonder-free.ts)
+  | 'tajMahalBuild'
+  | 'greatWallWalls'
+  | 'hangingGardensFigure'
+  | 'angkorWatHarvest'
+  | 'notreDameResearch'
   // The American great person drawn in setup (setup.ts), laid out like the School of Confucius'
   | 'setupGreatPerson'
   // The Spanish free basic building for a tile explored (assisted-spanish.ts); its effect is `gianniniBuild`'s
@@ -595,11 +609,21 @@ export type SpentResource =
       /** The Indians spent this token as the named resource (incense, iron, silk or wheat); `resource` is what it really is. */
       readonly asResource?: string
       readonly arabCulture?: number
+      readonly kremlin?: KremlinPart
     }
-  | { readonly kind: 'piece'; readonly resource: string; readonly piece: BoardPiece; readonly curieSubstitute?: string; readonly asResource?: string; readonly arabCulture?: number }
+  | { readonly kind: 'piece'; readonly resource: string; readonly piece: BoardPiece; readonly curieSubstitute?: string; readonly asResource?: string; readonly arabCulture?: number; readonly kremlin?: KremlinPart }
   // A culture card played as the resource (A Gift from Afar, A Generous Gift, A Princely Gift), discarded like a played card.
   // `gift`: A Gift from Afar also put a coin token in the chosen player's area; an undo takes exactly that coin back.
-  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number; readonly gift?: GiftCoin }
+  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number; readonly gift?: GiftCoin; readonly kremlin?: KremlinPart }
+
+/**
+ * The Kremlin paid this spend as a Spy with two resources: the spend itself is the first, `second` the other, and `turnNumber`
+ * the turn whose once-a-turn use it took, which an undo frees.
+ */
+export interface KremlinPart {
+  readonly second: SpentResource
+  readonly turnNumber: number
+}
 
 /**
  * The coin token A Gift from Afar gave: the player who received it, the `markers/coin1` piece put in that player's area
@@ -729,6 +753,27 @@ export type AssistedEffect =
       readonly reserved?: { readonly piece: BoardPiece; readonly historyId: string }
     }
   | {
+      /** The Great Wall's free City Walls: the city marker turned to its walled side. */
+      readonly kind: 'wonderWalls'
+      readonly cityPieceId: string
+      readonly cityLabel: string
+      readonly walls: { readonly pieceId: string; readonly from: PieceFace; readonly to: PieceFace; readonly historyId: string }
+    }
+  | {
+      /** Notre-Dame's second research: the tech it added, in the Research phase of that turn. */
+      readonly kind: 'notreDameResearch'
+      readonly techName: string
+      readonly researchTurn: number
+    }
+  | {
+      /** The Hanging Gardens' free army or scout on the wonder's square. */
+      readonly kind: 'wonderFigure'
+      readonly figure: 'army' | 'scout'
+      readonly square: { readonly column: number; readonly row: number; readonly label: string }
+      readonly pieceId: string
+      readonly historyId: string
+    }
+  | {
       /** A city founded in place of a scout (or an army under the Republic). */
       readonly kind: 'foundCity'
       /** The figure as it stood, so an undo puts the same piece back, and the board history entry that removed it. */
@@ -850,6 +895,16 @@ export type AssistedEffect =
       readonly markers: number
       /** The free tech an activated Public Education gave, or `null`. */
       readonly grantId: string | null
+    }
+  | {
+      /** Big Ben or Machu Picchu: the tokens taken from the market into the player's area. */
+      readonly kind: 'marketResources'
+      readonly subject: string
+      readonly tokens: readonly {
+        readonly resource: string
+        readonly pieceId: string
+        readonly historyId: string
+      }[]
     }
   | {
       /** A resource taken from the market by the Feudalism government. */
@@ -2168,6 +2223,11 @@ export interface OpaquePlayerhand {
    */
   readonly numberOfBattlehandUnits: number
   /**
+   * The units of the battlehand not yet placed in the arena, named to the owner of an active The Oracle in a battle against
+   * this player (decisions.md, "Wonder effects"). Absent for every other viewer.
+   */
+  readonly oracleBattlehand?: readonly UnitItem[]
+  /**
    * Revealed techs only. Java: `getTechsForAllPlayers` filtered on
    * `!isHidden()`, which is how the tech pyramid becomes public.
    */
@@ -2204,7 +2264,8 @@ export interface OpaquePlayerhand {
   readonly cities: readonly CityProduction[]
 }
 
-function opaque(state: GameState, player: Playerhand): OpaquePlayerhand {
+function opaque(state: GameState, player: Playerhand, viewerId: string): OpaquePlayerhand {
+  const oracleSight = oracleSightOf(state, viewerId, player.playerId)
   return {
     playerId: player.playerId,
     username: player.username,
@@ -2231,6 +2292,7 @@ function opaque(state: GameState, player: Playerhand): OpaquePlayerhand {
     numberOfBarbarians: player.barbarians.length,
     numberOfSocialPolicies: player.socialPolicies.length,
     numberOfBattlehandUnits: player.battlehand.length,
+    ...(oracleSight === undefined ? {} : { oracleBattlehand: oracleSight }),
     revealedTechs: player.techsChosen.filter((tech) => !tech.hidden),
     revealedSocialPolicies: player.socialPolicies.filter((policy) => !policy.hidden),
     pyramidPlacements: player.pyramidPlacements.map((placement) => ({ slot: placement.slot })),
@@ -2398,6 +2460,17 @@ export interface StartOfTurnView {
    * buildings (unlocked or not) with every legal square of the viewer's cities.
    */
   readonly spanish: (NowAnswer & { readonly choices: readonly FreeBuildingChoice[] }) | null
+  /** Taj Mahal's free building, `null` unless the viewer owns an active Taj Mahal. The choices are like Giannini's. */
+  readonly tajMahal: (NowAnswer & { readonly choices: readonly FreeBuildingChoice[] }) | null
+  /** The Great Wall's free City Walls: the own cities that may take them. `null` unless the viewer owns an active Great Wall. */
+  readonly greatWall: (NowAnswer & { readonly cities: readonly { readonly pieceId: string; readonly label: string }[] }) | null
+  /** The Hanging Gardens' free figure: the square of the wonder and which figures can be put on it. `null` unless the viewer owns an active Hanging Gardens. */
+  readonly hangingGardens:
+    | (NowAnswer & {
+        readonly square: string | null
+        readonly figures: readonly { readonly kind: 'army' | 'scout'; readonly available: boolean; readonly reason: string | null }[]
+      })
+    | null
   /** The cities the player has and may have: building one needs fewer than the limit. */
   readonly cityLimit: { readonly have: number; readonly max: number }
   /** The player's own cities on the map, for choosing where a scout sends its square. */
@@ -2496,6 +2569,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * `buildOptions`.
    */
   readonly cityActions: readonly CityActionOptions[]
+  /** Notre-Dame's second research, `null` without an active Notre-Dame. Own view only. */
+  readonly notreDame: NotreDameView | null
   /**
    * The building families the viewer can flip to their upgraded form now: the
    * upgraded tech is revealed and a basic building stands in one of their cities.
@@ -2777,6 +2852,7 @@ export function toPlayerView(
           startOfTurn: startOfTurnViewOf(state, player),
           buildOptions: buildOptionsOf(state, player),
           cityActions: cityActionsOf(state, player),
+          notreDame: notreDameViewOf(state, player),
           upgradeOptions: upgradeOptionsOf(state, player),
           repositionableFigures: repositionableFiguresOf(state, player),
           pendingRewards: pendingRewardViews(player),
@@ -2800,7 +2876,7 @@ export function toPlayerView(
     you,
     opponents: state.players
       .filter((player) => player.playerId !== viewerId)
-      .map((player) => opaque(state, player)),
+      .map((player) => opaque(state, player, viewerId)),
     activeTurn: activeTurnStatus(state),
     techs: state.techs,
     board: state.board,

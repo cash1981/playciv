@@ -20,8 +20,7 @@
  * are left out of that list (`CARDS_WITH_OWN_BUTTON`). The rules and the card texts are in
  * `docs/agents/decisions.md` ("Assisted play").
  *
- * Whether a wonder has been made obsolete is not tracked: the player judges that, as
- * they do for the Pyramids.
+ * An obsolete wonder is disabled and has no owner, so it gives no ability (`wonderBlock`).
  */
 
 import { setWonderCoinTokens } from './actions/board.js'
@@ -39,7 +38,7 @@ import {
   useTurnAction,
   withPlayerHand,
 } from './assisted-core.js'
-import type { ApplyContext, AssistedActionDefinition, BlockedAvailability } from './assisted-core.js'
+import type { ApplyContext, AssistedActionDefinition, AssistedPayload, BlockedAvailability } from './assisted-core.js'
 import {
   countLinesIn,
   drawCandidates,
@@ -50,12 +49,14 @@ import {
   reverseAdvanceEffect,
 } from './assisted-culture.js'
 import { relicTakenBlock } from './assisted-relics.js'
+import { marketCount, marketKindOf, marketKinds, returnToMarket, takeFromMarket, withLogLength } from './market-resources.js'
 import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
 import { startOfTurnGate, statGainAction } from './assisted-sot.js'
+import { wonderBlock } from './assisted-wonder-free.js'
 import type { StatGainSpec } from './assisted-sot.js'
-import { blockadedPieceIds, greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
+import { greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
 import { findBoardAsset, remainingBoardAssetCount, whiteFigureFor } from './board.js'
-import { activeWonderOwnerIds, coinSourcesOf, totalCoins } from './coins.js'
+import { coinSourcesOf, totalCoins } from './coins.js'
 import { cultureHandBlock, cultureHandWarning } from './culture-hand.js'
 import { cultureMarkerOf, rewardDrawCount } from './culture-track.js'
 import type { CultureLevel } from './culture-track.js'
@@ -74,6 +75,8 @@ import type {
   SpentResource,
   TechGrant,
 } from './state.js'
+import { RESOURCE_KINDS, resourceName } from './tile-icons.js'
+import type { ResourceKind } from './tile-icons.js'
 import { turnStatus } from './turn.js'
 import type { PlayerTurn } from './turn.js'
 
@@ -106,19 +109,6 @@ const kindOf = (id: string): AssistedActionKind => `sot:${id}`
 // ---------------------------------------------------------------------------
 // What must be in play
 // ---------------------------------------------------------------------------
-
-/** An explicitly owned wonder that no enemy figure blockades. Obsolescence is not tracked. */
-const wonderBlock =
-  (assetId: string, label: string) =>
-  (state: GameState, player: Playerhand): BlockedAvailability | undefined => {
-    const owns = state.board.pieces.some(
-      (piece) => piece.category === 'wonder' && piece.assetId === assetId && piece.ownerId === player.playerId,
-    )
-    if (!owns) return blocked('not-owned', `You do not own ${label}.`)
-    return activeWonderOwnerIds(state.board.pieces, assetId, blockadedPieceIds(state)).has(player.playerId)
-      ? undefined
-      : blocked('unavailable', `${label} is blockaded by an enemy figure, so you cannot use it.`)
-  }
 
 /** A revealed Great Person card in the hand whose tokens are not all blockaded (FAQ 2.0). */
 const personBlock =
@@ -371,52 +361,6 @@ const cardWarning = (resource: string) =>
 
 const NOTES: readonly NoteSpec[] = [
   {
-    id: 'greatWall',
-    label: 'The Great Wall',
-    group: WONDERS,
-    usageKey: 'wonder:greatwall',
-    block: wonderBlock('wonders/greatwall', 'The Great Wall'),
-    summary: 'Build city walls in one of your cities for free',
-    logText: 'built city walls in one of their cities for free',
-  },
-  {
-    id: 'hangingGardens',
-    label: 'The Hanging Gardens',
-    group: WONDERS,
-    usageKey: 'wonder:hanginggardens',
-    block: wonderBlock('wonders/hanginggardens', 'The Hanging Gardens'),
-    summary: 'Build a figure for free in the square that holds the Hanging Gardens',
-    logText: 'built a figure for free in the square of the Hanging Gardens',
-  },
-  {
-    id: 'tajMahal',
-    label: 'Taj Mahal',
-    group: WONDERS,
-    usageKey: 'wonder:tajmahal',
-    block: wonderBlock('wonders/tajmahal', 'Taj Mahal'),
-    summary: 'Build a building you have unlocked in one of your cities for free',
-    logText: 'built an unlocked building for free in one of their cities',
-  },
-  {
-    id: 'bigBen',
-    label: 'Big Ben',
-    group: WONDERS,
-    usageKey: 'wonder:bigben',
-    block: wonderBlock('wonders/bigben', 'Big Ben'),
-    summary: 'Gain one of every resource in the market',
-    logText: 'gained one of every resource in the market',
-  },
-  {
-    id: 'machuPicchu',
-    label: 'Machu Picchu',
-    group: WONDERS,
-    usageKey: 'wonder:machupichu',
-    block: wonderBlock('wonders/machupichu', 'Machu Picchu'),
-    check: afterInvesting,
-    summary: 'After you invest a coin, gain one resource of your choice from the market',
-    logText: 'gained a resource of their choice from the market after investing',
-  },
-  {
     id: 'plastics',
     label: 'Plastics',
     group: TECHS,
@@ -437,6 +381,102 @@ const NOTES: readonly NoteSpec[] = [
     logText: 'spent a Wheat to change an empty non-mountain square into a different non-mountain square',
   },
 ]
+
+/** Big Ben and Machu Picchu: tokens the market still holds go into the player's area. */
+interface MarketSpec extends AbilityBase {
+  /** True when the player names the resource (Machu Picchu); false takes one of every kind (Big Ben). */
+  readonly chooses: boolean
+  readonly summary: string
+  /** The rest of the public line, after "gained". */
+  readonly logText: (resources: readonly string[]) => string
+}
+
+const marketEmpty = (state: GameState): BlockedAvailability | undefined =>
+  marketKinds(state).length === 0 ? blocked('unavailable', 'The market has no resource token left.') : undefined
+
+const MARKET_SPECS: readonly MarketSpec[] = [
+  {
+    id: 'bigBen',
+    label: 'Big Ben',
+    group: WONDERS,
+    usageKey: 'wonder:bigben',
+    block: wonderBlock('wonders/bigben', 'Big Ben'),
+    check: (state) => marketEmpty(state),
+    chooses: false,
+    summary: 'Gain one of every resource in the market',
+    logText: (resources) => `gained one of every resource in the market (${resources.join(', ')})`,
+  },
+  {
+    id: 'machuPicchu',
+    label: 'Machu Picchu',
+    group: WONDERS,
+    usageKey: 'wonder:machupichu',
+    block: wonderBlock('wonders/machupichu', 'Machu Picchu'),
+    check: (state, player) => afterInvesting(state, player) ?? marketEmpty(state),
+    chooses: true,
+    summary: 'After you invest a coin, gain one resource of your choice from the market',
+    logText: (resources) => `gained ${resources.join(', ')} from the market after investing`,
+  },
+]
+
+const marketPayloadOf = (payload: AssistedPayload | undefined): string | undefined =>
+  payload !== undefined && 'marketResource' in payload ? String(payload.marketResource) : undefined
+
+function marketAction(spec: MarketSpec): AssistedActionDefinition {
+  return {
+    ...shared(spec),
+
+    availability: availabilityOf(spec, () =>
+      spec.chooses
+        ? `${spec.summary}. Choose the resource; the token goes into your player area.`
+        : `${spec.summary}. The tokens go into your player area.`,
+    ),
+
+    apply(state, player, context) {
+      const opened = openGate(state, player, spec, context.confirmedRepeat)
+      if ('blocked' in opened) return dismissed(spec, opened)
+      const refuse = (reason: string) => err(rejected(kindOf(spec.id), blocked('unavailable', reason)))
+      let kinds: readonly ResourceKind[]
+      if (spec.chooses) {
+        const named = marketPayloadOf(context.payload)
+        if (named === undefined) return refuse('Choose the resource to take from the market.')
+        const kind = marketKindOf(named)
+        if (kind === undefined) return refuse(`Choose a resource: ${RESOURCE_KINDS.map(resourceName).join(', ')}.`)
+        if (marketCount(state, kind) <= 0) return refuse(`The market has no ${resourceName(kind)} left.`)
+        kinds = [kind]
+      } else {
+        kinds = marketKinds(state)
+      }
+      const taken = takeFromMarket(state, player.playerId, kinds, context.at)
+      if (taken === undefined) return refuse('The tokens could not be placed in your player area.')
+      const used = markUsed(taken.state, player, opened.turn, spec)
+      const names = taken.tokens.map((token) => token.resource)
+      const logged = announce(used, player, context, `${player.username} used ${spec.label}: ${spec.logText(names)}`)
+      return ok({
+        state: withLogLength(logged, taken.tokens),
+        effect: { kind: 'marketResources', subject: spec.label, tokens: taken.tokens },
+        logId: lastLogId(logged),
+      })
+    },
+
+    reverse(state, player, record, at) {
+      const effect = record.effect
+      // A use from before the tokens were placed only logged it (compatibility)
+      if (effect.kind === 'sotNote') {
+        return ok({ state, text: `${player.username}'s ${effect.subject} was undone: take back by hand what you did on the map` })
+      }
+      if (effect.kind !== 'marketResources') return err({ kind: 'NOTHING_TO_UNDO', logId: record.logId })
+      const back = returnToMarket(state, player.playerId, effect.tokens, at)
+      if (typeof back === 'string') {
+        return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: record.logId, reason: `${back} ${effect.subject} cannot be undone.` })
+      }
+      return ok({
+        state: back,
+        text: `${player.username}'s ${effect.subject} was undone: ${effect.tokens.map((token) => token.resource).join(', ')} went back to the market`,
+      })
+    },
+  }
+}
 
 function noteAction(spec: NoteSpec): AssistedActionDefinition {
   return {
@@ -943,6 +983,7 @@ export const ABILITY_ACTIONS: readonly AssistedActionDefinition[] = [
   ...([1, 2, 3] as const).map(cristoRedentor),
   ...GRANTS.map(grantAction),
   ...NOTES.map(noteAction),
+  ...MARKET_SPECS.map(marketAction),
   ...INVESTMENT_CARDS.map((card) => sevenCities(card.key)),
 ]
 

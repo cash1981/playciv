@@ -67,7 +67,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
   // One request id per intent, so a retry after a lost response is the same cancellation
   const intent = useRef<{ key: string; id: string } | null>(null)
   const submitCancellation = (command: CancellationCommand): void => {
-    const key = `${command.logId}/${command.itemId ?? `${command.tech ?? ''}:${command.payment?.id ?? ''}`}`
+    const key = `${command.logId}/${command.itemId ?? `${command.tech ?? ''}:${command.payment?.id ?? ''}${command.payment?.second ?? ''}`}`
     if (intent.current?.key !== key) intent.current = { key, id: crypto.randomUUID() }
     const id = intent.current.id
     void run(() => api.cancellation(gameId, command, view?.rev ?? 0, id), { playsOn: false })
@@ -88,7 +88,9 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
   // The mode ends when the card is gone (played, discarded or blockaded)
   // A tech's pick also ends when the Spy it chose can no longer pay: Cancel would be refused
   const staleSpy = cancelPick?.tech !== undefined && choice !== undefined && 'spies' in choice &&
-    !choice.spies.includes(cancelPick.payment?.id ?? '')
+    !(cancelPick.payment?.kind === 'kremlin'
+      ? choice.kremlins.some((pair) => pair.id === cancelPick.payment?.id && pair.second === cancelPick.payment.second)
+      : choice.spies.includes(cancelPick.payment?.id ?? ''))
   const modeOver = cancelPick !== null && (choice === undefined || staleSpy)
   useEffect(() => {
     if (modeOver) stopCancelPick()

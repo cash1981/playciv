@@ -15,6 +15,8 @@
  */
 
 import { PHASE_REASON, cityActionsTakenThisTurn, extraCityActionFor, openCityManagementTurn } from './assisted-core.js'
+import { angkorWatOptionOf } from './assisted-angkor.js'
+import type { AngkorWatOption } from './assisted-angkor.js'
 import { darwinStatusOf } from './assisted-arts.js'
 import { cityFootprintsOf, mapCellOf } from './blockade.js'
 import type { Cell, CityFootprintView } from './blockade.js'
@@ -60,6 +62,8 @@ export interface HarvestOption extends HarvestGathering {
   /** `unavailable` when there is nothing to harvest or the market has none of it left. */
   readonly status: 'ready' | 'wrong-phase' | 'unavailable'
   readonly reason: string
+  /** Angkor Wat's second harvest for this city; absent without an active Angkor Wat. */
+  readonly angkorWat?: AngkorWatOption
 }
 
 export interface CityActionOptions {
@@ -152,7 +156,8 @@ export function cityActionsOf(state: GameState, player: Playerhand): readonly Ci
     const devoteToTheArts: DevoteToTheArtsOption = open
       ? { ...gathering.devote, darwin, status: 'ready', reason: 'Ready to devote this city to the arts.' }
       : { ...gathering.devote, darwin, status: 'wrong-phase', reason: PHASE_REASON }
-    const harvest = harvestOptionOf(state, gathering.harvest, city.label, open)
+    const angkorWat = angkorWatOptionOf(state, player, city.pieceId)
+    const harvest = { ...harvestOptionOf(state, gathering.harvest, city.label, open), ...(angkorWat === null ? {} : { angkorWat }) }
     const actedThisTurn = cityActionsTakenThisTurn(state, player, city.pieceId)
     return [{ cityPieceId: city.pieceId, label: city.label, startBuildingProgram, devoteToTheArts, harvest, actedThisTurn, extraAction: extraCityActionFor(state, player, city.pieceId, undefined) !== undefined }]
   })

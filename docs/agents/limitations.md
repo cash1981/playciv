@@ -18,7 +18,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   or boosts, and a card sent with the first build is accepted only when that build needs it. The plain Play button on a We Love
   card, or a boost button, still adds hammers for the second build. The ways to pay offer up to 12 options per item, so a rarely
   useful set can be cut off. Cancelling one embedded card rewinds the other cards of the same build too. A Great Person's
-  hammers and Leonardo's Workshop are counted only through a hand-set production.
+  hammers are counted only through a hand-set production.
 - **Disaster cards (#352):** Drought, Deforestation and Flooding do not check ruling 240 (protection of a square in a city's
   outskirts from disasters).
 - **Social policy cap:** a lost city does not force a policy back: the panel prompts and blocks choosing until the player

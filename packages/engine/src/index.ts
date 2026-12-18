@@ -48,8 +48,10 @@ export type { BuildPayOption, HammerBoost, HammerCard, HammerSources } from './b
 export * from './build-reposition.js'
 export * from './limits.js'
 export * from './assisted-techs.js'
+export * from './market-resources.js'
 export * from './building-data.js'
 export * from './wonder-data.js'
+export * from './wonder-effects.js'
 export * from './great-person-data.js'
 export * from './city-actions.js'
 export * from './city-gather.js'
@@ -111,6 +113,7 @@ export type {
   TargetPlayerPayload,
   DevoteToTheArtsPayload,
   FeudalismHarvestPayload,
+  MarketResourcePayload,
   FoundCityPayload,
   GianniniBuildPayload,
   GovernmentPayload,
@@ -120,6 +123,8 @@ export type {
   StartBuildingProgramPayload,
   SteamPowerPayload,
   UpgradeBuildingsPayload,
+  WonderFigurePayload,
+  NotreDamePayload,
 } from './assisted-core.js'
 export * from './trade-offers.js'
 export * from './henry-ford.js'

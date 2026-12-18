@@ -60,10 +60,15 @@ export interface ArenaUnit {
   /** Current attack value (user-entered, seeded from card). */
   readonly attack: number
   /**
-   * Strength the owner's civilization adds to the printed attack at every level (the Japanese infantry's +1), set
-   * when the unit is placed. Absent when there is none, and on saves from before it existed.
+   * Strength the owner's civilization (the Japanese infantry's +1) and Himeji Samurai Castle (+1 for every unit) add to the
+   * printed attack at every level, set when the unit is placed. Absent when there is none, and on saves from before it existed.
    */
   readonly attackBonus?: number
+  /**
+   * The owner's The Pentagon was active when the unit was placed: no unit trumps it, so it never loses the first strike to
+   * the unit facing it. Absent when it is not so, and on saves from before it existed.
+   */
+  readonly untrumpable?: boolean
   /** Current remaining health (user-entered, seeded from card). */
   readonly health: number
   /** The playerId of whoever dragged the card into the arena. */
