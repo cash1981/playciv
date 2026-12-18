@@ -194,7 +194,9 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   Leonardo's Workshop caps the cost of every unit card, aircraft included, at 5 production. Himeji Samurai Castle adds 1 to
   the attack ("strength") of each of its owner's units when placed, as the Japanese infantry bonus does (they stack; a
   barbarian-controlled unit gets none). The Great Wall takes 1 off the loot its owner's opponent gains from a battle the
-  owner loses (not a scout kill), before the Mongol bonus; with none left there is no claim and no bonus.
+  owner loses (not a scout kill), before the Mongol bonus; with none left there is no claim and no bonus (ruling 217).
+  The Porcelain Tower takes 5 off the trade to research a tech, display and Tesla only like the Japanese 3; the two stack
+  (8 in all, floor 0; rulings 92, 233) and neither applies to Rationalism's learning or Notre-Dame's second research.
 - Panama's coins belong to the physical wonder and count for its active, unblockaded owner.
 - Bank, Great Person and Adam Smith effects derive from board ownership and revealed cards; `placedBy` is never city
   ownership.

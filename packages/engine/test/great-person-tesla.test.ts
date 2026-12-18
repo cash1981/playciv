@@ -16,7 +16,8 @@ import { findPlayer, toPlayerView } from '../src/state.js'
 import type { GameState, Playerhand } from '../src/state.js'
 import { unwrap } from '../src/result.js'
 
-import { withCardInHand } from './assisted-fixture.js'
+import { withCardInHand, withOwnedWonder } from './assisted-fixture.js'
+import { PORCELAIN_TOWER_ASSET_ID } from '../src/wonder-effects.js'
 import { withCivilization, withStats } from './culture-advance-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
 
@@ -104,6 +105,14 @@ describe('Nikola Tesla', () => {
     const okFour = withCardInHand(learn(research(21), four), 'Nikola Tesla')
     expect(card(okFour.state, okFour.itemId)?.status).toBe('ready')
     expect(rowOf(unwrap(play(okFour.state, okFour.itemId, four.name)), four.name)).toBe(3)
+  })
+
+  it('costs 5 less with the Porcelain Tower: a level III tech with 11 trade is allowed, and refused without the wonder', () => {
+    const tech = techOfLevel(research(11), 3)
+    const owner = withCardInHand(learn(withOwnedWonder(research(11), PORCELAIN_TOWER_ASSET_ID), tech), 'Nikola Tesla')
+    expect(card(owner.state, owner.itemId)).toMatchObject({ status: 'ready', tesla: [{ name: tech.name, level: 3, trade: 11, to: 2 }] })
+    const without = withCardInHand(learn(research(11), tech), 'Nikola Tesla')
+    expect(card(without.state, without.itemId)?.status).not.toBe('ready')
   })
 
   it('costs the Japanese 3 less: a level III tech with 13 trade is allowed, and refused for another civilization', () => {

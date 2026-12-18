@@ -16,6 +16,9 @@ export const HIMEJI_ASSET_ID = 'wonders/himejisamuraicastle'
 /** Himeji Samurai Castle: "Battle: All of your units are +1 strength". Strength is the unit's attack (`civ-strength.ts`). */
 export const HIMEJI_STRENGTH = 1
 
+/** Porcelain Tower: techs cost 5 less trade to research (`research-cost.ts`). */
+export const PORCELAIN_TOWER_ASSET_ID = 'wonders/porcelaintower'
+
 export const GREAT_WALL_ASSET_ID = 'wonders/greatwall'
 
 /** Whether `playerId` owns the wonder and it is not blockaded by an enemy figure. */

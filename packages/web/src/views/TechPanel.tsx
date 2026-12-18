@@ -22,7 +22,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { ASSISTED_TECH_ACTIONS } from '@civ/engine'
+import { ASSISTED_TECH_ACTIONS, PORCELAIN_TOWER_ASSET_ID, activeWonderOwnerIds } from '@civ/engine'
 import type { TechItem } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
@@ -64,6 +64,8 @@ interface TechTab {
   readonly username: string
   readonly color: string | null
   readonly civilization: string | null
+  /** An active Porcelain Tower: techs research for 5 less trade. */
+  readonly porcelainTower: boolean
   readonly techs: readonly TechTreeTech[]
   readonly placements: readonly TechTreePlacement[]
   /** The same techs as `techs`, in full, so a pyramid click can open the detail dialog. */
@@ -130,6 +132,8 @@ export function TechPanel({
     void load()
   }, [historical, load, reloadCount])
 
+  // Test fixtures for other panels omit the board
+  const porcelainOwners = activeWonderOwnerIds(view.board?.pieces ?? [], PORCELAIN_TOWER_ASSET_ID, view.blockadedPieceIds ?? [])
   const tabs: readonly TechTab[] = [
     ...(view.you === null
       ? []
@@ -139,6 +143,7 @@ export function TechPanel({
             username: view.you.username,
             color: view.you.color,
             civilization: view.you.civilization?.name ?? null,
+            porcelainTower: porcelainOwners.has(view.you.playerId),
             techs: view.you.techsChosen.map((tech) => ({
               name: tech.name,
               level: tech.level,
@@ -157,6 +162,7 @@ export function TechPanel({
       username: opponent.username,
       color: opponent.color,
       civilization: opponent.civilization?.name ?? null,
+      porcelainTower: porcelainOwners.has(opponent.playerId),
       techs: opponent.revealedTechs.map((tech) => ({
         name: tech.name,
         level: tech.level,
@@ -344,6 +350,7 @@ export function TechPanel({
             placements={active.placements}
             disabled={busy}
             civilization={active.civilization}
+            porcelainTower={active.porcelainTower}
             onTechClick={(techName, opener) => {
               const item = active.techItems.find((candidate) => candidate.name === techName)
               if (item === undefined) return
