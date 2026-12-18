@@ -1483,6 +1483,17 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   link once, without the per-game hold. The invite field's search returns usernames only.
 - A private game stays listed for everyone, without a Join button for those not invited. Anyone with the link can still
   spectate, and a finished game still counts in the highscore; the invitation only controls who may play.
+- **In-game Join (#430):** `PlayerView` projects `private`, `mayJoin`, and `availableColors` (derived via shared engine helpers
+  `mayJoinGame` and `availablePlayerColors`, never exposing `invitedPlayerIds`), so an invited or public viewer inside an
+  active open game gets a green outlined **Join** button (`small good`) immediately after the Auto-refresh switch in `GameView`,
+  opening the shared `JoinGameDialog` color picker and transitioning into the game in place. Signed-out visitors on an open
+  public game see **Sign in to join** in the same slot (hidden on private games), and joinability is judged from the live view
+  with the button disabled while replaying. Both `availablePlayerColors` and `joinGame` lock a replacement seat to a withdrawn
+  player's color once the game has started (`gameHasStarted`) or while the withdrawn hand carries color-bound state (a revealed
+  civilization or any board piece it placed: the leader marker and the culture track are found by color); before the start, and
+  with a pristine hand, any untaken color may be chosen (`withdrawnSeatLocksColor`). Withdrawn seats store `gameCreator: false`
+  and a replacement never inherits the creator role, so a creator's withdrawal cannot leave two creators.
+  A replacement also never inherits the withdrawn player's private note (`gamenote`); it takes over the cards, not the notes.
 - On the board, a player's area is filled with their colour and the shared Wonders area with the wonder accent, in every
   theme.
 

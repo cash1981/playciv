@@ -47,10 +47,12 @@ vi.mock('./views/GameView.js', () => ({
     gameId,
     player,
     onUnauthorized,
+    onSignIn,
   }: {
     readonly gameId: string
     readonly player: PlayerDto | null
     readonly onUnauthorized: () => void
+    readonly onSignIn?: () => void
   }) => {
     const [mountId, setMountId] = useState(0)
     useEffect(() => {
@@ -60,6 +62,11 @@ vi.mock('./views/GameView.js', () => ({
     return (
       <div>
         <span>{`game:${gameId}:${player?.username ?? 'anon'}:mount-${mountId}`}</span>
+        {player === null && onSignIn !== undefined && (
+          <button type="button" onClick={onSignIn}>
+            Sign in to join
+          </button>
+        )}
         <button type="button" onClick={onUnauthorized}>
           Trigger unauthorized
         </button>
@@ -189,6 +196,19 @@ describe('App sign-in dialog', () => {
     openMenuSignIn()
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
 
+    expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
+    expect(window.location.pathname).toBe('/game/g1')
+    expect(screen.getByText('game:g1:cash1981:mount-2')).not.toBeNull()
+  })
+
+  it('opens the Sign in modal from GameView without leaving the game page', () => {
+    window.history.replaceState(null, '', '/game/g1')
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to join' }))
+    expect(screen.getByRole('dialog', { name: 'Sign in' })).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
     expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
     expect(window.location.pathname).toBe('/game/g1')
     expect(screen.getByText('game:g1:cash1981:mount-2')).not.toBeNull()

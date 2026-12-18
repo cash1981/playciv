@@ -32,9 +32,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
+import { JoinGameDialog } from './JoinGameDialog.js'
 import { SortableTable } from './SortableTable.js'
 import type { SortableColumn } from './SortableTable.js'
-import { ReferenceDialog } from './ReferenceDialog.js'
 import { Tabs } from './Tabs.js'
 
 type Tab = 'active' | 'finished'
@@ -363,50 +363,16 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       )}
 
       {joiningGame !== null && canJoinSelectedGame && (
-        <ReferenceDialog
-          titleId="join-color-title"
-          title={`Join ${joiningGame.name}`}
-          className="join-color-dialog"
-          onClose={() => setJoiningGameId(null)}
+        <JoinGameDialog
+          gameName={joiningGame.name}
+          availableColors={joiningGame.availableColors}
+          selectedColor={selectedJoiningColor}
+          busy={busy}
           returnFocusTo={joinButtonRef}
-        >
-          <div className="join-color-content">
-            <p className="muted">Choose your color for this game.</p>
-            <fieldset className="join-color-fieldset">
-              <legend>Available colors</legend>
-              <div className="join-color-options">
-                {joiningGame.availableColors.map((color) => (
-                  <label key={color} className={`join-color-option${selectedJoiningColor === color ? ' selected' : ''}`}>
-                    <input
-                      type="radio"
-                      name="join-player-color"
-                      value={color}
-                      checked={selectedJoiningColor === color}
-                      onChange={() => chooseJoinColor(color)}
-                    />
-                    <span
-                      className={`join-color-swatch join-color-swatch-${color.toLowerCase()}`}
-                      aria-hidden="true"
-                    />
-                    <span>{color}</span>
-                    {selectedJoiningColor === color && <span className="join-color-selected">Selected</span>}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <div className="join-color-actions">
-              <button type="button" onClick={() => setJoiningGameId(null)}>Cancel</button>
-              <button
-                type="button"
-                className="success"
-                disabled={busy || !availableJoiningColors.includes(selectedJoiningColor)}
-                onClick={confirmJoin}
-              >
-                Join game
-              </button>
-            </div>
-          </div>
-        </ReferenceDialog>
+          onSelectColor={chooseJoinColor}
+          onClose={() => setJoiningGameId(null)}
+          onConfirm={confirmJoin}
+        />
       )}
     </div>
   )

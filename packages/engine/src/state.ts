@@ -2556,8 +2556,53 @@ export interface PlayerView {
   readonly battleSummary: readonly BattleSideSummary[]
   /** The loot claims of won battles: who won it from whom and how much is left. No effects and nothing taken: those are the winner's (`you.lootClaims`). */
   readonly lootClaims: readonly LootClaimSummary[]
+  /** A private game (issue #348): only invited players can join. */
+  readonly private?: boolean
+  /** Whether the viewer is permitted to take a seat: false for a private game they are not invited to. It does not say a seat is free; combine with `you === null` and the seat count. */
+  readonly mayJoin?: boolean
+  /** Colors a joining player may pick (only the withdrawn player's color when its seat locks the color). */
+  readonly availableColors?: readonly string[]
   /** Current revision counter — sent back so the client can include it in writes. */
   readonly rev: number
+}
+
+/**
+ * Whether a player taking over the `withdrawn` seat must keep its color. Once
+ * the game has started the color is fixed; before the start it is still fixed
+ * when the withdrawn hand carries color-bound state (a revealed civilization or
+ * any piece it placed), because the leader marker and the culture track find
+ * their pieces by the player's color and a different color would orphan them.
+ */
+export function withdrawnSeatLocksColor(state: GameState, withdrawn: Playerhand): boolean {
+  return (
+    gameHasStarted(state) ||
+    withdrawn.civilization !== null ||
+    state.board.pieces.some((piece) => piece.placedBy === withdrawn.playerId)
+  )
+}
+
+/**
+ * Colors a player joining `state` may choose: when a seat was vacated and its
+ * color is locked (see {@link withdrawnSeatLocksColor}) the replacement must
+ * take that withdrawn player's color; otherwise any unused color in
+ * `PLAYER_COLORS`.
+ */
+export function availablePlayerColors(state: GameState): readonly string[] {
+  const withdrawn = state.withdrawnPlayers[0]
+  if (withdrawn !== undefined && withdrawnSeatLocksColor(state, withdrawn)) {
+    return withdrawn.color === null ? [] : [withdrawn.color]
+  }
+  const taken = new Set(state.players.map((player) => player.color))
+  return PLAYER_COLORS.filter((color) => !taken.has(color))
+}
+
+/**
+ * Whether `viewerId` is allowed to take a seat: any viewer in a public game,
+ * only an invited player in a private one (issue #348).
+ */
+export function mayJoinGame(state: GameState, viewerId: string | undefined): boolean {
+  if (state.invitedPlayerIds === undefined) return true
+  return viewerId !== undefined && viewerId !== '' && state.invitedPlayerIds.includes(viewerId)
 }
 
 /**
@@ -2757,6 +2802,9 @@ export function toPlayerView(
     lastBattle: lastBattleOf(state),
     battleSummary: battleSummaries(state),
     lootClaims: publicLootClaimsOf(state),
+    private: state.invitedPlayerIds !== undefined,
+    mayJoin: mayJoinGame(state, viewerId),
+    availableColors: availablePlayerColors(state),
     rev: state.rev,
   }
 }

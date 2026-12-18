@@ -21,6 +21,7 @@ import {
   BattlePanel,
   GameView,
   activePlayerOf,
+  canJoinLiveGame,
   chatAuthorsOf,
   HandItem,
   cultureLevelQuestion,
@@ -2392,5 +2393,303 @@ describe('viewer change on sign-out', () => {
     expect(confirmationSpy).not.toHaveBeenCalled()
     expect(screen.queryByText(/drew Americans/)).toBeNull()
     expect(screen.queryByText('Done')).toBeNull()
+  })
+})
+
+describe('canJoinLiveGame', () => {
+  const openView = (overrides: Partial<PlayerView> = {}): PlayerView => ({
+    active: true,
+    you: null,
+    opponents: [{ playerId: 'p1', username: 'alice' }],
+    numOfPlayers: 4,
+    private: false,
+    mayJoin: true,
+    availableColors: ['Green', 'Yellow'],
+    ...overrides,
+  }) as unknown as PlayerView
+
+  it('returns true only for an active open game the viewer is allowed to join', () => {
+    expect(canJoinLiveGame(null)).toBe(false)
+    expect(canJoinLiveGame(openView())).toBe(true)
+    expect(canJoinLiveGame(openView({ active: false }))).toBe(false)
+    expect(canJoinLiveGame(openView({ you: you() }))).toBe(false)
+    expect(canJoinLiveGame(openView({
+      opponents: [{ playerId: 'p1' }, { playerId: 'p2' }] as unknown as PlayerView['opponents'],
+      numOfPlayers: 2,
+    }))).toBe(false)
+    expect(canJoinLiveGame(openView({ private: true, mayJoin: false }))).toBe(false)
+    expect(canJoinLiveGame(openView({ private: true, mayJoin: true }))).toBe(true)
+    expect(canJoinLiveGame(openView({ availableColors: [] }))).toBe(false)
+  })
+})
+
+describe('GameView in-game join button (issue #430)', () => {
+  const signedIn: PlayerDto = { id: 'p2', username: 'bob', email: null, role: 'user', disabled: false }
+  const admin: PlayerDto = { id: 'admin-1', username: 'admin1', email: null, role: 'admin', disabled: false }
+
+  const openSpectatorView = (overrides: Record<string, unknown> = {}): PlayerView =>
+    orderView({
+      rev: 1,
+      name: 'Open table',
+      numOfPlayers: 3,
+      opponents: [{ playerId: 'p1', username: 'alice', color: 'Red', playernumber: 0, civilization: null }],
+      private: false,
+      mayJoin: true,
+      availableColors: ['Green', 'Yellow', 'Purple', 'Blue'],
+      ...overrides,
+    })
+
+  it('places the green Join button right after Auto-refresh and joins in place with chosen color', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    let currentView = openSpectatorView()
+    const joinedView = orderView({
+      rev: 2,
+      name: 'Open table',
+      numOfPlayers: 3,
+      you: { playerId: 'p2', username: 'bob', color: 'Blue', items: [], pendingRewards: [] },
+      opponents: [{ playerId: 'p1', username: 'alice', color: 'Red', playernumber: 0, civilization: null }],
+      private: false,
+      mayJoin: true,
+      availableColors: ['Green', 'Yellow', 'Purple'],
+    })
+    vi.spyOn(api, 'game').mockImplementation(async () => currentView)
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    const joinSpy = vi.spyOn(api, 'join').mockImplementation(async () => {
+      currentView = joinedView
+      return joinedView
+    })
+    vi.spyOn(api, 'confirmation').mockResolvedValue({ lines: ['bob joined the game and is playing color Blue'] })
+
+    render(
+      <>
+        <GameView
+          gameId="game-1"
+          player={signedIn}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />
+        <ToastRegion />
+      </>,
+    )
+
+    const joinButton = await screen.findByRole('button', { name: 'Join' })
+    expect(joinButton.className).toBe('small good')
+
+    // Positioned immediately after the Auto-refresh switcher in the header row.
+    const headerRow = joinButton.closest('.row') as HTMLElement
+    const buttons = within(headerRow).getAllByRole('button')
+    const refreshIndex = buttons.findIndex((button) => button.textContent?.includes('Auto-refresh') ?? false)
+    expect(buttons[refreshIndex + 1]).toBe(joinButton)
+
+    fireEvent.click(joinButton)
+    const dialog = screen.getByRole('dialog', { name: 'Join Open table' })
+    fireEvent.click(within(dialog).getByLabelText(/Blue/))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Join game' }))
+
+    await waitFor(() => expect(joinSpy).toHaveBeenCalledWith('game-1', 'Blue'))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Join' })).toBeNull())
+    expect(screen.queryByText('Watching (not a player)')).toBeNull()
+  })
+
+  it('shows Join for an invited viewer on a private game and hides it for an uninvited viewer', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    const invited = openSpectatorView({ private: true, mayJoin: true })
+    const uninvited = openSpectatorView({ private: true, mayJoin: false })
+    const gameSpy = vi.spyOn(api, 'game').mockImplementation(async (id) =>
+      id === 'game-1' ? invited : uninvited,
+    )
+
+    const first = render(
+      <GameView
+        gameId="game-1"
+        player={signedIn}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    expect(await screen.findByRole('button', { name: 'Join' })).toBeTruthy()
+    first.unmount()
+
+    render(
+      <GameView
+        gameId="game-2"
+        player={signedIn}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    await screen.findByText('Watching (not a player)')
+    expect(gameSpy).toHaveBeenCalledWith('game-2', false)
+    expect(screen.queryByRole('button', { name: 'Join' })).toBeNull()
+  })
+
+  it('places Join between Auto-refresh and End game for an admin spectator', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.spyOn(api, 'game').mockResolvedValue(openSpectatorView())
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+
+    render(
+      <GameView
+        gameId="game-1"
+        player={admin}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+        onGameActions={vi.fn()}
+      />,
+    )
+
+    const joinButton = await screen.findByRole('button', { name: 'Join' })
+    const endButton = screen.getByRole('button', { name: 'End game' })
+    const headerRow = joinButton.closest('.row') as HTMLElement
+    const buttons = within(headerRow).getAllByRole('button')
+    const refreshIndex = buttons.findIndex((button) => button.textContent?.includes('Auto-refresh') ?? false)
+    expect(buttons[refreshIndex + 1]).toBe(joinButton)
+    expect(buttons[refreshIndex + 2]).toBe(endButton)
+  })
+
+  it('judges joinability from the live view and disables Join while replaying', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    const revisions = [
+      { revision: 1, actor: { username: 'alice' }, publicDescription: 'Game created' },
+      { revision: 2, actor: { username: 'bob' }, publicDescription: 'bob joined' },
+    ] as unknown as GameRevisionSummary[]
+    vi.spyOn(api, 'revisions').mockResolvedValue(revisions)
+
+    const livePlayerView = openSpectatorView({
+      rev: 2,
+      you: { playerId: 'p2', username: 'bob', items: [], pendingRewards: [] },
+    })
+    const liveSpectatorView = openSpectatorView({ rev: 2, you: null })
+    vi.spyOn(api, 'game').mockImplementation(async (id) =>
+      id === 'game-1' ? livePlayerView : liveSpectatorView,
+    )
+    vi.spyOn(api, 'revision').mockResolvedValue({
+      revision: 1,
+      view: openSpectatorView({ rev: 1, you: null }),
+      publicLog: [],
+      privateLog: [],
+    } as unknown as GameRevisionView)
+
+    // Case 1: Live viewer is already a player, but revision 1 snapshot has you: null.
+    const first = render(
+      <GameView
+        gameId="game-1"
+        player={signedIn}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '◀ Back' }))
+    await waitFor(() => expect(screen.getByText('Watching (not a player)')).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Join' })).toBeNull()
+    first.unmount()
+
+    // Case 2: Live viewer is not a player in an open game, and scrubs back to revision 1.
+    render(
+      <GameView
+        gameId="game-2"
+        player={signedIn}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    const joinButton = await screen.findByRole('button', { name: 'Join' })
+    expect((joinButton as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: '◀ Back' }))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Join' }) as HTMLButtonElement).disabled).toBe(true))
+  })
+
+  it('offers Sign in to join in the same slot for signed-out visitors on open public games only', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    const onSignIn = vi.fn()
+    const publicGame = openSpectatorView({ private: false, mayJoin: true })
+    const privateGame = openSpectatorView({ private: true, mayJoin: false })
+    vi.spyOn(api, 'game').mockImplementation(async (id) =>
+      id === 'game-1' ? publicGame : privateGame,
+    )
+
+    const first = render(
+      <GameView
+        gameId="game-1"
+        player={null}
+        onUnauthorized={vi.fn()}
+        onSignIn={onSignIn}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    const signInButton = await screen.findByRole('button', { name: 'Sign in to join' })
+    expect(signInButton.className).toBe('small good')
+    fireEvent.click(signInButton)
+    expect(onSignIn).toHaveBeenCalledTimes(1)
+    first.unmount()
+
+    render(
+      <GameView
+        gameId="game-2"
+        player={null}
+        onUnauthorized={vi.fn()}
+        onSignIn={onSignIn}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    await screen.findByText('Watching (not a player)')
+    expect(screen.queryByRole('button', { name: 'Sign in to join' })).toBeNull()
+  })
+
+  it('reloads the game view and shows the error toast when join fails with 400', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    let currentView = openSpectatorView({ rev: 1 })
+    const fullView = openSpectatorView({
+      rev: 2,
+      numOfPlayers: 2,
+      opponents: [
+        { playerId: 'p1', username: 'alice', color: 'Red', playernumber: 1, civilization: null },
+        { playerId: 'p3', username: 'carol', color: 'Green', playernumber: 2, civilization: null },
+      ],
+    })
+    vi.spyOn(api, 'game').mockImplementation(async () => currentView)
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    vi.spyOn(api, 'join').mockImplementation(async () => {
+      currentView = fullView
+      throw new ApiError(400, 'GAME_IS_FULL', 'Game is already full')
+    })
+
+    render(
+      <>
+        <GameView
+          gameId="game-1"
+          player={signedIn}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />
+        <ToastRegion />
+      </>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Join' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Join game' }))
+
+    await waitFor(() => expect(screen.getByText('Game is already full')).toBeTruthy())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Join' })).toBeNull())
   })
 })

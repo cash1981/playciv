@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { createGame, joinGame, withdrawFromGame } from '../src/index.js'
+import { PLAYER_COLORS, createGame, joinGame, toPlayerView, withdrawFromGame } from '../src/index.js'
 import { migrateGameState } from '../src/migrate.js'
 import type { GameState } from '../src/index.js'
 
@@ -40,5 +40,49 @@ describe('joinGame in a private game', () => {
 
   it('survives a migration', () => {
     expect(migrateGameState(state as unknown as GameState).invitedPlayerIds).toEqual(['a', 'b'])
+  })
+
+  it('projects private, mayJoin, and availableColors onto PlayerView without leaking invitedPlayerIds', () => {
+    const joinedA = joinGame(state, { playerId: 'a', username: 'a', color: 'Red' })
+    if (!joinedA.ok) throw new Error('join failed')
+
+    const publicView = toPlayerView(base, 'stranger')
+    expect(publicView.private).toBe(false)
+    expect(publicView.mayJoin).toBe(true)
+    expect(publicView.availableColors).toEqual([...PLAYER_COLORS])
+
+    const invitedView = toPlayerView(joinedA.value, 'b')
+    expect(invitedView.private).toBe(true)
+    expect(invitedView.mayJoin).toBe(true)
+    expect(invitedView.availableColors).toEqual(PLAYER_COLORS.filter((color) => color !== 'Red'))
+    expect(JSON.stringify(invitedView)).not.toContain('invitedPlayerIds')
+
+    const strangerView = toPlayerView(joinedA.value, 'c')
+    expect(strangerView.private).toBe(true)
+    expect(strangerView.mayJoin).toBe(false)
+
+    const anonView = toPlayerView(joinedA.value, '')
+    expect(anonView.private).toBe(true)
+    expect(anonView.mayJoin).toBe(false)
+
+    // Before the game starts, a withdrawal leaves all untaken colors available
+    const joinedB = joinGame(joinedA.value, { playerId: 'b', username: 'b', color: 'Blue' })
+    if (!joinedB.ok) throw new Error('join failed')
+    const leftBeforeStart = withdrawFromGame(joinedB.value, 'b')
+    if (!leftBeforeStart.ok) throw new Error('withdraw failed')
+    const preStartView = toPlayerView(leftBeforeStart.value, 'b')
+    expect(preStartView.availableColors).toEqual(PLAYER_COLORS.filter((color) => color !== 'Red'))
+
+    // Once all seats fill and the game starts, a withdrawal narrows availableColors to that seat's color
+    const rejoinedB = joinGame(leftBeforeStart.value, { playerId: 'b', username: 'b', color: 'Blue' })
+    if (!rejoinedB.ok) throw new Error('join failed')
+    const startedWithA = joinGame({ ...rejoinedB.value, invitedPlayerIds: ['a', 'b', 'c'] }, {
+      playerId: 'c', username: 'c', color: 'Purple',
+    })
+    if (!startedWithA.ok) throw new Error('join failed')
+    const leftStarted = withdrawFromGame(startedWithA.value, 'b')
+    if (!leftStarted.ok) throw new Error('withdraw failed')
+    const replacementView = toPlayerView(leftStarted.value, 'b')
+    expect(replacementView.availableColors).toEqual(['Blue'])
   })
 })
