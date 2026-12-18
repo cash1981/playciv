@@ -140,20 +140,24 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
     void load()
   }, [load])
 
-  /** One write at a time; a failure is shown here and the list is read again so it never shows a guess. */
-  async function act(action: () => Promise<void>): Promise<boolean> {
+  /**
+   * One write at a time, and the controls stay disabled until the list has been read again, so no second action is
+   * made against stale rows. A failure is shown here and the list is read again so it never shows a guess.
+   */
+  async function write(action: () => Promise<void>, onSuccess?: () => void): Promise<void> {
     setBusy(true)
     setError(null)
     try {
-      await action()
-      return true
-    } catch (caught) {
-      if (isUnauthorized(caught)) {
-        onUnauthorized()
-        return false
+      let ok = true
+      try {
+        await action()
+      } catch (caught) {
+        if (isUnauthorized(caught)) return onUnauthorized()
+        setError(errorMessage(caught))
+        ok = false
       }
-      setError(errorMessage(caught))
-      return false
+      if (ok) onSuccess?.()
+      await reloadAfter(ok)
     } finally {
       setBusy(false)
     }
@@ -173,19 +177,15 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
   }
 
   async function toggle(rule: AdminHouseRuleDto): Promise<void> {
-    await reloadAfter(await act(async () => void (await api.updateAdminHouseRule(rule.id, { enabled: !rule.enabled }))))
+    await write(async () => void (await api.updateAdminHouseRule(rule.id, { enabled: !rule.enabled })))
   }
 
   async function save(rule: AdminHouseRuleDto, draft: Draft): Promise<void> {
-    const ok = await act(async () => void (await api.updateAdminHouseRule(rule.id, draft)))
-    if (ok) setEditingId(null)
-    await reloadAfter(ok)
+    await write(async () => void (await api.updateAdminHouseRule(rule.id, draft)), () => setEditingId(null))
   }
 
   async function create(draft: Draft): Promise<void> {
-    const ok = await act(async () => void (await api.createAdminHouseRule(draft)))
-    if (ok) setAdding(false)
-    await reloadAfter(ok)
+    await write(async () => void (await api.createAdminHouseRule(draft)), () => setAdding(false))
   }
 
   /** Swap with the neighbour and send the whole order in one request, so a failure changes nothing. */
@@ -198,7 +198,7 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
     const next = [...rules]
     next[index] = other
     next[target] = moved
-    const ok = await act(async () => {
+    await write(async () => {
       try {
         await api.reorderAdminHouseRules(next.map((rule) => rule.id))
       } catch (caught) {
@@ -206,7 +206,6 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
         throw new Error(`Reorder failed, the list shows the current order. ${errorMessage(caught)}`)
       }
     })
-    await reloadAfter(ok)
   }
 
   const mostUsed =

@@ -19,10 +19,11 @@ import type { RevisionCodec } from '../revision-delta.js'
 import { defaultRevisionCodec } from '../revision-delta.js'
 import type { HouseRuleUseRow } from './house-rules.js'
 import {
-  HOUSE_RULE_USAGE_LIMIT,
   SEED_HOUSE_RULE_CATALOG,
   groupHouseRuleUsage,
   houseRuleUseRows,
+  mostUsedHouseRules,
+  normalizedRuleKey,
 } from './house-rules.js'
 import { ratedHighscore, resultFromGame } from './rating.js'
 import type { RevisionEncoding, RevisionKind, RevisionTail } from './revision-chain.js'
@@ -440,17 +441,25 @@ export class JsonFileRepository implements Repository {
     return this.houseRuleCatalog.get(id)
   }
 
-  async createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<boolean> {
-    if (this.houseRuleCatalog.has(entry.id)) return false
+  async createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<'created' | 'id-taken' | 'text-taken'> {
+    if (this.houseRuleCatalog.has(entry.id)) return 'id-taken'
+    if (this.catalogTextTaken(entry.title, entry.description, entry.id)) return 'text-taken'
     this.houseRuleCatalog.set(entry.id, entry)
     this.scheduleWrite()
-    return true
+    return 'created'
+  }
+
+  private catalogTextTaken(title: string, description: string, exceptId: string): boolean {
+    const key = normalizedRuleKey(title, description)
+    return [...this.houseRuleCatalog.values()].some(
+      (other) => other.id !== exceptId && normalizedRuleKey(other.title, other.description) === key,
+    )
   }
 
   async updateHouseRuleCatalogEntry(
     id: string,
     changes: HouseRuleCatalogUpdate,
-  ): Promise<HouseRuleCatalogEntry | undefined> {
+  ): Promise<HouseRuleCatalogEntry | undefined | 'text-taken'> {
     const entry = this.houseRuleCatalog.get(id)
     if (entry === undefined) return undefined
     const updated: HouseRuleCatalogEntry = {
@@ -460,6 +469,7 @@ export class JsonFileRepository implements Repository {
       enabled: changes.enabled ?? entry.enabled,
       position: changes.position ?? entry.position,
     }
+    if (this.catalogTextTaken(updated.title, updated.description, id)) return 'text-taken'
     this.houseRuleCatalog.set(id, updated)
     this.scheduleWrite()
     return updated
@@ -474,7 +484,7 @@ export class JsonFileRepository implements Repository {
   }
 
   async houseRuleUsage(): Promise<readonly HouseRuleUsageGroup[]> {
-    return groupHouseRuleUsage(this.houseRuleUse).slice(0, HOUSE_RULE_USAGE_LIMIT)
+    return mostUsedHouseRules(groupHouseRuleUsage(this.houseRuleUse))
   }
 
   async ensureGameRevision(

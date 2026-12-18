@@ -55,6 +55,16 @@ describe('HouseRulesDialog', () => {
     expect(onDone).toHaveBeenCalledWith({ catalogIds: ['c2'], own: [] })
   })
 
+  it('keeps focus on a rule when ticking it moves the card to the Chosen list', async () => {
+    open()
+    const box = await screen.findByRole('checkbox', { name: /No Relics/ })
+    box.focus()
+    fireEvent.click(box)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: /No Relics/ })))
+    fireEvent.click(screen.getByRole('checkbox', { name: /No Relics/ }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: /No Relics/ })))
+  })
+
   it('adds an own rule with a title and a description, labelled and with remaining-character hints', async () => {
     const { onDone } = open()
     await screen.findByRole('checkbox', { name: /No Relics/ })

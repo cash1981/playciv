@@ -170,12 +170,15 @@ function placementsOf(game: GameState): GameSummary['placements'] {
 }
 
 /**
- * When a finished game ended: the newest time in its log, because the line that ends a game ("... Ended this game") is
- * the last one written and every line is stamped when it is saved. `null` for an active game, and for a game that
- * ended before log lines were stamped.
+ * When a finished game ended: the time of the engine's "System: ... Ended this game" line, the first one if there are
+ * several. Later lines, such as an admin correcting a score, are stamped when they are saved and do not move it. A game
+ * without that line (it cannot be told apart from older data) falls back to its newest stamped line. `null` for an
+ * active game, and for a game that ended before log lines were stamped.
  */
 export function finishedAtOf(game: GameState): string | null {
   if (game.active) return null
+  const ending = game.log.find((entry) => entry.publicLog.startsWith('System: ') && entry.publicLog.endsWith(' Ended this game'))
+  if (ending !== undefined) return ending.createdAt
   let newest: string | null = null
   for (const entry of game.log) {
     if (entry.createdAt !== null && (newest === null || entry.createdAt > newest)) newest = entry.createdAt

@@ -11,7 +11,6 @@ import {
   HOUSE_RULE_DESCRIPTION_MAX,
   HOUSE_RULE_TITLE_MAX,
   checkedRuleText,
-  normalizedRuleKey,
 } from '../store/house-rules.js'
 import { mailDay } from '../mail-failover.js'
 import {
@@ -645,11 +644,6 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
       return sendError(c, 400, 'BAD_REQUEST', 'position must be an integer')
     }
     const all = await context.repo.listHouseRuleCatalog({ includeDisabled: true })
-    // Two entries with the same text could not be ticked together by a creator
-    const key = normalizedRuleKey(title, description)
-    if (all.some((entry) => normalizedRuleKey(entry.title, entry.description) === key)) {
-      return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
-    }
     const last = all.reduce((max, entry) => Math.max(max, entry.position), 0)
     const entry = {
       id: `hr-${newId()}`,
@@ -660,9 +654,10 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
       useCount: 0,
       createdAt: new Date().toISOString(),
     }
-    if (!(await context.repo.createHouseRuleCatalogEntry(entry))) {
-      return sendError(c, 409, 'CONFLICT', 'House rule id already exists')
-    }
+    // Two entries with the same text could not be ticked together by a creator; the repository refuses them atomically.
+    const created = await context.repo.createHouseRuleCatalogEntry(entry)
+    if (created === 'text-taken') return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
+    if (created === 'id-taken') return sendError(c, 409, 'CONFLICT', 'House rule id already exists')
     return c.json(entry, 201)
   })
 
@@ -696,17 +691,8 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
     if (Object.keys(changes).length === 0) {
       return sendError(c, 400, 'BAD_REQUEST', 'Nothing to change: give title, description, enabled or position')
     }
-    if (changes.title !== undefined || changes.description !== undefined) {
-      const all = await context.repo.listHouseRuleCatalog({ includeDisabled: true })
-      const current = all.find((entry) => entry.id === id)
-      if (current !== undefined) {
-        const key = normalizedRuleKey(changes.title ?? current.title, changes.description ?? current.description)
-        if (all.some((entry) => entry.id !== id && normalizedRuleKey(entry.title, entry.description) === key)) {
-          return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
-        }
-      }
-    }
     const updated = await context.repo.updateHouseRuleCatalogEntry(id, changes)
+    if (updated === 'text-taken') return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
     if (updated === undefined) return sendError(c, 404, 'NOT_FOUND', `No house rule with id ${id}`)
     return c.json(updated)
   })

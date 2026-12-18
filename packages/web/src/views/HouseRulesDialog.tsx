@@ -126,7 +126,10 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
   const [pageIndex, setPage] = useState(0)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [focusKey, setFocusKey] = useState<number | null>(null)
+  // A toggled card moves between the "Chosen" and "More rules" lists, which remounts its checkbox; focus follows it
+  const [focusRuleId, setFocusRuleId] = useState<string | null>(null)
   const titleFields = useRef(new Map<number, HTMLInputElement>())
+  const ruleCheckboxes = useRef(new Map<string, HTMLInputElement>())
   const keepEditingRef = useRef<HTMLButtonElement | null>(null)
   const doneRef = useRef<HTMLButtonElement | null>(null)
   const asked = useRef(false)
@@ -152,6 +155,12 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
       current = false
     }
   }, [])
+
+  useEffect(() => {
+    if (focusRuleId === null) return
+    ruleCheckboxes.current.get(focusRuleId)?.focus()
+    setFocusRuleId(null)
+  }, [focusRuleId, catalogIds])
 
   useEffect(() => {
     if (focusKey === null) return
@@ -183,7 +192,15 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
     return (
       <li key={rule.id}>
         <label className={`house-rule-card${checked ? ' selected' : ''}`}>
-          <input type="checkbox" checked={checked} onChange={() => toggleCatalog(rule.id)} />
+          <input
+            type="checkbox"
+            checked={checked}
+            ref={(element) => {
+              if (element === null) ruleCheckboxes.current.delete(rule.id)
+              else ruleCheckboxes.current.set(rule.id, element)
+            }}
+            onChange={() => toggleCatalog(rule.id)}
+          />
           <span className="house-rule-card-text">
             <strong>{rule.title}</strong>
             <span>{rule.description}</span>
@@ -202,6 +219,7 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
 
   function toggleCatalog(id: string): void {
     setCatalogIds((ids) => (ids.includes(id) ? ids.filter((entry) => entry !== id) : [...ids, id]))
+    setFocusRuleId(id)
   }
 
   function addOwn(): void {

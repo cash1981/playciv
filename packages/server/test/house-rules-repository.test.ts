@@ -119,8 +119,7 @@ describe.each(implementations)('house rule storage: %s', (_name, make) => {
 
   it('edits, disables and reorders a rule; disabled ones leave the creators list only', async () => {
     const edited = await repo.updateHouseRuleCatalogEntry('hr-no-relics', { title: 'Relic-free', position: 20 })
-    expect(edited).toMatchObject({ id: 'hr-no-relics', title: 'Relic-free', position: 20, enabled: true })
-    expect(edited?.description).toBe('Map tiles with relics are not used.')
+    expect(edited).toMatchObject({ id: 'hr-no-relics', title: 'Relic-free', position: 20, enabled: true, description: 'Map tiles with relics are not used.' })
 
     await repo.updateHouseRuleCatalogEntry('hr-nerf-spain', { enabled: false })
     const forCreators = await repo.listHouseRuleCatalog()
@@ -146,9 +145,34 @@ describe.each(implementations)('house rule storage: %s', (_name, make) => {
       id: 'hr-new', title: 'New', description: 'Text.', enabled: true, position: 12, useCount: 0,
       createdAt: '2026-12-18T00:00:00.000Z',
     }
-    expect(await repo.createHouseRuleCatalogEntry(entry)).toBe(true)
-    expect(await repo.createHouseRuleCatalogEntry({ ...entry, title: 'Other' })).toBe(false)
+    expect(await repo.createHouseRuleCatalogEntry(entry)).toBe('created')
+    expect(await repo.createHouseRuleCatalogEntry({ ...entry, title: 'Other' })).toBe('id-taken')
     expect(await repo.findHouseRuleCatalogEntry('hr-new')).toEqual(entry)
+  })
+
+  it('refuses a rule whose normalised text is already in the catalog, also when the requests race', async () => {
+    // Every seed text, so the key the migration computes in SQL is the one `normalizedRuleKey` computes.
+    for (const seeded of SEED_HOUSE_RULE_CATALOG) {
+      const copy = { ...seeded, id: `${seeded.id}-copy`, title: ` ${seeded.title.toUpperCase()} `, description: seeded.description.replace(/ /g, '  ') }
+      expect(await repo.createHouseRuleCatalogEntry(copy)).toBe('text-taken')
+    }
+    const entry = { id: 'hr-a', title: 'Race', description: 'Same text.', enabled: true, position: 12, useCount: 0, createdAt: '2026-12-18T00:00:00.000Z' }
+    const results = await Promise.all([
+      repo.createHouseRuleCatalogEntry(entry),
+      repo.createHouseRuleCatalogEntry({ ...entry, id: 'hr-b', title: 'race' }),
+    ])
+    expect([...results].sort()).toEqual(['created', 'text-taken'])
+  })
+
+  it('refuses an edit that makes a rule the same text as another, and still edits its own text', async () => {
+    expect(await repo.updateHouseRuleCatalogEntry('hr-no-relics', { title: 'no tile 13', description: 'Tile 13 is banned and is not used on the map.' })).toBe('text-taken')
+    expect(await repo.updateHouseRuleCatalogEntry('hr-no-relics', { title: 'NO RELICS' })).toMatchObject({ title: 'NO RELICS' })
+    // The freed text can be used again
+    expect(await repo.updateHouseRuleCatalogEntry('hr-no-relics', { title: 'Relic-free' })).toMatchObject({ title: 'Relic-free' })
+    expect(await repo.createHouseRuleCatalogEntry({
+      id: 'hr-again', title: 'No Relics', description: 'Map tiles with relics are not used.', enabled: true, position: 12,
+      useCount: 0, createdAt: '2026-12-18T00:00:00.000Z',
+    })).toBe('created')
   })
 
   it('creating a game records one use row per rule and bumps the catalog count', async () => {
@@ -194,6 +218,21 @@ describe.each(implementations)('house rule storage: %s', (_name, make) => {
     })
     // Both are newest at the 19th; the tie breaks on the key, so the order is stable.
     expect(usage.map((group) => group.title)).toEqual(['Fresh', 'no rush'])
+  })
+
+  it('keeps the most used texts when there are more than the list holds, not the newest', async () => {
+    const popular = { title: 'Popular', description: 'Used in two games.', catalogId: null }
+    await create(repo, gameWith('Old A', '2026-12-01T10:00:00.000Z', [{ id: 'p1', ...popular }]))
+    await create(repo, gameWith('Old B', '2026-12-02T10:00:00.000Z', [{ id: 'p2', ...popular }]))
+    const oneOffs = Array.from({ length: 1000 }, (_unused, index): HouseRule => ({
+      id: `o${index}`, title: `One-off ${index}`, description: 'Used once.', catalogId: null,
+    }))
+    await create(repo, gameWith('Many', '2026-12-18T10:00:00.000Z', oneOffs))
+    const usage = await repo.houseRuleUsage()
+    expect(usage).toHaveLength(1000)
+    expect(usage.some((group) => group.title === 'Popular' && group.count === 2)).toBe(true)
+    // Listed newest first still: the one-offs share the newest time, so the popular text comes last.
+    expect(usage[usage.length - 1]?.title).toBe('Popular')
   })
 
   it('a duplicate game id counts nothing', async () => {

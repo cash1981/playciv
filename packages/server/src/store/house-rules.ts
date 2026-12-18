@@ -140,8 +140,19 @@ export const SEED_HOUSE_RULE_CATALOG: readonly HouseRuleCatalogEntry[] = SEED.ma
   createdAt: SEED_CREATED_AT,
 }))
 
-/** The most different rule texts the usage list returns, newest first; older ones stay in the table. */
+/** The most different rule texts the usage list returns; the most used ones are kept, the rest stay in the table. */
 export const HOUSE_RULE_USAGE_LIMIT = 1000
+
+/** Keeps the `HOUSE_RULE_USAGE_LIMIT` most used texts (ties: newest first) and returns them newest first. */
+export function mostUsedHouseRules(groups: readonly HouseRuleUsageGroup[]): readonly HouseRuleUsageGroup[] {
+  if (groups.length <= HOUSE_RULE_USAGE_LIMIT) return groups
+  const newestFirst = (a: HouseRuleUsageGroup, b: HouseRuleUsageGroup): number =>
+    b.lastUsedAt.localeCompare(a.lastUsedAt) || a.normalizedKey.localeCompare(b.normalizedKey)
+  return [...groups]
+    .sort((a, b) => b.count - a.count || newestFirst(a, b))
+    .slice(0, HOUSE_RULE_USAGE_LIMIT)
+    .sort(newestFirst)
+}
 
 /** Control, zero-width and bidirectional characters: invisible, so two texts that differ only by them would look alike. */
 const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g

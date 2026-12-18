@@ -34,7 +34,7 @@ import {
   summarizeCompaction,
   utf8Length,
 } from './revision-chain.js'
-import { HOUSE_RULE_USAGE_LIMIT, houseRuleUseRows } from './house-rules.js'
+import { HOUSE_RULE_USAGE_LIMIT, houseRuleUseRows, normalizedRuleKey } from './house-rules.js'
 import { DEFAULT_MAIL_SETTINGS, MAIL_PROVIDERS, normalizeChatMessage } from './types.js'
 import type {
   BroadcastCounts,
@@ -524,38 +524,67 @@ export class D1Repository implements Repository {
     return row === null ? undefined : toCatalogEntry(row)
   }
 
-  async createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<boolean> {
-    const result = await this.db
-      .prepare(
-        `INSERT OR IGNORE INTO house_rule_catalog (id, title, description, enabled, position, use_count, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(entry.id, entry.title, entry.description, entry.enabled ? 1 : 0, entry.position, entry.useCount, entry.createdAt)
-      .run()
-    return changes(result) > 0
+  async createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<'created' | 'id-taken' | 'text-taken'> {
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO house_rule_catalog (id, title, description, enabled, position, use_count, created_at, normalized_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          entry.id,
+          entry.title,
+          entry.description,
+          entry.enabled ? 1 : 0,
+          entry.position,
+          entry.useCount,
+          entry.createdAt,
+          normalizedRuleKey(entry.title, entry.description),
+        )
+        .run()
+      return 'created'
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error
+      return errorMentions(error, 'normalized_key') ? 'text-taken' : 'id-taken'
+    }
   }
 
   async updateHouseRuleCatalogEntry(
     id: string,
     update: HouseRuleCatalogUpdate,
-  ): Promise<HouseRuleCatalogEntry | undefined> {
-    // COALESCE keeps a column the caller left out; one statement, so two edits cannot interleave.
-    await this.db
-      .prepare(
-        `UPDATE house_rule_catalog SET
-           title = COALESCE(?, title), description = COALESCE(?, description),
-           enabled = COALESCE(?, enabled), position = COALESCE(?, position)
-         WHERE id = ?`,
-      )
-      .bind(
-        update.title ?? null,
-        update.description ?? null,
-        update.enabled === undefined ? null : update.enabled ? 1 : 0,
-        update.position ?? null,
-        id,
-      )
-      .run()
-    return this.findHouseRuleCatalogEntry(id)
+  ): Promise<HouseRuleCatalogEntry | undefined | 'text-taken'> {
+    // The key is derived from the text, so it is rewritten with it. The write only applies to the row as it was read
+    // (compare-and-set on the old key), and the UNIQUE key settles two edits that would end with the same text.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const current = await this.findHouseRuleCatalogEntry(id)
+      if (current === undefined) return undefined
+      const title = update.title ?? current.title
+      const description = update.description ?? current.description
+      try {
+        const result = await this.db
+          .prepare(
+            `UPDATE house_rule_catalog SET
+               title = ?, description = ?, normalized_key = ?,
+               enabled = COALESCE(?, enabled), position = COALESCE(?, position)
+             WHERE id = ? AND normalized_key = ?`,
+          )
+          .bind(
+            title,
+            description,
+            normalizedRuleKey(title, description),
+            update.enabled === undefined ? null : update.enabled ? 1 : 0,
+            update.position ?? null,
+            id,
+            normalizedRuleKey(current.title, current.description),
+          )
+          .run()
+        if (changes(result) > 0) return this.findHouseRuleCatalogEntry(id)
+      } catch (error) {
+        if (!isUniqueViolation(error)) throw error
+        return 'text-taken'
+      }
+    }
+    throw new Error(`House rule ${id} kept changing while it was edited`)
   }
 
   async reorderHouseRuleCatalog(ids: readonly string[]): Promise<void> {
@@ -567,8 +596,8 @@ export class D1Repository implements Repository {
   }
 
   async houseRuleUsage(): Promise<readonly HouseRuleUsageGroup[]> {
-    // Grouped in SQL, newest texts first and capped, so the Worker never reads the whole table. The raw text shown is
-    // the newest use's: the newest by created_at, then game id and position, as `groupHouseRuleUsage` orders it.
+    // Grouped in SQL, capped to the most used texts and listed newest first, so the Worker never reads the whole table.
+    // The raw text shown is the newest use's: the newest by created_at, then game id and position, as `groupHouseRuleUsage` orders it.
     const newest = (column: string, where: string): string =>
       `(SELECT u.${column} FROM house_rule_use u WHERE u.normalized_key = g.normalized_key${where}
         ORDER BY u.created_at DESC, u.game_id, u.position LIMIT 1)`
@@ -581,7 +610,7 @@ export class D1Repository implements Repository {
                 ${newest('cluster_id', ' AND u.cluster_id IS NOT NULL')} AS cluster_id
          FROM (SELECT normalized_key, COUNT(*) AS uses, MIN(created_at) AS first_used_at, MAX(created_at) AS last_used_at
                FROM house_rule_use GROUP BY normalized_key
-               ORDER BY last_used_at DESC, normalized_key LIMIT ?) g
+               ORDER BY uses DESC, last_used_at DESC, normalized_key LIMIT ?) g
          ORDER BY g.last_used_at DESC, g.normalized_key`,
       )
       .bind(HOUSE_RULE_USAGE_LIMIT)
@@ -1650,6 +1679,10 @@ function changes(result: D1Result<unknown>): number {
 function isUniqueViolation(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return /UNIQUE constraint failed|constraint failed/i.test(message)
+}
+
+function errorMentions(error: unknown, text: string): boolean {
+  return (error instanceof Error ? error.message : String(error)).includes(text)
 }
 
 function parseGame(state: string): GameState {

@@ -494,10 +494,16 @@ export interface Repository {
   /** The catalog creators pick house rules from, ordered by position. Disabled rules only when `includeDisabled`. */
   listHouseRuleCatalog(options?: { readonly includeDisabled?: boolean }): Promise<readonly HouseRuleCatalogEntry[]>
   findHouseRuleCatalogEntry(id: string): Promise<HouseRuleCatalogEntry | undefined>
-  /** Adds a catalog rule. Returns false when the id is taken. */
-  createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<boolean>
-  /** Edits, disables or re-enables a catalog rule. Games that copied it are unaffected. `undefined` for an unknown id. */
-  updateHouseRuleCatalogEntry(id: string, changes: HouseRuleCatalogUpdate): Promise<HouseRuleCatalogEntry | undefined>
+  /** Adds a catalog rule. The id and the normalised text are each unique, enforced atomically with the write. */
+  createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<'created' | 'id-taken' | 'text-taken'>
+  /**
+   * Edits, disables or re-enables a catalog rule. Games that copied it are unaffected. `undefined` for an unknown id;
+   * `'text-taken'` when the new text equals another rule's after normalising.
+   */
+  updateHouseRuleCatalogEntry(
+    id: string,
+    changes: HouseRuleCatalogUpdate,
+  ): Promise<HouseRuleCatalogEntry | undefined | 'text-taken'>
   /** Gives the catalog rules positions 1..n in the order of `ids` in one step; `ids` is every catalog rule. */
   reorderHouseRuleCatalog(ids: readonly string[]): Promise<void>
   /** Every recorded use grouped by normalised text, newest first, with the raw text of the newest use. */

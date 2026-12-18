@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import type { App } from '../src/app.js'
 import { createTestApp } from '../src/app.js'
-import { toPublicSummary } from '../src/routes/games.js'
+import { finishedAtOf, toPublicSummary } from '../src/routes/games.js'
 import type { JsonFileRepository } from '../src/store/json-file.js'
 import { bearer, inject } from './helpers.js'
 
@@ -55,6 +55,22 @@ describe('finishedAt in the games list', () => {
     const finishedAt = games.find((game) => game.id === done.id)?.finishedAt ?? null
     expect(finishedAt).not.toBeNull()
     expect((finishedAt ?? '') >= before).toBe(true)
+  })
+
+  it('is the time of the end line, not of a later correction by an admin', async () => {
+    const token = await register('corrector')
+    const created = (await (await inject(app, {
+      method: 'POST', url: '/api/games', headers: bearer(token), payload: { name: 'Fixed', numOfPlayers: 3 },
+    })).json()) as { id: string }
+    await inject(app, { method: 'POST', url: `/api/games/${created.id}/end`, headers: bearer(token), payload: {} })
+    const game = await repo.findGame(created.id)
+    if (game === undefined) throw new Error('the game was not saved')
+    const endedAt = finishedAtOf(game)
+    expect(endedAt).not.toBeNull()
+    const [first] = game.log
+    if (first === undefined) throw new Error('a game has log lines')
+    const corrected = { ...game, log: [...game.log, { ...first, publicLog: 'System: admin set a score', createdAt: '2099-01-01T00:00:00.000Z' }] }
+    expect(finishedAtOf(corrected)).toBe(endedAt)
   })
 
   it('is null for a finished game whose log lines carry no time (it ended before they were stamped)', async () => {
