@@ -12,6 +12,10 @@ const apiMocks = vi.hoisted(() => ({
   lobbyChat: vi.fn(async () => []),
   highscore: vi.fn(async () => ({ players: [] })),
   createGame: vi.fn(async () => ({ id: 'created' })),
+  houseRuleCatalog: vi.fn(async () => [
+    { id: 'c1', title: 'No Relics', description: 'Map tiles with relics are not used.' },
+    { id: 'c2', title: 'Nerf Spain', description: 'Spain only gets free buildings in its capital.' },
+  ]),
   searchPlayers: vi.fn(async (query: string) =>
     ['anna', 'annika', 'bob'].filter((name) => name.includes(query)).map((username) => ({ username }))),
 }))
@@ -34,6 +38,82 @@ const player: PlayerDto = {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+describe('LandingView house rules (issue #402)', () => {
+  const rulesButton = (): HTMLElement => screen.getByRole('button', { name: /^House rules:/ })
+
+  it('shows None until rules are chosen, then how many', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(rulesButton().textContent).toBe('House rules: None')
+
+    fireEvent.click(rulesButton())
+    fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
+    fireEvent.change(screen.getByLabelText('Title for rule 1'), { target: { value: 'Mine' } })
+    fireEvent.change(screen.getByLabelText('Description for rule 1'), { target: { value: 'My text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Done (2)' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(rulesButton().textContent).toBe('House rules: 2 rules selected')
+    // Focus is back on the button that opened the dialog
+    expect(document.activeElement).toBe(rulesButton())
+  })
+
+  it('sends the chosen catalog rules and the own rules with the new game', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Ruled' } })
+    fireEvent.click(rulesButton())
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Nerf Spain/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
+    fireEvent.change(screen.getByLabelText('Title for rule 1'), { target: { value: ' Mine ' } })
+    fireEvent.change(screen.getByLabelText('Description for rule 1'), { target: { value: 'My text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Done (2)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() =>
+      expect(apiMocks.createGame).toHaveBeenCalledWith('Ruled', 4, 'Green', undefined, [
+        { catalogId: 'c2' },
+        { title: 'Mine', description: 'My text' },
+      ]),
+    )
+    // The next game starts without them
+    await waitFor(() => expect(rulesButton().textContent).toBe('House rules: None'))
+  })
+
+  it('sends the rules of a private game after the invitees', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Secret' } })
+    fireEvent.change(screen.getByLabelText('Number of players'), { target: { value: '2' } })
+    fireEvent.click(screen.getByLabelText('Private game'))
+    fireEvent.change(screen.getByLabelText('Invite player'), { target: { value: 'bo' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'bob' }))
+    fireEvent.click(rulesButton())
+    fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() =>
+      expect(apiMocks.createGame).toHaveBeenCalledWith('Secret', 2, 'Green', ['bob'], [{ catalogId: 'c1' }]),
+    )
+  })
+
+  it('discards the draft on Cancel: nothing is selected and the game is created without rules', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Plain' } })
+    fireEvent.click(rulesButton())
+    fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(rulesButton().textContent).toBe('House rules: None')
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith('Plain', 4, 'Green'))
+  })
+
+  it('is not offered to a signed-out visitor', () => {
+    render(<LandingView player={null} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(screen.queryByRole('button', { name: /^House rules:/ })).toBeNull()
+  })
 })
 
 describe('LandingView', () => {

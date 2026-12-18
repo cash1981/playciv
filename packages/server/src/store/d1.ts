@@ -34,6 +34,7 @@ import {
   summarizeCompaction,
   utf8Length,
 } from './revision-chain.js'
+import { HOUSE_RULE_USAGE_LIMIT, houseRuleUseRows, normalizedRuleKey } from './house-rules.js'
 import { DEFAULT_MAIL_SETTINGS, MAIL_PROVIDERS, normalizeChatMessage } from './types.js'
 import type {
   BroadcastCounts,
@@ -44,6 +45,9 @@ import type {
   FinishedGameRevisionUsage,
   GameRevision,
   GameRevisionMetadata,
+  HouseRuleCatalogEntry,
+  HouseRuleCatalogUpdate,
+  HouseRuleUsageGroup,
   MailProvider,
   MailSettings,
   MailState,
@@ -435,7 +439,9 @@ export class D1Repository implements Repository {
              VALUES (?, ?, ?, ?, ?, ?)`,
           )
           .bind(...gameParams(game))
-        await this.db.batch([insertGame, insertRevision])
+        // The house-rule use rows ride in the same batch (issue #402): a lost race on the
+        // game id rolls them back too, so a rule is never counted for a game that was not created.
+        await this.db.batch([insertGame, insertRevision, ...this.houseRuleUseStatements(game)])
         return true
       }
 
@@ -471,6 +477,156 @@ export class D1Repository implements Repository {
       if (isUniqueViolation(error)) return false
       throw error
     }
+  }
+
+  /** One use row per rule plus `use_count + 1` for each catalog rule the game copied. */
+  private houseRuleUseStatements(game: GameState): D1PreparedStatement[] {
+    // The counter goes first and only while this game's row is not there yet, so a row the INSERT OR IGNORE skips is never counted.
+    return houseRuleUseRows(game).flatMap((row) => [
+      ...(row.catalogId === null
+        ? []
+        : [
+            this.db
+              .prepare(
+                `UPDATE house_rule_catalog SET use_count = use_count + 1
+                 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM house_rule_use WHERE game_id = ? AND position = ?)`,
+              )
+              .bind(row.catalogId, row.gameId, row.position),
+          ]),
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO house_rule_use
+             (game_id, position, catalog_id, title, description, normalized_key, cluster_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(row.gameId, row.position, row.catalogId, row.title, row.description, row.normalizedKey, row.clusterId, row.createdAt),
+    ])
+  }
+
+  async listHouseRuleCatalog(options?: { readonly includeDisabled?: boolean }): Promise<readonly HouseRuleCatalogEntry[]> {
+    const result = await this.db
+      .prepare(
+        `SELECT id, title, description, enabled, position, use_count, created_at FROM house_rule_catalog
+         ${options?.includeDisabled === true ? '' : 'WHERE enabled = 1'}
+         ORDER BY position, id`,
+      )
+      .all<HouseRuleCatalogRow>()
+    return result.results.map(toCatalogEntry)
+  }
+
+  async findHouseRuleCatalogEntry(id: string): Promise<HouseRuleCatalogEntry | undefined> {
+    const row = await this.db
+      .prepare(
+        `SELECT id, title, description, enabled, position, use_count, created_at FROM house_rule_catalog WHERE id = ?`,
+      )
+      .bind(id)
+      .first<HouseRuleCatalogRow>()
+    return row === null ? undefined : toCatalogEntry(row)
+  }
+
+  async createHouseRuleCatalogEntry(entry: HouseRuleCatalogEntry): Promise<'created' | 'id-taken' | 'text-taken'> {
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO house_rule_catalog (id, title, description, enabled, position, use_count, created_at, normalized_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          entry.id,
+          entry.title,
+          entry.description,
+          entry.enabled ? 1 : 0,
+          entry.position,
+          entry.useCount,
+          entry.createdAt,
+          normalizedRuleKey(entry.title, entry.description),
+        )
+        .run()
+      return 'created'
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error
+      return errorMentions(error, 'normalized_key') ? 'text-taken' : 'id-taken'
+    }
+  }
+
+  async updateHouseRuleCatalogEntry(
+    id: string,
+    update: HouseRuleCatalogUpdate,
+  ): Promise<HouseRuleCatalogEntry | undefined | 'text-taken'> {
+    // The key is derived from the text, so it is rewritten with it. The write only applies to the row as it was read
+    // (compare-and-set on the old key), and the UNIQUE key settles two edits that would end with the same text.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const current = await this.findHouseRuleCatalogEntry(id)
+      if (current === undefined) return undefined
+      const title = update.title ?? current.title
+      const description = update.description ?? current.description
+      try {
+        const result = await this.db
+          .prepare(
+            `UPDATE house_rule_catalog SET
+               title = ?, description = ?, normalized_key = ?,
+               enabled = COALESCE(?, enabled), position = COALESCE(?, position)
+             WHERE id = ? AND normalized_key = ?`,
+          )
+          .bind(
+            title,
+            description,
+            normalizedRuleKey(title, description),
+            update.enabled === undefined ? null : update.enabled ? 1 : 0,
+            update.position ?? null,
+            id,
+            normalizedRuleKey(current.title, current.description),
+          )
+          .run()
+        if (changes(result) > 0) return this.findHouseRuleCatalogEntry(id)
+      } catch (error) {
+        if (!isUniqueViolation(error)) throw error
+        return 'text-taken'
+      }
+    }
+    throw new Error(`House rule ${id} kept changing while it was edited`)
+  }
+
+  async reorderHouseRuleCatalog(ids: readonly string[]): Promise<void> {
+    await this.db.batch(
+      ids.map((id, index) =>
+        this.db.prepare('UPDATE house_rule_catalog SET position = ? WHERE id = ?').bind(index + 1, id),
+      ),
+    )
+  }
+
+  async houseRuleUsage(): Promise<readonly HouseRuleUsageGroup[]> {
+    // Grouped in SQL, capped to the most used texts and listed newest first, so the Worker never reads the whole table.
+    // The raw text shown is the newest use's: the newest by created_at, then game id and position, as `groupHouseRuleUsage` orders it.
+    const newest = (column: string, where: string): string =>
+      `(SELECT u.${column} FROM house_rule_use u WHERE u.normalized_key = g.normalized_key${where}
+        ORDER BY u.created_at DESC, u.game_id, u.position LIMIT 1)`
+    const result = await this.db
+      .prepare(
+        `SELECT g.normalized_key, g.uses, g.first_used_at, g.last_used_at,
+                ${newest('title', '')} AS title,
+                ${newest('description', '')} AS description,
+                ${newest('catalog_id', ' AND u.catalog_id IS NOT NULL')} AS catalog_id,
+                ${newest('cluster_id', ' AND u.cluster_id IS NOT NULL')} AS cluster_id
+         FROM (SELECT normalized_key, COUNT(*) AS uses, MIN(created_at) AS first_used_at, MAX(created_at) AS last_used_at
+               FROM house_rule_use GROUP BY normalized_key
+               ORDER BY uses DESC, last_used_at DESC, normalized_key LIMIT ?) g
+         ORDER BY g.last_used_at DESC, g.normalized_key`,
+      )
+      .bind(HOUSE_RULE_USAGE_LIMIT)
+      .all<HouseRuleUsageDbRow>()
+    return result.results.map(
+      (row): HouseRuleUsageGroup => ({
+        normalizedKey: row.normalized_key,
+        title: row.title,
+        description: row.description,
+        catalogId: row.catalog_id,
+        clusterId: row.cluster_id,
+        count: row.uses,
+        firstUsedAt: row.first_used_at,
+        lastUsedAt: row.last_used_at,
+      }),
+    )
   }
 
   /**
@@ -1483,6 +1639,39 @@ function toStoredBroadcastRecipient(row: BroadcastRecipientRow): StoredBroadcast
   }
 }
 
+interface HouseRuleCatalogRow {
+  readonly id: string
+  readonly title: string
+  readonly description: string
+  readonly enabled: number
+  readonly position: number
+  readonly use_count: number
+  readonly created_at: string
+}
+
+interface HouseRuleUsageDbRow {
+  readonly normalized_key: string
+  readonly uses: number
+  readonly first_used_at: string
+  readonly last_used_at: string
+  readonly title: string
+  readonly description: string
+  readonly catalog_id: string | null
+  readonly cluster_id: string | null
+}
+
+function toCatalogEntry(row: HouseRuleCatalogRow): HouseRuleCatalogEntry {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    enabled: row.enabled !== 0,
+    position: row.position,
+    useCount: row.use_count,
+    createdAt: row.created_at,
+  }
+}
+
 function changes(result: D1Result<unknown>): number {
   return result.meta.changes
 }
@@ -1490,6 +1679,10 @@ function changes(result: D1Result<unknown>): number {
 function isUniqueViolation(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return /UNIQUE constraint failed|constraint failed/i.test(message)
+}
+
+function errorMentions(error: unknown, text: string): boolean {
+  return (error instanceof Error ? error.message : String(error)).includes(text)
 }
 
 function parseGame(state: string): GameState {

@@ -5,9 +5,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
+  AdminHouseRuleDto,
   AdminUserDto,
   BroadcastQueueDto,
   CleanupPreviewDto,
+  HouseRuleUsageDto,
   MailSettingsDto,
   PlayerDto,
 } from '../lib/api.js'
@@ -20,6 +22,11 @@ vi.mock('../lib/api.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/api.js')>()),
   api: {
     adminUsers: vi.fn(),
+    adminHouseRules: vi.fn(),
+    createAdminHouseRule: vi.fn(),
+    updateAdminHouseRule: vi.fn(),
+    reorderAdminHouseRules: vi.fn(),
+    houseRuleUsage: vi.fn(),
     updateAdminUser: vi.fn(),
     deleteAdminUser: vi.fn(),
     broadcastEmail: vi.fn(),
@@ -87,6 +94,8 @@ const sendButton = (): HTMLButtonElement =>
 
 beforeEach(() => {
   vi.mocked(api.adminUsers).mockResolvedValue([])
+  vi.mocked(api.adminHouseRules).mockResolvedValue([])
+  vi.mocked(api.houseRuleUsage).mockResolvedValue([])
   vi.mocked(api.broadcastQueue).mockResolvedValue({ queue: null })
   vi.mocked(api.mailSettings).mockResolvedValue(mailSettings())
   vi.mocked(api.broadcastEmail).mockResolvedValue({
@@ -834,5 +843,209 @@ describe('mail provider card (issue #384)', () => {
     expect(select.style.minHeight).toBe('2.75rem')
     expect(limitInput().style.minHeight).toBe('2.75rem')
     expect(saveButton().style.minHeight).toBe('2.75rem')
+  })
+})
+
+describe('admin house rules (issue #402)', () => {
+  const rule = (overrides: Partial<AdminHouseRuleDto> & { readonly id: string }): AdminHouseRuleDto => ({
+    title: `Rule ${overrides.id}`,
+    description: `About ${overrides.id}.`,
+    enabled: true,
+    position: 1,
+    useCount: 0,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    ...overrides,
+  })
+  const catalog = (): AdminHouseRuleDto[] => [
+    rule({ id: 'a', title: 'No Relics', description: 'Map tiles with relics are not used.', position: 1, useCount: 3 }),
+    rule({ id: 'b', title: 'Nerf Spain', position: 2, enabled: false, useCount: 1 }),
+    rule({ id: 'c', title: 'No Tile 13', position: 3 }),
+  ]
+  const usageRow = (overrides: Partial<HouseRuleUsageDto> & { readonly normalizedKey: string }): HouseRuleUsageDto => ({
+    title: 'T',
+    description: 'D',
+    catalogId: null,
+    clusterId: null,
+    count: 1,
+    firstUsedAt: '2026-12-01T00:00:00.000Z',
+    lastUsedAt: '2026-12-01T00:00:00.000Z',
+    ...overrides,
+  })
+
+  async function panel(): Promise<HTMLElement> {
+    renderView()
+    await screen.findByRole('list', { name: 'House rule catalog' })
+    return screen.getByRole('region', { name: 'House rules' })
+  }
+
+  it('lists every rule with its use count, disabled ones too', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    const section = await panel()
+
+    const items = within(within(section).getByRole('list', { name: 'House rule catalog' })).getAllByRole('listitem')
+    expect(items.map((item) => item.querySelector('strong')?.textContent)).toEqual(['No Relics', 'Nerf Spain', 'No Tile 13'])
+    expect(items[0]?.textContent).toContain('Used 3 times')
+    expect(items[1]?.textContent).toContain('Used 1 time')
+    expect(items[1]?.textContent).toContain('Hidden from creators')
+    expect((within(section).getByLabelText('Enabled: Nerf Spain') as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('switches a rule on or off', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.updateAdminHouseRule).mockResolvedValue(rule({ id: 'b', enabled: true }))
+    await panel()
+
+    fireEvent.click(screen.getByLabelText('Enabled: Nerf Spain'))
+
+    await waitFor(() => expect(api.updateAdminHouseRule).toHaveBeenCalledWith('b', { enabled: true }))
+  })
+
+  it('edits the title and the description and saves them trimmed', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.updateAdminHouseRule).mockResolvedValue(rule({ id: 'a' }))
+    await panel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit No Relics' }))
+    const form = screen.getByRole('form', { name: 'Edit No Relics' })
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: '  No relic tiles ' } })
+    fireEvent.change(within(form).getByLabelText('Description'), { target: { value: 'Relic tiles are removed.' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(api.updateAdminHouseRule).toHaveBeenCalledWith('a', {
+        title: 'No relic tiles',
+        description: 'Relic tiles are removed.',
+      }),
+    )
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit No Relics' })).toBeNull())
+  })
+
+  it('will not save an empty title', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    await panel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit No Relics' }))
+    const form = screen.getByRole('form', { name: 'Edit No Relics' })
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: '   ' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }))
+
+    expect(within(form).getByRole('alert').textContent).toBe('The title is required.')
+    expect(api.updateAdminHouseRule).not.toHaveBeenCalled()
+  })
+
+  it('moves a rule down by sending the whole new order in one request', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.reorderAdminHouseRules).mockResolvedValue(catalog())
+    await panel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move No Relics down' }))
+
+    await waitFor(() => expect(api.reorderAdminHouseRules).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.reorderAdminHouseRules).mock.calls).toEqual([[['b', 'a', 'c']]])
+    expect(api.updateAdminHouseRule).not.toHaveBeenCalled()
+  })
+
+  it('sends the order of the whole list when positions had gaps or ties', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue([
+      rule({ id: 'a', position: 4 }),
+      rule({ id: 'b', position: 4, createdAt: '2026-12-02T00:00:00.000Z' }),
+      rule({ id: 'c', position: 9 }),
+    ])
+    vi.mocked(api.reorderAdminHouseRules).mockResolvedValue([])
+    await panel()
+
+    // Order is a, b, c (the tie goes to the lower id, as on the server); moving c up gives a, c, b
+    fireEvent.click(screen.getByRole('button', { name: 'Move Rule c up' }))
+
+    await waitFor(() => expect(api.reorderAdminHouseRules).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.reorderAdminHouseRules).mock.calls).toEqual([[['a', 'c', 'b']]])
+  })
+
+  it('settles equal positions by id, as the server does, not by creation time', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue([
+      rule({ id: 'b', position: 2, createdAt: '2026-12-01T00:00:00.000Z' }),
+      rule({ id: 'a', position: 2, createdAt: '2026-12-09T00:00:00.000Z' }),
+    ])
+    const section = await panel()
+    const titles = within(within(section).getByRole('list', { name: 'House rule catalog' }))
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('strong')?.textContent)
+    expect(titles).toEqual(['Rule a', 'Rule b'])
+  })
+
+  it('says a reorder failed, with the server message, and shows the order the server has', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.reorderAdminHouseRules).mockRejectedValue(new ApiError(500, 'INTERNAL', 'Database busy'))
+    await panel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move No Relics down' }))
+
+    const alert = await screen.findByText(/Reorder failed/)
+    expect(alert.textContent).toBe('Reorder failed, the list shows the current order. Database busy')
+    await waitFor(() => expect(api.adminHouseRules).toHaveBeenCalledTimes(2))
+    expect(alert.isConnected).toBe(true)
+  })
+
+  it('shows the catalog even when the usage list cannot be loaded, and says so next to the usage list', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.houseRuleUsage).mockRejectedValue(new ApiError(500, 'INTERNAL', 'Usage table missing'))
+    const section = await panel()
+
+    expect(within(section).getByText('No Relics')).toBeTruthy()
+    expect((await within(section).findByText(/The usage list could not be loaded: Usage table missing/)).getAttribute('role')).toBe('alert')
+  })
+
+  it('cannot move the first rule up or the last rule down', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    await panel()
+
+    expect((screen.getByRole('button', { name: 'Move No Relics up' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Move No Tile 13 down' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('adds a rule', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.createAdminHouseRule).mockResolvedValue(rule({ id: 'd' }))
+    await panel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
+    const form = screen.getByRole('form', { name: 'Add rule' })
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Free building' } })
+    fireEvent.change(within(form).getByLabelText('Description'), { target: { value: 'Built for free.' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Create rule' }))
+
+    await waitFor(() =>
+      expect(api.createAdminHouseRule).toHaveBeenCalledWith({ title: 'Free building', description: 'Built for free.' }),
+    )
+  })
+
+  it('lists the most used rules by text, with the raw wording and counts', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.houseRuleUsage).mockResolvedValue([
+      usageRow({ normalizedKey: 'k1', title: 'Rare', description: 'Seldom.', count: 1 }),
+      usageRow({ normalizedKey: 'k2', title: 'No relics!!', description: 'No  Relics please', count: 7 }),
+      usageRow({ normalizedKey: 'k3', title: 'No Tile 13', description: 'Ban it.', count: 4, catalogId: 'c' }),
+    ])
+    const section = await panel()
+
+    const list = await within(section).findByRole('list', { name: 'Most used house rules' })
+    const items = within(list).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual([
+      'No relics!!: No  Relics please (7 times)',
+      'No Tile 13: Ban it. (4 times, from the list)',
+      'Rare: Seldom. (1 time)',
+    ])
+  })
+
+  it('shows a failed change inline and reads the list again', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
+    vi.mocked(api.updateAdminHouseRule).mockRejectedValue(new ApiError(400, 'BAD_REQUEST', 'title must be 1-60 characters'))
+    await panel()
+
+    fireEvent.click(screen.getByLabelText('Enabled: Nerf Spain'))
+
+    const alert = await screen.findByText('title must be 1-60 characters')
+    expect(alert.closest('section')?.querySelector('h2')?.textContent).toBe('House rules')
+    await waitFor(() => expect(api.adminHouseRules).toHaveBeenCalledTimes(2))
   })
 })

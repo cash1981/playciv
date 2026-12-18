@@ -16,7 +16,7 @@ import type { Item, SocialPolicyItem, TechItem } from './item.js'
 import type { Rng } from './random.js'
 import { nextIntBetween, nextId, seedFrom, shuffle } from './random.js'
 import { deriveLogSecret } from './log.js'
-import type { GameState, GameType, Playerhand } from './state.js'
+import type { GameState, GameType, HouseRule, Playerhand } from './state.js'
 import { DEFAULT_PLAYER_STATS } from './state.js'
 import { DEFAULT_GOVERNMENT } from './government.js'
 
@@ -110,6 +110,11 @@ export interface CreateGameOptions {
    * timestamp; `null` when it has none (the old client never carried one).
    */
   readonly createdAt?: string | null
+  /**
+   * House rules (issue #402). The caller supplies the ids, so the engine stays free of randomness; they are text
+   * only and stay as given for the life of the game.
+   */
+  readonly houseRules?: readonly HouseRule[]
 }
 
 export function emptyPlayerhand(player: NewPlayer, playernumber: number): Playerhand {
@@ -205,6 +210,7 @@ export function createGame(options: CreateGameOptions): GameState {
     gameType,
     createdAt: options.createdAt ?? null,
     numOfPlayers: options.numOfPlayers,
+    houseRules: options.houseRules ?? [],
     active: true,
     winner: null,
     items: numberedItems.map((item) =>

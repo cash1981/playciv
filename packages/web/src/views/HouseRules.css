@@ -1,0 +1,402 @@
+/* House rules (issue #402): the read-only list, the create dialog, the games table chip and the admin section. */
+
+/* --- Read-only list: the table's dialog, the Join dialog and the panel in the game --- */
+.house-rules-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.house-rule-item {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+.house-rule-item :is(h3, h4) {
+  margin: 0 0 0.2rem;
+  font-size: 1rem;
+}
+
+.house-rule-item p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.house-rules-for {
+  margin: 0.4rem 0 0;
+}
+
+.reference.house-rules-read-dialog {
+  width: min(92vw, 34rem);
+  padding: 1.1rem;
+}
+
+/* The Join dialog: the rules stay readable without pushing the colours and the Join button far down. */
+.join-house-rules {
+  margin: 0 0 1rem;
+}
+
+.join-house-rules .house-rules-view {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.join-house-rules .house-rules-view:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.join-house-rules h3 {
+  margin: 0.7rem 0 0;
+  font-size: 1rem;
+}
+
+.join-house-rules .accept-rules {
+  margin: 0.6rem 0 0;
+  font-weight: 600;
+}
+
+/* --- The create dialog: a modal on a desktop, a full-screen sheet on a phone --- */
+.reference.house-rules-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(94vw, 44rem);
+  max-height: 90vh;
+  padding: 1.1rem;
+  overflow: hidden;
+}
+
+.house-rules-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0.6rem 0;
+  padding-right: 0.2rem;
+  /* The default light scrollbar track looks like a white stripe on the dark theme */
+  scrollbar-color: var(--line) transparent;
+}
+
+.house-rules-body > p {
+  margin: 0 0 0.8rem;
+}
+
+.house-rules-section {
+  margin-bottom: 1.2rem;
+}
+
+.house-rules-section h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.house-rule-cards,
+.own-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+
+.house-rule-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.house-rule-card:hover {
+  border-color: var(--accent);
+}
+
+.house-rule-card.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel-2));
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.house-rule-card:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The page styles every input at full width; a checkbox is only its own size, and big enough to hit */
+.house-rule-card input[type='checkbox'] {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: 0.1rem 0 0;
+  padding: 0;
+}
+
+.house-rule-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.house-rule-card-text span {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.own-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+.own-field label {
+  margin-bottom: 0.2rem;
+}
+
+.own-field input,
+.own-field textarea {
+  min-height: 2.75rem;
+}
+
+.own-field textarea {
+  min-height: 5.5rem;
+}
+
+.house-rule-count {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.house-rule-problem {
+  margin: 0;
+  color: var(--bad);
+  font-size: 0.9rem;
+}
+
+.own-rule .house-rule-remove,
+.house-rule-add {
+  min-height: 2.75rem;
+}
+
+.own-rule .house-rule-remove {
+  align-self: flex-start;
+}
+
+.house-rules-footer,
+.house-rules-discard {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.55rem;
+}
+
+.house-rules-footer {
+  flex: none;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+
+.house-rules-footer button {
+  min-width: 5.5rem;
+  min-height: 2.75rem;
+}
+
+.house-rules-discard {
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.house-rules-discard > span {
+  flex: 1 1 auto;
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .reference.house-rules-dialog {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    padding: 0.75rem;
+  }
+
+  .house-rules-footer button {
+    flex: 1 1 0;
+  }
+
+  .reference.house-rules-read-dialog {
+    width: 100%;
+    max-height: 100%;
+  }
+}
+
+/* --- The games table: icon, chip and View button --- */
+.rules-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.rules-icon {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.rules-icon svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.game-list button.rules-chip {
+  padding: 0.15rem 0.6rem;
+  border-color: var(--accent);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rules-under-name {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.3rem;
+}
+
+.game-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+@media (max-width: 900px) {
+  .game-list button.rules-chip {
+    min-height: 2.75rem;
+  }
+}
+
+/* --- Admin: the catalog and the most used rules --- */
+.house-rule-admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.house-rule-admin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+.house-rule-admin.disabled {
+  opacity: 0.7;
+}
+
+.house-rule-admin-text {
+  flex: 1 1 16rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.house-rule-admin-text strong {
+  display: block;
+}
+
+.house-rule-admin-text span:last-child {
+  margin-top: 0.2rem;
+  font-size: 0.8rem;
+}
+
+.house-rule-admin-text span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9rem;
+  white-space: pre-line;
+}
+
+.house-rule-admin-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.house-rule-admin-meta label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  margin: 0;
+}
+
+.house-rule-admin-meta label input {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.house-rule-admin-edit {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.house-rule-admin button,
+.house-rule-admin-add button {
+  min-height: 2.75rem;
+}
+
+.house-rule-usage {
+  margin: 0.6rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.house-rule-usage li {
+  margin-bottom: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.house-rule-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+
+.house-rule-pager button {
+  min-height: 44px;
+  min-width: 44px;
+}

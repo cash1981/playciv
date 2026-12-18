@@ -5,14 +5,20 @@ import type { App } from '../app.js'
 import type { AppContext } from '../context.js'
 import { asRecord, currentPlayer, requireAdminWith, requireString } from '../context.js'
 import { sendError } from '../errors.js'
+import { newId } from '../auth.js'
 import { toPlayerDto } from './auth.js'
+import {
+  HOUSE_RULE_DESCRIPTION_MAX,
+  HOUSE_RULE_TITLE_MAX,
+  checkedRuleText,
+} from '../store/house-rules.js'
 import { mailDay } from '../mail-failover.js'
 import {
   MAIL_PROVIDERS,
   MAX_MAIL_DAILY_LIMIT,
   MIN_MAIL_DAILY_LIMIT,
 } from '../store/types.js'
-import type { MailProvider, MailSettings, PlayerUpdate, StoredPlayer, UserRole } from '../store/types.js'
+import type { HouseRuleCatalogUpdate, MailProvider, MailSettings, PlayerUpdate, StoredPlayer, UserRole } from '../store/types.js'
 
 export type AdminUserDto = ReturnType<typeof toPlayerDto> & {
   readonly createdAt: string
@@ -615,5 +621,100 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
       remaining: remainingGames,
       remainingRevisions,
     })
+  })
+  // House rules (issue #402). The catalog is what creators pick from; edits never reach games that already copied a rule.
+  app.get('/api/admin/house-rules', admin, async (c) => {
+    return c.json(await context.repo.listHouseRuleCatalog({ includeDisabled: true }))
+  })
+
+  app.post('/api/admin/house-rules', admin, async (c) => {
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const title = checkedRuleText(body['title'], HOUSE_RULE_TITLE_MAX)
+    if (title === undefined) return sendError(c, 400, 'BAD_REQUEST', `title must be 1-${HOUSE_RULE_TITLE_MAX} characters`)
+    const description = checkedRuleText(body['description'], HOUSE_RULE_DESCRIPTION_MAX)
+    if (description === undefined) {
+      return sendError(c, 400, 'BAD_REQUEST', `description must be 1-${HOUSE_RULE_DESCRIPTION_MAX} characters`)
+    }
+    const enabled = body['enabled']
+    if (enabled !== undefined && typeof enabled !== 'boolean') {
+      return sendError(c, 400, 'BAD_REQUEST', 'enabled must be a boolean')
+    }
+    const position = body['position']
+    if (position !== undefined && !Number.isSafeInteger(position)) {
+      return sendError(c, 400, 'BAD_REQUEST', 'position must be an integer')
+    }
+    const all = await context.repo.listHouseRuleCatalog({ includeDisabled: true })
+    const last = all.reduce((max, entry) => Math.max(max, entry.position), 0)
+    const entry = {
+      id: `hr-${newId()}`,
+      title,
+      description,
+      enabled: enabled ?? true,
+      position: (position as number | undefined) ?? last + 1,
+      useCount: 0,
+      createdAt: new Date().toISOString(),
+    }
+    // Two entries with the same text could not be ticked together by a creator; the repository refuses them atomically.
+    const created = await context.repo.createHouseRuleCatalogEntry(entry)
+    if (created === 'text-taken') return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
+    if (created === 'id-taken') return sendError(c, 409, 'CONFLICT', 'House rule id already exists')
+    return c.json(entry, 201)
+  })
+
+  app.patch('/api/admin/house-rules/:id', admin, async (c) => {
+    const id = c.req.param('id')
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    let changes: HouseRuleCatalogUpdate = {}
+    if (hasField(body, 'title')) {
+      const title = checkedRuleText(body['title'], HOUSE_RULE_TITLE_MAX)
+      if (title === undefined) return sendError(c, 400, 'BAD_REQUEST', `title must be 1-${HOUSE_RULE_TITLE_MAX} characters`)
+      changes = { ...changes, title }
+    }
+    if (hasField(body, 'description')) {
+      const description = checkedRuleText(body['description'], HOUSE_RULE_DESCRIPTION_MAX)
+      if (description === undefined) {
+        return sendError(c, 400, 'BAD_REQUEST', `description must be 1-${HOUSE_RULE_DESCRIPTION_MAX} characters`)
+      }
+      changes = { ...changes, description }
+    }
+    if (hasField(body, 'enabled')) {
+      if (typeof body['enabled'] !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'enabled must be a boolean')
+      changes = { ...changes, enabled: body['enabled'] }
+    }
+    if (hasField(body, 'position')) {
+      const position = body['position']
+      if (typeof position !== 'number' || !Number.isSafeInteger(position)) {
+        return sendError(c, 400, 'BAD_REQUEST', 'position must be an integer')
+      }
+      changes = { ...changes, position }
+    }
+    if (Object.keys(changes).length === 0) {
+      return sendError(c, 400, 'BAD_REQUEST', 'Nothing to change: give title, description, enabled or position')
+    }
+    const updated = await context.repo.updateHouseRuleCatalogEntry(id, changes)
+    if (updated === 'text-taken') return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
+    if (updated === undefined) return sendError(c, 404, 'NOT_FOUND', `No house rule with id ${id}`)
+    return c.json(updated)
+  })
+
+  /** Sets the whole catalog order in one step: `ids` must be every catalog rule once, so a half-applied order cannot happen. */
+  app.put('/api/admin/house-rules/order', admin, async (c) => {
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const ids = body['ids']
+    if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) {
+      return sendError(c, 400, 'BAD_REQUEST', 'ids must be a list of house rule ids')
+    }
+    const all = await context.repo.listHouseRuleCatalog({ includeDisabled: true })
+    const known = new Set(all.map((entry) => entry.id))
+    if (ids.length !== all.length || new Set(ids).size !== ids.length || !ids.every((id) => known.has(id))) {
+      return sendError(c, 409, 'CONFLICT', 'The list of house rules has changed. Reload it and try again')
+    }
+    await context.repo.reorderHouseRuleCatalog(ids)
+    return c.json(await context.repo.listHouseRuleCatalog({ includeDisabled: true }))
+  })
+
+  /** Every house rule ever used, grouped by identical normalised text, newest first: the input for the later grouping pass. */
+  app.get('/api/admin/house-rules/usage', admin, async (c) => {
+    return c.json(await context.repo.houseRuleUsage())
   })
 }

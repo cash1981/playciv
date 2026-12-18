@@ -1741,6 +1741,18 @@ export interface CivRevealSetup {
   readonly mvmt?: { readonly before: string; readonly set: string }
 }
 
+/**
+ * A house rule (issue #402): plain text the creator attached to the game. It has no effect in the engine and never
+ * changes after creation. `catalogId` names the admin catalog rule it was copied from, `null` for the creator's own
+ * wording. Public by design: anyone may read it before joining.
+ */
+export interface HouseRule {
+  readonly id: string
+  readonly title: string
+  readonly description: string
+  readonly catalogId: string | null
+}
+
 export interface GameState {
   readonly cancellations?: CancellationHistory
   readonly id: string
@@ -1758,6 +1770,8 @@ export interface GameState {
    * where anyone may take a free seat. Ids only, so nothing here is a hidden-information leak.
    */
   readonly invitedPlayerIds?: readonly string[]
+  /** The house rules chosen at creation (issue #402). Text only, public, never changed afterwards; `[]` for none. */
+  readonly houseRules: readonly HouseRule[]
   readonly active: boolean
   readonly winner: string | null
   /** The deck. Java: `PBF.items`. */
@@ -2507,6 +2521,8 @@ export interface PlayerView {
   readonly name: string
   readonly gameType: GameType
   readonly numOfPlayers: number
+  /** The game's house rules, public to every viewer. */
+  readonly houseRules: readonly HouseRule[]
   readonly active: boolean
   readonly winner: string | null
   readonly numberOfItemsInDeck: number
@@ -2777,6 +2793,7 @@ export function toPlayerView(
     numOfPlayers: state.numOfPlayers,
     active: state.active,
     winner: state.winner,
+    houseRules: state.houseRules,
     numberOfItemsInDeck: state.items.length,
     numberOfDiscardedItems: state.discardedItems.length,
     drawTokens: drawTokensOf(state),

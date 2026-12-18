@@ -12,6 +12,7 @@ import type {
   MailSettingsDto,
   PlayerDto,
 } from '../lib/api.js'
+import { HouseRulesAdminPanel } from './HouseRulesAdmin.js'
 import { MarkdownEditor } from './MarkdownEditor.js'
 import type { MarkdownEditorComponent } from './MarkdownEditor.js'
 
@@ -448,6 +449,8 @@ export function AdminView({
         onUnauthorized={onUnauthorized}
         onQueued={() => setEmailBody('')}
       />
+
+      <HouseRulesAdminPanel onUnauthorized={onUnauthorized} />
 
       <MailProviderPanel onUnauthorized={onUnauthorized} />
 

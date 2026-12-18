@@ -33,6 +33,7 @@ import type {
   HarvestChoiceView,
   HarvestOption,
   HighscoreResult,
+  HouseRule,
   Government,
   GrowDirection,
   Item,
@@ -90,6 +91,7 @@ export type {
   HarvestChoiceView,
   HarvestOption,
   HighscoreResult,
+  HouseRule,
   Government,
   GrowDirection,
   Item,
@@ -282,6 +284,45 @@ export interface BroadcastRunDto {
   readonly finished: boolean
 }
 
+/** One entry of `POST /api/games` `houseRules`: a catalog rule by id, or the creator's own wording. */
+export type HouseRuleInput =
+  | { readonly catalogId: string }
+  | { readonly title: string; readonly description: string }
+
+/** An enabled rule of the admin catalog, as the create dialog offers it. */
+export interface HouseRuleCatalogDto {
+  readonly id: string
+  readonly title: string
+  readonly description: string
+}
+
+/** A catalog rule as the admin sees it, disabled ones included. */
+export interface AdminHouseRuleDto extends HouseRuleCatalogDto {
+  readonly enabled: boolean
+  readonly position: number
+  readonly useCount: number
+  readonly createdAt: string
+}
+
+export interface AdminHouseRuleUpdate {
+  readonly title?: string
+  readonly description?: string
+  readonly enabled?: boolean
+  readonly position?: number
+}
+
+/** One distinct rule text used by games, newest first: the raw material for grouping similar rules later. */
+export interface HouseRuleUsageDto {
+  readonly normalizedKey: string
+  readonly title: string
+  readonly description: string
+  readonly catalogId: string | null
+  readonly clusterId: string | null
+  readonly count: number
+  readonly firstUsedAt: string
+  readonly lastUsedAt: string
+}
+
 export interface GameSummary {
   readonly id: string
   readonly name: string
@@ -299,6 +340,10 @@ export interface GameSummary {
   readonly mayJoin?: boolean
   readonly availableColors: readonly string[]
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
+  /** House rules (issue #402): plain text fixed at creation. Empty is a standard game. */
+  readonly houseRules: readonly HouseRule[]
+  /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
+  readonly finishedAt?: string | null
 }
 
 export interface PublicGameSummary {
@@ -318,6 +363,10 @@ export interface PublicGameSummary {
   readonly mayJoin?: boolean
   readonly availableColors: readonly string[]
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
+  /** House rules (issue #402): plain text fixed at creation. Empty is a standard game. */
+  readonly houseRules: readonly HouseRule[]
+  /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
+  readonly finishedAt?: string | null
 }
 
 export interface LogEntryDto {
@@ -579,6 +628,18 @@ export const api = {
   updateAdminUser: (userId: string, changes: AdminUserUpdate) =>
     patch<AdminUserDto>(`/api/admin/users/${userId}`, changes),
   deleteAdminUser: (userId: string) => del<void>(`/api/admin/users/${userId}`),
+  adminHouseRules: () => get<AdminHouseRuleDto[]>('/api/admin/house-rules'),
+  createAdminHouseRule: (rule: {
+    readonly title: string
+    readonly description: string
+    readonly enabled?: boolean
+    readonly position?: number
+  }) => post<AdminHouseRuleDto>('/api/admin/house-rules', rule),
+  updateAdminHouseRule: (id: string, changes: AdminHouseRuleUpdate) =>
+    patch<AdminHouseRuleDto>(`/api/admin/house-rules/${encodeURIComponent(id)}`, changes),
+  /** Sets the whole catalog order in one request: `ids` lists every catalog rule, first to last. */
+  reorderAdminHouseRules: (ids: readonly string[]) => put<AdminHouseRuleDto[]>('/api/admin/house-rules/order', { ids }),
+  houseRuleUsage: () => get<HouseRuleUsageDto[]>('/api/admin/house-rules/usage'),
   mailSettings: () => get<MailSettingsDto>('/api/admin/mail-settings'),
   saveMailSettings: (changes: MailSettingsUpdate) =>
     put<MailSettingsDto>('/api/admin/mail-settings', changes),
@@ -647,13 +708,16 @@ export const api = {
     numOfPlayers: number,
     color?: string,
     invitedUsernames?: readonly string[],
+    houseRules?: readonly HouseRuleInput[],
   ) =>
     post<GameSummary>('/api/games', {
       name,
       numOfPlayers,
       ...(color === undefined ? {} : { color }),
       ...(invitedUsernames === undefined ? {} : { invitedUsernames }),
+      ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
     }),
+  houseRuleCatalog: () => get<HouseRuleCatalogDto[]>('/api/house-rules/catalog'),
   /**
    * `background` marks an auto-refresh poll: the server must not count it as the
    * player opening the game, or an open tab would re-arm their game mail.

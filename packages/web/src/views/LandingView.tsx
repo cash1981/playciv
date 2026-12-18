@@ -8,6 +8,8 @@ import { useActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
 import type { ChatMessageDto, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { GameList } from './GameList.js'
+import { HouseRulesDialog, NO_HOUSE_RULES, houseRuleCount, houseRulesSummary, toHouseRuleInputs } from './HouseRulesDialog.js'
+import type { HouseRulesSelection } from './HouseRulesDialog.js'
 import { HighscoreView } from './HighscoreView.js'
 import { InvitePicker } from './InvitePicker.js'
 import { LobbyChat } from './LobbyChat.js'
@@ -26,6 +28,9 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
   const [color, setColor] = useState('Green')
   const [isPrivate, setIsPrivate] = useState(false)
   const [invited, setInvited] = useState<readonly string[]>([])
+  const [houseRules, setHouseRules] = useState<HouseRulesSelection>(NO_HOUSE_RULES)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const rulesButtonRef = useRef<HTMLButtonElement | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Covers the write and the reload after it, which `request()` alone would not.
@@ -136,11 +141,22 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
             onSubmit={(event) => {
               event.preventDefault()
               void run(async () => {
-                const created = isPrivate
-                  ? await api.createGame(name, numOfPlayers, color, invited)
-                  : await api.createGame(name, numOfPlayers, color)
+                // The rules are the last argument, so a game without any is requested exactly as before
+                const created =
+                  houseRuleCount(houseRules) > 0
+                    ? await api.createGame(
+                        name,
+                        numOfPlayers,
+                        color,
+                        isPrivate ? invited : undefined,
+                        toHouseRuleInputs(houseRules),
+                      )
+                    : isPrivate
+                      ? await api.createGame(name, numOfPlayers, color, invited)
+                      : await api.createGame(name, numOfPlayers, color)
                 setName('')
                 setInvited([])
+                setHouseRules(NO_HOUSE_RULES)
                 onOpenGame(created.id)
               }).catch(() => undefined)
             }}
@@ -185,6 +201,14 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
               <InvitePicker selected={invited} onChange={setInvited} max={numOfPlayers - 1} />
             )}
             <button
+              ref={rulesButtonRef}
+              type="button"
+              className="house-rules-button"
+              onClick={() => setRulesOpen(true)}
+            >
+              House rules: <strong>{houseRulesSummary(houseRules)}</strong>
+            </button>
+            <button
               className="primary"
               type="submit"
               disabled={busy || name.trim() === '' || (isPrivate && invited.length !== numOfPlayers - 1)}
@@ -192,6 +216,17 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
               Create
             </button>
           </form>
+          {rulesOpen && (
+            <HouseRulesDialog
+              value={houseRules}
+              returnFocusTo={rulesButtonRef}
+              onCancel={() => setRulesOpen(false)}
+              onDone={(selection) => {
+                setHouseRules(selection)
+                setRulesOpen(false)
+              }}
+            />
+          )}
         </section>
       )}
 

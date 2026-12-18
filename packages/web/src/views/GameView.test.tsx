@@ -1165,6 +1165,62 @@ describe('HandPanel groups items by kind (issue #190 follow-up)', () => {
   })
 })
 
+describe('House rules panel (issue #402)', () => {
+  const baseView = {
+    rev: 1,
+    name: 'Ruled game',
+    active: true,
+    winner: null,
+    activeTurn: null,
+    you: null,
+    opponents: [],
+    board: {},
+    boardAreas: [],
+    numOfPlayers: 2,
+    battle: null,
+    battleSummary: [],
+  }
+
+  async function renderGame(houseRules: unknown, signedIn: boolean): Promise<void> {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.spyOn(api, 'game').mockResolvedValue({ ...baseView, houseRules } as unknown as PlayerView)
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    render(
+      <GameView
+        gameId="game-1"
+        player={signedIn ? ({ username: 'viewer' } as unknown as PlayerDto) : null}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    await waitFor(() => expect(screen.getByText('Ruled game')).toBeTruthy())
+  }
+
+  const rules = [
+    { id: 'r1', title: 'No Relics', description: 'Map tiles with relics are not used.', catalogId: 'c1' },
+    { id: 'r2', title: 'Mine', description: 'My own rule.', catalogId: null },
+  ]
+
+  it('shows the rules to a spectator who is not signed in', async () => {
+    await renderGame(rules, false)
+    const panel = screen.getByRole('heading', { name: 'House rules (2)' }).closest('section') as HTMLElement
+    expect(within(panel).getByText('No Relics')).toBeTruthy()
+    expect(within(panel).getByText('My own rule.')).toBeTruthy()
+  })
+
+  it('shows the rules to a signed-in viewer who is not in the game', async () => {
+    await renderGame(rules, true)
+    expect(screen.getByRole('heading', { name: 'House rules (2)' })).toBeTruthy()
+  })
+
+  it('has no panel for a standard game', async () => {
+    await renderGame([], false)
+    expect(screen.queryByText(/^House rules/)).toBeNull()
+  })
+})
+
 /**
  * New in this port — see the pyramid-reposition task brief. "Place in tech
  * pyramid" must appear only for Sir Isaac Newton, by exact name match, never

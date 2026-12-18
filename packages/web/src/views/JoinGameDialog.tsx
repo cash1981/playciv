@@ -5,10 +5,13 @@
 
 import type { RefObject } from 'react'
 
+import type { HouseRule } from '../lib/api.js'
+import { HouseRulesView } from './HouseRulesView.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 
 interface Props {
   readonly gameName: string
+  readonly houseRules?: readonly HouseRule[]
   readonly availableColors: readonly string[]
   readonly selectedColor: string
   readonly busy: boolean
@@ -20,6 +23,7 @@ interface Props {
 
 export function JoinGameDialog({
   gameName,
+  houseRules = [],
   availableColors,
   selectedColor,
   busy,
@@ -37,6 +41,13 @@ export function JoinGameDialog({
       {...(returnFocusTo === undefined ? {} : { returnFocusTo })}
     >
       <div className="join-color-content">
+        {houseRules.length > 0 && (
+          <section className="join-house-rules" aria-label="House rules of this game">
+            <h3>House rules</h3>
+            <HouseRulesView rules={houseRules} headingLevel={4} scrollable />
+            <p className="accept-rules">By joining you accept these rules.</p>
+          </section>
+        )}
         <p className="muted">Choose your color for this game.</p>
         <fieldset className="join-color-fieldset">
           <legend>Available colors</legend>

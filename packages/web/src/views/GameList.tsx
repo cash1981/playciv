@@ -11,15 +11,20 @@
  * - "Show my games" is a real filter on membership (`youAreIn`), not the old
  *   trick of typing the username into the free-text search.
  * - The search and "Show my games" apply to both tabs (old: the active tab
- *   only), and the search matches name / type / usernames (the old filter
- *   matched every property on the game).
+ *   only), and the search matches name / house rule titles / usernames (the
+ *   old filter matched every property on the game).
  * - Both tables default to Name ascending, the order the server returns, not
  *   the old finished table's no-op `totalWins desc`.
- * - `Type` is sortable (the old finished table sorted only Created / Name /
- *   Number of players), and a numeric column opens descending on the first
- *   click (old ng-table: ascending).
- * - `#` is the row's position in the whole filtered/sorted list, not the old
- *   active table's page-local `$index`.
+ * - A numeric column opens descending on the first click (old ng-table:
+ *   ascending).
+ * - The `Type` column is gone (issue #402; every game is Wisdom and Warfare).
+ *   `Rules` takes its place: an icon and a chip that opens the game's house
+ *   rules, or "Standard". On a phone the chip sits under the name instead.
+ * - `#` is the game's own number: its place in the order the games were created
+ *   (the oldest is 1), the same in every filter and sort. It is sortable, so the
+ *   newest game is one click away. The old client showed the row position.
+ * - The Finished table has a `Finished` column, the time the game ended, that
+ *   is sortable too (newest first on the first click).
  * - The Active games table puts its **Action** column first, so the Open / Join
  *   buttons are reachable on a narrow screen without scrolling sideways; the
  *   old client had Action last. The Finished table has no Action column.
@@ -30,12 +35,88 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { PlayerDto, PublicGameSummary } from '../lib/api.js'
+import type { HouseRule, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
 import { SortableTable } from './SortableTable.js'
 import type { SortableColumn } from './SortableTable.js'
+import { HouseRulesReadDialog } from './HouseRulesView.js'
 import { Tabs } from './Tabs.js'
+import './HouseRules.css'
+
+/** The width at which the table's Rules column gives way to a chip under the name (the site's phone breakpoint). */
+const NARROW_QUERY = '(max-width: 600px)'
+
+/** Without `matchMedia` (a test DOM) the screen counts as wide. */
+function useNarrowScreen(): boolean {
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(NARROW_QUERY).matches,
+  )
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia(NARROW_QUERY)
+    const onChange = (): void => setNarrow(query.matches)
+    onChange()
+    query.addEventListener?.('change', onChange)
+    return () => query.removeEventListener?.('change', onChange)
+  }, [])
+  return narrow
+}
+
+/**
+ * The "scroll-text" icon of Lucide (https://lucide.dev, ISC licence; the notice is in `THIRD_PARTY_NOTICES.md`):
+ * the game has house rules.
+ */
+function RulesIcon(): React.JSX.Element {
+  return (
+    <span className="rules-icon" role="img" aria-label="This game has house rules">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M15 12h-5" />
+        <path d="M15 8h-5" />
+        <path d="M19 17V5a2 2 0 0 0-2-2H4" />
+        <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
+      </svg>
+    </span>
+  )
+}
+
+/** Each game's number: 1 for the oldest, counted over every game so it does not change with the filter or the sort. */
+function gameNumbers(games: readonly PublicGameSummary[]): ReadonlyMap<string, number> {
+  const oldestFirst = [...games].sort(
+    (a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id),
+  )
+  return new Map(oldestFirst.map((game, index) => [game.id, index + 1]))
+}
+
+const NO_RULES: readonly HouseRule[] = []
+
+/** A summary from before house rules existed (a stale cache, an older server) has none. */
+function rulesOf(game: PublicGameSummary): readonly HouseRule[] {
+  return game.houseRules ?? NO_RULES
+}
+
+function ruleCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'rule' : 'rules'}`
+}
+
+function RulesChip({
+  game,
+  onView,
+}: {
+  readonly game: PublicGameSummary
+  readonly onView: (game: PublicGameSummary, button: HTMLButtonElement) => void
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className="small rules-chip"
+      aria-label={`${ruleCountLabel(rulesOf(game).length)}, view the house rules of ${game.name}`}
+      onClick={(event) => onView(game, event.currentTarget)}
+    >
+      {ruleCountLabel(rulesOf(game).length)}
+    </button>
+  )
+}
 
 type Tab = 'active' | 'finished'
 
@@ -52,13 +133,13 @@ interface Props {
   readonly onJoin: (gameId: string, color: string) => void
 }
 
-/** Case-insensitive substring over the name, the type and every player. */
+/** Case-insensitive substring over the name, the titles of the house rules and every player. */
 function matchesQuery(game: PublicGameSummary, query: string): boolean {
   const needle = query.trim().toLowerCase()
   if (needle === '') return true
   return (
     game.name.toLowerCase().includes(needle) ||
-    game.gameType.toLowerCase().includes(needle) ||
+    rulesOf(game).some((rule) => rule.title.toLowerCase().includes(needle)) ||
     game.players.some((player) => player.username.toLowerCase().includes(needle))
   )
 }
@@ -69,7 +150,27 @@ function actionCell(
   busy: boolean,
   onOpenGame: (gameId: string) => void,
   onRequestJoin: (game: PublicGameSummary, button: HTMLButtonElement) => void,
+  onViewRules: (game: PublicGameSummary, button: HTMLButtonElement) => void,
 ): React.ReactNode {
+  // BGA style: with rules, a View button beside Join shows them before the player commits to a colour
+  const viewButton =
+    rulesOf(game).length === 0 ? null : (
+      <button
+        type="button"
+        className="small"
+        aria-label={`View the house rules of ${game.name}`}
+        onClick={(event) => onViewRules(game, event.currentTarget)}
+      >
+        View
+      </button>
+    )
+  const withView = (main: React.ReactNode): React.ReactNode =>
+    viewButton === null ? main : (
+      <span className="game-actions">
+        {main}
+        {viewButton}
+      </span>
+    )
   const full = game.players.length >= game.numOfPlayers
   // A private game (issue #348) is listed for everyone, but only the invited can join it, so others get no Join.
   const closed = game.private === true && game.mayJoin === false
@@ -85,7 +186,7 @@ function actionCell(
     // Listed, but nothing to press: only the invited can join a private game.
     if (game.active && !full && closed) return null
     if (game.active && !full) {
-      return (
+      return withView(
         <button
           type="button"
           className="small success"
@@ -93,7 +194,7 @@ function actionCell(
           onClick={(event) => onRequestJoin(game, event.currentTarget)}
         >
           Join
-        </button>
+        </button>,
       )
     }
     if (game.active) {
@@ -109,7 +210,7 @@ function actionCell(
   // The old client only offered Join to a signed-in user; keep the current
   // "sign in to join" hint rather than a button that cannot work.
   if (game.active && !full && closed) return null
-  return game.active && !full ? <span className="muted">Sign in to join</span> : null
+  return game.active && !full ? withView(<span className="muted">Sign in to join</span>) : null
 }
 
 interface ColumnOptions {
@@ -118,12 +219,17 @@ interface ColumnOptions {
   readonly busy: boolean
   readonly onRequestJoin: (game: PublicGameSummary, button: HTMLButtonElement) => void
   readonly onOpenGame: (gameId: string) => void
+  readonly onViewRules: (game: PublicGameSummary, button: HTMLButtonElement) => void
+  /** Each game's number: its place in the order the games were created. */
+  readonly numbers: ReadonlyMap<string, number>
+  /** A phone has no room for the Rules column: the chip goes under the name. */
+  readonly narrow: boolean
 }
 
 /**
  * The Active table's column order puts **Action** first — the human moved it
  * there so the buttons are reachable on a narrow screen without scrolling
- * sideways — then the old client's #, Created, Name, Type, Number of players,
+ * sideways — then the old client's #, Created, Name, Rules, Number of players,
  * Players. The Finished table has no Action column, so it keeps that order.
  */
 function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameSummary>[] {
@@ -139,6 +245,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
         options.busy,
         options.onOpenGame,
         options.onRequestJoin,
+        options.onViewRules,
       ),
     })
   }
@@ -147,7 +254,10 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
     {
       key: 'index',
       header: '#',
-      render: (_game, index) => index + 1,
+      sortValue: (game) => options.numbers.get(game.id) ?? 0,
+      // Numeric, so the newest game (the highest number) comes first on the first click
+      initialDirection: 'desc',
+      render: (game) => options.numbers.get(game.id) ?? '',
     },
     {
       key: 'created',
@@ -157,11 +267,24 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
       sortValue: (game) => game.createdAt ?? '',
       render: (game) => formatTimestamp(game.createdAt),
     },
+    ...(options.withAction
+      ? []
+      : [
+          {
+            key: 'finished',
+            header: 'Finished',
+            // A game that ended before times were kept has none; it sorts as the oldest and shows a blank cell
+            sortValue: (game: PublicGameSummary) => game.finishedAt ?? '',
+            initialDirection: 'desc' as const,
+            render: (game: PublicGameSummary) => formatTimestamp(game.finishedAt ?? null),
+          },
+        ]),
     {
       key: 'name',
       header: 'Name',
       sortValue: (game) => game.name,
       render: (game) => (
+        <>
         <a
           href={`/game/${encodeURIComponent(game.id)}`}
           onClick={(event) => {
@@ -180,14 +303,35 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
         >
           {game.name}
         </a>
+        {options.narrow && rulesOf(game).length > 0 && (
+          <div className="rules-under-name">
+            <RulesIcon />
+            <RulesChip game={game} onView={options.onViewRules} />
+          </div>
+        )}
+        </>
       ),
     },
-    {
-      key: 'type',
-      header: 'Type',
-      sortValue: (game) => game.gameType,
-      render: (game) => game.gameType,
-    },
+    ...(options.narrow
+      ? []
+      : [
+          {
+            key: 'rules',
+            header: 'Rules',
+            // Most rules first on the first click, like the other numeric column
+            sortValue: (game: PublicGameSummary) => rulesOf(game).length,
+            initialDirection: 'desc' as const,
+            render: (game: PublicGameSummary) =>
+              rulesOf(game).length === 0 ? (
+                <span className="muted">Standard</span>
+              ) : (
+                <span className="rules-cell">
+                  <RulesIcon />
+                  <RulesChip game={game} onView={options.onViewRules} />
+                </span>
+              ),
+          },
+        ]),
     {
       key: 'players-count',
       header: 'Number of players',
@@ -239,6 +383,13 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
   const [joiningGameId, setJoiningGameId] = useState<string | null>(null)
   const [joiningColor, setJoiningColor] = useState('')
   const joinButtonRef = useRef<HTMLElement | null>(null)
+  const [viewingRulesGameId, setViewingRulesGameId] = useState<string | null>(null)
+  const viewRulesButtonRef = useRef<HTMLElement | null>(null)
+  const narrow = useNarrowScreen()
+  const numbers = useMemo(() => gameNumbers(games), [games])
+  const viewingRulesGame = viewingRulesGameId === null
+    ? null
+    : games.find((game) => game.id === viewingRulesGameId) ?? null
   const joiningGame = joiningGameId === null
     ? null
     : games.find((game) => game.id === joiningGameId) ?? null
@@ -265,6 +416,11 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
     },
     [selectedColors],
   )
+
+  const viewRules = useCallback((game: PublicGameSummary, button: HTMLButtonElement): void => {
+    viewRulesButtonRef.current = button
+    setViewingRulesGameId(game.id)
+  }, [])
 
   const chooseJoinColor = useCallback((color: string): void => {
     if (!availableJoiningColors.includes(color) || joiningGameId === null) return
@@ -303,8 +459,11 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       busy,
       onRequestJoin: requestJoin,
       onOpenGame,
+      onViewRules: viewRules,
+      numbers,
+      narrow,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow],
   )
   const finishedColumns = useMemo(
     () => columnsFor({
@@ -313,8 +472,11 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       busy,
       onRequestJoin: requestJoin,
       onOpenGame,
+      onViewRules: viewRules,
+      numbers,
+      narrow,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow],
   )
 
   return (
@@ -365,6 +527,7 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       {joiningGame !== null && canJoinSelectedGame && (
         <JoinGameDialog
           gameName={joiningGame.name}
+          houseRules={rulesOf(joiningGame)}
           availableColors={joiningGame.availableColors}
           selectedColor={selectedJoiningColor}
           busy={busy}
@@ -372,6 +535,15 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
           onSelectColor={chooseJoinColor}
           onClose={() => setJoiningGameId(null)}
           onConfirm={confirmJoin}
+        />
+      )}
+
+      {viewingRulesGame !== null && rulesOf(viewingRulesGame).length > 0 && (
+        <HouseRulesReadDialog
+          gameName={viewingRulesGame.name}
+          rules={rulesOf(viewingRulesGame)}
+          onClose={() => setViewingRulesGameId(null)}
+          returnFocusTo={viewRulesButtonRef}
         />
       )}
     </div>
