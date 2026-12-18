@@ -197,6 +197,14 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   owner loses (not a scout kill), before the Mongol bonus; with none left there is no claim and no bonus (ruling 217).
   The Porcelain Tower takes 5 off the trade to research a tech, display and Tesla only like the Japanese 3; the two stack
   (8 in all, floor 0; rulings 92, 233) and neither applies to Rationalism's learning or Notre-Dame's second research.
+  The Pentagon makes its owner's units untrumpable: a unit placed while its owner has an active Pentagon carries
+  `untrumpable`, so the unit facing it never gets the first strike over it and the round is an ordinary one; the owner's
+  units still trump. Barbarian units the owner controls are not their army and get no flag; it is set at placement, like
+  Himeji's bonus. No ruling was found for either wonder.
+  The Oracle shows its owner the opponent's battlehand (the units drawn for the battle, `oracleBattlehand` on that
+  opponent in the owner's view) for a battle against another player the owner takes part in, whichever side the owner
+  fights on, until the units are placed (the arena is public anyway). Barbarians have no hand to show, and nobody else
+  gets the field. Only the battlehand counts as the hand: the cards in `items` stay hidden.
 - Panama's coins belong to the physical wonder and count for its active, unblockaded owner.
 - Bank, Great Person and Adam Smith effects derive from board ownership and revealed cards; `placedBy` is never city
   ownership.

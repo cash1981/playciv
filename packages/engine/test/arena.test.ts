@@ -29,6 +29,8 @@ import { findPlayer, toPlayerView, withPlayer } from '../src/state.js'
 import type { GameState } from '../src/state.js'
 
 import { CASH1981, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { withOwnedWonder } from './assisted-fixture.js'
+import { PENTAGON_ASSET_ID } from '../src/wonder-effects.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1190,9 +1192,11 @@ describe('face-off on arrival', () => {
     attacker: { attack: number; health: number },
     defenderKind: Kind,
     defender: { attack: number; health: number },
+    pentagonOwner?: string,
   ): GameState {
     let state = withBattlehand(CASH1981, 1)
     state = addBattlehand(state, KARANDRAS1, 1)
+    if (pentagonOwner !== undefined) state = withOwnedWonder(state, PENTAGON_ASSET_ID, pentagonOwner)
     state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
     const place = (playerId: string, kind: Kind, side: 'attacker' | 'defender', stats: { attack: number; health: number }) => {
       const player = findPlayer(state, playerId)!
@@ -1255,6 +1259,40 @@ describe('face-off on arrival', () => {
     )
     expect(attacker.health).toBe(1)
     expect(defender.health).toBe(1)
+  })
+
+  describe("with The Pentagon (its owner's units cannot be trumped)", () => {
+    it('takes the trumper\'s first strike away, so both hit', () => {
+      // Without it the artillery 4.3 kills the infantry 5.3 first; the Pentagon's owner takes the round as an ordinary one.
+      const { attacker, defender } = arenaOf(
+        faceOff('artillery', { attack: 4, health: 3 }, 'infantry', { attack: 5, health: 3 }, KARANDRAS1),
+      )
+      expect(defender.untrumpable).toBe(true)
+      expect(defender.killed).toBe(true)
+      expect(defender.health).toBe(0)
+      expect(attacker.killed).toBe(true)
+      expect(attacker.health).toBe(0)
+    })
+
+    it('still lets the owner\'s unit trump the unit facing it', () => {
+      const { attacker, defender } = arenaOf(
+        faceOff('artillery', { attack: 4, health: 3 }, 'infantry', { attack: 5, health: 3 }, CASH1981),
+      )
+      expect(attacker.untrumpable).toBe(true)
+      expect(defender.killed).toBe(true)
+      expect(attacker.health).toBe(3)
+    })
+
+    it('marks no unit of a player without it, and no unit while the wonder is not owned', () => {
+      const { attacker, defender } = arenaOf(
+        faceOff('artillery', { attack: 4, health: 3 }, 'infantry', { attack: 5, health: 3 }, KARANDRAS1),
+      )
+      expect(attacker.untrumpable).toBeUndefined()
+      const plain = arenaOf(faceOff('artillery', { attack: 4, health: 3 }, 'infantry', { attack: 5, health: 3 }))
+      expect(plain.defender.untrumpable).toBeUndefined()
+      expect(plain.attacker.health).toBe(3)
+      expect(defender.untrumpable).toBe(true)
+    })
   })
 
   it('leaves a unit that faces nobody untouched', () => {

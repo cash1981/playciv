@@ -64,6 +64,11 @@ export interface ArenaUnit {
    * printed attack at every level, set when the unit is placed. Absent when there is none, and on saves from before it existed.
    */
   readonly attackBonus?: number
+  /**
+   * The owner's The Pentagon was active when the unit was placed: no unit trumps it, so it never loses the first strike to
+   * the unit facing it. Absent when it is not so, and on saves from before it existed.
+   */
+  readonly untrumpable?: boolean
   /** Current remaining health (user-entered, seeded from card). */
   readonly health: number
   /** The playerId of whoever dragged the card into the arena. */

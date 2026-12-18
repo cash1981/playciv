@@ -36,7 +36,7 @@ import { earnTechCoin, returnTechCoin } from '../tech-coins.js'
 import { discardKilledUnits, killedCardOnPile, restoreKilledCard, returnKilledCard } from '../killed-units.js'
 import { chineseSaveCandidates } from '../chinese-save.js'
 import { civilizationAttackBonus } from '../civ-strength.js'
-import { HIMEJI_ASSET_ID, HIMEJI_STRENGTH, ownsActiveWonder } from '../wonder-effects.js'
+import { HIMEJI_ASSET_ID, HIMEJI_STRENGTH, PENTAGON_ASSET_ID, ownsActiveWonder } from '../wonder-effects.js'
 import { unitLevelFromTechs } from '../build-item.js'
 import type { TechCoinGrant } from '../tech-coins.js'
 
@@ -372,11 +372,11 @@ export function arenaUnitTier(unit: ArenaUnit): { readonly attack: number; reado
  * One round between two facing units. A trumping unit strikes first: if that
  * is lethal the trumped unit never strikes back and the trumper takes no
  * damage. Otherwise (no trump, or the first strike does not kill) they lock
- * and both take the other's attack.
+ * and both take the other's attack. The Pentagon's owner's units cannot be trumped (`untrumpable`): they trump as usual.
  */
 function faceOffDamage(a: ArenaUnit, b: ArenaUnit): { readonly toA: number; readonly toB: number } {
-  if (TRUMPS[a.unit.kind] === b.unit.kind && a.attack >= b.health) return { toA: 0, toB: a.attack }
-  if (TRUMPS[b.unit.kind] === a.unit.kind && b.attack >= a.health) return { toA: b.attack, toB: 0 }
+  if (TRUMPS[a.unit.kind] === b.unit.kind && b.untrumpable !== true && a.attack >= b.health) return { toA: 0, toB: a.attack }
+  if (TRUMPS[b.unit.kind] === a.unit.kind && a.untrumpable !== true && b.attack >= a.health) return { toA: b.attack, toB: 0 }
   return { toA: b.attack, toB: a.attack }
 }
 
@@ -729,6 +729,7 @@ export function placeUnitInArena(
     unit: sourceUnit,
     attack: input.attack + attackBonus + techBonus,
     ...(attackBonus > 0 ? { attackBonus } : {}),
+    ...(!isBarbController && ownsActiveWonder(state, player.playerId, PENTAGON_ASSET_ID) ? { untrumpable: true } : {}),
     health: input.health + techBonus,
     placedBy: input.playerId,
     rotation: rotationOfLevel(techBonus),

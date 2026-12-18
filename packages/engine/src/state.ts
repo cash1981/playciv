@@ -41,6 +41,7 @@ import type { CityActionOptions, UpgradeFamilyOption } from './city-actions.js'
 import { BASE_CULTURE_HAND_SIZE, cultureHandSizeOf } from './culture-hand.js'
 import type { CoinSourceKey, CoinSources } from './coins.js'
 import { EMPTY_COIN_SOURCES, coinSourcesOf } from './coins.js'
+import { oracleSightOf } from './wonder-effects.js'
 import type { PlayerTurn, TurnPhase } from './turn.js'
 import type { WaitingFor } from './turn.js'
 import {
@@ -2168,6 +2169,11 @@ export interface OpaquePlayerhand {
    */
   readonly numberOfBattlehandUnits: number
   /**
+   * The units of the battlehand not yet placed in the arena, named to the owner of an active The Oracle in a battle against
+   * this player (decisions.md, "Wonder effects"). Absent for every other viewer.
+   */
+  readonly oracleBattlehand?: readonly UnitItem[]
+  /**
    * Revealed techs only. Java: `getTechsForAllPlayers` filtered on
    * `!isHidden()`, which is how the tech pyramid becomes public.
    */
@@ -2204,7 +2210,8 @@ export interface OpaquePlayerhand {
   readonly cities: readonly CityProduction[]
 }
 
-function opaque(state: GameState, player: Playerhand): OpaquePlayerhand {
+function opaque(state: GameState, player: Playerhand, viewerId: string): OpaquePlayerhand {
+  const oracleSight = oracleSightOf(state, viewerId, player.playerId)
   return {
     playerId: player.playerId,
     username: player.username,
@@ -2231,6 +2238,7 @@ function opaque(state: GameState, player: Playerhand): OpaquePlayerhand {
     numberOfBarbarians: player.barbarians.length,
     numberOfSocialPolicies: player.socialPolicies.length,
     numberOfBattlehandUnits: player.battlehand.length,
+    ...(oracleSight === undefined ? {} : { oracleBattlehand: oracleSight }),
     revealedTechs: player.techsChosen.filter((tech) => !tech.hidden),
     revealedSocialPolicies: player.socialPolicies.filter((policy) => !policy.hidden),
     pyramidPlacements: player.pyramidPlacements.map((placement) => ({ slot: placement.slot })),
@@ -2800,7 +2808,7 @@ export function toPlayerView(
     you,
     opponents: state.players
       .filter((player) => player.playerId !== viewerId)
-      .map((player) => opaque(state, player)),
+      .map((player) => opaque(state, player, viewerId)),
     activeTurn: activeTurnStatus(state),
     techs: state.techs,
     board: state.board,
