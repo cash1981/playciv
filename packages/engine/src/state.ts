@@ -1739,6 +1739,8 @@ export interface CivRevealSetup {
   }
   /** The civilization's travel speed bonus (Spain) written into `stats.mvmt`: what it was and what the reveal set it to. */
   readonly mvmt?: { readonly before: string; readonly set: string }
+  /** Recorded only when the starting tech raised the mounted level. */
+  readonly mounted?: { readonly before: number; readonly set: number }
 }
 
 /**

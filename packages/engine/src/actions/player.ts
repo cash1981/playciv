@@ -558,12 +558,15 @@ function revealCivilization(
   }
 
   const government = startingGovernmentFor(civ.name)
+  const stats = government === 'Democracy' ? statsAfterGovernmentChange(player, government) : player.stats
+  // Starting techs arrive face up, bypassing revealTech's unit upgrade.
+  const level = unitLevelFromTechs('mounted', [startingTech.name])
+  const mounted = level > 1 && level > stats.mounted ? { before: stats.mounted, set: level } : undefined
   let next = withPlayer(state, {
     ...player,
     civilization: civ,
     government,
-    // Democracy's coin is a counter on the sheet, as a government change sets it (the Greeks start with it)
-    stats: government === 'Democracy' ? statsAfterGovernmentChange(player, government) : player.stats,
+    stats: mounted === undefined ? stats : { ...stats, mounted: mounted.set },
     items: player.items.map((item) => (item.id === civ.id ? civ : item)),
     techsChosen: [...player.techsChosen, startingTech],
     // The setup before turn 1 (issue #374): the capital, figures, trade and the rest are done by the player in the Setup
@@ -624,6 +627,7 @@ function revealCivilization(
     wonders: ownWonders,
     ...(dealt === undefined ? {} : { dealt }),
     ...(mvmt === undefined ? {} : { mvmt }),
+    ...(mounted === undefined ? {} : { mounted }),
   }
   const withSetup: GameState = {
     ...next,

@@ -13,7 +13,7 @@ import {
   undoLastBoardChange,
 } from '../src/actions/board.js'
 import { draw } from '../src/actions/draw.js'
-import { chooseTech, discardItem, removeTech, revealItem } from '../src/actions/player.js'
+import { chooseTech, discardItem, removeTech, revealItem, revealTech, setPlayerStat } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { canInitiateUndo, initiateUndo, playerPutsItemBackInDeck, vote } from '../src/actions/undo.js'
 import { DEFAULT_GOVERNMENT } from '../src/government.js'
@@ -546,6 +546,54 @@ describe('undo of a civilization reveal', () => {
       expect(opponent).not.toContain('civSetup')
       expect(opponent).not.toContain(unitId)
     })
+  })
+})
+
+describe("Japan's starting Chivalry", () => {
+  const start = () => giveCiv(firstCivGame(), CASH1981, 'Japanese')
+  const mounted = (state: GameState) => findPlayer(state, CASH1981)?.stats.mounted
+
+  it('shows Mounted II to everyone only after reveal and takes it back on undo', () => {
+    const before = start()
+    expect(mounted(before)).toBe(1)
+    const revealed = revealHidden(before, CASH1981)
+    const owner = toPlayerView(revealed, CASH1981).you
+    expect(owner?.techsChosen).toMatchObject([{ name: 'Chivalry', hidden: false }])
+    expect(owner?.stats).toMatchObject({ mounted: 2, infantry: 1, artillery: 1 })
+    const other = toPlayerView(revealed, KARANDRAS1)
+    expect(other.opponents.find((p) => p.playerId === CASH1981)?.stats.mounted).toBe(2)
+    expect(other.you?.stats.mounted).toBe(1)
+    expect(JSON.stringify(other)).not.toContain('civSetup')
+
+    const undone = undoByVote(revealed, CASH1981)
+    expect(mounted(undone)).toBe(1)
+    expect(mounted(revealHidden(undone, CASH1981))).toBe(2)
+  })
+
+  const editMounted = (state: GameState, value: number) =>
+    unwrap(setPlayerStat(state, { editorPlayerId: CASH1981, targetPlayerId: CASH1981, stat: 'mounted', value }))
+
+  it('keeps higher levels before reveal and manual edits after reveal', () => {
+    const revealed = revealHidden(editMounted(start(), 3), CASH1981)
+    expect(mounted(revealed)).toBe(3)
+    expect(mounted(undoByVote(revealed, CASH1981))).toBe(3)
+    expect(mounted(undoByVote(editMounted(revealHidden(start(), CASH1981), 3), CASH1981))).toBe(3)
+  })
+
+  it('restores a manually entered zero and leaves it alone for an unrelated starting tech', () => {
+    const revealed = revealHidden(editMounted(start(), 0), CASH1981)
+    expect(mounted(revealed)).toBe(2)
+    expect(mounted(undoByVote(revealed, CASH1981))).toBe(0)
+    const romans = giveCiv(firstCivGame(), CASH1981, 'Romans')
+    expect(mounted(revealHidden(editMounted(romans, 0), CASH1981))).toBe(0)
+  })
+
+  it('keeps Mounted II on undo only if the other upgrade is revealed', () => {
+    const revealed = revealHidden(start(), CASH1981)
+    const input = { playerId: CASH1981, techName: 'Logistics' }
+    const chosen = unwrap(chooseTech(revealed, input))
+    expect(mounted(undoByVote(chosen, CASH1981))).toBe(1)
+    expect(mounted(undoByVote(unwrap(revealTech(chosen, input)), CASH1981))).toBe(2)
   })
 })
 
