@@ -501,6 +501,10 @@ function marketAction(spec: MarketSpec): AssistedActionDefinition {
 
     reverse(state, player, record, at) {
       const effect = record.effect
+      // A use from before the tokens were placed only logged it (compatibility)
+      if (effect.kind === 'sotNote') {
+        return ok({ state, text: `${player.username}'s ${effect.subject} was undone: take back by hand what you did on the map` })
+      }
       if (effect.kind !== 'marketResources') return err({ kind: 'NOTHING_TO_UNDO', logId: record.logId })
       const back = returnToMarket(state, player.playerId, effect.tokens, at)
       if (typeof back === 'string') {

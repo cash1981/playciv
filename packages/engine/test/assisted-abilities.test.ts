@@ -641,6 +641,20 @@ describe('abilities that only log', () => {
     expect(undoRefusal(moved, 'req-1')).toMatchObject({ kind: 'ASSISTED_UNDO_BLOCKED' })
   })
 
+  it('still undoes a Big Ben use from before the tokens were placed, which only logged it', () => {
+    const used = unwrap(act(withWonder(sotTurn(), 'wonders/bigben'), 'sot:bigBen'))
+    const legacy: GameState = {
+      ...used,
+      assistedActions: used.assistedActions.map((record) => ({
+        ...record,
+        effect: { kind: 'sotNote' as const, subject: 'Big Ben', spent: null },
+      })),
+    }
+    const undone = undoByVote(legacy, 'req-1')
+    expect(undone.log.at(-1)?.publicLog).toContain('take back by hand what you did on the map')
+    expect(status(undone, 'sot:bigBen').status).toBe('ready')
+  })
+
   it('has nothing to give Big Ben when the market is empty', () => {
     let state = withWonder(sotTurn(), 'wonders/bigben')
     for (const id of ['wheat', 'silk', 'incense', 'iron']) state = withMarketEmptied(state, `resources/${id}`)
