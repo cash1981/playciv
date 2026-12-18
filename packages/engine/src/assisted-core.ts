@@ -301,6 +301,16 @@ export interface GianniniBuildPayload {
   readonly row: number
 }
 
+/** What `hangingGardensFigure` carries: which figure goes on the wonder's square. */
+export interface WonderFigurePayload {
+  readonly figure: 'army' | 'scout'
+}
+
+/** What `notreDameResearch` carries: the second tech. */
+export interface NotreDamePayload {
+  readonly techName: string
+}
+
 /** What `communism` carries: the square whose figures may not leave this turn. */
 export interface CommunismPayload {
   readonly square: CardSquare
@@ -425,6 +435,8 @@ export type AssistedPayload = (
   | GovernmentPayload
   | InvestPayload
   | GianniniBuildPayload
+  | WonderFigurePayload
+  | NotreDamePayload
   | CommunismPayload
   | CombustionPayload
   | GunpowderPayload

@@ -52,6 +52,7 @@ import type { ResourceKind } from './tile-icons.js'
 import { placeFreeBuilding, reverseFreeBuilding, withArticle } from './assisted-free-building.js'
 import { replacingText } from './assisted-replace.js'
 import { spanishAvailabilityWith, spanishBuildBlock } from './assisted-spanish.js'
+import { greatWallViewOf, hangingGardensViewOf, tajMahalViewOf } from './assisted-wonder-free.js'
 import { basicBuildingChoicesOf, freeBuildingChoicesOf } from './build-options.js'
 import { activeGreatPerson } from './great-person-effects.js'
 import { cityProductionsOf } from './city-production.js'
@@ -1253,6 +1254,9 @@ export function startOfTurnViewOf(state: GameState, player: Playerhand): StartOf
             }
           })()
         : null,
+    tajMahal: tajMahalViewOf(state, player),
+    greatWall: greatWallViewOf(state, player),
+    hangingGardens: hangingGardensViewOf(state, player),
     cityLimit: cityLimitView(state, player),
     cities,
     scoutsNow:

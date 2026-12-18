@@ -486,6 +486,33 @@ describe('TechPanel picker', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('offers Notre-Dame\'s second research for a tech of the allowed level, and sends it as its own action', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([tech('Writing', false, 1), tech('Banking', false, 3)])
+    const notreDame = { status: 'ready', reason: 'Spend 6 extra trade to learn a second tech of level 2 or lower (Notre-Dame).', maxLevel: 2, tradeNeeded: 17 }
+    const withWonder = { ...view([]), rev: 4, you: { ...view([]).you, notreDame } } as unknown as PlayerView
+    render(<TechPanel gameId="game-1" busy={false} run={run} view={withWonder} reloadCount={0} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Level 3' }))
+    fireEvent.click(screen.getByText('Banking'))
+    const tooHigh = screen.getByRole('button', { name: /Notre-Dame, 6 extra trade/ }) as HTMLButtonElement
+    expect(tooHigh.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Level 1' }))
+    fireEvent.click(screen.getByText('Writing'))
+    fireEvent.click(screen.getByRole('button', { name: /Notre-Dame, 6 extra trade/ }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith('game-1', 'notreDameResearch', expect.any(String), 4, { techName: 'Writing' }))
+  })
+
+  it('shows no Notre-Dame button without the wonder', async () => {
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([tech('Writing', false, 1)])
+    render(<TechPanel gameId="game-1" busy={false} run={run} view={view([])} reloadCount={0} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Level 1' }))
+    fireEvent.click(screen.getByText('Writing'))
+    expect(screen.queryByRole('button', { name: /Notre-Dame/ })).toBeNull()
+  })
+
   it('asks before researching a tech the pyramid has no room for, and researches it only on a yes', async () => {
     const choose = vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)

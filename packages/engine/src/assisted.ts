@@ -63,6 +63,9 @@ import { findResourceToken, parseResourcePayments, paymentFailureText, resourceA
 import { CITY_ACTIONS, ROMANS } from './assisted-city.js'
 import { ABILITY_ACTIONS } from './assisted-abilities.js'
 import { SOT_ACTIONS } from './assisted-sot.js'
+import { angkorWatHarvest } from './assisted-angkor.js'
+import { notreDameResearch } from './assisted-notre-dame.js'
+import { WONDER_FREE_ACTIONS } from './assisted-wonder-free.js'
 import {
   advanceEffectOf,
   chooseReward,
@@ -2003,6 +2006,9 @@ export const ASSISTED_ACTIONS: readonly AssistedActionDefinition[] = [
   upgradeBuildings,
   playCard,
   ...SOT_ACTIONS,
+  ...WONDER_FREE_ACTIONS,
+  angkorWatHarvest,
+  notreDameResearch,
   ...ABILITY_ACTIONS,
   ...RELIC_ACTIONS,
   ...AZTEC_ACTIONS,
@@ -2332,6 +2338,8 @@ export function reverseAssistedAction(
     // An ability paid with A Gift from Afar: the same, for the coin its payment gave
     resourceAbilityOf(record)?.some((spent) => spent.kind === 'card' && spent.gift !== undefined) === true ||
     effect.kind === 'gianniniBuild' ||
+    effect.kind === 'wonderWalls' ||
+    effect.kind === 'wonderFigure' ||
     (effect.kind === 'atomicTheory' && effect.mode === 'nuke') ||
     effect.kind === 'agriculture' ||
     (effect.kind === 'monarchy' && effect.wonder !== undefined) ||

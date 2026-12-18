@@ -123,6 +123,8 @@ export type {
   StartBuildingProgramPayload,
   SteamPowerPayload,
   UpgradeBuildingsPayload,
+  WonderFigurePayload,
+  NotreDamePayload,
 } from './assisted-core.js'
 export * from './trade-offers.js'
 export * from './henry-ford.js'

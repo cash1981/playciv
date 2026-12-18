@@ -28,7 +28,7 @@ import type { TechItem } from '@civ/engine'
 import { errorMessage } from '../App.js'
 import { api } from '../lib/api.js'
 import type { GameRevisionView, PlayerView } from '../lib/api.js'
-import { AssistedActionButton, isCancelTechAction } from './AssistedActions.js'
+import { AssistedActionButton, isCancelTechAction, pressOnce } from './AssistedActions.js'
 import { TechTree } from './TechTree.js'
 import type { TechTreePlacement, TechTreeTech } from './TechTree.js'
 import { ItemCard, itemImageUrl } from './ItemCard.js'
@@ -177,6 +177,7 @@ export function TechPanel({
   ]
   const active = tabs.find((tab) => tab.playerId === selectedPlayerId) ?? tabs[0]
   const assistedAction = detailTech === null ? undefined : ASSISTED_TECH_ACTIONS.get(detailTech.name)
+  const notreDame = view.you?.notreDame
   // The spectator's Techs panel is a tab when the panel stack shows tabs; its section id stays `techs`.
   const tab = usePanelTab('techs', 'Techs', 'techs', standalone)
   const tabbed = standalone && tab.tabbed
@@ -318,6 +319,36 @@ export function TechPanel({
               >
                 Research
               </button>
+            </div>
+          )}
+          {detailCanResearch && notreDame !== null && notreDame !== undefined && (notreDame.status === 'ready' || notreDame.status === 'used') && (
+            <div className="row">
+              <button
+                disabled={busy || notreDame.status !== 'ready' || notreDame.maxLevel === null || detailTech.level > notreDame.maxLevel}
+                title={
+                  notreDame.status !== 'ready'
+                    ? notreDame.reason
+                    : detailTech.level > (notreDame.maxLevel ?? 0)
+                      ? `Notre-Dame: the second tech must be of level ${notreDame.maxLevel} or lower.`
+                      : notreDame.reason
+                }
+                onClick={() => {
+                  const techName = detailTech.name
+                  const question = noRoomQuestion(view.you, detailTech)
+                  if (question !== undefined && !window.confirm(question)) return
+                  setDetailTech(null)
+                  setDetailCanResearch(false)
+                  void pressOnce(
+                    `${gameId}:${view.you?.playerId ?? ''}:notreDameResearch:${techName}`,
+                    run,
+                    (requestId) => api.actionWithArgs(gameId, 'notreDameResearch', requestId, view.rev, { techName }),
+                    view,
+                  )
+                }}
+              >
+                Research as a second tech (Notre-Dame, 6 extra trade)
+              </button>
+              {notreDame.status === 'used' && <span className="tag">Used</span>}
             </div>
           )}
         </ReferenceDialog>

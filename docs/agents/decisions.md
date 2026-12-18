@@ -209,6 +209,27 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   skipped) in its owner's player area; Machu Picchu puts one token of the chosen resource there, only after an invest
   this turn. Both are once a turn, need a token in the market, and undo by vote takes the tokens off again, refused when
   one has left the player area. The board Undo cannot take one back alone. No ruling was found for either wonder.
+  Taj Mahal, The Great Wall and The Hanging Gardens each get a button in Start of Turn (once a turn; `assisted-wonder-free.ts`).
+  Taj Mahal builds an unlocked building on a legal square like A. P. Giannini's free building (same choices, replacing a
+  starred building or Great Person as Build does). The Great Wall turns one of the owner's unwalled city markers to its walled
+  side; it needs a revealed Masonry, as City Walls do when built and for the Egyptians (no ruling; the card does not say).
+  The Hanging Gardens puts an army or a scout on the wonder's square, in the outskirts of the owner's city that holds it
+  (ruling 219), with the usual stacking, water, blockade (scouts) and supply limits; declining is not pressing the button
+  (ruling 220). An army is placed even where an enemy figure stands, with a note in the log line, as Build does. For all
+  three the undo is by vote on the line only (the board Undo skips it); it takes the building, walls or figure off again
+  and frees the use, refused when the piece has been replaced, moved off its square or removed.
+  Angkor Wat's second harvest is a button on the Harvest panel of the same city (`assisted-angkor.ts`, kind
+  `angkorWatHarvest`, once a turn). It is a separate action that needs an applied harvest of that city this turn, not a
+  second city action; a harvest cancelled by Mark Twain does not count, so the ability stays free. It may take the same
+  square again. Undo is by vote and frees the use; undoing the first harvest while the second stands is not guarded.
+  Notre-Dame's second research is a button in the tech dialog (`assisted-notre-dame.ts`, kind `notreDameResearch`, once a
+  turn). It needs a tech chosen this Research turn, a tech of the highest level researched this turn or lower, and
+  `stats.trade` of at least the discounted cost of this turn's techs plus 6 (rulings 226-228, 234, 235: the Porcelain and
+  Japanese discounts do not apply to the 6). With several techs researched this turn the costs are added (no ruling).
+  The engine spends no trade for research, so the button only checks the sum. The public line names neither the tech nor its
+  level. Undo is by vote only while the tech is hidden.
+  The Kremlin ("spend any two resources instead of a spy") stays manual: every Spy payment (Mysticism, Writing, Communism,
+  cancellations) pays one slot with one token, and a two-resource payment would need all of them reworked.
 - Panama's coins belong to the physical wonder and count for its active, unblockaded owner.
 - Bank, Great Person and Adam Smith effects derive from board ownership and revealed cards; `placedBy` is never city
   ownership.
@@ -743,8 +764,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
 - **Start of Turn abilities:** Stonehenge, Colossus, Louvre, Lorenzo de' Medici and Alan Turing add their numbers (Turing
   counts Russia's white army, human); Sydney Opera House advances free; Panama Canal adds a coin to the wonder that cannot
   be invested; Cristo Redentor draws two events of a chosen level. Statue of Liberty, the Teacher hut and Atlantis grant a
-  free tech; Seven Cities of Gold put 2 markers on a chosen investment, with no coin and no free Arab advance (human). Great
-  Wall, Hanging Gardens, Taj Mahal, Plastics and Ecology only log, once per turn. Big Ben and Machu Picchu move tokens
+  free tech; Seven Cities of Gold put 2 markers on a chosen investment, with no coin and no free Arab advance (human). Plastics
+  and Ecology only log, once per turn; Great Wall, Hanging Gardens and Taj Mahal build for free (see "Wonder effects"). Big Ben and Machu Picchu move tokens
   (see "Wonder effects"). Wonder obsolescence is not tracked (human).
 - **Judgements not settled with the human:** a card over the hand size can still be played (base p. 18 says discard first);
   a passive Great Person with a timing word is listed and only turned faceup by "use"; a tech grant is spent by the first

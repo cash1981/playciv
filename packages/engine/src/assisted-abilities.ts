@@ -53,10 +53,11 @@ import { relicTakenBlock } from './assisted-relics.js'
 import { marketCount, marketKindOf, marketKinds, returnToMarket, takeFromMarket, withLogLength } from './market-resources.js'
 import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
 import { startOfTurnGate, statGainAction } from './assisted-sot.js'
+import { wonderBlock } from './assisted-wonder-free.js'
 import type { StatGainSpec } from './assisted-sot.js'
-import { blockadedPieceIds, greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
+import { greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
 import { findBoardAsset, remainingBoardAssetCount, whiteFigureFor } from './board.js'
-import { activeWonderOwnerIds, coinSourcesOf, totalCoins } from './coins.js'
+import { coinSourcesOf, totalCoins } from './coins.js'
 import { cultureHandBlock, cultureHandWarning } from './culture-hand.js'
 import { cultureMarkerOf, rewardDrawCount } from './culture-track.js'
 import type { CultureLevel } from './culture-track.js'
@@ -109,19 +110,6 @@ const kindOf = (id: string): AssistedActionKind => `sot:${id}`
 // ---------------------------------------------------------------------------
 // What must be in play
 // ---------------------------------------------------------------------------
-
-/** An explicitly owned wonder that no enemy figure blockades. Obsolescence is not tracked. */
-const wonderBlock =
-  (assetId: string, label: string) =>
-  (state: GameState, player: Playerhand): BlockedAvailability | undefined => {
-    const owns = state.board.pieces.some(
-      (piece) => piece.category === 'wonder' && piece.assetId === assetId && piece.ownerId === player.playerId,
-    )
-    if (!owns) return blocked('not-owned', `You do not own ${label}.`)
-    return activeWonderOwnerIds(state.board.pieces, assetId, blockadedPieceIds(state)).has(player.playerId)
-      ? undefined
-      : blocked('unavailable', `${label} is blockaded by an enemy figure, so you cannot use it.`)
-  }
 
 /** A revealed Great Person card in the hand whose tokens are not all blockaded (FAQ 2.0). */
 const personBlock =
@@ -373,33 +361,6 @@ const cardWarning = (resource: string) =>
   }
 
 const NOTES: readonly NoteSpec[] = [
-  {
-    id: 'greatWall',
-    label: 'The Great Wall',
-    group: WONDERS,
-    usageKey: 'wonder:greatwall',
-    block: wonderBlock('wonders/greatwall', 'The Great Wall'),
-    summary: 'Build city walls in one of your cities for free',
-    logText: 'built city walls in one of their cities for free',
-  },
-  {
-    id: 'hangingGardens',
-    label: 'The Hanging Gardens',
-    group: WONDERS,
-    usageKey: 'wonder:hanginggardens',
-    block: wonderBlock('wonders/hanginggardens', 'The Hanging Gardens'),
-    summary: 'Build a figure for free in the square that holds the Hanging Gardens',
-    logText: 'built a figure for free in the square of the Hanging Gardens',
-  },
-  {
-    id: 'tajMahal',
-    label: 'Taj Mahal',
-    group: WONDERS,
-    usageKey: 'wonder:tajmahal',
-    block: wonderBlock('wonders/tajmahal', 'Taj Mahal'),
-    summary: 'Build a building you have unlocked in one of your cities for free',
-    logText: 'built an unlocked building for free in one of their cities',
-  },
   {
     id: 'plastics',
     label: 'Plastics',

@@ -1471,6 +1471,9 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
         effect.reserved?.historyId === entry.id
       )
     }
+    // The Great Wall's free walls and the Hanging Gardens' free figure are their own actions: only the vote on their line takes them back
+    if (effect.kind === 'wonderWalls') return effect.walls.historyId === entry.id
+    if (effect.kind === 'wonderFigure') return effect.historyId === entry.id
     // Monarchy's obsolete disabled a wonder: only the vote on its line enables it again
     if (effect.kind === 'monarchy' && effect.wonder?.historyId === entry.id) return true
     // Gunpowder disabled a wonder or removed a building: only the vote puts it back

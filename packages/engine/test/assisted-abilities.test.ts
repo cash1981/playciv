@@ -529,22 +529,6 @@ describe('Cristo Redentor', () => {
 })
 
 describe('abilities that only log', () => {
-  it.each([
-    ['sot:greatWall', 'wonders/greatwall', 'The Great Wall', 'built city walls in one of their cities for free'],
-    ['sot:hangingGardens', 'wonders/hanginggardens', 'The Hanging Gardens', 'built a figure for free in the square of the Hanging Gardens'],
-    ['sot:tajMahal', 'wonders/tajmahal', 'Taj Mahal', 'built an unlocked building for free in one of their cities'],
-  ] as const)('%s writes one line, changes no numbers, and is once a turn', (kind, assetId, label, text) => {
-    const state = withWonder(sotTurn({ culture: 5, trade: 5 }), assetId)
-    expect(status(state, kind).status).toBe('ready')
-    const used = unwrap(act(state, kind))
-    expect(used.log.at(-1)?.publicLog).toBe(`cash1981 used ${label}: ${text}`)
-    expect(me(used).stats).toEqual(me(state).stats)
-    expect(status(used, kind).status).toBe('used')
-    const undone = undoByVote(used, 'req-1')
-    expect(status(undone, kind).status).toBe('ready')
-    expect(undone.log.at(-1)?.publicLog).toContain('take back by hand what you did on the map')
-  })
-
   it('gives Machu Picchu only after a coin has been invested this turn', () => {
     const base = sotTurn({ stats: { coinSources: { ...me(sotTurn()).stats.coinSources, sheet: 1 } } })
     const state = withWonder(base, 'wonders/machupichu')

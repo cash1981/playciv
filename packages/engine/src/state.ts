@@ -36,6 +36,8 @@ import type { CityBuildOptions, ReplacedPiece } from './build-options.js'
 import { buildOptionsOf } from './build-options.js'
 import { repositionableFiguresOf } from './build-reposition.js'
 import type { RepositionableFigure } from './build-reposition.js'
+import { notreDameViewOf } from './assisted-notre-dame.js'
+import type { NotreDameView } from './assisted-notre-dame.js'
 import { cityActionsOf, upgradeOptionsOf } from './city-actions.js'
 import type { CityActionOptions, UpgradeFamilyOption } from './city-actions.js'
 import { BASE_CULTURE_HAND_SIZE, cultureHandSizeOf } from './culture-hand.js'
@@ -512,6 +514,12 @@ export type AssistedActionKind =
   | 'switchGovernment'
   | 'invest'
   | 'gianniniBuild'
+  // The Start of Turn wonders that build for free (assisted-wonder-free.ts)
+  | 'tajMahalBuild'
+  | 'greatWallWalls'
+  | 'hangingGardensFigure'
+  | 'angkorWatHarvest'
+  | 'notreDameResearch'
   // The American great person drawn in setup (setup.ts), laid out like the School of Confucius'
   | 'setupGreatPerson'
   // The Spanish free basic building for a tile explored (assisted-spanish.ts); its effect is `gianniniBuild`'s
@@ -728,6 +736,27 @@ export type AssistedEffect =
       readonly replaced?: { readonly piece: BoardPiece; readonly historyId: string }
       /** The Great Person this one replaced, held in the player's area, as `build` keeps it. Absent when none was replaced. */
       readonly reserved?: { readonly piece: BoardPiece; readonly historyId: string }
+    }
+  | {
+      /** The Great Wall's free City Walls: the city marker turned to its walled side. */
+      readonly kind: 'wonderWalls'
+      readonly cityPieceId: string
+      readonly cityLabel: string
+      readonly walls: { readonly pieceId: string; readonly from: PieceFace; readonly to: PieceFace; readonly historyId: string }
+    }
+  | {
+      /** Notre-Dame's second research: the tech it added, in the Research phase of that turn. */
+      readonly kind: 'notreDameResearch'
+      readonly techName: string
+      readonly researchTurn: number
+    }
+  | {
+      /** The Hanging Gardens' free army or scout on the wonder's square. */
+      readonly kind: 'wonderFigure'
+      readonly figure: 'army' | 'scout'
+      readonly square: { readonly column: number; readonly row: number; readonly label: string }
+      readonly pieceId: string
+      readonly historyId: string
     }
   | {
       /** A city founded in place of a scout (or an army under the Republic). */
@@ -2416,6 +2445,17 @@ export interface StartOfTurnView {
    * buildings (unlocked or not) with every legal square of the viewer's cities.
    */
   readonly spanish: (NowAnswer & { readonly choices: readonly FreeBuildingChoice[] }) | null
+  /** Taj Mahal's free building, `null` unless the viewer owns an active Taj Mahal. The choices are like Giannini's. */
+  readonly tajMahal: (NowAnswer & { readonly choices: readonly FreeBuildingChoice[] }) | null
+  /** The Great Wall's free City Walls: the own cities that may take them. `null` unless the viewer owns an active Great Wall. */
+  readonly greatWall: (NowAnswer & { readonly cities: readonly { readonly pieceId: string; readonly label: string }[] }) | null
+  /** The Hanging Gardens' free figure: the square of the wonder and which figures can be put on it. `null` unless the viewer owns an active Hanging Gardens. */
+  readonly hangingGardens:
+    | (NowAnswer & {
+        readonly square: string | null
+        readonly figures: readonly { readonly kind: 'army' | 'scout'; readonly available: boolean; readonly reason: string | null }[]
+      })
+    | null
   /** The cities the player has and may have: building one needs fewer than the limit. */
   readonly cityLimit: { readonly have: number; readonly max: number }
   /** The player's own cities on the map, for choosing where a scout sends its square. */
@@ -2514,6 +2554,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * `buildOptions`.
    */
   readonly cityActions: readonly CityActionOptions[]
+  /** Notre-Dame's second research, `null` without an active Notre-Dame. Own view only. */
+  readonly notreDame: NotreDameView | null
   /**
    * The building families the viewer can flip to their upgraded form now: the
    * upgraded tech is revealed and a basic building stands in one of their cities.
@@ -2795,6 +2837,7 @@ export function toPlayerView(
           startOfTurn: startOfTurnViewOf(state, player),
           buildOptions: buildOptionsOf(state, player),
           cityActions: cityActionsOf(state, player),
+          notreDame: notreDameViewOf(state, player),
           upgradeOptions: upgradeOptionsOf(state, player),
           repositionableFigures: repositionableFiguresOf(state, player),
           pendingRewards: pendingRewardViews(player),
