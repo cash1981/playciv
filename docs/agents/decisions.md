@@ -480,7 +480,9 @@ rule.
   when a marker or token moved or a card left the hand. Board Undo refuses every board change an assisted action made.
   Several vote undos that write their own board moves floor board Undo there (a free advance another action holds, a relic
   or Great Person marker taken back, removed or flipped pieces, movement cards, Agriculture, the nuke), so it cannot replay
-  the forward moves; a plain Advance is not sealed, and there is no general guard (see Not built). A player with an undo
+  the forward moves, and so does a plain Advance (#369: Board Undo stops there, as for Philosophy, so an earlier manual board
+  change can no longer be board-undone, but the marker never moves forward again with the price refunded); there is no
+  general guard (see Not built). A player with an undo
   vote waiting gets a notice linking to it on every page load.
 - **Culture advance:** 21 spaces in three levels of seven; Great Person spaces 3, 7, 12 and 18.
   - Cost by destination level: 3 culture; 5 culture and 3 trade; 7 culture and 6 trade. Endowment for the Arts takes 1
