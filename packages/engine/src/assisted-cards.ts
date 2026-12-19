@@ -1792,6 +1792,10 @@ export const playCard: AssistedActionDefinition = {
     // A card played during a battle that End battle has since closed: its saved units were left in the hand, so taking the
     // marks back would leave killed units in the hand that End battle should have discarded
     const closedBattle = state.endedBattle
+    if (closedBattle !== null && closedBattle.battle.id === effect.battleCard?.battleId &&
+        effect.battleCard.saved?.some((id) => closedBattle.armySavingUnits?.includes(id))) {
+      return blockedBy(`${effect.name} spared an army. Undo End battle first.`)
+    }
     if (
       effect.battleCard !== undefined &&
       effect.battleCard.returned === undefined &&

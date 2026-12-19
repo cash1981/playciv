@@ -7,9 +7,10 @@
  */
 
 import type { ArenaUnit, Battle, BattleSideId } from './battle.js'
-import type { GameState, Playerhand } from './state.js'
+import { endedBattleRestoreBlock, restoreEndedBattleBoard } from './loot-board.js'
+import type { EndedBattle, GameState, Playerhand } from './state.js'
 import type { DiscardedKilledCard } from './killed-units.js'
-import { killedCardOnPile, rediscardKilledCard, returnKilledCard } from './killed-units.js'
+import { killedUnsaved, killedCardOnPile, rediscardKilledCard, returnKilledCard } from './killed-units.js'
 
 export const LEONIDAS = 'Leonidas'
 export const JOAN_OF_ARC = 'Joan of Arc'
@@ -54,7 +55,7 @@ export function unitsInBattle(state: GameState, battle: Battle, side: BattleSide
 
 /** The killed units of a side that Nightingale can still save, also the ones another unit has since replaced on their front. */
 const killedOf = (battle: Battle, side: BattleSideId): readonly ArenaUnit[] =>
-  [...battle.arena, ...battle.departedUnits].filter((unit) => unit.side === side && unit.killed && unit.saved !== true)
+  killedUnsaved(battle).filter((unit) => unit.side === side)
 
 /** The ids of every unit of a side that has been killed, saved or not. */
 const killedIdsOf = (battle: Battle, side: BattleSideId): readonly string[] =>
@@ -123,6 +124,19 @@ function recoverableKilled(
   )
 }
 
+/** Only Nightingale changes the loss count. A Chinese save comes after it (FAQ p. 2).
+ * Keep the original cap: a partial recovery may still cost every army actually taken. */
+function sparedArmies(ended: EndedBattle, playerId: string, saved: number) {
+  const losses = ended.winnerLosses
+  if (losses === undefined || losses.playerId !== playerId) return undefined
+  const due = Math.floor((losses.killed - saved) / 2)
+  if (due >= losses.removed.length) return undefined
+  return {
+    returning: { ...losses, removed: losses.removed.slice(due) },
+    remaining: { ...losses, killed: losses.killed - saved, removed: losses.removed.slice(0, due) },
+  }
+}
+
 /**
  * Why the player cannot play a battle card now, or `undefined` when they can. Leonidas and Joan of Arc are for the
  * defender; Leonidas also needs fewer units played than the opponent, which is judged when it is played.
@@ -159,8 +173,11 @@ export function battleCardBlock(state: GameState, player: Playerhand, name: stri
       const killed = killedOf(battle, side)
       if (killed.length === 0) return 'None of your units has been killed in this battle.'
       // After the battle only a card still on the discard pile can come back: a reshuffle may have taken it into the deck
-      if (state.battle === null && state.endedBattle !== null && recoverableKilled(state, state.endedBattle, player.playerId, killed).length === 0) {
-        return 'None of your killed units can come back: their cards are no longer on the discard pile.'
+      if (state.battle === null && state.endedBattle !== null) {
+        const returned = recoverableKilled(state, state.endedBattle, player.playerId, killed)
+        if (returned.length === 0) return 'None of your killed units can come back: their cards are no longer on the discard pile.'
+        const spared = sparedArmies(state.endedBattle, player.playerId, returned.length)
+        if (spared !== undefined) return endedBattleRestoreBlock(state, { winnerLosses: spared.returning })
       }
       return undefined
     }
@@ -216,10 +233,22 @@ export function applyBattleCard(
     }
     // After the battle End battle has discarded the killed units' cards: the saved ones go back to the hand
     const back = returned.reduce((next, record) => returnKilledCard(next, record), state)
+    const spared = sparedArmies(ended, player.playerId, returned.length)
+    const count = spared?.returning.removed.length ?? 0
+    const { winnerLosses, ...rest } = ended
+    const remaining = spared?.remaining ?? winnerLosses
+    const updated = {
+      ...rest,
+      battle: marked,
+      ...(remaining?.removed.length ? { winnerLosses: remaining } : {}),
+      ...(count === 0 ? {} : { armySavingUnits: [...(ended.armySavingUnits ?? []), ...saved] }),
+    }
+    const restored = spared === undefined ? back : restoreEndedBattleBoard(back, { winnerLosses: spared.returning }, { playerId: player.playerId })
     return {
-      state: { ...back, endedBattle: { ...ended, battle: marked } },
+      state: { ...restored, endedBattle: updated },
       effect: { battleId: target.id, saved, returned },
-      said: `, saving ${saved.length} killed unit${saved.length === 1 ? '' : 's'}: they go back to the hand`,
+      said: `, saving ${saved.length} killed unit${saved.length === 1 ? '' : 's'}: they go back to the hand` +
+        (count === 0 ? '' : `, and ${count === 1 ? '1 army returns' : count + ' armies return'} to the battle square`),
     }
   }
   const battle = state.battle

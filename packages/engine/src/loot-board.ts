@@ -15,7 +15,8 @@
  * not hold (`remainingBoardAssetCount`), as for Defection, Sabotage and the Atomic Theory nuke.
  */
 
-import type { Battle } from './battle.js'
+import { killedUnsaved } from './killed-units.js'
+import type { Battle, BattleSideSummary } from './battle.js'
 import { cityFootprintsOf, cityCenterCells, mapCellOf, pieceColorOf } from './blockade.js'
 import type { Cell } from './blockade.js'
 import { findPiece } from './board.js'
@@ -29,7 +30,7 @@ import { cityCentredAt, enemyCityCentredAt, figureKindOf } from './disband.js'
 import { boardEntryUndoable, createLootClaim, lootClaimOf, removeLootClaim } from './loot.js'
 import { appendLog, appendPublicLog } from './log.js'
 import { figureBelongsTo } from './movement.js'
-import type { GameState, Playerhand, StartedLoot } from './state.js'
+import type { EndedBattle, GameState, Playerhand, StartedLoot } from './state.js'
 import { findPlayer } from './state.js'
 import { tagBoardGroup } from './actions/board.js'
 
@@ -303,7 +304,7 @@ export interface BattleBoardEffects {
 /**
  * What the end of a battle between players does to the board, after its loot claim was made: the military victory line when the
  * attacker took a defended capital, the loser's figures on the square killed, and a defended city that is not the capital razed
- * when its defender lost. The winner's own figures stay (their losses are still settled by hand). Nothing changes when a piece
+ * when its defender lost. The winner's losses follow separately. Nothing changes when a piece
  * cannot be taken off; the line is then not written either.
  */
 export function applyBattleBoardEffects(state: GameState, input: BattleBoardInput): BattleBoardEffects {
@@ -381,12 +382,52 @@ function razePlan(state: GameState, city: BoardPiece): { readonly label: string;
   }
 }
 
+/** Base rules p. 25. Take the top armies first, leaving at least one on this square. */
+export function applyWinnerArmyLosses(
+  state: GameState,
+  battle: Battle,
+  winner: BattleSideSummary,
+  square: BattleSquare | undefined,
+  by: { readonly playerId: string; readonly at?: string },
+): { state: GameState; losses?: EndedBattle['winnerLosses']; armySavingUnits?: readonly string[] } {
+  const killed = killedUnsaved(battle).filter((unit) => unit.side === winner.side).length
+  if (square === undefined) {
+    if (killed < 2) return { state }
+    return { state: appendPublicLog(state, winner.label, winner.playerId, `has ${killed} killed units. Check army losses by hand: the battle square is unclear`) }
+  }
+  const player = findPlayer(state, winner.playerId)
+  if (player === undefined) return { state }
+  const armies = state.board.pieces.filter((piece) => {
+    if (figureKindOf(piece) !== 'army' || !figureBelongsTo(player, piece)) return false
+    const cell = mapCellOf(state.board, piece)
+    return cell !== null && sameCell(cell, square.cell)
+  })
+  if (armies.length < 2) return { state }
+  const due = (deaths: number) => Math.min(Math.floor(deaths / 2), armies.length - 1)
+  const count = due(killed)
+  // Remember the save only if it affected the board, even if its cards later leave the hand.
+  const saved = [...battle.arena, ...battle.departedUnits].filter((unit) => unit.side === winner.side && unit.killed && unit.saved)
+  const spared = due(killed + saved.length) > count ? { armySavingUnits: saved.map((unit) => unit.id) } : {}
+  if (count === 0) return { state, ...spared }
+  const taken = takeOffBoard(state, by.playerId, armies.slice(-count).reverse().map((piece) => piece.id), by.at, 'armies')
+  if (!taken.ok) return { state: appendPublicLog(state, winner.label, winner.playerId, `must remove ${plural(count, 'army', 'armies')} on ${square.label} by hand`) }
+  const { removed } = taken.value
+  const marked = markBattleEnd(taken.value.state, removed.map((entry) => entry.historyId))
+  return {
+    state: appendPublicLog(marked, player.username, player.playerId, `loses ${plural(count, 'army', 'armies')} on ${square.label} for ${killed} killed units`),
+    ...spared,
+    losses: { playerId: winner.playerId, killed, removed },
+  }
+}
+
+type BoardLosses = Pick<EndedBattle, 'killedFigures' | 'razed' | 'winnerLosses'>
+
 /** Why what an end of battle took off the board cannot all be put back now, or `undefined`. Nothing is changed. */
 export function endedBattleRestoreBlock(
   state: GameState,
-  ended: { readonly killedFigures?: readonly RemovedPiece[] | undefined; readonly razed?: { readonly removed: readonly RemovedPiece[] } | undefined },
+  ended: BoardLosses,
 ): string | undefined {
-  const all = [...(ended.killedFigures ?? []), ...(ended.razed?.removed ?? [])]
+  const all = [...(ended.killedFigures ?? []), ...(ended.razed?.removed ?? []), ...(ended.winnerLosses?.removed ?? [])]
   if (all.length === 0) return undefined
   const city = ended.razed?.removed.at(-1)?.piece
   if (city !== undefined && !state.board.pieces.some((piece) => piece.id === city.id)) {
@@ -411,15 +452,16 @@ function markBattleEnd(state: GameState, historyIds: readonly string[]): GameSta
 }
 
 /**
- * Puts back what an end of battle took off the board: the razed city first (it went last), then the killed figures. The entries
+ * Puts back what an end of battle took off the board: the winner's armies, the razed city, then the loser's figures. The entries
  * that put them back are the battle's as well: the board Undo cannot take them off again apart from the battle.
  */
 export function restoreEndedBattleBoard(
   state: GameState,
-  ended: { readonly killedFigures?: readonly RemovedPiece[] | undefined; readonly razed?: { readonly removed: readonly RemovedPiece[] } | undefined },
+  ended: BoardLosses,
   by: { readonly playerId: string; readonly at?: string },
 ): GameState {
   const before = state.board.history.length
-  const restored = putBackOnBoard(putBackOnBoard(state, ended.razed?.removed, by), ended.killedFigures, by)
+  const armies = putBackOnBoard(state, ended.winnerLosses?.removed, by)
+  const restored = putBackOnBoard(putBackOnBoard(armies, ended.razed?.removed, by), ended.killedFigures, by)
   return markBattleEnd(restored, restored.board.history.slice(before).map((entry) => entry.id))
 }

@@ -422,6 +422,10 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   The kill needs no battle, so a battle that is on (between anyone) does not stop it, on the move or on a Redo.
 - **Capital.** An attacker who beats a defended capital wins by a military victory: a public line and a banner, no loot, and the
   game is not ended (the human ends it from the game menu, like the Culture and Tech victory).
+- **Winner's armies** (base rules p. 25). On a known battle square or confirmed village, remove one army per two
+  unsaved casualties of the winner, including replaced units. Always leave the last army. Nightingale spares saved
+  units even when played just after the battle (table ruling). Only cards recovered from the discard pile count then.
+  Undo End battle before undoing a save that spared or restored an army. The Chinese save follows army losses (FAQ p. 2).
 - **The loser's figures** in the square are killed when the battle ends, and a defended city that is not the capital is razed:
   its marker goes back to its owner's sheet, its buildings to the market, its wonders and Great Persons out of the game. Both
   are automatic (human) and need no prompt.
