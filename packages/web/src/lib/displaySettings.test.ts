@@ -17,6 +17,7 @@ import {
   loadDisplaySettings,
   pageMaxWidthCss,
   parseDisplaySettings,
+  resolveFloatingChat,
   resolvePanelLayout,
   saveDisplaySettings,
   serialiseDisplaySettings,
@@ -37,6 +38,7 @@ describe('display settings ranges and defaults', () => {
       boardHeight: 'auto',
       fitHeight: false,
       panelLayout: 'auto',
+      floatingChat: false,
     })
     expect(PAGE_WIDTH_RANGE).toEqual({ min: 60, max: 100, step: 1 })
     expect(BOARD_HEIGHT_RANGE).toEqual({ min: 50, max: 100, step: 5 })
@@ -69,6 +71,7 @@ describe('parseDisplaySettings', () => {
       boardHeight: 95,
       fitHeight: true,
       panelLayout: 'tabs',
+      floatingChat: true,
     } as const
     expect(parseDisplaySettings(serialiseDisplaySettings(settings))).toEqual(settings)
     expect(parseDisplaySettings(serialiseDisplaySettings(DEFAULT_DISPLAY_SETTINGS))).toEqual(DEFAULT_DISPLAY_SETTINGS)
@@ -91,6 +94,7 @@ describe('parseDisplaySettings', () => {
       boardHeight: 'auto',
       fitHeight: false,
       panelLayout: 'auto',
+      floatingChat: false,
     })
   })
 
@@ -210,13 +214,34 @@ describe('panel layout setting', () => {
   })
 })
 
+describe('floating chat setting', () => {
+  it('defaults to off and accepts only a real boolean without discarding other fields', () => {
+    expect(parseDisplaySettings('{"mapZoom":0.5}').floatingChat).toBe(false)
+    expect(parseDisplaySettings('{"floatingChat":true}').floatingChat).toBe(true)
+    expect(parseDisplaySettings('{"floatingChat":false}').floatingChat).toBe(false)
+    for (const garbage of ['"true"', '1', '0', 'null', '[]', '{}']) {
+      expect(parseDisplaySettings(`{"floatingChat":${garbage},"pageWidth":97}`)).toMatchObject({
+        floatingChat: false,
+        pageWidth: 97,
+      })
+    }
+  })
+
+  it('stays docked on phones even when turned on', () => {
+    expect(resolveFloatingChat(false, false)).toBe(false)
+    expect(resolveFloatingChat(false, true)).toBe(false)
+    expect(resolveFloatingChat(true, true)).toBe(false)
+    expect(resolveFloatingChat(true, false)).toBe(true)
+  })
+})
+
 describe('loadDisplaySettings and saveDisplaySettings', () => {
   it('start from the defaults when nothing is stored, and read back what was saved', () => {
     expect(loadDisplaySettings()).toEqual(DEFAULT_DISPLAY_SETTINGS)
     const saved = { ...DEFAULT_DISPLAY_SETTINGS, mapZoom: 0.5, iconScale: 0.9, sidebarWidth: 15, showLabels: false }
     saveDisplaySettings(saved)
     expect(localStorage.getItem(DISPLAY_SETTINGS_KEY)).toBe(
-      '{"mapZoom":0.5,"iconScale":0.9,"sidebarWidth":15,"sidebarColumns":"auto","showLabels":false,"pageWidth":"auto","boardHeight":"auto","fitHeight":false,"panelLayout":"auto"}',
+      '{"mapZoom":0.5,"iconScale":0.9,"sidebarWidth":15,"sidebarColumns":"auto","showLabels":false,"pageWidth":"auto","boardHeight":"auto","fitHeight":false,"panelLayout":"auto","floatingChat":false}',
     )
     expect(loadDisplaySettings()).toEqual(saved)
   })

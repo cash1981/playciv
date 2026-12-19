@@ -1,0 +1,282 @@
+/*
+ * Floating corner chat window (issue #436). Renders the same ChatOrdersPanel
+ * body inside a collapsible card anchored to the bottom-right or bottom-left.
+ * Kept in its own stylesheet so ChatOrdersPanel.css stays scoped to the docked panel.
+ */
+
+.chat-floating {
+  position: fixed;
+  right: calc(1rem + env(safe-area-inset-right, 0px));
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
+
+.chat-floating-left {
+  right: auto;
+  left: calc(1rem + env(safe-area-inset-left, 0px));
+  align-items: flex-start;
+}
+
+/* Lift clear of the fixed movement route bar (matches .board-panel.route-previewing reserve). */
+body:has(.route-bar) .chat-floating {
+  bottom: calc(10rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Step behind Focus mode (which marks sibling panels inert and hosts Display settings / Government reference inside its z-index: 40 stacking context) and any modal backdrop. */
+body:has(.board-focus, .ds-backdrop, .reference-backdrop) .chat-floating {
+  z-index: 15;
+}
+
+/* Collapsed pill launcher */
+.chat-floating-launcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: var(--pill);
+  background: var(--panel-2);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-family: var(--serif);
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.chat-floating-launcher[hidden] {
+  display: none;
+}
+
+.chat-floating-launcher:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.chat-floating-icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.chat-floating-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.35rem;
+  border-radius: var(--pill);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Expanded floating drawer */
+.chat-floating-drawer {
+  display: flex;
+  flex-direction: column;
+  width: min(26rem, calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  height: min(34rem, calc(100vh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  animation: chat-floating-in 0.16s ease-out;
+}
+
+.chat-floating-drawer:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.chat-floating-drawer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chat-floating-drawer[hidden] {
+  display: none;
+}
+
+body:has(.route-bar) .chat-floating-drawer {
+  height: min(30rem, calc(100vh - 12rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+}
+
+@supports (height: 100dvh) {
+  .chat-floating-drawer {
+    height: min(34rem, calc(100dvh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  }
+
+  body:has(.route-bar) .chat-floating-drawer {
+    height: min(30rem, calc(100dvh - 12rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  }
+}
+
+.chat-floating-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.chat-floating-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.chat-floating-title strong {
+  font-family: var(--serif);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.chat-floating-controls {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.chat-floating-ctrl {
+  min-height: 1.85rem;
+  min-width: 1.85rem;
+  padding: 0.15rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.chat-floating-ctrl:hover {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.chat-floating-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.6rem 0.75rem 0.7rem;
+  overflow: hidden;
+}
+
+.chat-floating-body .chat-orders-head {
+  flex: 0 0 auto;
+  margin-bottom: 0.45rem;
+}
+
+.chat-floating-body .chat-orders-chip {
+  min-height: 2rem;
+  min-width: 0;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+.chat-floating-body .chat-orders-thread {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.chat-floating-body .chat-orders-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.chat-floating-body .chat-orders-more,
+.chat-floating-body .chat-orders-save {
+  min-height: 2.2rem;
+}
+
+.chat-floating-body .chat-orders-composer {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.chat-floating-body .chat-orders-composer .markdown-editor {
+  max-height: 8rem;
+}
+
+.chat-floating-body .chat-orders-composer .markdown-editor .milkdown {
+  min-height: 4.5rem;
+}
+
+.chat-floating-body .chat-orders-composer .markdown-editor .milkdown .ProseMirror {
+  min-height: 3.2rem;
+  padding: 0.45rem 0.65rem;
+}
+
+.chat-floating-body .chat-orders-composer .markdown-editor-fallback {
+  min-height: 4.5rem;
+}
+
+.chat-floating-body .chat-orders-actions button {
+  min-height: 2.2rem;
+}
+
+/* Trade deals and Private log scroll cleanly inside the fixed-height drawer. */
+.chat-floating-body .trade-deals,
+.chat-floating-body #chat-orders-private-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.chat-floating-body .chat-orders-save {
+  flex: 0 0 auto;
+}
+
+@keyframes chat-floating-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+@media (pointer: coarse) {
+  .chat-floating-ctrl {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .chat-floating-body .chat-orders-chip,
+  .chat-floating-body .chat-orders-more,
+  .chat-floating-body .chat-orders-actions button,
+  .chat-floating-body .chat-orders-save,
+  .chat-orders-popout {
+    min-height: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-floating-launcher,
+  .chat-floating-drawer {
+    animation: none;
+    transition: none;
+  }
+}

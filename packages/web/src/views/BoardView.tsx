@@ -590,6 +590,7 @@ export function BoardView({
         focused instanceof HTMLSelectElement ||
         (focused instanceof HTMLElement && focused.isContentEditable)
       ) return
+      event.preventDefault()
       onCancelPick()
     }
     document.addEventListener('keydown', cancelOnEscape)
@@ -601,11 +602,12 @@ export function BoardView({
     const clearSelectionOutsideBoard = (event: PointerEvent) => {
       const target = event.target
       if (!(target instanceof Element)) return
-      // The route bar is outside the board: pressing Move must not clear the selection the route belongs to
+      // The route bar and floating chat sit outside the board: interacting with them must not clear the selection
       if (
         target.closest('.board-surface') !== null ||
         target.closest('.board-palette') !== null ||
-        target.closest('.route-bar') !== null
+        target.closest('.route-bar') !== null ||
+        target.closest('.chat-floating') !== null
       ) {
         return
       }
@@ -1094,6 +1096,7 @@ export function BoardView({
     if (!routeOpen) return
     const cancelOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
       setRouteDraft(null)
     }
     document.addEventListener('keydown', cancelOnEscape)
@@ -1163,6 +1166,7 @@ export function BoardView({
         focused instanceof HTMLSelectElement ||
         (focused instanceof HTMLElement && focused.isContentEditable)
       ) return
+      event.preventDefault()
       changeFocus(false)
     }
     document.addEventListener('keydown', leaveOnEscape)

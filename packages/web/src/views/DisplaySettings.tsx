@@ -20,6 +20,8 @@ import {
   AUTO_PAGE_WIDTH_PERCENT,
   BOARD_HEIGHT_RANGE,
   DEFAULT_DISPLAY_SETTINGS,
+  DISPLAY_SETTINGS_EVENT,
+  DISPLAY_SETTINGS_KEY,
   ICON_SCALE_RANGE,
   MAP_ZOOM_RANGE,
   PANEL_LAYOUT_SETTINGS,
@@ -34,6 +36,7 @@ import {
   clampToRange,
   loadDisplaySettings,
   saveDisplaySettings,
+  serialiseDisplaySettings,
 } from '../lib/displaySettings.js'
 import type { DisplaySettings as Settings, SettingRange } from '../lib/displaySettings.js'
 import './DisplaySettings.css'
@@ -45,7 +48,35 @@ export function useDisplaySettings(): {
   readonly reset: () => void
 } {
   const [settings, setSettings] = useState<Settings>(loadDisplaySettings)
-  useEffect(() => saveDisplaySettings(settings), [settings])
+  const lastSavedSerialRef = useRef<string | null>(null)
+  useEffect(() => {
+    const serial = serialiseDisplaySettings(settings)
+    if (lastSavedSerialRef.current === serial) return
+    lastSavedSerialRef.current = serial
+    saveDisplaySettings(settings)
+  }, [settings])
+  // Stay in sync when another control on the page (such as Chat's Pop out / Dock button) or another tab updates settings.
+  useEffect(() => {
+    const sync = (next: Settings): void => {
+      const nextSerial = serialiseDisplaySettings(next)
+      if (lastSavedSerialRef.current === nextSerial) return
+      lastSavedSerialRef.current = nextSerial
+      setSettings(next)
+    }
+    const onSettings = (event: Event): void => {
+      const detail = (event as CustomEvent<Settings | undefined>).detail
+      sync(detail ?? loadDisplaySettings())
+    }
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === null || event.key === DISPLAY_SETTINGS_KEY) sync(loadDisplaySettings())
+    }
+    window.addEventListener(DISPLAY_SETTINGS_EVENT, onSettings)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(DISPLAY_SETTINGS_EVENT, onSettings)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
   // The page itself reads the width from the document (see `.app`), so it is set here and, before the
   // board is on screen, at startup (see `main.tsx`). It stays set on other pages: a setting of this browser.
   useEffect(() => applyPageWidth(settings.pageWidth), [settings.pageWidth])
@@ -473,6 +504,25 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
                 window and the stack at {STACKED_MAX_WIDTH_PX} px and below.
               </span>
             </fieldset>
+
+            <div className="ds-switch-row">
+              <label className="ds-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={settings.floatingChat}
+                  disabled={phone}
+                  aria-describedby={`${idPrefix}-floating-chat-note`}
+                  onChange={(event) => onChange({ ...settings, floatingChat: event.target.checked })}
+                />
+                <span>Floating chat</span>
+              </label>
+              <span id={`${idPrefix}-floating-chat-note`} className="ds-note">
+                {phone
+                  ? 'On a phone Chat stays in the panels, so this has no effect.'
+                  : 'Keep Chat as a collapsible window in the bottom corner so you can see the board and other panels while writing.'}
+              </span>
+            </div>
 
             <h3 className="ds-section">Status panel</h3>
             <SliderRow
