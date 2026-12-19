@@ -1408,10 +1408,11 @@ A second action asks first and the engine refuses it without that confirmation. 
 
 - **Start a Building Program** (W&W p. 7): a free city action in open City Management, one marker per city; its undo is
   refused while the marker is used.
-- **Upgrade** (p. 22) flips the player's basic buildings of a family once the upgraded tech is revealed: free, no phase
-  gate, by button only. The player's buildings are those in their own cities' outskirts, never decided by `placedBy`. Known
-  gap: a square in two players' outskirts lets both list it (the first press wins); undo does not restore the z order; the
-  record's phase reads City Management when every phase is done.
+- **Upgrade** (p. 22) automatically flips matching buildings in all the player's cities on first tech reveal, including
+  simultaneous Research. Each family gets its own free assisted action and Undo vote. Removing the tech alone leaves the
+  board unchanged. The button still handles manual placements and older games in any phase. City outskirts determine
+  eligibility independently of `placedBy`. Known gaps include overlapping outskirts (the first upgrade wins), z order on
+  undo and the record's phase reading City Management when every phase is done.
 
 Source: `engine/src/build-options.ts`, `build-reposition.ts`, `city-actions.ts`, `assisted-core.ts`
 (`extraCityActionFor`), `building-data.ts`, `wonder-data.ts`, `assisted.ts`, `web/src/views/BuildPicker.tsx`.
