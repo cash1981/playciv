@@ -26,7 +26,7 @@
  */
 
 import { earnTechCoin, returnTechCoin } from './tech-coins.js'
-import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, removePiece, setWonderOwner } from './actions/board.js'
+import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, putPieceBackKeepingSheet, removePiece, setWonderOwner } from './actions/board.js'
 import { availableKingId, holdsFaceupKing } from './twain.js'
 import { drawWonderToBoard } from './actions/draw.js'
 import { CARAVAN_ASSET_ID, cityMarkerMayReturn, cityMarkerOf } from './disband.js'
@@ -86,6 +86,7 @@ import type {
   StartBuildingProgramPayload,
   UpgradeBuildingsPayload,
 } from './assisted-core.js'
+import type { Cell } from './blockade.js'
 import { blockadedPieceIds, cityFootprintsOf, mapCellOf } from './blockade.js'
 import {
   areaAt,
@@ -1851,6 +1852,16 @@ export function upgradeBuildingsOnReveal(state: GameState, playerId: string, tec
 const upgradePayloadOf = (payload: AssistedPayload | undefined): UpgradeBuildingsPayload | undefined =>
   payload !== undefined && 'family' in payload ? payload : undefined
 
+/** Read the stack before removal. Keep the building's slot unless a figure on its square is already underneath it. */
+function buildingFlipIndex(board: Board, buildingId: string, cell: Cell): number {
+  return board.pieces.findIndex((piece) => {
+    if (piece.id === buildingId) return true
+    if (piece.category !== 'figure') return false
+    const at = mapCellOf(board, piece)
+    return at?.column === cell.column && at.row === cell.row
+  })
+}
+
 /**
  * Flips the basic buildings of the player's cities to the upgraded form whose tech is
  * revealed (base rules p. 22): "they immediately flip over any of the corresponding
@@ -1901,6 +1912,7 @@ const upgradeBuildings: AssistedActionDefinition = {
       const placed = placeUnchecked(removed.value, {
         playerId: player.playerId,
         assetId: upgradedAssetId,
+        index: buildingFlipIndex(next.board, piece.id, cell),
         x: piece.x + piece.width / 2 - asset.width / 2,
         y: piece.y + piece.height / 2 - asset.height / 2,
         rotation: piece.rotation,
@@ -1975,7 +1987,12 @@ const upgradeBuildings: AssistedActionDefinition = {
         ...(at === null ? {} : { at }),
       })
       if (!removed.ok) return err(refused(`The upgraded building on ${flip.square.label} could not be taken off the board.`))
-      next = placeBack(removed.value, player, flip.from, at)
+      next = putPieceBackKeepingSheet(removed.value, {
+        playerId: player.playerId,
+        piece: flip.from,
+        index: buildingFlipIndex(next.board, flip.pieceId, flip.square),
+        ...(at === null ? {} : { at }),
+      })
     }
     return ok({
       state: next,
