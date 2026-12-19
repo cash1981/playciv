@@ -16,6 +16,7 @@ import { assistedRecordOf, assistedSubject, reverseAssistedAction } from '../ass
 import { grantsAfterTechRemoved } from '../sot.js'
 import { setupStarted } from '../setup.js'
 import { civTileAssetId, leaderAssetId } from '../board.js'
+import { unitLevelFromTechs } from '../build-item.js'
 import { techCoinSource, withCoinSource } from '../coins.js'
 import type { EngineError } from '../errors.js'
 import { DEFAULT_GOVERNMENT } from '../government.js'
@@ -343,6 +344,12 @@ function undoCivReveal(
   // Only the tech the reveal handed out goes, not one the player chose again
   // themselves after removing it: that copy has the catalogue's id, not the civ's
   const techsChosen = owner.techsChosen.filter((tech) => tech.id !== civ.startingTech.id)
+  // Another face-up tech (e.g. Logistics) can still grant the same level after Japan's Chivalry goes.
+  let mounted = owner.stats.mounted
+  if (setup.mounted !== undefined && mounted === setup.mounted.set) {
+    const remaining = unitLevelFromTechs('mounted', techsChosen.filter((t) => !t.hidden).map((t) => t.name))
+    mounted = remaining > 1 ? Math.max(setup.mounted.before, remaining) : setup.mounted.before
+  }
   const discardedCivs = units.state.discardedItems.filter((item) =>
     setup.discardedCivIds.includes(item.id),
   )
@@ -369,6 +376,7 @@ function undoCivReveal(
       stats: {
         ...current.stats,
         coinSources: clearedCoinSources(current, civ, techsChosen),
+        mounted,
         // Spain's +1 travel speed goes with the reveal, unless the player typed another value since
         ...(setup.mvmt !== undefined && current.stats.mvmt === setup.mvmt.set ? { mvmt: setup.mvmt.before } : {}),
       },
