@@ -21,7 +21,7 @@ import { battleSummaries, battleWinner, findPlayer, withPlayer } from '../state.
 import type { ArenaFaceOff, ArenaRefight, ArenaUnit, ArenaVitals, Battle, BattleSide, BattleSideId } from '../battle.js'
 import { barbarianSideControlledBy, barbarianSideOf } from '../battle.js'
 import { cityCenterCells, pieceColorOf } from '../blockade.js'
-import { battlehandRevealText, drawBarbarians } from './draw.js'
+import { battlehandRevealText, drawBarbarians, endBattle } from './draw.js'
 import { removePiece } from './board.js'
 import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
@@ -116,9 +116,7 @@ function appendRollingArenaLog(
 /**
  * Clears `inBattle` on an arena unit's source card, returning it to the
  * hand's (or barbarian list's) "available" state — whether or not the unit
- * was `killed`. Never discards: the player manages their own discards, kill
- * or no kill, per the original issue-63 decision (issue #75 reverts the
- * auto-discard tried in issue #71 — see `decisions.md`).
+ * was `killed`. End battle discards unsaved casualties separately after logging both hands.
  *
  * Only called from `endBattleAction`, for every unit still in `battle.arena`
  * or `battle.departedUnits`. Reinforcing a front (`placeUnitInArena`,
@@ -140,13 +138,10 @@ function returnArenaUnitCardToHand(
     )
     return withPlayer(state, { ...owner, barbarians: updated })
   }
-  const updatedBattlehand = owner.battlehand.map((u) =>
-    u.id === arenaUnit.unit.id ? { ...u, inBattle: false } : u,
-  )
   const updatedItems = owner.items.map((it) =>
     it.id === arenaUnit.unit.id ? { ...it, inBattle: false } as typeof it : it,
   )
-  return withPlayer(state, { ...owner, battlehand: updatedBattlehand, items: updatedItems })
+  return withPlayer(state, { ...owner, items: updatedItems })
 }
 
 // ---------------------------------------------------------------------------
@@ -1520,11 +1515,9 @@ export interface EndBattleInput {
  *   - The cards of the killed units of the player sides go to the discard pile
  *     (`discardKilledUnits`), each with a public discard line. Issue #75 left
  *     that to the players; the human asked for it to be automatic in #373.
- *   - Sets `battle` to null.
+ *   - Clears each player side's battlehand and sets `battle` to null.
  *
- * If no battle is active, falls back to the original `endBattle` behaviour in
- * `draw.ts` (clears `inBattle` on the caller's hand units) so the standalone
- * battlehand mechanics continue to work.
+ * With no arena, only the caller's standalone battle can be cleaned up.
  */
 export function endBattleAction(
   state: GameState,
@@ -1534,16 +1527,7 @@ export function endBattleAction(
   if (!found.ok) return found
   const player = found.value
 
-  if (state.battle === null) {
-    // Fallback: no arena — just clear inBattle on the caller's hand (original behaviour)
-    const updatedPlayer = {
-      ...player,
-      items: player.items.map((item) =>
-        isUnit(item) ? { ...item, inBattle: false } : item,
-      ),
-    }
-    return ok(withPlayer(state, updatedPlayer))
-  }
+  if (state.battle === null) return endBattle(state, input.playerId)
 
   const battle = state.battle
 
@@ -1584,15 +1568,17 @@ export function endBattleAction(
           loserScore: loser.totalHealth + loser.combatBonus,
         }
 
-  // Every combatant's battlehand is shown in the log, the killed units too: they are still in the hand here, before
-  // their cards are discarded below (#415). Log only: nothing is emptied or turned face up, so each player keeps their
-  // units as they were
+  // Record the original order for undo, including unplayed cards. Log the full force before discarding
+  // casualties (#415). Unlike a manual Reveal, clearing this temporary hand never flips the standing units.
+  const clearedBattlehands: { playerId: string; cardIds: string[] }[] = []
   for (const side of [battle.attacker, battle.defender]) {
     if (side.kind !== 'player') continue
     const owner = findPlayer(nextState, side.playerId)
-    if (owner === undefined || owner.battlehand.length === 0) continue
+    if (owner === undefined) continue
+    clearedBattlehands.push({ playerId: owner.playerId, cardIds: owner.battlehand.map((unit) => unit.id) })
+    if (owner.battlehand.length === 0) continue
     nextState = appendPrivatePublicLog(
-      nextState,
+      withPlayer(nextState, { ...owner, battlehand: [] }),
       owner.username,
       owner.playerId,
       `reveals ${battlehandRevealText(nextState, owner, owner.battlehand)} from their battlehand`,
@@ -1730,6 +1716,8 @@ export function endBattleAction(
       battle: announcedBattle,
       endedBy: input.playerId,
       summary: summaries,
+      clearedBattlehands,
+      killedRevealed: clearedBattlehands.map((hand) => hand.playerId),
       ...(fortification === undefined ? {} : { fortification }),
       ...(codeOfLawsCoin === undefined ? {} : { codeOfLawsCoin }),
       ...(aztecs === undefined ? {} : { aztecs }),
@@ -1862,6 +1850,16 @@ export function undoEndBattle(
     (record) => killedCardOnPile(nextState, record) && findPlayer(nextState, record.ownerId) !== undefined,
   )
   for (const record of [...(ended.killedDiscarded ?? [])].reverse()) nextState = restoreKilledCard(nextState, record)
+  // Rebuild from the cards still owned, after returning casualties. A later draw belongs to a different battle.
+  for (const hand of ended.clearedBattlehands ?? []) {
+    const owner = findPlayer(nextState, hand.playerId)
+    if (owner === undefined) continue
+    const battlehand = hand.cardIds.flatMap((id) => {
+      const card = owner.items.find((item) => item.id === id)
+      return card !== undefined && isUnit(card) ? [card] : []
+    })
+    nextState = withPlayer(nextState, { ...owner, battlehand })
+  }
   for (const arenaUnit of [...battle.arena, ...battle.departedUnits]) {
     const ownerSide =
       arenaUnit.side === 'attacker' ? battle.attacker : battle.defender

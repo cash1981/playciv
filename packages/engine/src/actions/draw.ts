@@ -621,9 +621,12 @@ export function endBattle(state: GameState, playerId: string): DrawResult {
   if (!found.ok) return found
   const player = found.value
 
+  // The standalone button is for stray arena locks. A retry must not clear a freshly drawn hand.
+  const standalone = state.battle === null && player.items.some((item) => isUnit(item) && item.inBattle)
   return ok(
     withPlayer(state, {
       ...player,
+      ...(standalone ? { battlehand: [] } : {}),
       items: player.items.map((item) =>
         isUnit(item) ? { ...item, inBattle: false } : item,
       ),

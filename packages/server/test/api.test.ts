@@ -2288,9 +2288,18 @@ describe('arena place and rotate', () => {
     const endedView = await ended.json() as {
       you: { battlehand: { id: string }[]; items: { id: string }[] }
     }
-    expect(endedView.you.battlehand.some((u) => u.id === fallen!.id)).toBe(false)
+    expect(endedView.you.battlehand).toEqual([])
     expect(endedView.you.items.some((u) => u.id === fallen!.id)).toBe(false)
     expect((await repo.findGame(gameId))?.discardedItems.some((item) => item.id === fallen!.id)).toBe(true)
+
+    const redrawn = await inject(app, {
+      method: 'POST',
+      url: `/api/games/${gameId}/battle/draw`,
+      headers: bearer(starter),
+      payload: { numberOfUnits: 2 },
+    })
+    expect(redrawn.status).toBe(200)
+    expect(await redrawn.json()).toMatchObject({ you: { battlehand: [{ id: reinforcement!.id, inBattle: false }] } })
   })
 })
 

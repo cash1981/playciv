@@ -5,7 +5,7 @@
  * the draw may pick them.
  *
  * The card is played in a battle that has started (human, 2026-12-09), by a player who fights in it. "Before drawing" is not
- * enforced: the battlehand stays after a battle, so it cannot tell a stale hand from one drawn for this battle.
+ * enforced: players can draw or reveal a battlehand independently of the arena.
  */
 
 import { drawCandidates, shuffleSheetTwice } from './assisted-culture.js'
@@ -119,11 +119,13 @@ export function freeUnitsUndoBlock(state: GameState, player: Playerhand, name: s
   const fought = [state.battle, state.endedBattle?.battle ?? null].flatMap((battle) =>
     battle === null ? [] : [...battle.arena, ...battle.departedUnits].map((unit) => unit.unit.id),
   )
+  // End battle also logs units that never reached the arena, then clears the hand without flipping their cards.
+  const cleared = state.endedBattle?.clearedBattlehands?.find((hand) => hand.playerId === player.playerId)
   for (const drew of effect.drew) {
     const held = player.items.find((item) => item.id === drew.itemId)
     if (held === undefined) return `A unit card ${name} built is no longer in ${player.username}'s hand, so it cannot be undone.`
     // A built unit is hidden until it is revealed: a revealed one was drawn for a battle (or shown) and cannot be taken back
-    if (!isUnit(held) || !held.hidden || held.inBattle || fought.includes(held.id) || player.battlehand.some((unit) => unit.id === held.id)) {
+    if (!isUnit(held) || !held.hidden || held.inBattle || fought.includes(held.id) || cleared?.cardIds.includes(held.id) || player.battlehand.some((unit) => unit.id === held.id)) {
       return `A unit ${name} built has been drawn for a battle or revealed, so it cannot be undone.`
     }
   }

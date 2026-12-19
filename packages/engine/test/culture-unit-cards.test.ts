@@ -260,14 +260,15 @@ describe('taking the units back', () => {
     expect(after.log.find((entry) => entry.assistedActionId === 'u1')?.publicLog).toContain('(battle)')
   })
 
-  it('is refused once a built unit has been drawn into the battle force', () => {
+  it.each(['during', 'after'])('refuses undo for a drawn but unplaced unit %s the battle', (when) => {
     const { state, cardId } = holding(fight(), 'Nationalism')
     const after = unwrap(play(state, cardId, ['INFANTRY', 'INFANTRY']))
     const built = builtSince(state, after).map((unit) => unit.id)
     const drawn = unwrap(drawUnitsForBattle(after, { playerId: CASH1981, numberOfDraws: 10 }))
     expect(findPlayer(drawn, CASH1981)!.battlehand.some((unit) => built.includes(unit.id))).toBe(true)
-    const entry = drawn.log.find((candidate) => candidate.assistedActionId === 'u1')!
-    let next = unwrap(initiateUndo(drawn, { logId: entry.id, playerId: CASH1981 }))
+    const current = when === 'during' ? drawn : unwrap(endBattleAction(drawn, { playerId: CASH1981 }))
+    const entry = current.log.find((candidate) => candidate.assistedActionId === 'u1')!
+    let next = unwrap(initiateUndo(current, { logId: entry.id, playerId: CASH1981 }))
     let error: unknown
     for (const voter of [KARANDRAS1, ITCHI, CHUL]) {
       const result = vote(next, { logId: entry.id, playerId: voter, vote: true, at: AT })
