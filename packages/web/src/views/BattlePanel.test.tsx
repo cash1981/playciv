@@ -1004,7 +1004,7 @@ describe('BattlePanel End battle and the Chinese save', () => {
     const rendered = render(<BattlePanel gameId="game" busy={false} run={run} view={v} />)
     fireEvent.click(rendered.getByText('Battle'))
     fireEvent.click(rendered.getByText('End battle'))
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('revealed in the log'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('revealed in the log and then cleared'))
     expect(api.endBattleArena).not.toHaveBeenCalled()
   })
 

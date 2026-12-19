@@ -439,8 +439,11 @@ function withColours(base: GameState): GameState {
 
 describe('End battle reveals only the players\' battlehands (#415)', () => {
   it('writes one reveal line for the player side and none for the barbarians', () => {
-    const state = withBattlehand(horde(firstCivGame()), KARANDRAS1)
+    const state = withBattlehand(horde(withBattlehand(firstCivGame(), CASH1981)), KARANDRAS1)
     const ended = unwrap(endBattleAction(state, { playerId: KARANDRAS1 }))
+    expect(findPlayer(ended, KARANDRAS1)?.battlehand).toEqual([])
+    expect(findPlayer(ended, CASH1981)?.battlehand).toEqual(findPlayer(state, CASH1981)?.battlehand)
+    expect(barbariansOf(ended)).toEqual(barbariansOf(state))
     const reveals = ended.log.filter((entry) => entry.publicLog.includes('from their battlehand'))
     expect(reveals).toHaveLength(1)
     expect(reveals[0]!.publicLog.startsWith('Karandras1 reveals')).toBe(true)

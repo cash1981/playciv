@@ -1948,6 +1948,8 @@ export interface EndedBattle {
   readonly aztecs?: { readonly playerId: string; readonly trade: number; readonly culture: number }
   /** The killed Chinese unit (its arena unit id) the Chinese saved after this battle, so an undo marks it killed again. */
   readonly chineseSaved?: string
+  /** Ordered card ids for undo only. Older saves kept survivors in each player's battlehand. */
+  readonly clearedBattlehands?: readonly { readonly playerId: string; readonly cardIds: readonly string[] }[]
   /** The cards of the killed units this end discarded, so a save can take one back and an undo all of them. */
   readonly killedDiscarded?: readonly DiscardedKilledCard[]
   /** The players whose killed units a Reveal battlehand has named, or who drew a new battlehand since: those cards are not listed again (#415). */

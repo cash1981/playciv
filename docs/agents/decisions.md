@@ -325,7 +325,11 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 
 - Arena turn indicators are advisory; participation and edits have their own permissions. Do not enforce them.
 - **Arena placement** (#409): a unit from the hand goes only on the player's own row (a barbarian unit on the barbarians' row); a drop on the other row is ignored and the row does not light up.
-- **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. It is log only: nothing is emptied or turned face up, so each player keeps their units. A later Reveal battlehand also names the units End battle discarded as killed, once and only while they are on the discard pile; drawing a new battlehand leaves the old dead out. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
+- **End battle reveals and clears the battlehands** (#415, human): either combatant can confirm End battle. Each player
+  side's full battlehand, including casualties, is logged once before the result. Both temporary hands are cleared.
+  Survivors stay in their owners' standing forces without turning face up. Players can draw again immediately.
+  Undo keeps the reveal lines and restores each original battlehand in order from cards still owned, replacing any
+  intervening draw. A barbarian controller's personal battlehand is unrelated to the barbarian force.
 - Kills are reversible flags during the battle. End battle discards the cards of the players' killed units, unless saved,
   each with a public discard line (human, #373). Killed barbarians stay with their controller (Discard barbarians). Loot
   and the loser's figures follow the end of the battle (see "Loot").
@@ -653,10 +657,10 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     a count (not for Duty and Honor) and a unit deck for each unit, as Gustavus Adolphus has (the same `units` payload; aircraft
     only with Flight). Each unit is a unit card drawn into the hand, like Orville Wright's. The battlehand is not touched, since
     the units are built before the battle force is drawn; the draw may pick them (if the force was drawn already, they wait in the hand for the next draw). Played only in a battle that has started, by a player
-    who fights in it (human 2026-12-09; not before a battle, unlike Gustavus); "before drawing" is not enforced, as the battlehand
-    stays after a battle and cannot tell a stale hand from a drawn one. The public line names type and item number only, the player's own log the card. An undo vote and a cancel
+    who fights in it (human 2026-12-09; not before a battle, unlike Gustavus); "before drawing" is not enforced because a player
+    can draw or reveal a hand independently of the arena. The public line names type and item number only, the player's own log the card. An undo vote and a cancel
     card put the cards back in their decks (renumbered and shuffled twice); the vote is refused once a built unit has been revealed (as the
-    Reveal of the battlehand does), is in the battlehand or an arena, or has left the hand. A cancel renumbers the drawn cards of every cancelled play
+    Reveal of the battlehand does), is in the current or last cleared battlehand, is in an arena, or has left the hand. A cancel renumbers the drawn cards of every cancelled play
     that drew unit cards (`renumberReturnedUnits`: the three cards, Gustavus Adolphus, Orville Wright). The web always sends units; a play without them (API only) just logs the card.
   - **Exchange of Ideas, Knowledge Shared and Think Tank** (#352; `culture-tech-exchange.ts`, human 2026-12-10: the other player
     gets a free tech like Thomas Edison's): "Start of Turn: Choose another player. Learn a level I (I or II, III or less) tech of

@@ -648,6 +648,40 @@ describe('killArenaUnit', () => {
 // ---------------------------------------------------------------------------
 
 describe('endBattleAction', () => {
+  it('clears both hands, lets each player draw again and restores the original hands on undo', () => {
+    let state = addBattlehand(addBattlehand(withBattlehand(CASH1981, 3), KARANDRAS1, 2), ITCHI, 1)
+    state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
+    const ended = unwrap(endBattleAction(state, { playerId: KARANDRAS1 }))
+    expect(ended.log.filter((entry) => entry.publicLog.includes('from their battlehand'))).toHaveLength(2)
+    expect(findPlayer(ended, ITCHI)).toEqual(findPlayer(state, ITCHI))
+    expect(ended.discardedItems).toEqual(state.discardedItems)
+    let redrawn = ended
+    for (const playerId of [CASH1981, KARANDRAS1]) {
+      expect(findPlayer(ended, playerId)?.battlehand).toEqual([])
+      expect(findPlayer(ended, playerId)?.items).toEqual(findPlayer(state, playerId)?.items)
+      expect(unwrap(revealAndDiscardBattlehand(ended, playerId))).toBe(ended)
+      redrawn = unwrap(drawUnitsForBattle(redrawn, { playerId, numberOfDraws: 1 }))
+      expect(findPlayer(redrawn, playerId)?.battlehand).toHaveLength(1)
+    }
+    const view = toPlayerView(ended, ITCHI)
+    expect(view.opponents.find((p) => p.playerId === CASH1981)?.numberOfBattlehandUnits).toBe(0)
+    expect(JSON.stringify(view)).not.toContain('clearedBattlehands')
+    const restored = unwrap(undoEndBattle(redrawn, { playerId: KARANDRAS1 }))
+    for (const playerId of [CASH1981, KARANDRAS1]) {
+      expect(findPlayer(restored, playerId)?.battlehand).toEqual(findPlayer(state, playerId)?.battlehand)
+    }
+  })
+
+  it('skips a survivor that left the standing forces before undo', () => {
+    const state = unwrap(initiateBattle(withBattlehand(CASH1981, 2), { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
+    const ended = unwrap(endBattleAction(state, { playerId: CASH1981 }))
+    const owner = findPlayer(ended, CASH1981)!
+    const [gone, kept] = findPlayer(state, CASH1981)!.battlehand
+    const changed = withPlayer(ended, { ...owner, items: owner.items.filter((card) => card.id !== gone!.id) })
+    const restored = unwrap(undoEndBattle(changed, { playerId: CASH1981 }))
+    expect(findPlayer(restored, CASH1981)?.battlehand).toEqual([kept])
+  })
+
   it('with active battle: clears arena, sets battle to null, clears inBattle on involved units', () => {
     let state = withBattlehand(CASH1981)
     state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
@@ -669,16 +703,14 @@ describe('endBattleAction', () => {
     expect(state.battle).toBeNull()
 
     const updated = findPlayer(state, CASH1981)!
-    const bh = updated.battlehand.find((u) => u.id === unit.id)
-    expect(bh).toBeDefined()
-    expect(bh!.inBattle).toBe(false)
+    expect(updated.battlehand).toEqual([])
     // inBattle also cleared on items
     const it = updated.items.find((i) => i.id === unit.id)
     expect(it).toBeDefined()
     expect((it as { inBattle?: boolean }).inBattle).toBe(false)
   })
 
-  it('shows the whole battlehand in the log, the killed unit too, and keeps every unit in its owner\'s hand (#415)', () => {
+  it('shows the whole battlehand in the log, the killed unit too, and keeps the survivor in its owner\'s hand (#415)', () => {
     let state = withBattlehand(CASH1981, 2)
     state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
     const [killedUnit, survivor] = findPlayer(state, CASH1981)!.battlehand
@@ -692,12 +724,11 @@ describe('endBattleAction', () => {
     const reveal = state.log.find((entry) => entry.publicLog.includes('from their battlehand'))
     expect(reveal?.publicLog).toContain(revealAll(killedUnit!))
     expect(reveal?.publicLog).toContain(revealAll(survivor!))
-    // The survivor stays in the battlehand, still hidden; nothing is emptied
-    expect(findPlayer(state, CASH1981)!.battlehand.map((u) => u.id)).toEqual([survivor!.id])
+    expect(findPlayer(state, CASH1981)!.battlehand).toEqual([])
     expect(findPlayer(state, CASH1981)!.items.find((i) => i.id === survivor!.id)?.hidden).toBe(true)
   })
 
-  it('a later Reveal battlehand names the killed units as well as the survivors (#415)', () => {
+  it('logs the dead and surviving units once without a second manual Reveal (#415)', () => {
     let state = withBattlehand(CASH1981, 2)
     state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
     const [killedUnit, survivor] = findPlayer(state, CASH1981)!.battlehand
@@ -707,15 +738,15 @@ describe('endBattleAction', () => {
     state = unwrap(killArenaUnit(state, { playerId: CASH1981, arenaUnitId: state.battle!.arena.find((u) => u.unit.id === killedUnit!.id)!.id }))
     state = unwrap(endBattleAction(state, { playerId: CASH1981 }))
 
-    state = unwrap(revealAndDiscardBattlehand(state, CASH1981))
-
-    const last = state.log.at(-1)!.publicLog
-    expect(last).toContain(revealAll(killedUnit!))
-    expect(last).toContain(revealAll(survivor!))
+    expect(unwrap(revealAndDiscardBattlehand(state, CASH1981))).toBe(state)
+    const lines = state.log.filter((entry) => entry.publicLog.includes('from their battlehand'))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]?.publicLog).toContain(revealAll(killedUnit!))
+    expect(lines[0]?.publicLog).toContain(revealAll(survivor!))
     expect(findPlayer(state, CASH1981)!.battlehand).toEqual([])
   })
 
-  it('names the killed units in a Reveal battlehand once, and not again for a new hand (#415)', () => {
+  it('still handles a legacy save awaiting manual Reveal exactly once (#415)', () => {
     const killedBattle = (): GameState => {
       let state = withBattlehand(CASH1981, 2)
       state = unwrap(initiateBattle(state, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
@@ -724,7 +755,11 @@ describe('endBattleAction', () => {
         state = unwrap(placeUnitInArena(state, { playerId: CASH1981, unitId: unit.id, side: 'attacker', position, attack: unit.attack, health: unit.health }))
       }
       state = unwrap(killArenaUnit(state, { playerId: CASH1981, arenaUnitId: state.battle!.arena.find((u) => u.unit.id === dead!.id)!.id }))
-      return unwrap(endBattleAction(state, { playerId: CASH1981 }))
+      const ended = unwrap(endBattleAction(state, { playerId: CASH1981 }))
+      // Older saves kept the survivor and did not mark casualties as already revealed.
+      const { clearedBattlehands: _hands, killedRevealed: _seen, ...legacy } = ended.endedBattle!
+      const owner = findPlayer(ended, CASH1981)!
+      return withPlayer({ ...ended, endedBattle: legacy }, { ...owner, battlehand: [{ ...alive!, inBattle: false }] })
     }
     const ended = killedBattle()
     const deadName = revealAll(ended.discardedItems.at(-1)!)
@@ -791,8 +826,8 @@ describe('endBattleAction', () => {
     expect(state.discardedItems.find((it) => it.id === killedUnit!.id)).toMatchObject({ hidden: true, inBattle: false })
     expect(state.log.at(-1)).toMatchObject({ logType: 'DISCARD', playerId: CASH1981, item: { id: killedUnit!.id } })
 
-    const survivorHand = updated.battlehand.find((u) => u.id === survivor!.id)
-    expect(survivorHand?.inBattle).toBe(false)
+    expect(updated.battlehand).toEqual([])
+    expect(updated.items.find((u) => u.id === survivor!.id)).toMatchObject({ inBattle: false, hidden: true })
   })
 
   it('logs the winner as whichever side has more remaining HP', () => {
@@ -952,8 +987,14 @@ describe('endBattleAction', () => {
     const units = player.items.filter(isUnit)
     expect(units.length).toBeGreaterThan(0)
 
-    // endBattleAction with no active battle clears inBattle on caller's items
-    const after = unwrap(endBattleAction(state, { playerId: CASH1981 }))
+    const locked = withPlayer(state, {
+      ...player,
+      items: player.items.map((item) => isUnit(item) ? { ...item, inBattle: true } : item),
+    })
+    const after = unwrap(endBattleAction(locked, { playerId: CASH1981 }))
+    expect(findPlayer(after, CASH1981)?.battlehand).toEqual([])
+    const retry = unwrap(endBattleAction(state, { playerId: CASH1981 }))
+    expect(findPlayer(retry, CASH1981)?.battlehand).toEqual(player.battlehand)
     expect(after.battle).toBeNull()
     const afterPlayer = findPlayer(after, CASH1981)!
     for (const item of afterPlayer.items) {

@@ -2053,10 +2053,10 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               <button
                 className="small danger"
                 disabled={busy || noMutations}
-                title="Ends the battle, shows the battlehands in the log and discards the killed units' cards"
+                title="Reveals and clears the battlehands. Surviving units stay with their owners."
                 onClick={() => {
                   const hands = [battle?.attacker, battle?.defender].filter((side) => side?.kind === 'player').length === 2 ? 'Both battlehands' : 'The battlehand'
-                  if (!window.confirm(`End the battle? ${hands}, killed units included, ${hands === 'Both battlehands' ? 'are' : 'is'} revealed in the log, and the killed units' cards are discarded.`)) return
+                  if (!window.confirm(`End the battle? ${hands}, killed units included, ${hands === 'Both battlehands' ? 'are' : 'is'} revealed in the log and then cleared. Surviving units stay with their owners. Killed units are discarded unless saved.`)) return
                   void runBattleAction(() => api.endBattleArena(gameId, rev))
                 }}
               >
