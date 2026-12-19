@@ -118,10 +118,11 @@ import {
   cityActionsOf,
   describeUpgrades,
   ownCityFootprint,
+  upgradeOptionsOf,
   upgradePlanOf,
 } from './city-actions.js'
 import { figureSpotIn } from './movement.js'
-import { BUILDING_UPGRADES, buildingNameOf } from './building-data.js'
+import { BUILDING_TECH_UNLOCKS, BUILDING_UPGRADES, buildingNameOf } from './building-data.js'
 import { WONDERS_IN_ERA, WONDERS_PER_ERA, WONDER_ERAS } from './wonder-data.js'
 import type { WonderEra } from './wonder-data.js'
 import { BUILDING_PROGRAM_ASSET_ID } from './city-production.js'
@@ -132,7 +133,7 @@ import { MAX_DEVOTE_CULTURE } from './limits.js'
 import { itemName } from './item.js'
 import { deckWith } from './item-number.js'
 import type { Item } from './item.js'
-import { appendLog } from './log.js'
+import { appendLog, appendPublicLog } from './log.js'
 import type { Result } from './result.js'
 import { err, ok } from './result.js'
 import { SHEET_LABEL } from './sheet-name.js'
@@ -1814,6 +1815,37 @@ const harvest: AssistedActionDefinition = {
 }
 
 // -- Upgrade buildings -------------------------------------------------------------
+
+/**
+ * Run the same free, vote-undoable flip as the manual button, once per family unlocked by this
+ * reveal. Leave any basic buildings from earlier techs for the player to correct by hand.
+ */
+export function upgradeBuildingsOnReveal(state: GameState, playerId: string, techName: string): GameState {
+  const unlocked = BUILDING_TECH_UNLOCKS[techName]
+  const player = playerOf(state, playerId)
+  if (unlocked === undefined || player === undefined) return state
+
+  let next = state
+  for (const option of upgradeOptionsOf(state, player)) {
+    if (!unlocked.includes(option.upgradedAssetId)) continue
+    // A client may already have used this id. Never mistake its action for a retry of our flip.
+    const base = `upgrade-${lastLogId(next)}`
+    let requestId = base
+    let suffix = 0
+    while (next.assistedActions.some((record) => record.id === requestId)) requestId = `${base}-${++suffix}`
+    const result = performAssistedAction(next, {
+      action: 'upgradeBuildings',
+      playerId,
+      requestId,
+      payload: { family: option.basicAssetId },
+    })
+    // A board correction must not prevent research or the next turn from starting.
+    next = result.ok
+      ? result.value
+      : appendPublicLog(next, player.username, playerId, `could not upgrade ${option.label} automatically. Check Your cities.`)
+  }
+  return next
+}
 
 /** The `upgradeBuildings` payload, or `undefined` when there is none or it is another action's. No payload means every family. */
 const upgradePayloadOf = (payload: AssistedPayload | undefined): UpgradeBuildingsPayload | undefined =>

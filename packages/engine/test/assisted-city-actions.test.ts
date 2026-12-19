@@ -18,6 +18,7 @@ import {
   removePiece,
   undoLastBoardChange,
 } from '../src/actions/board.js'
+import { revealResearch } from '../src/actions/new-turn.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
@@ -675,6 +676,50 @@ describe('the board Undo and a start', () => {
 // Upgrade options
 // ---------------------------------------------------------------------------
 
+describe('automatic upgrades on first reveal', () => {
+  it.each([
+    ['Engineering', GRANARY, AQUEDUCT],
+    ['Printing Press', LIBRARY, UNIVERSITY],
+    ['Banking', 'buildings/market', 'buildings/bank'],
+    ['Theology', 'buildings/temple', 'buildings/cathedral'],
+    ['Military Science', BARRACKS, ACADEMY],
+    ['Military Science', SHIPYARD, MILITARY_DOCK],
+    ['Railroad', 'buildings/workshop', 'buildings/ironmine'],
+  ] as const)('%s flips %s in place', (tech, basic, upgraded) => {
+    const before = put(scene(), CASH1981, basic, 0, 0, 90)
+    const after = learn(before, tech)
+    expect(piecesOf(after, basic)).toEqual([])
+    expect(pieceAt(after, upgraded, 0, 0)).toMatchObject({ rotation: 90, placedBy: CASH1981 })
+    const asset = findBoardAsset(basic)
+    if (asset === undefined) throw new Error('missing asset')
+    const remaining = (s: GameState) => remainingBoardAssetCount(asset, s.board.pieces, s.numOfPlayers)
+    expect(remaining(after)).toBe(remaining(before))
+  })
+
+  it('flips both Military Science families across cities when simultaneous research is shown', () => {
+    let state = put(scene(), CASH1981, 'cities/redcity2', 5, 1)
+    state = put(put(state, CASH1981, BARRACKS, 0, 0), CASH1981, SHIPYARD, 6, 1)
+    state = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'MOVEMENT' }))
+    const hidden = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Military Science' }))
+    expect(combatBonusOf(hidden, me(hidden))).toBe(4)
+    expect(hidden.board).toEqual(state.board)
+    const shown = revealResearch(hidden, 1)
+    expect(pieceAt(shown, ACADEMY, 0, 0)).toBeDefined()
+    expect(pieceAt(shown, MILITARY_DOCK, 6, 1)).toBeDefined()
+    expect(combatBonusOf(shown, me(shown))).toBe(8)
+  })
+
+  it('leaves corrections for earlier techs alone, including on a repeat reveal', () => {
+    const state = learn(upgradeScene(['Printing Press']), 'Engineering')
+    expect(piecesOf(state, LIBRARY)).toHaveLength(1)
+    expect(piecesOf(state, AQUEDUCT)).toHaveLength(3)
+    const corrected = put(state, CASH1981, GRANARY, 1, 0)
+    const repeated = unwrap(revealTech(corrected, { playerId: CASH1981, techName: 'Engineering' }))
+    expect(repeated.board).toEqual(corrected.board)
+    expect(repeated.assistedActions).toEqual(corrected.assistedActions)
+  })
+})
+
 describe('what can be upgraded', () => {
   const families = (state: GameState) => upgradeOptionsOf(state, me(state)).map((option) => option.label)
 
@@ -712,9 +757,12 @@ describe('what can be upgraded', () => {
     const hidden = unwrap(chooseTech(upgradeScene([]), { playerId: CASH1981, techName: 'Engineering' }))
     expect(families(hidden)).toEqual([])
     expect(JSON.stringify(upgradeOptionsOf(hidden, me(hidden)))).not.toContain('Engineering')
-    // Revealing it is what unlocks it
+    expect(piecesOf(hidden, AQUEDUCT)).toEqual([])
     const revealed = unwrap(revealTech(hidden, { playerId: CASH1981, techName: 'Engineering' }))
-    expect(families(revealed)).toEqual(['Granary to Aqueduct'])
+    expect(families(revealed)).toEqual([])
+    expect(piecesOf(revealed, AQUEDUCT)).toHaveLength(3)
+    expect(pieceAt(revealed, AQUEDUCT, 2, 2).placedBy).toBe(KARANDRAS1)
+    expect(piecesOf(revealed, GRANARY).map((piece) => cellOf(revealed, piece))).toEqual([[4, 5], [7, 2]])
   })
 
   it('every family of the table is listed when its tech is revealed and a building stands', () => {
@@ -747,7 +795,8 @@ describe('what can be upgraded', () => {
     // Karandras's own view: his city on H2 has a Granary on H3 but he has not revealed Engineering
     expect(upgradeOptionsOf(state, me(state, KARANDRAS1))).toEqual([])
     const blue = learnFor(state, KARANDRAS1, 'Engineering')
-    expect(upgradeOptionsOf(blue, me(blue, KARANDRAS1)).map((option) => option.squares.map((square) => square.label))).toEqual([['H3']])
+    expect(piecesOf(blue, AQUEDUCT).map((piece) => cellOf(blue, piece))).toEqual([[7, 2]])
+    expect(families(blue)).toEqual(['Granary to Aqueduct'])
   })
 
   it('a building on a city centre or outside every outskirts is not listed', () => {
@@ -1007,9 +1056,10 @@ describe('an upgrade that is not allowed', () => {
   it('another player cannot upgrade Cash\'s buildings', () => {
     const state = upgradeScene()
     const blue = learnFor(state, KARANDRAS1, 'Engineering')
-    const done = unwrap(tryUpgrade(blue, 'up-1', undefined, KARANDRAS1))
-    // Karandras flips only what stands in the outskirts of his own city
-    expect(piecesOf(done, AQUEDUCT).map((piece) => cellOf(done, piece))).toEqual([[7, 2]])
+    // H3 flipped on reveal. The button may still flip a later Granary on G3, but none of Cash's.
+    const manual = put(blue, KARANDRAS1, GRANARY, 6, 2)
+    const done = unwrap(tryUpgrade(manual, 'up-1', undefined, KARANDRAS1))
+    expect(piecesOf(done, AQUEDUCT).map((piece) => cellOf(done, piece))).toEqual([[7, 2], [6, 2]])
     expect(piecesOf(done, GRANARY)).toHaveLength(4)
   })
 
@@ -1244,13 +1294,15 @@ describe('the upgrade and an assisted build of the same piece', () => {
   it('the build cannot be undone while its building stands flipped, and can after the upgrade is undone', () => {
     // Pottery builds a Granary on C2 (grassland); Engineering, learned afterwards, flips it
     const built = build(ready('Pottery'), GRANARY, C2, 'build-1')
-    const flipped = upgrade(learn(built, 'Engineering'), 'up-1')
+    const flipped = learn(built, 'Engineering')
+    const upgradeId = flipped.assistedActions.find((action) => action.kind === 'upgradeBuildings')?.id
+    if (upgradeId === undefined) throw new Error('missing automatic upgrade')
     expect(piecesOf(flipped, AQUEDUCT)).toHaveLength(1)
 
     const refusedBuildUndo = almostUndone(flipped, 'build-1').last()
     expect(blockedReason(refusedBuildUndo)).toBe('The Granary is no longer on the board, so the build cannot be undone.')
 
-    const upgradeUndone = undoByVote(flipped, 'up-1')
+    const upgradeUndone = undoByVote(flipped, upgradeId)
     const buildUndone = undoByVote(upgradeUndone, 'build-1')
     expect(piecesOf(buildUndone, GRANARY)).toEqual([])
     expect(piecesOf(buildUndone, AQUEDUCT)).toEqual([])

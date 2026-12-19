@@ -560,12 +560,13 @@ describe('city actions', () => {
         }),
       )
     state = at('cities/redcity2', 1, 1)
-    state = at('buildings/granary', 0, 0)
-    state = at('buildings/granary', 2, 1)
     if (engineering !== 'none') {
       state = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Engineering' }))
       if (engineering === 'revealed') state = unwrap(revealTech(state, { playerId: CASH1981, techName: 'Engineering' }))
     }
+    // A basic building placed by hand after the reveal still offers a manual upgrade.
+    state = at('buildings/granary', 0, 0)
+    state = at('buildings/granary', 2, 1)
     return unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'TRADE' }))
   }
 

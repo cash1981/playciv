@@ -167,9 +167,8 @@ export function FaqView(): React.JSX.Element {
             <strong>City Walls</strong> need the Masonry tech and cost 7 production. They are listed
             with the buildings in Build, and a city can have only one. No square is picked: the city
             marker is turned over to its walled side. The Undo vote turns it back. The +4 for defending a
-            walled city is not counted anywhere. Upgrades (a Granary to an Aqueduct) are done with the{' '}
-            <strong>Upgrades</strong> block at the top of Your cities, which flips every building of the
-            family at once.
+            walled city is not counted anywhere. Buildings such as Granaries upgrade automatically
+            when you reveal the corresponding tech.
           </p>
         </CollapsiblePanel>
 
@@ -186,12 +185,15 @@ export function FaqView(): React.JSX.Element {
             not open or the marker is already there.
           </p>
           <p className="faq-answer">
-            When you have revealed the tech of an upgraded building, an <strong>Upgrades</strong>{' '}
-            block at the top of Your cities lists your basic buildings that can be flipped,
-            for example Granary to Aqueduct, with their squares. Press the button of one family, or{' '}
-            <strong>Upgrade all</strong>. The buildings keep their squares and nothing is paid. It
-            works in any phase of the game. Both actions can be taken back with the same Undo vote
-            as your other actions.
+            When you reveal a tech, matching buildings in all your cities upgrade for free on their
+            own squares. For example, Military Science turns Barracks into Academies and Shipyards
+            into Military Docks. A hidden choice leaves the board unchanged until the reveal.
+          </p>
+          <p className="faq-answer">
+            If a basic building is still on the board after the reveal, choose its family or press{' '}
+            <strong>Upgrade all</strong> under <strong>Upgrades</strong> in Your cities. To take back
+            an upgrade, call an Undo vote on its log entry. Removing the tech alone leaves the
+            buildings as they are.
           </p>
         </CollapsiblePanel>
 
