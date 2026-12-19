@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest'
 
 import { performAssistedAction, reverseAssistedAction } from '../src/assisted.js'
 import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { draw } from '../src/actions/draw.js'
+import { discardItem, revealItem } from '../src/actions/player.js'
+import { initiateUndo } from '../src/actions/undo.js'
 import { drawResolvingVillage } from '../src/actions/village-reward.js'
 import { travelFigureCollecting } from '../src/actions/token-collection.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
@@ -71,6 +74,69 @@ function scene(village: string, token = 'resources/village'): { state: GameState
 
 const collect = (state: GameState, armyId: string): GameState =>
   unwrap(travelFigureCollecting(state, { playerId: CASH1981, pieceId: armyId, column: 3, row: 1, collectToken: true }))
+
+describe('Native Art (Fame and Fortune p. 7)', () => {
+  it.each([
+    ['HUTS', 'resources/hut', 'Native Art (3)', 3],
+    ['VILLAGES', 'resources/village', 'Native Art (6)', 6],
+  ] as const)('%s immediately reveals, discards and pays for the collected token', (sheet, asset, name, amount) => {
+    const { state, armyId } = scene(name, asset)
+    const moved = collect(state, armyId)
+    expect(me(moved).stats.culture).toBe(me(state).stats.culture + amount)
+    expect(findPlayer(moved, KARANDRAS1)?.stats.culture).toBe(findPlayer(state, KARANDRAS1)?.stats.culture)
+    expect(me(moved).items).toEqual(me(state).items)
+    expect(moved.board.pieces.some((piece) => piece.assetId === asset)).toBe(false)
+    expect(moved.discardedItems.filter((item) => item.sheetName === sheet)).toEqual([
+      expect.objectContaining({ name, ownerId: CASH1981 }),
+    ])
+    expect(moved.board.history.at(-1)?.logLength).toBe(moved.log.length)
+    expect(undoLastBoardChange(moved, CASH1981).ok).toBe(false)
+  })
+
+  it.each([
+    ['HUTS', 'Native Art (3)', 3],
+    ['VILLAGES', 'Native Art (6)', 6],
+  ] as const)('resolves a loose %s draw and leaves unrelated cards private', (sheetName, name, amount) => {
+    const base = withTopCard(firstCivGame(), 'HUTS', 'Wheat')
+    const held = unwrap(draw(base, { playerId: CASH1981, sheetName: 'HUTS' }))
+    const state = sheetName === 'HUTS' ? withTopCard(held, sheetName, name) : withTopVillage(held, name)
+    const done = unwrap(drawResolvingVillage(state, { playerId: CASH1981, sheetName }))
+    expect(me(done).stats.culture).toBe(me(state).stats.culture + amount)
+    expect(me(done).items).toEqual(me(held).items)
+    const publicLines = toPlayerView(done, KARANDRAS1).log.map((entry) => entry.publicLog).join(' ')
+    expect(publicLines).toContain(name)
+    expect(publicLines).toContain(`gained ${amount} (${me(done).stats.culture}) culture`)
+    expect(publicLines).not.toContain('Wheat')
+    const drawLine = done.log.find((line) => line.item?.id === done.discardedItems.at(-1)?.id && line.logType === 'ITEM')
+    expect(drawLine?.superseded).toBe(true)
+    expect(initiateUndo(done, { playerId: CASH1981, logId: drawLine?.id ?? '' }).ok).toBe(false)
+  })
+
+  it('removes the selected token on a manual draw and refuses a retry for that piece', () => {
+    const { state } = scene('Native Art (3)', 'resources/hut')
+    const fromPieceId = mapTokensOf(state.board)[0]?.piece.id ?? ''
+    const input = { playerId: CASH1981, sheetName: 'HUTS' as const, fromPieceId }
+    const done = unwrap(drawResolvingVillage(state, input))
+    expect(me(done).stats.culture).toBe(me(state).stats.culture + 3)
+    expect(mapTokensOf(done.board)).toHaveLength(0)
+    expect(drawResolvingVillage(done, input).ok).toBe(false)
+    expect(undoLastBoardChange(done, CASH1981).ok).toBe(false)
+  })
+
+  it('pays once on Discard for an older hand, even if the player revealed the card first', () => {
+    const state = withTopVillage(firstCivGame(), 'Native Art (6)')
+    const input = { playerId: CASH1981, sheetName: 'VILLAGES' as const, name: 'Native Art (6)' }
+    const held = unwrap(draw(state, input))
+    const shown = unwrap(revealItem(held, input))
+    expect(me(shown).stats.culture).toBe(me(state).stats.culture)
+    const done = unwrap(discardItem(shown, input))
+    expect(me(done).stats.culture).toBe(me(state).stats.culture + 6)
+    expect(discardItem(done, input).ok).toBe(false)
+    for (const line of done.log.filter((entry) => entry.item?.id === me(held).items[0]?.id)) {
+      expect(initiateUndo(done, { playerId: CASH1981, logId: line.id }).ok).toBe(false)
+    }
+  })
+})
 
 describe('a village that is a city-state', () => {
   it('puts the city-state where the village was, under the army, and takes the village token and card away', () => {

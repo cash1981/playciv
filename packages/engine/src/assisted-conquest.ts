@@ -131,7 +131,10 @@ export const claimConquest: AssistedActionDefinition = {
         const text = `could not take the village: no village card could be drawn, so its token stays on ${offer.square}`
         return ok({ state: appendPublicLog(base, holder.username, holder.playerId, text), village: null })
       }
-      const taken = appendPublicLog(collected, holder.username, holder.playerId, `took the village token on ${offer.square} into their area`)
+      // An immediate reward already removed the spent token and logged the result.
+      const taken = collected.board.pieces.some((piece) => piece.id === token.piece.id)
+        ? appendPublicLog(collected, holder.username, holder.playerId, `took the village token on ${offer.square} into their area`)
+        : collected
       return ok({
         state: taken,
         village: { historyId: collection.historyId, pieceId: token.piece.id, from: { x: token.piece.x, y: token.piece.y }, itemId: collection.itemId },

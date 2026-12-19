@@ -1,13 +1,13 @@
 /**
- * A village that gives a city-state or a Great Person is resolved the moment it is drawn (issue #411), instead of leaving a
- * card in the hand for the player to deal with by hand.
+ * Immediate rewards from villages and huts (issue #411 and Fame and Fortune p. 7).
+ * Native Art is discarded publicly for its printed culture, including on a loose draw.
  *
  * - **City-state**: the next city-state card is drawn and its piece is put on the village's square, in the stack just above the
  *   village token, so the armies standing there lie on top of it. The card goes to the discard pile, as an exploration tile's does.
  * - **Great person**: drawn as every Great Person is (`gainGreatPerson`): the Greeks and a revealed Organized Religion draw more
  *   cards, the player keeps one, and a card whose marker type has run out is discarded faceup.
  *
- * Either way the village card is spent (discard pile) and the village token leaves the map. That removal is the last board entry
+ * In each case the card is spent (discard pile) and the village token leaves the map. That removal is the last board entry
  * of the draw and belongs to the token's collection record; the card is gone from the hand, so the board Undo refuses
  * (`BOARD_UNDO_TOKEN_CARD_GONE`): the player has seen the card, as with a taken hidden item.
  */
@@ -23,14 +23,17 @@ import type { MapToken } from '../zheng-he.js'
 import { withBarbarianOffers } from '../assisted-barbarian.js'
 import { nextId } from '../random.js'
 import { draw } from './draw.js'
+import { nativeArtCulture, resolveManualNativeArt, resolveNativeArt } from './native-art.js'
 import type { DrawInput } from './draw.js'
 import { placeUnchecked, removePiece } from './board.js'
 
-export type AutoVillage = 'citystate' | 'greatperson' | 'barbarian'
+export type AutoVillage = 'citystate' | 'greatperson' | 'barbarian' | { readonly nativeArt: 3 | 6 }
 
 /** Which villages resolve themselves: `undefined` for every other card. */
 export function autoVillageOf(card: Item): AutoVillage | undefined {
   if (card.kind !== 'village' && card.kind !== 'hut') return undefined
+  const nativeArt = nativeArtCulture(card)
+  if (nativeArt !== undefined) return { nativeArt }
   const name = card.name.trim().toLowerCase().replace(/[\s-]+/g, '')
   if (name === 'citystate') return 'citystate'
   // A Great Person is a village card; a Friendly Barbarian is a hut card
@@ -62,18 +65,21 @@ export function resolveAutoVillage(
   if (player === undefined) return undefined
   const atPart = at === undefined ? {} : { at }
 
-  // The village card is spent, like any used village: out of the hand, onto the discard pile
-  const spent: GameState = {
-    ...withPlayer(drawn, { ...player, items: player.items.filter((item) => item.id !== card.id) }),
-    discardedItems: [...drawn.discardedItems, { ...card, hidden: true }],
+  let worked: Worked | undefined
+  if (typeof kind === 'object') {
+    worked = { state: resolveNativeArt(drawn, player, card, kind.nativeArt), countedIds: [] }
+  } else {
+    const spent: GameState = {
+      ...withPlayer(drawn, { ...player, items: player.items.filter((item) => item.id !== card.id) }),
+      discardedItems: [...drawn.discardedItems, { ...card, hidden: true }],
+    }
+    worked =
+      kind === 'citystate'
+        ? placeCityState(spent, player, token, square, at)
+        : kind === 'barbarian'
+          ? offerBarbarian(spent, player, token, square)
+          : gainFromVillage(spent, player, `the village on ${square}`, at)
   }
-
-  const worked =
-    kind === 'citystate'
-      ? placeCityState(spent, player, token, square, at)
-      : kind === 'barbarian'
-        ? offerBarbarian(spent, player, token, square)
-        : gainFromVillage(spent, player, `the village on ${square}`, at)
   if (worked === undefined) return undefined
 
   const removed = removePiece(worked.state, { playerId, pieceId: token.piece.id, ...atPart })
@@ -150,16 +156,19 @@ function gainFromVillage(state: GameState, player: Playerhand, where: string, at
 }
 
 /**
- * The Draw button for the village deck: a Great person village draws a Great Person at once (issue #411), as one a figure
- * collects does. Nothing marks a square for a loose draw, so a City-state village stays a card in the hand.
+ * The Draw buttons resolve Native Art and Great Person rewards immediately.
+ * A City-state stays in the hand because a loose draw has no destination square.
  */
 export function drawResolvingVillage(state: GameState, input: DrawInput): ReturnType<typeof draw> {
   const drawn = draw(state, input)
-  if (!drawn.ok || input.sheetName !== 'VILLAGES') return drawn
+  if (!drawn.ok || (input.sheetName !== 'VILLAGES' && input.sheetName !== 'HUTS')) return drawn
   const held = new Set((findPlayer(state, input.playerId)?.items ?? []).map((item) => item.id))
   const holder = findPlayer(drawn.value, input.playerId)
   const card = holder?.items.find((item) => !held.has(item.id))
-  if (holder === undefined || card === undefined || card.kind !== 'village' || autoVillageOf(card) !== 'greatperson') return drawn
+  if (holder === undefined || card === undefined) return drawn
+  const culture = nativeArtCulture(card)
+  if (culture !== undefined) return { ok: true, value: resolveManualNativeArt(drawn.value, holder, card, culture, input.fromPieceId) }
+  if (card.kind !== 'village' || autoVillageOf(card) !== 'greatperson') return drawn
   const spent: GameState = {
     ...withPlayer(drawn.value, { ...holder, items: holder.items.filter((item) => item.id !== card.id) }),
     discardedItems: [...drawn.value.discardedItems, { ...card, hidden: true }],

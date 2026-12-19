@@ -52,6 +52,14 @@ export function FaqView(): React.JSX.Element {
           </p>
         </CollapsiblePanel>
 
+        <CollapsiblePanel id="faq-native-art" title="Where did my Native Art token go?" defaultOpen={false}>
+          <p className="faq-answer">
+            Native Art is revealed and discarded immediately. Your culture goes up by 3 for a hut or
+            6 for a village. The log shows the gain and your new total. If an older game still has
+            Native Art in your hand, press <strong>Discard</strong> to collect the culture once.
+          </p>
+        </CollapsiblePanel>
+
         <CollapsiblePanel id="faq-board" title="How do I add a new map?" defaultOpen={false}>
           <p className="faq-answer">
             The board sits near the top of the game page, with the <strong>Pieces</strong> palette
