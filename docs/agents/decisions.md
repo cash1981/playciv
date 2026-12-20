@@ -189,6 +189,59 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
 - Wonder ownership and bonuses do not depend on the piece staying in the shared Wonders area. Disabling a wonder (by hand,
   Gunpowder or Monarchy) clears its owner, keeps the piece crossed out and grants no owner benefits; assigning an owner
   re-enables it; its culture token is unaffected. Assigning and disabling are public lines.
+- **Wonder effects** (`wonder-effects.ts`; interpretations of the card texts, not confirmed with the rulebook): a wonder
+  counts for its explicit owner while it is not blockaded (`ownsActiveWonder`). A wonder made obsolete (Monarchy, Gunpowder or by hand) is disabled and has no owner, so every effect below stops (tests per family).
+  Leonardo's Workshop caps the cost of every unit card, aircraft included, at 5 production. Himeji Samurai Castle adds 1 to
+  the attack ("strength") of each of its owner's units when placed, as the Japanese infantry bonus does (they stack; a
+  barbarian-controlled unit gets none). The Great Wall takes 1 off the loot its owner's opponent gains from a battle the
+  owner loses (not a scout kill), before the Mongol bonus; with none left there is no claim and no bonus (ruling 217).
+  The Porcelain Tower takes 5 off the trade to research a tech, display and Tesla only like the Japanese 3; the two stack
+  (8 in all, floor 0; rulings 92, 233) and neither applies to Rationalism's learning or Notre-Dame's second research.
+  The Pentagon makes its owner's units untrumpable: a unit placed while its owner has an active Pentagon carries
+  `untrumpable`, so the unit facing it never gets the first strike over it and the round is an ordinary one; the owner's
+  units still trump. Barbarian units the owner controls are not their army and get no flag; it is set at placement, like
+  Himeji's bonus. No ruling was found for either wonder.
+  The Oracle shows its owner the opponent's battlehand (the units drawn for the battle, `oracleBattlehand` on that
+  opponent in the owner's view, listed above the battle arena) for every battle the owner is a side of, whichever side that is, until the units are
+  placed (the arena is public anyway). Against the barbarians it shows the units of the player who controls them
+  (`oracleBarbarians`), not that player's battlehand; controlling the barbarians is not being a side, so an owner who
+  only does that sees nothing. Nobody else gets the field. Only the battlehand or the barbarians count as the hand: the
+  cards in `items` stay hidden.
+  Big Ben puts one token of every resource the market still holds (Wheat, Silk, Incense, Iron; a kind with none left is
+  skipped) in its owner's player area; Machu Picchu puts one token of the chosen resource there, only after an invest
+  this turn. Both are once a turn, need a token in the market, and undo by vote takes the tokens off again, refused when
+  one has left the player area. The board Undo cannot take one back alone. No ruling was found for either wonder.
+  Taj Mahal, The Great Wall and The Hanging Gardens each get a button in Start of Turn (once a turn; `assisted-wonder-free.ts`).
+  Taj Mahal builds an unlocked building on a legal square like A. P. Giannini's free building (same choices, replacing a
+  starred building or Great Person as Build does). The Great Wall turns one of the owner's unwalled city markers to its walled
+  side. It needs no Masonry: the wonder does the work of the tech (human ruling; City Walls built the usual way still need it).
+  The Hanging Gardens puts an army or a scout on the wonder's square, in the outskirts of the owner's city that holds it
+  (ruling 219), with the usual stacking, water, blockade (scouts) and supply limits; declining is not pressing the button
+  (ruling 220). An army is placed even where an enemy figure stands, with a note in the log line, as Build does. For all
+  three the undo is by vote on the line only (the board Undo skips it); it takes the building, walls or figure off again
+  and frees the use, refused when the piece has been replaced, moved off its square or removed.
+  Angkor Wat's second harvest is a button on the Harvest panel of the same city (`assisted-angkor.ts`, kind
+  `angkorWatHarvest`, once a turn). It is a separate record that needs an applied harvest of that city this turn, not a
+  second city action; a harvest cancelled by Mark Twain does not count, so the ability stays free for another city. It may
+  take the same square again. Undo is by vote and frees the use; the first harvest cannot be undone while the second stands.
+  The two are one city action (ruling 201): Mark Twain or Writing on the first harvest takes the second back with it and
+  gives Angkor Wat back, also when other play followed (only that other play is asked about). The second harvest records the
+  harvest it followed (`pairedWith`), so a city that harvested twice (Atomic Theory) pairs only the later one. The second
+  harvest is not a target of its own (`angkor-wat.test.ts`).
+  Notre-Dame's second research is a button in the tech dialog (`assisted-notre-dame.ts`, kind `notreDameResearch`, once a
+  turn). It needs a tech chosen this Research turn, a tech of the highest level researched this turn or lower, and
+  `stats.trade` of at least the discounted cost of this turn's techs plus 6 (rulings 226-228, 234, 235: the Porcelain and
+  Japanese discounts do not apply to the 6). With several techs researched this turn the costs are added (no ruling).
+  The engine spends no trade for research, so the button only checks the sum. The public line names neither the tech nor its
+  level. Undo is by vote only while the tech is hidden.
+  The Kremlin ("spend any two resources instead of a spy") is a payment variant of the shared resource layer
+  (`assisted-resources.ts`, choice kind `kremlin` with `id` and `second`), so every Spy payment gets it: Mysticism, Writing,
+  Civil Service, Mass Media, Communism and ability slots. It is never chosen automatically: the player picks the pair, listed
+  last, only when the cost has a Spy slot and no Any slot. Any held token or card counts except a Spy and A Gift from Afar
+  (no ruling; the coin would need a recipient for each). It is once a turn, kept in `Playerhand.kremlinTurn` and not in the
+  turn's `usedActions`, because actions that pay first write their turn record back whole. Undo of the line returns both and
+  frees the use. Arabs gain culture for each of the two resources, as for any spend. The tech cancellations rewind and spend
+  the Spy again, so there the pair may hold items only, never a piece on the map.
 - Panama's coins belong to the physical wonder and count for its active, unblockaded owner.
 - Bank, Great Person and Adam Smith effects derive from board ownership and revealed cards; `placedBy` is never city
   ownership.
@@ -325,7 +378,7 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 
 - Arena turn indicators are advisory; participation and edits have their own permissions. Do not enforce them.
 - **Arena placement** (#409): a unit from the hand goes only on the player's own row (a barbarian unit on the barbarians' row); a drop on the other row is ignored and the row does not light up.
-- **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. It is log only: nothing is emptied or turned face up, so each player keeps their units. A later Reveal battlehand also names the units End battle discarded as killed, once and only while they are on the discard pile; drawing a new battlehand leaves the old dead out. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
+- **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. The units named then leave the battlehand and turn face up in the hand, as with Reveal battlehand (the human, 2026-12-20), so there is nothing left to reveal and a new battle needs a new battlehand. Undo of End battle gives the battlehand back, face down as before, replacing one drawn since. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
 - Kills are reversible flags during the battle. End battle discards the cards of the players' killed units, unless saved,
   each with a public discard line (human, #373). Killed barbarians stay with their controller (Discard barbarians). Loot
   and the loser's figures follow the end of the battle (see "Loot").
@@ -710,7 +763,15 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
 - **Mysticism's** extra card applies to every culture draw: advance, Patronage, Cristo Redentor (human).
 - **Government:** one change per Start of Turn. A government whose tech was revealed last turn or this Start of Turn is
   direct; anything else goes through Anarchy, and from Anarchy any known government is direct. The Pyramids and Dr. Martin
-  Luther King avoid Anarchy. Democracy +2 trade, Fundamentalism 1 culture per army on the map, Feudalism harvests a resource
+  Luther King avoid Anarchy. Losing the Pyramids (ruling 236): when they are made obsolete (Gunpowder, Monarchy) or
+  disabled by hand, an owner whose government is not unlocked by a revealed tech goes into Anarchy at once, with a note in
+  the line; with a revealed Martin Luther King they stay out of Anarchy and the line says they must take a government they
+  unlocked (a hidden King is not revealed for them; that is done by hand). Only the Pyramids do this, no other wonder. The vote undo of the obsolete gives the government back while the owner is still in Anarchy; the board Undo
+  cannot, so a hand-made disable that caused Anarchy is locked against it (`assisted-gunpowder.test.ts`,
+  `board-api.test.ts`). A blockade does the same (`pyramids-blockade.ts`, run by the server after every
+  action): Anarchy at once, and when it lifts the owner takes any government through a button (`pyramidsGovernment`, any phase,
+  not the turn's change, undone by vote); if the board Undo takes back the change that made the blockade, the old government
+  returns by itself (`pyramids-blockade.test.ts`). Democracy +2 trade, Fundamentalism 1 culture per army on the map, Feudalism harvests a resource
   chosen from around a city (human).
 - **Invest** (F&F p. 13): one coin per turn, only coin tokens, never printed or wonder coins (human). The Arabs advance one
   space free; a Public Education threshold gives a free tech grant.
@@ -728,9 +789,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
 - **Start of Turn abilities:** Stonehenge, Colossus, Louvre, Lorenzo de' Medici and Alan Turing add their numbers (Turing
   counts Russia's white army, human); Sydney Opera House advances free; Panama Canal adds a coin to the wonder that cannot
   be invested; Cristo Redentor draws two events of a chosen level. Statue of Liberty, the Teacher hut and Atlantis grant a
-  free tech; Seven Cities of Gold put 2 markers on a chosen investment, with no coin and no free Arab advance (human). Great
-  Wall, Hanging Gardens, Taj Mahal, Big Ben, Machu Picchu, Plastics and Ecology only log, once per turn. Wonder obsolescence
-  is not tracked (human).
+  free tech; Seven Cities of Gold put 2 markers on a chosen investment, with no coin and no free Arab advance (human). Plastics
+  and Ecology only log, once per turn; Great Wall, Hanging Gardens and Taj Mahal build for free (see "Wonder effects"). Big Ben and Machu Picchu move tokens
+  (see "Wonder effects"). A wonder made obsolete is disabled and loses its effects (see "Wonder effects").
 - **Judgements not settled with the human:** a card over the hand size can still be played (base p. 18 says discard first);
   a passive Great Person with a timing word is listed and only turned faceup by "use"; a tech grant is spent by the first
   matching-level hidden tech revealed in Start of Turn; "a scout placed this turn gathers next turn" is told, not enforced;
@@ -1184,7 +1245,7 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 - **Spanish free building:** each tile the Spanish explore gives one credit for a free basic building (no upgrade, walls or
   wonder; no unlock needed), placed by Build's rules. Board Undo of the tile takes an unspent credit back and is refused
   once it is spent.
-- **Unit level in the arena** (human 2026-12-09): a unit is placed at the level its owner's techs give (`stats` level or revealed unit techs, e.g. Chivalry for mounted): printed attack and health plus level minus one, the card already turned that many steps, so a rotate press goes on to the next tier. Hidden techs and barbarian units count nothing, aircraft have no levels. The Himeji Samurai Castle's +1 is not automated.
+- **Unit level in the arena** (human 2026-12-09): a unit is placed at the level its owner's techs give (`stats` level or revealed unit techs, e.g. Chivalry for mounted): printed attack and health plus level minus one, the card already turned that many steps, so a rotate press goes on to the next tier. Hidden techs and barbarian units count nothing, aircraft have no levels. The Himeji Samurai Castle's +1 is added at placement (see "Wonder effects").
 - **Japanese starting Chivalry** raises Mounted to at least II on the player sheet when Japan is revealed.
   Undo restores the previous level only if the value still matches the upgrade, respecting other revealed techs.
 - **Japanese strength** (human): infantry has +1 attack, fixed at placement (so it is not in the combat bonus) and kept
@@ -1323,8 +1384,8 @@ the vote undo reverses it. It covers buildings, wonders, figures and unit cards.
 - Only legal choices are listed; the rest are explained. A cost above production is such a reason, and the way out is a
   hand-set production (human). Rush (p. 15): 3 trade per production (Americans 2 per 3), never more than needed.
 - **Unit cost** (p. 15-17): 5/7/9/11 by level, aircraft 12 with revealed Flight; army 4, scout 6. The level is the higher of
-  the status value and the revealed techs; unrevealed techs count for nothing. Card effects on unit cost (Leonardo's
-  Workshop) are not applied: use a hand-set production.
+  the status value and the revealed techs; unrevealed techs count for nothing. Leonardo's Workshop caps a unit card's cost at
+  5 (see "Wonder effects" under Coins, wonders and blockade).
 - A building needs a revealed tech (the human's sheet); once its upgrade is unlocked only the upgrade is built, and its tech
   alone suffices (p. 22).
 - Squares: own outskirts, never a centre or city-state, allowed terrain, nothing built (see Replacing), no enemy figure
@@ -1453,8 +1514,8 @@ City actions on the assisted contract, reading only the board.
 - **Indians:** +1 culture per outskirts square with an uncovered, unblockaded resource icon.
 - **Harvest** (p. 18): one token of a resource whose icon is in the outskirts; blockaded squares give nothing. A resource
   under a building, wonder, Great Person or disaster token is covered (human, also for scouts), and a disaster token also
-  covers culture (human). Market supply is as many as players, at most five. Angkor Wat's second harvest is not built;
-  harvesting one icon twice a turn (FAQ) is only noted.
+  covers culture (human). Market supply is as many as players, at most five. Angkor Wat's second harvest is a button
+  (see "Wonder effects").
 - **Undo:** Devote is refused when the culture was spent, Harvest when the token left the player's area.
 
 Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-person-data.ts`,

@@ -39,6 +39,7 @@ import {
   anyResourcesAvailability,
   eachResourceAvailability,
   itemPaymentIds,
+  kremlinItemChoices,
   missingEachText,
   joinList,
   paymentFailureText,
@@ -79,11 +80,12 @@ import { appendLog, itemNumberText } from './log.js'
 import { nextInt } from './random.js'
 import { err, ok } from './result.js'
 import type { Result } from './result.js'
-import { INVESTABLE_COIN_SOURCES, openPhaseOf } from './sot.js'
+import { INVESTABLE_COIN_SOURCES, PYRAMIDS_ASSET_ID, anarchyForLostPyramids, leaveAnarchy, openPhaseOf } from './sot.js'
 import type {
   AssistedActionKind,
   AssistedActionRecord,
   GameState,
+  GovernmentLoss,
   Playerhand,
   SpentResource,
   TechAbilityEffect,
@@ -357,6 +359,8 @@ export interface DisabledWonder {
   readonly ownerId: string
   readonly ownerUsername: string
   readonly historyId: string
+  /** The Pyramids' owner went into Anarchy with them (ruling 236): the government the undo gives back. */
+  readonly anarchy?: GovernmentLoss
 }
 
 /**
@@ -368,11 +372,14 @@ export function disableWonder(
   player: Playerhand,
   wonder: ObsoletableWonder,
   at: string | undefined,
-): Result<{ readonly state: GameState; readonly disabled: DisabledWonder }, string> {
+): Result<{ readonly state: GameState; readonly disabled: DisabledWonder; readonly said: string }, string> {
   const done = setWonderOwner(state, { playerId: player.playerId, pieceId: wonder.pieceId, ownerId: null, disable: true, ...(at === undefined ? {} : { at }) })
   const entry = done.ok ? done.value.board.history.at(-1) : undefined
   if (!done.ok || entry === undefined) return err(`${wonder.label} could not be disabled.`)
-  return ok({ state: done.value, disabled: { ...wonder, historyId: entry.id } })
+  // Without the Pyramids their owner may no longer know the government they are in (ruling 236)
+  const isPyramids = state.board.pieces.some((piece) => piece.id === wonder.pieceId && piece.assetId === PYRAMIDS_ASSET_ID)
+  const lost = isPyramids ? anarchyForLostPyramids(done.value, wonder.ownerId) : { state: done.value, note: '' }
+  return ok({ state: lost.state, disabled: { ...wonder, historyId: entry.id, ...(lost.loss === undefined ? {} : { anarchy: lost.loss }) }, said: lost.note })
 }
 
 /** Takes the disable back: owner and flag as they were, or the reason it cannot be (the wonder or its owner changed since). */
@@ -389,9 +396,14 @@ export function enableWonder(
   }
   if (playerOf(state, wonder.ownerId) === undefined) return err(`${wonder.ownerUsername} is no longer in the game, so ${wonder.label} cannot be given back.`)
   const restored = setWonderOwner(state, { playerId: player.playerId, pieceId: wonder.pieceId, ownerId: wonder.ownerId, ...(at === null ? {} : { at }) })
-  return restored.ok
-    ? ok({ state: restored.value, said: `${wonder.label} is enabled again and back with ${wonder.ownerUsername}` })
-    : err(`${wonder.label} could not be restored.`)
+  if (!restored.ok) return err(`${wonder.label} could not be restored.`)
+  const said = `${wonder.label} is enabled again and back with ${wonder.ownerUsername}`
+  if (wonder.anarchy === undefined) return ok({ state: restored.value, said })
+  // The government the obsolete took is given back, unless the player has left Anarchy since
+  const governed = leaveAnarchy(restored.value, wonder.anarchy)
+  return governed === undefined
+    ? ok({ state: restored.value, said: `${said}; ${wonder.ownerUsername} has left Anarchy since, so the government stays as it is` })
+    : ok({ state: governed, said: `${said}, back in ${wonder.anarchy.from}` })
 }
 
 // ---------------------------------------------------------------------------
@@ -753,7 +765,7 @@ function cancelAbility(spec: CancelSpec): AssistedActionDefinition {
     availability(state, playerId) {
       const base = definition.availability(state, playerId)
       if (base.status === 'used') return { ...base, reason: `${spec.techName} has already been used this turn.` }
-      if (base.status === 'ready' && itemPaymentIds(state, playerId, 'Spy').length === 0) {
+      if (base.status === 'ready' && itemPaymentIds(state, playerId, 'Spy').length === 0 && kremlinItemChoices(state, playerId).length === 0) {
         return blocked('needs-resource', 'A Spy that is only a piece in your player area cannot cancel: use a Spy token in your hand, or a culture card that can be played as one.')
       }
       return base
@@ -822,7 +834,7 @@ const monarchy = techAbility<'monarchy', MonarchyPlan>({
       if (!disabled.ok) return err(disabled.error)
       return ok({
         state: disabled.value.state,
-        said: `, obsoleting ${plan.wonder.label} of ${plan.wonder.ownerUsername}: the wonder is disabled`,
+        said: `, obsoleting ${plan.wonder.label} of ${plan.wonder.ownerUsername}: the wonder is disabled${disabled.value.said}`,
         historyIds: [disabled.value.disabled.historyId],
         effect: { kind: 'monarchy', spent, mode: 'obsolete', wonder: disabled.value.disabled },
       })

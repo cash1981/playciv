@@ -63,6 +63,10 @@ import { findResourceToken, parseResourcePayments, paymentFailureText, resourceA
 import { CITY_ACTIONS, ROMANS } from './assisted-city.js'
 import { ABILITY_ACTIONS } from './assisted-abilities.js'
 import { SOT_ACTIONS } from './assisted-sot.js'
+import { angkorSecondOf, angkorWatHarvest } from './assisted-angkor.js'
+import { pyramidsGovernment } from './pyramids-blockade.js'
+import { notreDameResearch } from './assisted-notre-dame.js'
+import { WONDER_FREE_ACTIONS } from './assisted-wonder-free.js'
 import {
   advanceEffectOf,
   chooseReward,
@@ -1796,6 +1800,10 @@ const harvest: AssistedActionDefinition = {
     const effect = record.effect
     if (effect.kind !== 'harvest') return err({ kind: 'NOTHING_TO_UNDO', logId: record.logId })
     const refused = (reason: string): EngineError => ({ kind: 'ASSISTED_UNDO_BLOCKED', logId: record.logId, reason })
+    // Angkor Wat's second harvest is part of this city action (ruling 201): taken back alone, this would leave it standing
+    if (angkorSecondOf(state, record) !== undefined) {
+      return err(refused(`Angkor Wat gave ${effect.cityLabel} a second harvest in the same action. Undo the second harvest first.`))
+    }
     const piece = state.board.pieces.find((candidate) => candidate.id === effect.pieceId)
     if (piece === undefined) {
       return err(refused(`The ${effect.resource} token from ${effect.cityLabel} is no longer on the board (it may have been spent), so this cannot be undone.`))
@@ -2052,6 +2060,10 @@ export const ASSISTED_ACTIONS: readonly AssistedActionDefinition[] = [
   upgradeBuildings,
   playCard,
   ...SOT_ACTIONS,
+  ...WONDER_FREE_ACTIONS,
+  angkorWatHarvest,
+  pyramidsGovernment,
+  notreDameResearch,
   ...ABILITY_ACTIONS,
   ...RELIC_ACTIONS,
   ...AZTEC_ACTIONS,
@@ -2120,7 +2132,7 @@ export function availableActionsFor(state: GameState, playerId: string): readonl
       payment: {
         cost: definition.cost,
         options: resourcePaymentOptions(state, playerId, definition.cost)
-          .filter((option) => definition.itemPaymentsOnly !== true || option.choice.kind !== 'piece'),
+          .filter((option) => definition.itemPaymentsOnly !== true || (option.choice.kind !== 'piece' && option.usesPiece !== true)),
       },
     }),
     repeatable: definition.strictOnce !== true,
@@ -2381,6 +2393,8 @@ export function reverseAssistedAction(
     // An ability paid with A Gift from Afar: the same, for the coin its payment gave
     resourceAbilityOf(record)?.some((spent) => spent.kind === 'card' && spent.gift !== undefined) === true ||
     effect.kind === 'gianniniBuild' ||
+    effect.kind === 'wonderWalls' ||
+    effect.kind === 'wonderFigure' ||
     // The vote put Mysticism's coin marker or the Teacher hut's token back: the board Undo must not take it off again
     (effect.kind === 'mysticism' && effect.marker !== undefined) ||
     (effect.kind === 'sotGrant' && effect.tokenPiece !== undefined) ||

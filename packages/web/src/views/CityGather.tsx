@@ -328,6 +328,22 @@ export function HarvestPanel({
     })
   }
 
+  const angkor = options.angkorWat
+
+  function takeSecond(choice: CityActionOptions['harvest']['choices'][number]): void {
+    if (!choice.available || sending) return
+    const key = `${gameId}:${playerId}:angkorWat:${city.pieceId}:${choice.resource}:${choice.scoutPieceId ?? 'outskirts'}`
+    void press(key, (requestId) =>
+      api.actionWithArgs(gameId, 'angkorWatHarvest', requestId, view.rev, {
+        cityPieceId: city.pieceId,
+        resource: choice.resource,
+        ...(choice.scoutPieceId === null ? {} : { scoutPieceId: choice.scoutPieceId }),
+      }),
+    ).then((done) => {
+      if (done) onClose()
+    })
+  }
+
   return (
     <div className="build-picker gather-panel" role="group" aria-label={`Harvest a resource in ${city.label}`}>
       <p className="build-picker-title">
@@ -358,6 +374,34 @@ export function HarvestPanel({
           </li>
         ))}
       </ul>
+      {angkor !== undefined && (
+        <section className="angkor-wat" aria-label="Angkor Wat: a second harvest">
+          <p className="build-picker-production">
+            <strong>Angkor Wat:</strong> harvest a second time with this city, even from the same square.{' '}
+            {angkor.status === 'used' ? <span className="tag">Used</span> : angkor.status === 'unavailable' && <span className="muted">{angkor.reason}</span>}
+          </p>
+          {angkor.status === 'ready' && (
+            <ul className="build-choices">
+              {options.choices.map((choice) => (
+                <li key={`${choice.resource}:${choice.scoutPieceId ?? 'outskirts'}`} className="build-choice">
+                  <span className="build-choice-text">
+                    <strong>{choice.label}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="small"
+                    aria-label={`Take a second ${choice.label}`}
+                    disabled={busy || sending || !choice.available}
+                    onClick={() => takeSecond(choice)}
+                  >
+                    Take second
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       <ul className="gather-notes muted" aria-label="What is not counted">
         {options.notes.map((note) => (
           <li key={note}>{note}</li>

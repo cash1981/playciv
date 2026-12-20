@@ -26,9 +26,11 @@ import {
   growableCapital,
   isMapCell,
   itemName,
+  marketKinds,
   metropolisGrowthsOf,
   metropolisFigureTargets,
   nukeTargetsOf,
+  resourceName,
   obsoletableWondersOf,
   destroyableBuildingsOf,
   occupancyOf,
@@ -243,6 +245,7 @@ type TechPick =
   | { readonly kind: 'monarchy'; readonly mode: 'obsolete' | 'kill'; readonly targetId: string; readonly wonderPieceId: string }
   | { readonly kind: 'arenaUnit'; readonly arenaUnitId: string }
   | { readonly kind: 'atomic'; readonly mode: 'extraActions' | 'nuke'; readonly cityPieceId: string }
+  | { readonly kind: 'marketResource'; readonly resource: string }
 
 type Opponent = PlayerView['opponents'][number]
 
@@ -439,6 +442,25 @@ function TechPickerForm({ pick, setPick, view, label, canSubmit, picker, payment
         </select>
         <p className="muted">The production bonus lasts this turn.</p>
         <p className="choice-summary">Boost {cities.find((city) => city.pieceId === cityId)?.label ?? 'this city'}</p>
+      </>,
+    )
+  }
+
+  if (pick.kind === 'marketResource') {
+    const kinds = marketKinds(view)
+    const kind = kinds.includes(pick.resource as (typeof kinds)[number]) ? pick.resource : (kinds[0] ?? '')
+    return popup(
+      kind === '',
+      () => send({ marketResource: kind }),
+      <>
+        <select aria-label="Resource" value={kind} onChange={(event) => setPick({ kind: 'marketResource', resource: event.target.value })}>
+          {kinds.map((name) => (
+            <option key={name} value={name}>
+              {resourceName(name)}
+            </option>
+          ))}
+        </select>
+        <p className="choice-summary">Take {kind === '' ? 'a resource' : resourceName(kind as (typeof kinds)[number])} from the market</p>
       </>,
     )
   }
@@ -1032,6 +1054,15 @@ export function AssistedActionButton({
           return
         }
         setPick({ kind: 'atomic', mode: first.value, cityPieceId: targets.find((target) => !target.own)?.pieceId ?? '' })
+        return
+      }
+      case 'marketResource': {
+        const first = marketKinds(view)[0]
+        if (first === undefined) {
+          setHint('The market has no resource token left.')
+          return
+        }
+        setPick({ kind: 'marketResource', resource: first })
         return
       }
       case 'monarchy': {

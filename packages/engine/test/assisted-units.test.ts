@@ -39,6 +39,7 @@ import { applyCancellation } from '../src/cancellation.js'
 import { mapCellOf } from '../src/blockade.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop, slotOrigin } from '../src/board.js'
 import type { BoardPiece, Rotation } from '../src/board.js'
+import { LEONARDOS_WORKSHOP_ASSET_ID } from '../src/wonder-effects.js'
 import { buildOptionsOf, buildSquareRefusal } from '../src/build-options.js'
 import type { BuildItem, UnitType } from '../src/build-item.js'
 import type { BuildChoice, BuildPayload, CityBuildOptions } from '../src/build-options.js'
@@ -52,7 +53,7 @@ import type { GameState, Playerhand } from '../src/state.js'
 import { capitalOf, scoutDestinationsOf } from '../src/sot.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
-import { withCardInHand } from './assisted-fixture.js'
+import { withCardInHand, withOwnedWonder } from './assisted-fixture.js'
 import { moveByHand } from './free-move.js'
 
 const AT = '2026-10-09T10:00:00.000Z'
@@ -452,6 +453,16 @@ describe('the cost', () => {
     )
     const heavy = withStats(ready([], 0), { artillery: 3 })
     expect(reasonOf(optionsOf(heavy), unit('artillery'))).toMatch(/^Costs 9 production \(artillery level 3\) and City B2 has 5/)
+  })
+
+  it("Leonardo's Workshop caps a unit card's cost at 5, aircraft included, and only for its owner", () => {
+    const heavy = withStats(ready(['Flight'], 0), { artillery: 3 })
+    const owned = withOwnedWonder(heavy, LEONARDOS_WORKSHOP_ASSET_ID)
+    expect(choiceOf(optionsOf(owned), unit('artillery'))).toMatchObject({ cost: 5 })
+    expect(choiceOf(optionsOf(owned), unit('aircraft'))).toMatchObject({ cost: 5 })
+    expect(choiceOf(optionsOf(heavy), unit('artillery'))).toBeUndefined()
+    const other = withOwnedWonder(heavy, LEONARDOS_WORKSHOP_ASSET_ID, KARANDRAS1)
+    expect(choiceOf(optionsOf(other), unit('artillery'))).toBeUndefined()
   })
 })
 

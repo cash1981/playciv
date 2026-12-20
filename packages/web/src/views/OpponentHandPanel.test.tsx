@@ -55,4 +55,5 @@ describe('OpponentHandPanel', () => {
     ]} />)
     expect(screen.getByRole('heading', { name: 'Units (3): 2 infantry, 1 mounted' })).toBeTruthy()
   })
+
 })

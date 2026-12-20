@@ -301,6 +301,16 @@ export interface GianniniBuildPayload {
   readonly row: number
 }
 
+/** What `hangingGardensFigure` carries: which figure goes on the wonder's square. */
+export interface WonderFigurePayload {
+  readonly figure: 'army' | 'scout'
+}
+
+/** What `notreDameResearch` carries: the second tech. */
+export interface NotreDamePayload {
+  readonly techName: string
+}
+
 /** What `communism` carries: the square whose figures may not leave this turn. */
 export interface CommunismPayload {
   readonly square: CardSquare
@@ -386,6 +396,11 @@ export interface FeudalismHarvestPayload {
   readonly resource: string
 }
 
+/** What Machu Picchu carries: the resource it takes from the market. */
+export interface MarketResourcePayload {
+  readonly marketResource: string
+}
+
 /** What `foundCity` carries: the figure that stands where the city goes. */
 export interface FoundCityPayload {
   readonly figurePieceId: string
@@ -420,6 +435,8 @@ export type AssistedPayload = (
   | GovernmentPayload
   | InvestPayload
   | GianniniBuildPayload
+  | WonderFigurePayload
+  | NotreDamePayload
   | CommunismPayload
   | CombustionPayload
   | GunpowderPayload
@@ -434,6 +451,7 @@ export type AssistedPayload = (
   | AgriculturePayload
   | SteamPowerPayload
   | FeudalismHarvestPayload
+  | MarketResourcePayload
   | FoundCityPayload
   | AssignScoutPayload
   | ClaimConquestPayload

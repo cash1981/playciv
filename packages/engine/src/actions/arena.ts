@@ -16,7 +16,7 @@ import { appendPrivatePublicLog, appendPublicLog, itemNumberText } from '../log.
 import { nextId } from '../random.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
-import type { GameState, Playerhand } from '../state.js'
+import type { EmptiedBattlehand, GameState, Playerhand } from '../state.js'
 import { battleSummaries, battleWinner, findPlayer, withPlayer } from '../state.js'
 import type { ArenaFaceOff, ArenaRefight, ArenaUnit, ArenaVitals, Battle, BattleSide, BattleSideId } from '../battle.js'
 import { barbarianSideControlledBy, barbarianSideOf } from '../battle.js'
@@ -36,6 +36,7 @@ import { earnTechCoin, returnTechCoin } from '../tech-coins.js'
 import { discardKilledUnits, killedCardOnPile, restoreKilledCard, returnKilledCard } from '../killed-units.js'
 import { chineseSaveCandidates } from '../chinese-save.js'
 import { civilizationAttackBonus } from '../civ-strength.js'
+import { HIMEJI_ASSET_ID, HIMEJI_STRENGTH, PENTAGON_ASSET_ID, ownsActiveWonder } from '../wonder-effects.js'
 import { unitLevelFromTechs } from '../build-item.js'
 import type { TechCoinGrant } from '../tech-coins.js'
 
@@ -371,11 +372,11 @@ export function arenaUnitTier(unit: ArenaUnit): { readonly attack: number; reado
  * One round between two facing units. A trumping unit strikes first: if that
  * is lethal the trumped unit never strikes back and the trumper takes no
  * damage. Otherwise (no trump, or the first strike does not kill) they lock
- * and both take the other's attack.
+ * and both take the other's attack. The Pentagon's owner's units cannot be trumped (`untrumpable`): they trump as usual.
  */
 function faceOffDamage(a: ArenaUnit, b: ArenaUnit): { readonly toA: number; readonly toB: number } {
-  if (TRUMPS[a.unit.kind] === b.unit.kind && a.attack >= b.health) return { toA: 0, toB: a.attack }
-  if (TRUMPS[b.unit.kind] === a.unit.kind && b.attack >= a.health) return { toA: b.attack, toB: 0 }
+  if (TRUMPS[a.unit.kind] === b.unit.kind && b.untrumpable !== true && a.attack >= b.health) return { toA: 0, toB: a.attack }
+  if (TRUMPS[b.unit.kind] === a.unit.kind && a.untrumpable !== true && b.attack >= a.health) return { toA: b.attack, toB: 0 }
   return { toA: b.attack, toB: a.attack }
 }
 
@@ -711,9 +712,12 @@ export function placeUnitInArena(
   const [arenaUnitId, rng2] = nextId(nextState.rng)
   nextState = { ...nextState, rng: rng2 }
 
-  // A civilization's strength (the Japanese infantry's +1) is added to the printed attack the client sends. A
-  // barbarian unit is not the controller's army.
-  const attackBonus = isBarbController ? 0 : civilizationAttackBonus(player, sourceUnit)
+  // A civilization's strength (the Japanese infantry's +1) and Himeji Samurai Castle's +1 for every unit are added to the
+  // printed attack the client sends. A barbarian unit is not the controller's army.
+  const attackBonus = isBarbController
+    ? 0
+    : civilizationAttackBonus(player, sourceUnit) +
+      (ownsActiveWonder(state, player.playerId, HIMEJI_ASSET_ID) ? HIMEJI_STRENGTH : 0)
   // The unit's level from the player's techs (Chivalry makes mounted level 2, a 3/3 for the printed 2/2): the card is placed
   // already turned to that tier, so a rotate press goes on to the next one. A barbarian unit has no techs behind it: rank I
   // barbarians stand at the printed card, rank II ones (Roaming Horde) one level above it, as a tech's level 2 would be.
@@ -725,6 +729,7 @@ export function placeUnitInArena(
     unit: sourceUnit,
     attack: input.attack + attackBonus + techBonus,
     ...(attackBonus > 0 ? { attackBonus } : {}),
+    ...(!isBarbController && ownsActiveWonder(state, player.playerId, PENTAGON_ASSET_ID) ? { untrumpable: true } : {}),
     health: input.health + techBonus,
     placedBy: input.playerId,
     rotation: rotationOfLevel(techBonus),
@@ -1181,6 +1186,17 @@ export interface EndBattleTurnInput {
   readonly playerId: string
 }
 
+/** The placement log's note on `attackBonus`: the civilization's part, and the rest from Himeji Samurai Castle. */
+function attackBonusNote(owner: Playerhand, u: ArenaUnit): string {
+  if (u.attackBonus === undefined) return ''
+  const civilization = civilizationAttackBonus(owner, u.unit)
+  const sources = [
+    ...(civilization > 0 ? ['Japanese strength'] : []),
+    ...(u.attackBonus > civilization ? ['Himeji Samurai Castle'] : []),
+  ]
+  return ` (+${u.attackBonus} ${sources.join(' and ')})`
+}
+
 /**
  * Logs every placement `playerId` made that the log has not named yet, and
  * marks those units announced. Called when their battle turn (or the battle)
@@ -1197,7 +1213,7 @@ function announcePlacements(state: GameState, playerId: string): GameState {
       next,
       owner.username,
       owner.playerId,
-      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner.username, u.unit)} (${u.attack}/${u.health})${u.attackBonus === undefined ? '' : ` (+${u.attackBonus} Japanese strength)`} into the arena`,
+      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner.username, u.unit)} (${u.attack}/${u.health})${attackBonusNote(owner, u)} into the arena`,
     )
   }
   const markAnnounced = (u: ArenaUnit): ArenaUnit =>
@@ -1548,6 +1564,8 @@ export interface EndBattleInput {
  *   - The cards of the killed units of the player sides go to the discard pile
  *     (`discardKilledUnits`), each with a public discard line. Issue #75 left
  *     that to the players; the human asked for it to be automatic in #373.
+ *   - The units left in each player's battlehand, named in the log, leave it
+ *     and turn face up in the hand.
  *   - Sets `battle` to null.
  *
  * If no battle is active, falls back to the original `endBattle` behaviour in
@@ -1613,12 +1631,13 @@ export function endBattleAction(
         }
 
   // Every combatant's battlehand is shown in the log, the killed units too: they are still in the hand here, before
-  // their cards are discarded below (#415). Log only: nothing is emptied or turned face up, so each player keeps their
-  // units as they were
+  // their cards are discarded below (#415). Once named, the living ones leave the battlehand face up, as Reveal does
+  const shownBattlehands: string[] = []
   for (const side of [battle.attacker, battle.defender]) {
     if (side.kind !== 'player') continue
     const owner = findPlayer(nextState, side.playerId)
     if (owner === undefined || owner.battlehand.length === 0) continue
+    shownBattlehands.push(owner.playerId)
     nextState = appendPrivatePublicLog(
       nextState,
       owner.username,
@@ -1687,6 +1706,25 @@ export function endBattleAction(
   // The killed units' cards go to the discard pile. The Chinese may take one back afterwards (`chineseSaveAction`)
   const killed = discardKilledUnits(nextState, announcedBattle)
   nextState = killed.state
+
+  // Only now, so the discard above recorded where each killed card stood
+  const emptiedBattlehands: EmptiedBattlehand[] = []
+  for (const playerId of shownBattlehands) {
+    const owner = findPlayer(nextState, playerId)
+    // Recorded even with no survivor, so an undo still replaces a battlehand drawn since
+    if (owner === undefined) continue
+    const shown = new Set(owner.battlehand.map((unit) => unit.id))
+    emptiedBattlehands.push({
+      playerId,
+      unitIds: [...shown],
+      hiddenIds: owner.items.filter((item) => shown.has(item.id) && item.hidden).map((item) => item.id),
+    })
+    nextState = withPlayer(nextState, {
+      ...owner,
+      battlehand: [],
+      items: owner.items.map((item) => (shown.has(item.id) ? { ...item, hidden: false } : item)),
+    })
+  }
 
   // The Romans' and the Chinese's conquests (civ cards): a won battle for the village or city their army stands on makes an
   // offer they answer later; the pending conquests of the combatants are used up whatever the outcome
@@ -1768,6 +1806,9 @@ export function endBattleAction(
       ...(codeOfLawsCoin === undefined ? {} : { codeOfLawsCoin }),
       ...(aztecs === undefined ? {} : { aztecs }),
       ...(killed.discarded.length === 0 ? {} : { killedDiscarded: killed.discarded }),
+      ...(emptiedBattlehands.length === 0 ? {} : { emptiedBattlehands }),
+      // The killed units were named above, so a later Reveal battlehand does not list them again
+      ...(shownBattlehands.length === 0 ? {} : { killedRevealed: shownBattlehands }),
       ...(settled.conquest === undefined ? {} : { conquest: settled.conquest }),
       ...(lootClaimId === undefined ? {} : { lootClaimId }),
       ...(boardEffects?.militaryVictory === undefined ? {} : { militaryVictory: boardEffects.militaryVictory }),
@@ -1823,7 +1864,8 @@ function lockArenaUnitCard(
  *
  * Available until a new battle is initiated; other game actions do not expire
  * it. Only the battle comes back: the arena, the turn, `inBattle` on the
- * source cards and the killed units' cards End battle put on the discard pile.
+ * source cards, the battlehands End battle emptied (face down again) and the
+ * killed units' cards it put on the discard pile.
  * A card discarded, removed or reshuffled in between is simply skipped, and
  * the arena unit keeps its own snapshot of it.
  *
@@ -1897,6 +1939,18 @@ export function undoEndBattle(
   const killedBack = (ended.killedDiscarded ?? []).filter(
     (record) => killedCardOnPile(nextState, record) && findPlayer(nextState, record.ownerId) !== undefined,
   )
+  // The battlehands come back first, so each killed card finds its old place among them. One drawn since is replaced:
+  // it was not this battle's. A card that has left the hand is skipped
+  let replacedDraw = false
+  for (const emptied of ended.emptiedBattlehands ?? []) {
+    const owner = findPlayer(nextState, emptied.playerId)
+    if (owner === undefined) continue
+    if (owner.battlehand.some((unit) => !emptied.unitIds.includes(unit.id))) replacedDraw = true
+    const hidden = new Set(emptied.hiddenIds)
+    const items = owner.items.map((item) => (hidden.has(item.id) ? { ...item, hidden: true } : item))
+    const battlehand = emptied.unitIds.flatMap((id) => items.filter(isUnit).filter((item) => item.id === id))
+    nextState = withPlayer(nextState, { ...owner, items, battlehand })
+  }
   for (const record of [...(ended.killedDiscarded ?? [])].reverse()) nextState = restoreKilledCard(nextState, record)
   for (const arenaUnit of [...battle.arena, ...battle.departedUnits]) {
     const ownerSide =
@@ -1950,7 +2004,7 @@ export function undoEndBattle(
     nextState,
     player.username,
     player.playerId,
-    `undoes ending the battle${putBackText}${ended.militaryVictory === undefined ? '' : ', and the military victory is withdrawn'}${coinBack ? ' and takes the Code of Laws coin off' : ''}${aztecNote}${killedBack.length === 0 ? '' : `, and ${killedBack.length === 1 ? 'the killed unit goes' : `the ${killedBack.length} killed units go`} back to the hand`}${ended.chineseSaved === undefined ? '' : ', and the saved Chinese unit is killed again'}${(ended.conquest?.offerIds.length ?? 0) === 0 ? '' : ', and the conquest offer is withdrawn'}`,
+    `undoes ending the battle${putBackText}${ended.militaryVictory === undefined ? '' : ', and the military victory is withdrawn'}${coinBack ? ' and takes the Code of Laws coin off' : ''}${aztecNote}${killedBack.length === 0 ? '' : `, and ${killedBack.length === 1 ? 'the killed unit goes' : `the ${killedBack.length} killed units go`} back to the hand`}${replacedDraw ? ', and the battlehand drawn since is replaced by the one from the battle' : ''}${ended.chineseSaved === undefined ? '' : ', and the saved Chinese unit is killed again'}${(ended.conquest?.offerIds.length ?? 0) === 0 ? '' : ', and the conquest offer is withdrawn'}`,
   )
 
   return ok({ ...nextState, battle, endedBattle: null })

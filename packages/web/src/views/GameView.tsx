@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isTradable, stealableTechNames, usedSacrificeIn, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
-import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, PlayableCard, SheetName } from '@civ/engine'
+import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, PlayableCard, SheetName, UnitItem } from '@civ/engine'
 
 import { errorMessage, isUnauthorized } from '../App.js'
 import { confirmationText } from '../lib/confirmation.js'
@@ -2165,6 +2165,19 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
             </div>
           )}
 
+          {view.opponents.map(
+            (opponent) =>
+              opponent.oracleBattlehand !== undefined && (
+                <OracleUnits
+                  key={opponent.playerId}
+                  username={opponent.username}
+                  barbarians={opponent.oracleBarbarians === true}
+                  rankTwo={battle.barbarianRank === 2}
+                  units={opponent.oracleBattlehand}
+                />
+              ),
+          )}
+
           {/* Arena: one shared frame, two rows */}
           <div className="arena-frame mobile-arena-frame">
             <ArenaRow
@@ -2223,6 +2236,33 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
         </div>
       )}
     </CollapsiblePanel>
+  )
+}
+
+/** The Oracle: the opponent's units still to be placed, shown where they are played (`oracleBattlehand`). */
+function OracleUnits({ username, barbarians, rankTwo, units }: {
+  readonly username: string
+  readonly barbarians: boolean
+  /** Roaming Horde: the barbarians are placed one level above the printed card. */
+  readonly rankTwo: boolean
+  readonly units: readonly UnitItem[]
+}): React.JSX.Element {
+  const title = barbarians ? `Barbarians played by ${username}` : `${username}'s battle hand`
+  return (
+    <div className="battle-oracle" role="group" aria-label={title}>
+      <strong>The Oracle: {title}</strong>
+      {barbarians && rankTwo && <span className="muted">Rank II: each unit is placed one level above the printed card.</span>}
+      {units.length === 0 ? (
+        <span className="muted">No unit left to place.</span>
+      ) : (
+        // For looking only: the units are the opponent's, so nothing here can be dragged, selected or placed
+        <ul className="card-grid small" onDragStart={(event) => event.preventDefault()}>
+          {units.map((unit) => (
+            <ItemCard key={unit.id} item={unit} draggable={false} />
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 

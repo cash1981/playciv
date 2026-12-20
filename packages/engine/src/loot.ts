@@ -49,6 +49,7 @@ import { findPlayer, withPlayer } from './state.js'
 import { grantUndoBlock, waitingCardIds } from './assisted-core.js'
 import { markFollowsCard, movePieceUnchecked, putPieceBackKeepingSheet } from './actions/board.js'
 import { turnStatus } from './turn.js'
+import { GREAT_WALL_ASSET_ID, ownsActiveWonder } from './wonder-effects.js'
 
 /** The civilization whose attacks gain 1 extra loot. */
 export const MONGOLS = 'Mongols'
@@ -321,10 +322,15 @@ export function createLootClaim(state: GameState, input: CreateLootInput): { rea
   if (winner === undefined || loser === undefined || winner.playerId === loser.playerId) return none
   const base = baseAmountOf(state, input)
   if (base <= 0) return none
+  // The Great Wall: "When you lose a battle, your opponent gains one less loot". A scout kill is not a battle. With no loot
+  // left there is nothing gained, so no Mongol bonus either.
+  const greatWall = input.battle !== undefined && ownsActiveWonder(state, loser.playerId, GREAT_WALL_ASSET_ID)
+  const gained = greatWall ? base - 1 : base
+  if (gained <= 0) return none
   // The Mongols gain 1 extra when they attack and gain loot: a scout kill is always the attacker's
   const attacking = input.battle === undefined ? true : input.battle.attacker.playerId === input.winnerId
   const mongolBonus = attacking && winner.civilization?.name === MONGOLS
-  const total = base + (mongolBonus ? 1 : 0)
+  const total = gained + (mongolBonus ? 1 : 0)
   // Judged on the total: a Mongol attacker with 2 can take what costs 2 where another winner with 1 could not
   if (optionsAgainst(state, winner, loser, total).length === 0) return none
   const [id, rng] = nextId(state.rng)
@@ -343,11 +349,12 @@ export function createLootClaim(state: GameState, input: CreateLootInput): { rea
   const kept = (state.lootClaims ?? []).filter((claim) => isLootOpen(claim) || lootClaimStillUndoable(state, claim) || guardsCoinMarker(state, claim))
   const where = input.square === '' ? '' : ` on ${input.square}`
   const bonus = mongolBonus ? ' (1 of it is the Mongols\' bonus for attacking)' : ''
+  const wall = greatWall ? ` (${loser.username}'s Great Wall took 1 off)` : ''
   const next = appendPublicLog(
     withClaims({ ...state, rng }, [...kept, claim]),
     winner.username,
     winner.playerId,
-    `gains ${total} loot${where} from ${loser.username}${bonus} and takes it as the winner`,
+    `gains ${total} loot${where} from ${loser.username}${bonus}${wall} and takes it as the winner`,
   )
   return { state: next, claimId: id }
 }

@@ -5,7 +5,7 @@
  * the draw may pick them.
  *
  * The card is played in a battle that has started (human, 2026-12-09), by a player who fights in it. "Before drawing" is not
- * enforced: the battlehand stays after a battle, so it cannot tell a stale hand from one drawn for this battle.
+ * enforced.
  */
 
 import { drawCandidates, shuffleSheetTwice } from './assisted-culture.js'

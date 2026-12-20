@@ -36,11 +36,15 @@ import type { CityBuildOptions, ReplacedPiece } from './build-options.js'
 import { buildOptionsOf } from './build-options.js'
 import { repositionableFiguresOf } from './build-reposition.js'
 import type { RepositionableFigure } from './build-reposition.js'
+import { notreDameViewOf } from './assisted-notre-dame.js'
+import type { NotreDameView } from './assisted-notre-dame.js'
 import { cityActionsOf, upgradeOptionsOf } from './city-actions.js'
+import { pyramidsChoiceOf } from './pyramids-blockade.js'
 import type { CityActionOptions, UpgradeFamilyOption } from './city-actions.js'
 import { BASE_CULTURE_HAND_SIZE, cultureHandSizeOf } from './culture-hand.js'
 import type { CoinSourceKey, CoinSources } from './coins.js'
 import { EMPTY_COIN_SOURCES, coinSourcesOf } from './coins.js'
+import { oracleSightOf } from './wonder-effects.js'
 import type { PlayerTurn, TurnPhase } from './turn.js'
 import type { WaitingFor } from './turn.js'
 import {
@@ -74,6 +78,28 @@ import type { PlayableCard } from './card-timing.js'
 import { cultureMarkerOf } from './culture-track.js'
 import type { CultureLevel, CultureSpaceKind } from './culture-track.js'
 import type { SheetName } from './sheet-name.js'
+
+/**
+ * A government a player lost to Anarchy (The Citizens are Revolting!, or the Pyramids made obsolete), with what an undo needs
+ * to give it back: the Democracy and Organized Religion coins as they were, and whether the policy was revealed.
+ */
+export interface GovernmentLoss {
+  readonly targetId: string
+  readonly from: Government
+  readonly democracyCoin: number
+  readonly religionCoin: number
+  readonly religionPolicy: boolean
+}
+
+/**
+ * What a blockade of the Pyramids left on their owner (ruling 236). `loss` is what Anarchy took (`null` when Dr. Martin Luther
+ * King kept them out of it), `causedBy` the board history entry that made the blockade, `lifted` that the government is theirs to choose.
+ */
+export interface PyramidsBlockade {
+  readonly loss: GovernmentLoss | null
+  readonly causedBy: string | null
+  readonly lifted: boolean
+}
 
 export type GameType = 'WAW'
 
@@ -212,6 +238,8 @@ export interface Playerhand {
   readonly stats: PlayerStats
   /** Public shared bookkeeping for the civilization's current government. */
   readonly government: Government
+  /** Set while a blockade of the Pyramids has taken something from the player; see {@link PyramidsBlockade}. */
+  readonly pyramidsBlockade?: PyramidsBlockade
   /**
    * Card choices waiting for the owner after a culture advance. Private: the
    * candidates are in the hand, hidden, and only the owner's projection carries
@@ -264,6 +292,11 @@ export interface Playerhand {
    * Own view only, like the rest of the hand.
    */
   readonly curieSubstitute: string | null
+  /**
+   * The turn in which The Kremlin paid a Spy, so it is used once a turn. Kept on the hand and not in the turn record, which an
+   * action that paid first writes back whole. Private bookkeeping: never in a view.
+   */
+  readonly kremlinTurn?: number
   /**
    * The one-time setup before turn 1 (issue #374). Absent in a game saved before it existed: such a player has no setup,
    * no gate and no Setup tab. Private bookkeeping: opponents and spectators never get it, and the owner's view carries
@@ -512,8 +545,15 @@ export type AssistedActionKind =
   | 'fundamentalismCulture'
   | 'feudalismHarvest'
   | 'switchGovernment'
+  | 'pyramidsGovernment'
   | 'invest'
   | 'gianniniBuild'
+  // The Start of Turn wonders that build for free (assisted-wonder-free.ts)
+  | 'tajMahalBuild'
+  | 'greatWallWalls'
+  | 'hangingGardensFigure'
+  | 'angkorWatHarvest'
+  | 'notreDameResearch'
   // The American great person drawn in setup (setup.ts), laid out like the School of Confucius'
   | 'setupGreatPerson'
   // The Spanish free basic building for a tile explored (assisted-spanish.ts); its effect is `gianniniBuild`'s
@@ -598,11 +638,21 @@ export type SpentResource =
       /** The Indians spent this token as the named resource (incense, iron, silk or wheat); `resource` is what it really is. */
       readonly asResource?: string
       readonly arabCulture?: number
+      readonly kremlin?: KremlinPart
     }
-  | { readonly kind: 'piece'; readonly resource: string; readonly piece: BoardPiece; readonly curieSubstitute?: string; readonly asResource?: string; readonly arabCulture?: number }
+  | { readonly kind: 'piece'; readonly resource: string; readonly piece: BoardPiece; readonly curieSubstitute?: string; readonly asResource?: string; readonly arabCulture?: number; readonly kremlin?: KremlinPart }
   // A culture card played as the resource (A Gift from Afar, A Generous Gift, A Princely Gift), discarded like a played card.
   // `gift`: A Gift from Afar also put a coin token in the chosen player's area; an undo takes exactly that coin back.
-  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number; readonly gift?: GiftCoin }
+  | { readonly kind: 'card'; readonly resource: string; readonly itemId: string; readonly curieSubstitute?: string; readonly arabCulture?: number; readonly gift?: GiftCoin; readonly kremlin?: KremlinPart }
+
+/**
+ * The Kremlin paid this spend as a Spy with two resources: the spend itself is the first, `second` the other, and `turnNumber`
+ * the turn whose once-a-turn use it took, which an undo frees.
+ */
+export interface KremlinPart {
+  readonly second: SpentResource
+  readonly turnNumber: number
+}
 
 /**
  * The coin token A Gift from Afar gave: the player who received it, the `markers/coin1` piece put in that player's area
@@ -702,6 +752,8 @@ export type AssistedEffect =
       /** The two coin counters a government holds, before the change, so an undo puts them back exactly. */
       readonly democracyCoin: number
       readonly religionCoin: number
+      /** The choice after a lifted blockade of the Pyramids: the mark an undo puts back. */
+      readonly pyramids?: PyramidsBlockade
     }
   | {
       readonly kind: 'invest'
@@ -730,6 +782,27 @@ export type AssistedEffect =
       readonly replaced?: { readonly piece: BoardPiece; readonly historyId: string }
       /** The Great Person this one replaced, held in the player's area, as `build` keeps it. Absent when none was replaced. */
       readonly reserved?: { readonly piece: BoardPiece; readonly historyId: string }
+    }
+  | {
+      /** The Great Wall's free City Walls: the city marker turned to its walled side. */
+      readonly kind: 'wonderWalls'
+      readonly cityPieceId: string
+      readonly cityLabel: string
+      readonly walls: { readonly pieceId: string; readonly from: PieceFace; readonly to: PieceFace; readonly historyId: string }
+    }
+  | {
+      /** Notre-Dame's second research: the tech it added, in the Research phase of that turn. */
+      readonly kind: 'notreDameResearch'
+      readonly techName: string
+      readonly researchTurn: number
+    }
+  | {
+      /** The Hanging Gardens' free army or scout on the wonder's square. */
+      readonly kind: 'wonderFigure'
+      readonly figure: 'army' | 'scout'
+      readonly square: { readonly column: number; readonly row: number; readonly label: string }
+      readonly pieceId: string
+      readonly historyId: string
     }
   | {
       /** A city founded in place of a scout (or an army under the Republic). */
@@ -857,6 +930,16 @@ export type AssistedEffect =
       readonly grantId: string | null
     }
   | {
+      /** Big Ben or Machu Picchu: the tokens taken from the market into the player's area. */
+      readonly kind: 'marketResources'
+      readonly subject: string
+      readonly tokens: readonly {
+        readonly resource: string
+        readonly pieceId: string
+        readonly historyId: string
+      }[]
+    }
+  | {
       /** A resource taken from the market by the Feudalism government. */
       readonly kind: 'feudalismHarvest'
       readonly resource: string
@@ -894,7 +977,7 @@ export type AssistedEffect =
       /** The extra hammers a culture card gave one city this turn (We Love the ... Day!). Derived into the city's production while the record stands. */
       readonly hammers?: { readonly cityPieceId: string; readonly cityLabel: string; readonly amount: number }
       /** The government a Citizens are Revolting card replaced with Anarchy, and the counters it changed, so an undo can put them back. */
-      readonly anarchy?: { readonly targetId: string; readonly from: Government; readonly democracyCoin: number; readonly religionCoin: number; readonly religionPolicy: boolean }
+      readonly anarchy?: GovernmentLoss
       /** A coin the card moved to another player (Mother Teresa). */
       readonly coin?: { readonly source: string; readonly targetId: string }
       /** The free culture advance the card gave (Mother Teresa). */
@@ -1295,6 +1378,8 @@ export type AssistedEffect =
       /** The token that was placed and the board history entry that placed it. */
       readonly pieceId: string
       readonly historyId: string
+      /** Angkor Wat's second harvest only: the record of the harvest it shares the city action with. */
+      readonly pairedWith?: string
     }
   | {
       readonly kind: 'upgradeBuildings'
@@ -1381,7 +1466,7 @@ export type TechAbilityEffect =
       readonly kind: 'gunpowder'
       readonly spent: readonly SpentResource[]
       readonly mode: 'obsolete' | 'destroy'
-      readonly wonder?: { readonly pieceId: string; readonly label: string; readonly ownerId: string; readonly ownerUsername: string; readonly historyId: string }
+      readonly wonder?: { readonly pieceId: string; readonly label: string; readonly ownerId: string; readonly ownerUsername: string; readonly historyId: string; readonly anarchy?: GovernmentLoss }
       readonly building?: { readonly piece: BoardPiece; readonly label: string; readonly square: string; readonly historyId: string }
     }
   | {
@@ -1448,7 +1533,7 @@ export type TechAbilityEffect =
       readonly kind: 'monarchy'
       readonly spent: readonly SpentResource[]
       readonly mode: 'obsolete' | 'kill'
-      readonly wonder?: { readonly pieceId: string; readonly label: string; readonly ownerId: string; readonly ownerUsername: string; readonly historyId: string }
+      readonly wonder?: { readonly pieceId: string; readonly label: string; readonly ownerId: string; readonly ownerUsername: string; readonly historyId: string; readonly anarchy?: GovernmentLoss }
       readonly targetId?: string
       readonly killed?: UnitItem
       /** The card was one of the units drawn for a battle (in the battlehand), so an undo puts it back there too. */
@@ -1937,6 +2022,13 @@ export interface GameState {
   readonly rev: number
 }
 
+export interface EmptiedBattlehand {
+  readonly playerId: string
+  readonly unitIds: readonly string[]
+  /** Those that were face down in the hand before End battle revealed them. */
+  readonly hiddenIds: readonly string[]
+}
+
 /** A battle that was ended and can still be brought back by `endedBy`. */
 export interface EndedBattle {
   /** The battle exactly as it stood when it was ended, arena included. */
@@ -1959,6 +2051,8 @@ export interface EndedBattle {
   readonly chineseSaved?: string
   /** The cards of the killed units this end discarded, so a save can take one back and an undo all of them. */
   readonly killedDiscarded?: readonly DiscardedKilledCard[]
+  /** The battlehands this end revealed and emptied (the living units, in order), so an undo gives them back. */
+  readonly emptiedBattlehands?: readonly EmptiedBattlehand[]
   /** The players whose killed units a Reveal battlehand has named, or who drew a new battlehand since: those cards are not listed again (#415). */
   readonly killedRevealed?: readonly string[]
   /**
@@ -2189,6 +2283,14 @@ export interface OpaquePlayerhand {
    */
   readonly numberOfBattlehandUnits: number
   /**
+   * The units of the opponent's side not yet placed in the arena, named to the owner of an active The Oracle in a battle
+   * (`oracleSightOf`): their battlehand, or the barbarian units when this player controls the barbarians being fought.
+   * Absent otherwise.
+   */
+  readonly oracleBattlehand?: readonly UnitItem[]
+  /** `oracleBattlehand` holds barbarian units, not this player's battlehand. */
+  readonly oracleBarbarians?: true
+  /**
    * Revealed techs only. Java: `getTechsForAllPlayers` filtered on
    * `!isHidden()`, which is how the tech pyramid becomes public.
    */
@@ -2225,7 +2327,8 @@ export interface OpaquePlayerhand {
   readonly cities: readonly CityProduction[]
 }
 
-function opaque(state: GameState, player: Playerhand): OpaquePlayerhand {
+function opaque(state: GameState, player: Playerhand, viewerId: string): OpaquePlayerhand {
+  const oracleSight = oracleSightOf(state, viewerId, player.playerId)
   return {
     playerId: player.playerId,
     username: player.username,
@@ -2252,6 +2355,9 @@ function opaque(state: GameState, player: Playerhand): OpaquePlayerhand {
     numberOfBarbarians: player.barbarians.length,
     numberOfSocialPolicies: player.socialPolicies.length,
     numberOfBattlehandUnits: player.battlehand.length,
+    ...(oracleSight === undefined
+      ? {}
+      : { oracleBattlehand: oracleSight.units, ...(oracleSight.barbarians ? { oracleBarbarians: true as const } : {}) }),
     revealedTechs: player.techsChosen.filter((tech) => !tech.hidden),
     revealedSocialPolicies: player.socialPolicies.filter((policy) => !policy.hidden),
     pyramidPlacements: player.pyramidPlacements.map((placement) => ({ slot: placement.slot })),
@@ -2419,6 +2525,17 @@ export interface StartOfTurnView {
    * buildings (unlocked or not) with every legal square of the viewer's cities.
    */
   readonly spanish: (NowAnswer & { readonly choices: readonly FreeBuildingChoice[] }) | null
+  /** Taj Mahal's free building, `null` unless the viewer owns an active Taj Mahal. The choices are like Giannini's. */
+  readonly tajMahal: (NowAnswer & { readonly choices: readonly FreeBuildingChoice[] }) | null
+  /** The Great Wall's free City Walls: the own cities that may take them. `null` unless the viewer owns an active Great Wall. */
+  readonly greatWall: (NowAnswer & { readonly cities: readonly { readonly pieceId: string; readonly label: string }[] }) | null
+  /** The Hanging Gardens' free figure: the square of the wonder and which figures can be put on it. `null` unless the viewer owns an active Hanging Gardens. */
+  readonly hangingGardens:
+    | (NowAnswer & {
+        readonly square: string | null
+        readonly figures: readonly { readonly kind: 'army' | 'scout'; readonly available: boolean; readonly reason: string | null }[]
+      })
+    | null
   /** The cities the player has and may have: building one needs fewer than the limit. */
   readonly cityLimit: { readonly have: number; readonly max: number }
   /** The player's own cities on the map, for choosing where a scout sends its square. */
@@ -2489,6 +2606,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * of `OpaquePlayerhand`.
    */
   readonly blockadedGreatPersonTypes: readonly string[]
+  /** The governments the viewer may take because a blockade of the Pyramids lifted; `null` when there is no such choice. */
+  readonly pyramidsChoice: readonly Government[] | null
   /**
    * What the viewer can press right now, one entry per assisted action. Only
    * ever built for the viewer's own player: it depends on their hand and on
@@ -2517,6 +2636,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * `buildOptions`.
    */
   readonly cityActions: readonly CityActionOptions[]
+  /** Notre-Dame's second research, `null` without an active Notre-Dame. Own view only. */
+  readonly notreDame: NotreDameView | null
   /**
    * The building families the viewer can flip to their upgraded form now: the
    * upgraded tech is revealed and a basic building stands in one of their cities.
@@ -2793,11 +2914,13 @@ export function toPlayerView(
           cities: cityProductionsOf(state, player),
           tradeEstimate: tradeEstimateOf(state, player),
           blockadedGreatPersonTypes: blockadedGreatPersonTypes(state, player),
+          pyramidsChoice: pyramidsChoiceOf(state, player),
           availableActions: availableActionsFor(state, viewerId),
           playableCards: playableCardsOf(state, player),
           startOfTurn: startOfTurnViewOf(state, player),
           buildOptions: buildOptionsOf(state, player),
           cityActions: cityActionsOf(state, player),
+          notreDame: notreDameViewOf(state, player),
           upgradeOptions: upgradeOptionsOf(state, player),
           repositionableFigures: repositionableFiguresOf(state, player),
           pendingRewards: pendingRewardViews(player),
@@ -2821,7 +2944,7 @@ export function toPlayerView(
     you,
     opponents: state.players
       .filter((player) => player.playerId !== viewerId)
-      .map((player) => opaque(state, player)),
+      .map((player) => opaque(state, player, viewerId)),
     activeTurn: activeTurnStatus(state),
     techs: state.techs,
     board: state.board,

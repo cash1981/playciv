@@ -28,7 +28,7 @@ import {
 import type { CoinSourceKey } from './coins.js'
 import { GOVERNMENTS } from './government.js'
 import type { Government } from './government.js'
-import type { GameState, InvestmentCard, Playerhand, PlayerStats, TechGrant } from './state.js'
+import type { GameState, GovernmentLoss, InvestmentCard, Playerhand, PlayerStats, TechGrant } from './state.js'
 import { createPlayerTurn, turnStatus } from './turn.js'
 import type { PlayerTurn, TurnPhase } from './turn.js'
 
@@ -143,11 +143,11 @@ export const GOVERNMENT_UNLOCK_TECH: Readonly<Partial<Record<Government, string>
   Fundamentalism: 'Theology',
 }
 
-const PYRAMIDS_ASSET_ID = 'wonders/pyramids'
+export const PYRAMIDS_ASSET_ID = 'wonders/pyramids'
 
 /**
  * Whether the player owns a Pyramids wonder that can be used: explicitly owned and not
- * blockaded. Whether the card has been obsoleted is not tracked, so the player judges it.
+ * blockaded. A wonder made obsolete is disabled and has no owner, so it does not count.
  */
 export const hasUsablePyramids = (state: GameState, player: Playerhand): boolean =>
   activeWonderOwnerIds(state.board.pieces, PYRAMIDS_ASSET_ID, blockadedPieceIds(state)).has(player.playerId)
@@ -217,6 +217,71 @@ export function governmentOptionsOf(state: GameState, player: Playerhand): reado
     }
   }
   return options
+}
+
+/** Whether the player has Organized Religion revealed: the policy whose coin Anarchy switches off. */
+export const hasRevealedReligion = (player: Playerhand): boolean =>
+  player.socialPolicies.some((policy) => !policy.hidden && socialPolicyCoinSource(policy.name) === 'organizedReligion')
+
+/** Puts the player in Anarchy and keeps what an undo needs to give the government back (`leaveAnarchy`). */
+export function enterAnarchy(state: GameState, player: Playerhand): { readonly state: GameState; readonly loss: GovernmentLoss } {
+  const loss: GovernmentLoss = {
+    targetId: player.playerId,
+    from: player.government,
+    democracyCoin: player.stats.coinSources.democracyGovernment,
+    religionCoin: player.stats.coinSources.organizedReligion,
+    religionPolicy: hasRevealedReligion(player),
+  }
+  const next = { ...player, government: 'Anarchy' as const, stats: statsAfterGovernmentChange(player, 'Anarchy') }
+  return { state: replacePlayer(state, next), loss }
+}
+
+/** Gives back the government `enterAnarchy` took, with its coins; the player must still be in Anarchy. */
+export function leaveAnarchy(state: GameState, loss: GovernmentLoss): GameState | undefined {
+  const victim = [...state.players, ...state.withdrawnPlayers].find((candidate) => candidate.playerId === loss.targetId)
+  if (victim === undefined || victim.government !== 'Anarchy') return undefined
+  const restored = statsAfterGovernmentChange(victim, loss.from)
+  return replacePlayer(state, {
+    ...victim,
+    government: loss.from,
+    stats: {
+      ...restored,
+      // The Organized Religion coin comes back only when the policy is as it was: one revealed or removed under Anarchy has
+      // its own counter, worked out from the policy as it stands
+      coinSources: withCoinSource(
+        hasRevealedReligion(victim) === loss.religionPolicy
+          ? withCoinSource(restored.coinSources, 'organizedReligion', loss.religionCoin)
+          : restored.coinSources,
+        'democracyGovernment',
+        loss.democracyCoin,
+      ),
+    },
+  })
+}
+
+const replacePlayer = (state: GameState, player: Playerhand): GameState => ({
+  ...state,
+  players: state.players.map((candidate) => (candidate.playerId === player.playerId ? player : candidate)),
+  withdrawnPlayers: state.withdrawnPlayers.map((candidate) => (candidate.playerId === player.playerId ? player : candidate)),
+})
+
+/**
+ * Unofficial ruling 236: a player who loses the Pyramids (made obsolete or disabled) and has not unlocked their government
+ * with a revealed tech goes into Anarchy at once. Dr. Martin Luther King keeps them out of it; they must then take a
+ * government they unlocked, which is left to them (`note`). Call it on the game after the wonder lost its owner.
+ */
+export function anarchyForLostPyramids(
+  state: GameState,
+  ownerId: string,
+): { readonly state: GameState; readonly loss?: GovernmentLoss; readonly note: string } {
+  const player = state.players.find((candidate) => candidate.playerId === ownerId)
+  if (player === undefined || player.government === 'Anarchy' || hasUsablePyramids(state, player)) return { state, note: '' }
+  if (unlockedGovernments(state, player).includes(player.government)) return { state, note: '' }
+  if (isImmuneToAnarchy(state, player)) {
+    return { state, note: `; ${player.username} no longer knows ${player.government} and must take a government they unlocked (Dr. Martin Luther King keeps them out of Anarchy)` }
+  }
+  const entered = enterAnarchy(state, player)
+  return { state: entered.state, loss: entered.loss, note: `; ${player.username} does not know ${player.government} without the Pyramids and goes into Anarchy` }
 }
 
 /** Whether the player can go through Anarchy at all: they are not in it and not immune to it. */

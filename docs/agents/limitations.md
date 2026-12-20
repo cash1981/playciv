@@ -4,6 +4,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 ## Game behavior
 
+- **Pyramids:** a government taken back after a hand-made disable is set by hand (assign the owner again, then change government).
+  A blockade taken back by vote undo or a cancellation offers the choice instead of restoring the government by itself.
 - **Engineering:** cancelling the first build of a split also takes back the second, which the cancel list does not say;
   cancelling only the second leaves the first. Remaining production comes from the first build's recorded cost and production,
   so a hand-set production changed between the two builds is not seen. Engineering is offered only when the build is the city's
@@ -18,7 +20,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   or boosts, and a card sent with the first build is accepted only when that build needs it. The plain Play button on a We Love
   card, or a boost button, still adds hammers for the second build. The ways to pay offer up to 12 options per item, so a rarely
   useful set can be cut off. Cancelling one embedded card rewinds the other cards of the same build too. A Great Person's
-  hammers and Leonardo's Workshop are counted only through a hand-set production.
+  hammers are counted only through a hand-set production.
 - **Disaster cards (#352):** Drought, Deforestation and Flooding do not check ruling 240 (protection of a square in a city's
   outskirts from disasters).
 - **Social policy cap:** a lost city does not force a policy back: the panel prompts and blocks choosing until the player

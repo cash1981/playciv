@@ -1482,6 +1482,9 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
         effect.reserved?.historyId === entry.id
       )
     }
+    // The Great Wall's free walls and the Hanging Gardens' free figure are their own actions: only the vote on their line takes them back
+    if (effect.kind === 'wonderWalls') return effect.walls.historyId === entry.id
+    if (effect.kind === 'wonderFigure') return effect.historyId === entry.id
     // Monarchy's obsolete disabled a wonder: only the vote on its line enables it again
     if (effect.kind === 'monarchy' && effect.wonder?.historyId === entry.id) return true
     // Gunpowder disabled a wonder or removed a building: only the vote puts it back
@@ -1515,6 +1518,8 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if (effect.kind === 'feudalismHarvest' || effect.kind === 'sotCoin') {
       if (effect.historyId === entry.id) return true
     }
+    // The tokens Big Ben or Machu Picchu took from the market: only the vote on its line gives them back
+    if (effect.kind === 'marketResources' && effect.tokens.some((token) => token.historyId === entry.id)) return true
     // A culture advance, or the free one another action holds (Romans, Arabs, Sydney Opera House)
     const advance = effect.kind === 'cultureAdvance' ? effect : 'advance' in effect ? effect.advance : null
     if (advance !== null && advance !== undefined) {
