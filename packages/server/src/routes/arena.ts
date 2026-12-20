@@ -37,6 +37,19 @@ import {
 } from '../context.js'
 import { sendError } from '../errors.js'
 
+/** `targets` of a wound or heal assignment; `undefined` when it is not a list of `{ arenaUnitId, wounds }`. */
+function woundTargets(body: ReturnType<typeof asRecord>): { arenaUnitId: string; wounds: number }[] | undefined {
+  const list = body['targets']
+  if (!Array.isArray(list)) return undefined
+  const targets = list.map((entry: unknown) => {
+    const record = asRecord(entry)
+    const arenaUnitId = requireString(record, 'arenaUnitId')
+    const wounds = optionalNumber(record, 'wounds')
+    return arenaUnitId === undefined || wounds === undefined ? undefined : { arenaUnitId, wounds }
+  })
+  return targets.every((target) => target !== undefined) ? targets : undefined
+}
+
 export function registerArenaRoutes(app: App, context: AppContext): void {
   const auth = authenticateWith(context)
 
@@ -319,47 +332,37 @@ export function registerArenaRoutes(app: App, context: AppContext): void {
   })
 
   /**
-   * Mathematics and Ballistics: deal some of the wounds paid for with Iron to an enemy unit.
-   * Body: `{ tech: 'Mathematics' | 'Ballistics', arenaUnitId: string, wounds: number, rev: number }`.
+   * Mathematics and Ballistics: assign the wounds paid for with Iron to enemy units, all in one go.
+   * Body: `{ tech: 'Mathematics' | 'Ballistics', targets: { arenaUnitId: string, wounds: number }[], rev: number }`.
    */
   app.post('/api/games/:gameId/battle/arena/tech-wound', auth, async (c) => {
     const gameId = c.req.param('gameId')
     const body = asRecord(await c.req.json().catch(() => ({})))
     const clientRev = optionalNumber(body, 'rev')
-    const arenaUnitId = requireString(body, 'arenaUnitId')
-    if (arenaUnitId === undefined) return sendError(c, 400, 'BAD_REQUEST', 'arenaUnitId is required')
     const tech = requireString(body, 'tech')
     if (tech === undefined) return sendError(c, 400, 'BAD_REQUEST', 'tech is required')
-    const wounds = optionalNumber(body, 'wounds')
-    if (wounds === undefined) return sendError(c, 400, 'BAD_REQUEST', 'wounds is required')
+    const targets = woundTargets(body)
+    if (targets === undefined) return sendError(c, 400, 'BAD_REQUEST', 'targets must be a list of arenaUnitId and wounds')
     const player = currentPlayer(c)
 
-    return applyToGame(
-      context,
-      c,
-      gameId,
-      (state) => techWound(state, { playerId: player.id, tech, arenaUnitId, wounds }),
-      clientRev,
-    )
+    return applyToGame(context, c, gameId, (state) => techWound(state, { playerId: player.id, tech, targets }), clientRev)
   })
 
   /**
-   * Animal Husbandry: heal some of the wounds its button owes on one of the player's own units.
-   * Body: `{ tech: 'Animal Husbandry', arenaUnitId: string, wounds: number, rev: number }`.
+   * Animal Husbandry: heal the wounds its button owes on the player's own units, all in one go.
+   * Body: `{ tech: 'Animal Husbandry', targets: { arenaUnitId: string, wounds: number }[], rev: number }`.
    */
   app.post('/api/games/:gameId/battle/arena/heal', auth, async (c) => {
     const gameId = c.req.param('gameId')
     const body = asRecord(await c.req.json().catch(() => ({})))
     const clientRev = optionalNumber(body, 'rev')
-    const arenaUnitId = requireString(body, 'arenaUnitId')
-    if (arenaUnitId === undefined) return sendError(c, 400, 'BAD_REQUEST', 'arenaUnitId is required')
     const tech = requireString(body, 'tech')
     if (tech === undefined) return sendError(c, 400, 'BAD_REQUEST', 'tech is required')
-    const wounds = optionalNumber(body, 'wounds')
-    if (wounds === undefined) return sendError(c, 400, 'BAD_REQUEST', 'wounds is required')
+    const targets = woundTargets(body)
+    if (targets === undefined) return sendError(c, 400, 'BAD_REQUEST', 'targets must be a list of arenaUnitId and wounds')
     const player = currentPlayer(c)
 
-    return applyToGame(context, c, gameId, (state) => healUnits(state, { playerId: player.id, tech, arenaUnitId, wounds }), clientRev)
+    return applyToGame(context, c, gameId, (state) => healUnits(state, { playerId: player.id, tech, targets }), clientRev)
   })
 
   /**

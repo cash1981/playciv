@@ -1045,9 +1045,10 @@ Undo votes return what was paid (Mathematics and Ballistics do not refund their 
 matches what the action did. A removed or flipped piece cannot be board-undone alone; the vote puts it back exactly, and is
 refused when its square or freed supply place has been used since. A disabled wonder is restored the same way.
 
-- **Mathematics (3 wounds) and Ballistics (6), Iron:** only in a battle the player fights in. The player chooses the wounds
-  per enemy unit (human) and may stop early; the rest is lost when the battle ends. Undo is refused once a wound was dealt
-  or the battle is gone.
+- **Mathematics (3 wounds) and Ballistics (6), Iron:** only in a battle the player fights in, once per battle and once per
+  turn. The player assigns all the wounds to enemy units in one go; what is not assigned is void (human, #455). Wounds
+  never assigned are also lost when that player passes the battle turn. Undo is refused once a wound was dealt or the
+  battle is gone.
 - **Gunpowder** (any 2, City Management): the named resources are a preference: each is paid by its own token, else by any
   other token, and culture cards cover only the shortfall, so a card is never burned while a token could pay. Effect
   (human): obsolete an ancient or medieval wonder a player owns, or destroy any building on a map square, never a wonder or
@@ -1062,10 +1063,15 @@ refused when its square or freed supply place has been used since. A disabled wo
   Code of Laws by winning at End battle (a draw goes to the defender, a barbarian side wins for nobody). Undoing the build
   or End battle takes it off.
 - **Animal Husbandry and Biology heal** (human, #354): free, once per battle, on own living units up to the health the card
-  has at its level. They are not resource abilities, so nothing can cancel them. Animal Husbandry heals 3 wounds as the
-  player chooses; Biology heals every wounded unit.
-- **Once per turn, not per battle** (human): every tech card, Mathematics and Ballistics included, is once per turn; only
-  the heals are once per battle.
+  has at its level. They are not resource abilities, so nothing can cancel them. Animal Husbandry heals 3 wounds, assigned
+  in one go; what is not assigned is void (human, #455). Biology heals every wounded unit.
+- **Once per turn** (human): every tech card, Mathematics and Ballistics included, is once per turn. Mathematics and
+  Ballistics are also never used twice in one battle (#455), and the heals are limited only per battle.
+- **Tokens follow what is used** (human, #456, #457): a coin taken from a Sheet by loot or Mysticism takes the owner's coin
+  marker off the board. A hut or village card takes its token with it: off the board when it is spent, discarded or the
+  Teacher hut is used, and to the new owner's area when it is given or taken as loot. The board Undo steps past a
+  discard, give or loot move, so earlier moves stay undoable. Only the undo of that action gives
+  them back (`loot.ts`, `assisted-resources.ts`, `assisted-abilities.ts`, `actions/player.ts`).
 
 Source: `engine/src/assisted-tech-wounds.ts`, `assisted-gunpowder.ts`, `assisted-combustion.ts`, `tech-coins.ts`,
 `battle-cards.ts`, `web/src/views/GameView.tsx` (Battle panel).

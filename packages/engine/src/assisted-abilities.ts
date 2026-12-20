@@ -32,6 +32,7 @@ import {
   grantUndoBlock,
   lastLogId,
   levelSheet,
+  placeBack,
   playerOf,
   plural,
   rejected,
@@ -50,7 +51,7 @@ import {
   reverseAdvanceEffect,
 } from './assisted-culture.js'
 import { relicTakenBlock } from './assisted-relics.js'
-import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource } from './assisted-resources.js'
+import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource, removeCollectedToken } from './assisted-resources.js'
 import { startOfTurnGate, statGainAction } from './assisted-sot.js'
 import type { StatGainSpec } from './assisted-sot.js'
 import { blockadedPieceIds, greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
@@ -562,25 +563,33 @@ function grantAction(spec: GrantSpec): AssistedActionDefinition {
       if (spec.hut !== undefined && hut === null) {
         return err(rejected(kindOf(spec.id), blocked('not-owned', `You hold no ${spec.hut} hut.`)))
       }
+      const icon = hut === null ? { state, tokenPiece: undefined } : removeCollectedToken(state, player.playerId, 'hut', context.at)
+      if (icon === undefined) return err(rejected(kindOf(spec.id), blocked('unavailable', 'The hut token could not be removed.')))
       const holding: Playerhand = {
         ...player,
         techGrants: [...player.techGrants, grant],
         items: hut === null ? player.items : player.items.filter((item) => item.id !== hut.id),
       }
       const taken: GameState = {
-        ...withPlayerHand(state, holding),
+        ...withPlayerHand(icon.state, holding),
         discardedItems: hut === null ? state.discardedItems : [...state.discardedItems, { ...hut, hidden: true }],
       }
       const used = markUsed(taken, holding, opened.turn, spec)
       const logged = announce(used, player, context, `${player.username} used ${spec.label}: ${spec.logText}`)
       return ok({
         state: logged,
-        effect: { kind: 'sotGrant', subject: spec.label, grantId: grant.id, hut },
+        effect: {
+          kind: 'sotGrant',
+          subject: spec.label,
+          grantId: grant.id,
+          hut,
+          ...(icon.tokenPiece === undefined ? {} : { tokenPiece: icon.tokenPiece }),
+        },
         logId: lastLogId(logged),
       })
     },
 
-    reverse(state, player, record) {
+    reverse(state, player, record, at) {
       const effect = record.effect
       if (effect.kind !== 'sotGrant') return err({ kind: 'NOTHING_TO_UNDO', logId: record.logId })
       const blockedBy = (reason: string) => err({ kind: 'ASSISTED_UNDO_BLOCKED' as const, logId: record.logId, reason })
@@ -595,11 +604,12 @@ function grantAction(spec: GrantSpec): AssistedActionDefinition {
         techGrants: player.techGrants.filter((grant) => grant.id !== effect.grantId),
         items: hut === null ? player.items : [...player.items, hut],
       }
+      const restored: GameState = {
+        ...withPlayerHand(state, back),
+        discardedItems: hut === null ? state.discardedItems : state.discardedItems.filter((item) => item.id !== hut.id),
+      }
       return ok({
-        state: {
-          ...withPlayerHand(state, back),
-          discardedItems: hut === null ? state.discardedItems : state.discardedItems.filter((item) => item.id !== hut.id),
-        },
+        state: effect.tokenPiece === undefined ? restored : placeBack(restored, back, effect.tokenPiece, at),
         text:
           `${player.username}'s ${effect.subject} was undone: the free tech was taken back` +
           (hut === null ? '' : ' and the hut is in their hand again'),

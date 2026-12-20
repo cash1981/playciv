@@ -288,6 +288,45 @@ describe('what the winner can take', () => {
     expect(refusal(claimOne(), { kind: 'coinDiscard', source: 'codeOfLaws' })).toMatch(/no coin on Code of Laws/)
   })
 
+  describe.each(['coinDiscard', 'coinSteal'] as const)('%s with a coin marker in the loser area (issue #456)', (kind) => {
+    const marked = () => {
+      const claim = claimTwo()
+      const sheet = hand(claim, KARANDRAS1).stats.coinSources.sheet
+      const placed = withPieceInArea(claim, 'markers/coin1', KARANDRAS1)
+      return { ...placed, sheet: sheet + 1 }
+    }
+    const onBoard = (state: GameState, id: string) => state.board.pieces.some((candidate) => candidate.id === id)
+
+    it('takes the marker off with the Sheet coin, once, and the loot undo gives both back', () => {
+      const { state, piece, sheet } = marked()
+      expect(hand(state, KARANDRAS1).stats.coinSources.sheet).toBe(sheet)
+      const taken = take(state, { kind, source: 'sheet' })
+      expect(onBoard(taken, piece.id)).toBe(false)
+      expect(hand(taken, KARANDRAS1).stats.coinSources.sheet).toBe(sheet - 1)
+      expect(unwrapErr(undoLastBoardChange(taken, CASH1981)).kind).toBe('BOARD_UNDO_ASSISTED')
+      const undone = unwrap(undoLootTaking(taken, { playerId: CASH1981, claimId: onlyClaim(taken).id }))
+      expect(onBoard(undone, piece.id)).toBe(true)
+      expect(hand(undone, KARANDRAS1).stats.coinSources.sheet).toBe(sheet)
+      // Nor can the board Undo take the put-back marker off again
+      expect(unwrapErr(undoLastBoardChange(undone, CASH1981))).toBeDefined()
+    })
+
+    it('keeps the closed claim while the board Undo can still reach the marker removal', () => {
+      const { state } = marked()
+      const taken = take(state, { kind, source: 'sheet' })
+      const first = onlyClaim(taken)
+      const closed = unwrap(dismissLoot(taken, { playerId: CASH1981, claimId: first.id }))
+      const later = createLootClaim(closed, { winnerId: CASH1981, loserId: KARANDRAS1, source: 'scouts', square: '' }).state
+      expect(claimsOf(later).map((claim) => claim.id)).toContain(first.id)
+      expect(unwrapErr(undoLastBoardChange(later, CASH1981)).kind).toBe('BOARD_UNDO_ASSISTED')
+    })
+
+    it('leaves the marker when the coin comes from another counter', () => {
+      const { state, piece } = marked()
+      expect(onBoard(take(state, { kind, source: 'pottery' }), piece.id)).toBe(true)
+    })
+  })
+
   it('never takes an investment or a coin counter that is not a token', () => {
     const state = withCoins(claimOne(), KARANDRAS1, { bank: 3, greatPeople: 2 })
     expect(refusal(state, { kind: 'coinDiscard', source: 'bank' as never })).toMatch(/no coin/)
@@ -637,5 +676,18 @@ describe('what other players see', () => {
     const state = take(claimOne(), { kind: 'trade', amount: 1 })
     expect(toPlayerView(state, ITCHI).lootClaims[0]?.remaining).toBe(0)
     expect(toPlayerView(state, CASH1981).you?.lootClaims[0]).toMatchObject({ open: false, options: [], taken: [{ effect: 'trade', cost: 1 }] })
+  })
+})
+
+describe('a looted hut or village takes its token along (issue #457 follow-up)', () => {
+  const owner = (state: GameState, id: string) => {
+    const piece = state.board.pieces.find((candidate) => candidate.id === id)!
+    return areaAt(playerAreas(state.board, state.players), piece.x + piece.width / 2, piece.y + piece.height / 2)?.playerId
+  }
+
+  it.each(['hut', 'village'] as const)('moves the %s token from the loser area to the winner area', (item) => {
+    const { state, piece } = withPieceInArea(claimOne(), `resources/${item}`, KARANDRAS1)
+    const taken = take(state, { kind: 'resource', item })
+    expect(owner(taken, piece.id)).toBe(CASH1981)
   })
 })
