@@ -52,7 +52,7 @@ deployment reports do not establish present health.
   (Cancel moves nothing); a stolen tech is learned in the free-tech popup in Movement only, once per turn.
 - Setup (#374): a Setup tab first in "Your actions" until turn 1 (capital, figures, policy, American great person, starting trade, Egypt's wonder); Start of Turn is refused until it is done. French policy and the cap are #378.
 - House rules (#402): an admin catalog plus the creator's own text, fixed at creation, shown in the table, Join dialog and game.
-- Expected pace (#448): optional creation-time play pace (Relaxed, Moderate, Fast, Live, or unset), shown as unit-ring icons in the lobby Rules column, Join dialog, and game header.
+- Expected pace (#448): optional creation-time play pace (Relaxed, Moderate, Fast, or unset), shown as unit-ring icons in the lobby Rules column, Join dialog, and game header.
 - Trade: free-text trade offers (#265); trade resets to coins at turn start for
   a player who researched, and city trade is collected once when Trade starts.
 - Cancellation (#301, #336): Twain and the culture cancellations act at once;

@@ -1544,12 +1544,13 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 ## Expected game pace (#448)
 
-- A game may carry an optional expected play pace (`relaxed`, `moderate`, `fast`, `live`), fixed at creation with no
-  enforced timers or clock mechanics. Both existing migrated games and newly created games default to `null` (unspecified).
-- Descriptions: `relaxed` ("~1 phase per day or a few moves per week"), `moderate` ("~1–2 rounds per day"), `fast`
-  ("Multiple rounds per day (finish in a few days)"), `live` ("Real-time session (everyone online together)").
-- Icons are unit-ring SVG medallions mirroring the board game's four unit rings: 1 upward chevron (Artillery green),
-  2 upward chevrons (Mounted blue), 3 upward chevrons (Infantry red), and a 5-pointed star (Aircraft purple).
+- A game may carry an optional expected play pace (`relaxed`, `moderate`, `fast`), fixed at creation with no
+  enforced timers or clock mechanics. Both existing migrated games (including any with an unknown value) and newly
+  created games default to `null` (unspecified).
+- Descriptions: `relaxed` ("~1 phase per day or a few moves per week"), `moderate` ("~1–2 rounds per day"), and `fast`
+  ("Multiple rounds per day (finish in a few days)").
+- Icons are unit-ring SVG medallions mirroring the board game's unit rings: 1 upward chevron (Artillery green),
+  2 upward chevrons (Mounted blue), and 3 upward chevrons (Infantry red).
 - Shown as public metadata in: the New game form (`Expected pace` select defaulting to `Not specified`, with a `?` help
   dialog listing all tiers), the games table inside the `Rules` column (header unchanged) on both Active and Finished
   tabs and under the name on narrow screens (`<= 600px`), the Join dialog (both lobby and in-game, which also now shows

@@ -126,7 +126,6 @@ describe('LandingView expected pace (issue #448)', () => {
       'Relaxed',
       'Moderate',
       'Fast',
-      'Live',
     ])
 
     fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Plain' } })
@@ -135,11 +134,11 @@ describe('LandingView expected pace (issue #448)', () => {
 
     apiMocks.createGame.mockClear()
     fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Express' } })
-    fireEvent.change(paceSelect, { target: { value: 'live' } })
+    fireEvent.change(paceSelect, { target: { value: 'fast' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
 
     await waitFor(() =>
-      expect(apiMocks.createGame).toHaveBeenCalledWith('Express', 4, 'Green', undefined, undefined, 'live'),
+      expect(apiMocks.createGame).toHaveBeenCalledWith('Express', 4, 'Green', undefined, undefined, 'fast'),
     )
     await waitFor(() => expect(paceSelect.value).toBe(''))
   })
@@ -158,7 +157,6 @@ describe('LandingView expected pace (issue #448)', () => {
     expect(dialog.textContent).toContain('Relaxed')
     expect(dialog.textContent).toContain('Moderate')
     expect(dialog.textContent).toContain('Fast')
-    expect(dialog.textContent).toContain('Live')
     expect(dialog.textContent).toContain('Not specified')
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))

@@ -38,8 +38,9 @@ describe('game pace', () => {
   })
 
   it('migrateGameState defaults missing pace to null and preserves existing pace', () => {
-    const { pace: _dropped, ...older } = base('live')
+    const { pace: _dropped, ...older } = base('fast')
     expect(migrateGameState(older as unknown as GameState).pace).toBeNull()
+    expect(migrateGameState({ ...older, pace: 'unknown' } as unknown as GameState).pace).toBeNull()
     expect(migrateGameState(base('moderate')).pace).toBe('moderate')
   })
 

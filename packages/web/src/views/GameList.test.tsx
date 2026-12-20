@@ -650,11 +650,11 @@ describe('GameList expected pace (issue #448)', () => {
 
   it('shows the pace medallion under the name on a narrow screen even for a standard-rules game', () => {
     withNarrowScreen(() => {
-      renderList([game({ id: 'live-std', name: 'Evening live', pace: 'live' })])
+      renderList([game({ id: 'fast-std', name: 'Evening fast', pace: 'fast' })])
       expect(headers()).not.toContain('Rules')
       const nameCell = document.querySelector('tbody tr td a')?.closest('td') as HTMLElement
       expect(
-        within(nameCell).getByRole('img', { name: 'Expected pace: Live — Real-time session (everyone online together)' }),
+        within(nameCell).getByRole('img', { name: 'Expected pace: Fast — Multiple rounds per day (finish in a few days)' }),
       ).toBeTruthy()
     })
   })
@@ -697,6 +697,20 @@ describe('GameList expected pace (issue #448)', () => {
         within(nameCell).getByRole('img', { name: 'Expected pace: Relaxed — ~1 phase per day or a few moves per week' }),
       ).toBeTruthy()
     })
+  })
+
+  it('ignores an unknown pace value in both the table and Join dialog', () => {
+    renderList([
+      game({ id: 'unknown-pace', name: 'Unknown pace', pace: 'unknown' as unknown as NonNullable<PublicGameSummary['pace']> }),
+    ])
+
+    const row = screen.getByRole('link', { name: 'Unknown pace' }).closest('tr') as HTMLElement
+    expect(within(row).getByText('Standard')).toBeTruthy()
+    expect(within(row).queryByRole('img')).toBeNull()
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Join' }))
+    const dialog = screen.getByRole('dialog', { name: 'Join Unknown pace' })
+    expect(dialog.querySelector('.join-game-pace')).toBeNull()
   })
 })
 

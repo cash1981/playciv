@@ -3,7 +3,7 @@
  * players can tell how quickly a table plans to play. No timers or clock logic.
  */
 
-export const GAME_PACES = ['relaxed', 'moderate', 'fast', 'live'] as const
+export const GAME_PACES = ['relaxed', 'moderate', 'fast'] as const
 
 export type GamePace = (typeof GAME_PACES)[number]
 
@@ -28,11 +28,6 @@ export const GAME_PACE_INFO: Readonly<Record<GamePace, GamePaceInfo>> = {
     pace: 'fast',
     label: 'Fast',
     description: 'Multiple rounds per day (finish in a few days)',
-  },
-  live: {
-    pace: 'live',
-    label: 'Live',
-    description: 'Real-time session (everyone online together)',
   },
 }
 

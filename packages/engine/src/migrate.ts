@@ -16,6 +16,7 @@ import type { GameLogEntry, GameState, Playerhand, PlayerStats, TradeOffer } fro
 import { DEFAULT_PLAYER_STATS } from './state.js'
 import { SPANISH, SPANISH_MVMT } from './actions/player.js'
 import { DEFAULT_GOVERNMENT } from './government.js'
+import { isGamePace } from './game-pace.js'
 import type { PlayerTurn } from './turn.js'
 import { TURN_PHASES, migratePlayerTurn, startPlayerOf, turnStatus } from './turn.js'
 
@@ -396,8 +397,8 @@ export function migrateGameState(state: GameState): GameState {
     assistedActions: older.assistedActions ?? [],
     // A game saved before house rules (issue #402) has none
     houseRules: older.houseRules ?? [],
-    // A game saved before expected pace (issue #448) has none
-    pace: older.pace ?? null,
+    // A game saved before expected pace (issue #448) or with an unknown value has none
+    pace: isGamePace(older.pace) ? older.pace : null,
     // An offer saved before deals could go to several players has one `recipientId`
     tradeOffers: (older.tradeOffers ?? []).map(({ recipientId, ...offer }: TradeOffer & { readonly recipientId?: string }) => ({
       ...offer,

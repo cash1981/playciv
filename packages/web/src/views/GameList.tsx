@@ -35,6 +35,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { isGamePace } from '@civ/engine'
 import type { GamePace, HouseRule, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
@@ -96,9 +97,9 @@ function rulesOf(game: PublicGameSummary): readonly HouseRule[] {
   return game.houseRules ?? NO_RULES
 }
 
-/** A summary from before expected pace existed (a stale cache, an older server) has none. */
+/** A summary from before expected pace existed (or with an unknown pace) has none. */
 function paceOf(game: PublicGameSummary): GamePace | null {
-  return game.pace ?? null
+  return isGamePace(game.pace) ? game.pace : null
 }
 
 function ruleCountLabel(count: number): string {

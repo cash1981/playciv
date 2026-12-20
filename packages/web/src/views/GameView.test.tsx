@@ -1257,8 +1257,8 @@ describe('GameView expected pace (issue #448)', () => {
   }
 
   it('shows the pace badge in the game header for players and spectators', async () => {
-    await renderGame('live', false)
-    expect(screen.getByText('Live')).toBeTruthy()
+    await renderGame('fast', false)
+    expect(screen.getByText('Fast')).toBeTruthy()
     cleanup()
 
     await renderGame('moderate', true)
@@ -1302,6 +1302,33 @@ describe('GameView expected pace (issue #448)', () => {
     expect(within(dialog).getByText('Fast')).toBeTruthy()
     expect(within(dialog).getByText(/Multiple rounds per day/)).toBeTruthy()
     expect(within(dialog).getByText('No Relics')).toBeTruthy()
+  })
+
+  it('ignores an unknown pace value in both the header and in-game Join dialog', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.spyOn(api, 'game').mockResolvedValue({
+      ...baseView,
+      pace: 'unknown',
+      mayJoin: true,
+      availableColors: ['Red', 'Blue'],
+    } as unknown as PlayerView)
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    render(
+      <GameView
+        gameId="game-1"
+        player={{ username: 'viewer' } as unknown as PlayerDto}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Join' })).toBeTruthy())
+    expect(document.querySelector('.pace-badge')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+    const dialog = screen.getByRole('dialog', { name: 'Join Paced game' })
+    expect(dialog.querySelector('.join-game-pace')).toBeNull()
   })
 })
 

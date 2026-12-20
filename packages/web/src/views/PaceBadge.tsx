@@ -5,7 +5,6 @@
  * - Relaxed: 1 upward chevron, Artillery green
  * - Moderate: 2 upward chevrons, Mounted blue
  * - Fast: 3 upward chevrons, Infantry red
- * - Live: 5-pointed star, Aircraft purple
  */
 
 import { useId } from 'react'
@@ -24,12 +23,11 @@ const RING_PALETTES: Readonly<Record<GamePace, RingPalette>> = {
   relaxed: { hi: '#5f7c46', mid: '#476033', lo: '#324521' },
   moderate: { hi: '#495d88', mid: '#314262', lo: '#1d2a45' },
   fast: { hi: '#c84d33', mid: '#aa3826', lo: '#7d2217' },
-  live: { hi: '#964c72', mid: '#7a3558', lo: '#571d3c' },
 }
 
 const GLYPH_COLOR = '#f2eee4'
 
-const CHEVRON_PEAKS: Readonly<Record<Exclude<GamePace, 'live'>, readonly number[]>> = {
+const CHEVRON_PEAKS: Readonly<Record<GamePace, readonly number[]>> = {
   relaxed: [10.2],
   moderate: [8.45, 11.95],
   fast: [6.7, 10.2, 13.7],
@@ -40,14 +38,6 @@ function paceTooltip(info: GamePaceInfo): string {
 }
 
 function paceGlyph(pace: GamePace): React.JSX.Element {
-  if (pace === 'live') {
-    return (
-      <polygon
-        points="12,5.6 13.85,9.5 18.1,10.05 14.95,12.95 15.75,17.2 12,15.1 8.25,17.2 9.05,12.95 5.9,10.05 10.15,9.5"
-        fill={GLYPH_COLOR}
-      />
-    )
-  }
   const peaks = CHEVRON_PEAKS[pace]
   return (
     <>
