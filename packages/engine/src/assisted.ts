@@ -2364,6 +2364,9 @@ export function reverseAssistedAction(
     // An ability paid with A Gift from Afar: the same, for the coin its payment gave
     resourceAbilityOf(record)?.some((spent) => spent.kind === 'card' && spent.gift !== undefined) === true ||
     effect.kind === 'gianniniBuild' ||
+    // The vote put Mysticism's coin marker or the Teacher hut's token back: the board Undo must not take it off again
+    (effect.kind === 'mysticism' && effect.marker !== undefined) ||
+    (effect.kind === 'sotGrant' && effect.tokenPiece !== undefined) ||
     (effect.kind === 'atomicTheory' && effect.mode === 'nuke') ||
     effect.kind === 'agriculture' ||
     (effect.kind === 'monarchy' && effect.wonder !== undefined) ||

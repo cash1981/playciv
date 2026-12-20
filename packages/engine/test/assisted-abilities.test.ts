@@ -20,7 +20,7 @@ import { unwrap, unwrapErr } from '../src/result.js'
 import type { AssistedActionKind, GameState } from '../src/state.js'
 import { toPlayerView } from '../src/state.js'
 
-import { withCardInHand, withHutInHand } from './assisted-fixture.js'
+import { withCardInHand, withHutInHand, withPieceInArea } from './assisted-fixture.js'
 import { AT, me, put, sotTurn } from './sot-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1 } from './fixture.js'
 
@@ -624,6 +624,19 @@ describe('free techs', () => {
     expect(me(undone).items.some((item) => item.id === hutId)).toBe(true)
     expect(me(undone).techGrants).toEqual([])
     expect(undone.discardedItems.some((item) => item.id === hutId)).toBe(false)
+  })
+
+  it('the Teacher hut leaves the player area with its card, and comes back on undo (issue #457)', () => {
+    const held = withHutInHand(sotTurn(), 'Teacher').state
+    const { state, piece } = withPieceInArea(held, 'resources/hut')
+    const onBoard = (current: GameState) => current.board.pieces.some((candidate) => candidate.id === piece.id)
+    const used = unwrap(act(state, 'sot:teacher'))
+    expect(onBoard(used)).toBe(false)
+    // Only the vote gives both back: the board Undo cannot bring the token back alone
+    expect(unwrapErr(undoLastBoardChange(used, CASH1981)).kind).toBe('BOARD_UNDO_ASSISTED')
+    const undone = undoByVote(used, 'req-1')
+    expect(onBoard(undone)).toBe(true)
+    expect(unwrapErr(undoLastBoardChange(undone, CASH1981)).kind).toBe('NOTHING_TO_UNDO_ON_BOARD')
   })
 
   it('Atlantis is claimed by the player who took the relic off the map, once', () => {

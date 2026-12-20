@@ -56,6 +56,7 @@ import type { DiscardedKilledCard } from './killed-units.js'
 import type { Government } from './government.js'
 import { availableActionsFor, publicAssistedActions } from './assisted.js'
 import type { ResourcePaymentOption } from './assisted-resources.js'
+import type { TakenCoinMarker } from './culture-coins.js'
 import { livePendingRewards } from './assisted-culture.js'
 import { barbarianOfferViewsOf } from './assisted-barbarian.js'
 import { conquestOfferViewsOf } from './assisted-conquest.js'
@@ -415,6 +416,8 @@ export interface GameLogEntry {
    * Server-side only, like `item`; no public projection copies it.
    */
   readonly civSetup?: CivRevealSetup
+  /** On the DISCARD or give entry of a hut or village: the token that left the area or moved with the card, for the undo. */
+  readonly tokenPiece?: BoardPiece
   /** ISO timestamp assigned by the server when this entry is persisted. */
   readonly createdAt: string | null
   /**
@@ -818,6 +821,8 @@ export type AssistedEffect =
       readonly grantId: string
       /** The hut that was discarded for it, as it stood in the hand, or `null`. */
       readonly hut: Item | null
+      /** The hut's token that left the player's area with it. */
+      readonly tokenPiece?: BoardPiece
     }
   | {
       /** A free advance on the culture track from a wonder (Sydney Opera House). */
@@ -1356,6 +1361,8 @@ export type TechAbilityEffect =
       readonly spent: readonly SpentResource[]
       readonly targetId: string
       readonly source: string
+      /** The target's coin marker that left their area with a Sheet coin. */
+      readonly marker?: TakenCoinMarker
     }
   | {
       /** Writing, Civil Service, Mass Media: a Spy paid to cancel something of another player, which the game only logs. */

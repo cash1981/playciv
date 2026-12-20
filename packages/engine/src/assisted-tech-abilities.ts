@@ -30,7 +30,8 @@ import { playerSideOf } from './battle-cards.js'
 import { discardedName } from './gustavus.js'
 import { obsoletableWondersOf } from './obsolete-wonders.js'
 import type { ObsoletableWonder } from './obsolete-wonders.js'
-import { setWonderOwner } from './actions/board.js'
+import { putPieceBackKeepingSheet, setWonderOwner } from './actions/board.js'
+import { takeCoinMarker } from './culture-coins.js'
 import { fellOnArrival, refightWithAttack, undoRefight } from './actions/arena.js'
 import {
   ANY_RESOURCES,
@@ -654,18 +655,20 @@ const mysticism = techAbility<'mysticism', { readonly target: Playerhand; readon
     return ok({ target: target.value, source: known.key as CoinSourceKey, label: known.label })
   },
 
-  act(state, _player, plan, spent) {
+  act(state, player, plan, spent, context) {
     const { target, source, label } = plan
     const counters = withCoinSource(target.stats.coinSources, source, target.stats.coinSources[source] - 1)
     const theirs = { ...target, stats: { ...target.stats, coinSources: counters } }
+    const lowered = withPlayerHand(state, theirs)
+    const taken = source === 'sheet' ? takeCoinMarker(lowered, target.playerId, { playerId: player.playerId, at: context.at }) : { state: lowered, marker: undefined }
     return ok({
-      state: withPlayerHand(state, theirs),
-      said: `, so ${target.username} discards a coin from ${label} (${totalCoins(coinSourcesOf(state, theirs))} left)`,
-      effect: { kind: 'mysticism', spent, targetId: target.playerId, source },
+      state: taken.state,
+      said: `, so ${target.username} discards a coin from ${label} (${totalCoins(coinSourcesOf(taken.state, theirs))} left)`,
+      effect: { kind: 'mysticism', spent, targetId: target.playerId, source, ...(taken.marker === undefined ? {} : { marker: taken.marker }) },
     })
   },
 
-  undo(state, _player, effect) {
+  undo(state, player, effect, _record, at) {
     const target = playerOf(state, effect.targetId)
     if (target === undefined) return err('The other player is no longer in the game.')
     const label = findCoinSource(effect.source)?.label ?? effect.source
@@ -674,7 +677,12 @@ const mysticism = techAbility<'mysticism', { readonly target: Playerhand; readon
       ...target,
       stats: { ...target.stats, coinSources: withCoinSource(target.stats.coinSources, key, target.stats.coinSources[key] + 1) },
     }
-    return ok({ state: withPlayerHand(state, theirs), said: ` and the coin was given back to ${target.username} on ${label}` })
+    const restored = withPlayerHand(state, theirs)
+    const back =
+      effect.marker === undefined
+        ? restored
+        : putPieceBackKeepingSheet(restored, { playerId: player.playerId, piece: effect.marker.piece, index: effect.marker.index, ...(at === null ? {} : { at }) })
+    return ok({ state: back, said: ` and the coin was given back to ${target.username} on ${label}` })
   },
 })
 

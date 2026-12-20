@@ -517,7 +517,16 @@ export interface BoardHistoryEntry {
    * (`BOARD_UNDO_BATTLE_END`), also once the battle's record is gone.
    */
   readonly battleEnd?: true
+  /**
+   * Set on the entries of a token or coin marker that followed its card (discard, give, loot and their undos). The board
+   * Undo steps past them, so they block nobody's earlier moves.
+   */
+  readonly followsCard?: true
 }
+
+/** The entry a board Undo would take back: the newest one that did not just follow a card. */
+export const boardUndoTarget = (history: readonly BoardHistoryEntry[]): BoardHistoryEntry | undefined =>
+  [...history].reverse().find((entry) => entry.followsCard !== true)
 
 /**
  * One playable 4 x 4 slot on the map, as its top-left corner in squares from
