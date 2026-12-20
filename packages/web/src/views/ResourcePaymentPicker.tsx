@@ -151,7 +151,7 @@ export function ResourcePaymentPicker({ payment, selected, onChange }: Props): R
           </Fragment>
         )
       })}
-      <span className="muted">Choose tokens from your hand or player area, or a culture card to play and discard. The Kremlin pays a Spy with any two of them.</span>
+      <span className="muted">Choose tokens from your hand or player area, or a culture card to play and discard.{payment.options.some((option) => option.choice.kind === 'kremlin') && ' The Kremlin pays a Spy with any two of them.'}</span>
       {selected.length === payment.cost.length && paymentIncomplete(selected) && (
         <span role="status" className="assisted-warning">Choose which player gets the coin token of A Gift from Afar before you pay with it.</span>
       )}

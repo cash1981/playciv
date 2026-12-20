@@ -38,15 +38,25 @@ export function ownsActiveWonder(state: GameState, playerId: string, assetId: st
 
 /**
  * What The Oracle shows its owner: the units its opponent has drawn for the battle and not yet placed in the arena, in the
- * battle the owner takes part in against another player. `undefined` when there is nothing to show: no battle, no active
- * Oracle, the owner is not in the battle, or the other side is the barbarians (nobody's hand). The units already placed
- * are in the arena for everyone.
+ * battle the owner takes part in. Against another player that is their battlehand; against the barbarians it is the
+ * barbarian units of the player controlling them (`barbarians: true`). `undefined` when there is nothing to show: no
+ * battle, no active Oracle, the owner is not a side of the battle, or `opponentId` does not play the other side. The units
+ * already placed are in the arena for everyone.
  */
-export function oracleSightOf(state: GameState, viewerId: string, opponentId: string): readonly UnitItem[] | undefined {
+export function oracleSightOf(
+  state: GameState,
+  viewerId: string,
+  opponentId: string,
+): { readonly units: readonly UnitItem[]; readonly barbarians: boolean } | undefined {
   const battle = state.battle
-  if (battle === null || battle.attacker.kind !== 'player' || battle.defender.kind !== 'player') return undefined
-  const sides = [battle.attacker.playerId, battle.defender.playerId]
-  if (viewerId === opponentId || !sides.includes(viewerId) || !sides.includes(opponentId)) return undefined
+  if (battle === null || viewerId === opponentId) return undefined
+  const sides = [battle.attacker, battle.defender]
+  const own = sides.find((side) => side.kind === 'player' && side.playerId === viewerId)
+  const other = sides.find((side) => side !== own)
+  if (own === undefined || other?.playerId !== opponentId) return undefined
   if (!ownsActiveWonder(state, viewerId, ORACLE_ASSET_ID)) return undefined
-  return state.players.find((player) => player.playerId === opponentId)?.battlehand.filter((unit) => !unit.inBattle)
+  const opponent = state.players.find((player) => player.playerId === opponentId)
+  if (opponent === undefined) return undefined
+  const barbarians = other.kind === 'barbarians'
+  return { units: (barbarians ? opponent.barbarians : opponent.battlehand).filter((unit) => !unit.inBattle), barbarians }
 }

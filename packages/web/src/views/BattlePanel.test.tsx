@@ -1176,3 +1176,38 @@ describe('BattlePanel barbarians as the attacker (Roaming Horde)', () => {
     expect(vi.mocked(api.placeUnitInArena)).toHaveBeenCalledWith('game', 'barb-1', 'defender', 0, 2, 4, 4)
   })
 })
+
+describe('BattlePanel The Oracle', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => cleanup())
+
+  const units = [{ ...infantry, id: 'theirs', attack: 2, health: 4 }]
+  const withOpponent = (extra: object): PlayerView =>
+    ({ ...view, opponents: [{ playerId: 'other', username: 'Kara', ...extra }] }) as unknown as PlayerView
+  const open = (shown: PlayerView): void => {
+    render(<BattlePanel gameId="game" busy={false} run={run} view={shown} />)
+    fireEvent.click(screen.getByText('Battle'))
+  }
+
+  it('shows the opponent\'s unplaced units in the arena', () => {
+    open(withOpponent({ oracleBattlehand: units }))
+    const group = screen.getByRole('group', { name: "Kara's battle hand" })
+    expect(group.textContent).toContain('Infantry 2.4')
+    const card = group.querySelector('li.card')!
+    expect(card.querySelector('img')).not.toBeNull()
+    // Nothing moves them: no drag (of the card or its picture), no tap target, no button
+    expect(card.getAttribute('draggable')).toBe('false')
+    expect(fireEvent.dragStart(card.querySelector('img')!)).toBe(false)
+    expect(group.querySelector('button, [role="button"], [tabindex]')).toBeNull()
+  })
+
+  it('names them barbarians in a barbarian battle', () => {
+    open(withOpponent({ oracleBattlehand: units, oracleBarbarians: true }))
+    expect(screen.getByRole('group', { name: 'Barbarians played by Kara' }).textContent).toContain('Infantry 2.4')
+  })
+
+  it('shows nothing without the sight', () => {
+    open(withOpponent({}))
+    expect(screen.queryByText(/The Oracle/)).toBeNull()
+  })
+})

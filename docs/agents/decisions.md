@@ -202,9 +202,11 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   units still trump. Barbarian units the owner controls are not their army and get no flag; it is set at placement, like
   Himeji's bonus. No ruling was found for either wonder.
   The Oracle shows its owner the opponent's battlehand (the units drawn for the battle, `oracleBattlehand` on that
-  opponent in the owner's view) for a battle against another player the owner takes part in, whichever side the owner
-  fights on, until the units are placed (the arena is public anyway). Barbarians have no hand to show, and nobody else
-  gets the field. Only the battlehand counts as the hand: the cards in `items` stay hidden.
+  opponent in the owner's view, listed above the battle arena) for every battle the owner is a side of, whichever side that is, until the units are
+  placed (the arena is public anyway). Against the barbarians it shows the units of the player who controls them
+  (`oracleBarbarians`), not that player's battlehand; controlling the barbarians is not being a side, so an owner who
+  only does that sees nothing. Nobody else gets the field. Only the battlehand or the barbarians count as the hand: the
+  cards in `items` stay hidden.
   Big Ben puts one token of every resource the market still holds (Wheat, Silk, Incense, Iron; a kind with none left is
   skipped) in its owner's player area; Machu Picchu puts one token of the chosen resource there, only after an invest
   this turn. Both are once a turn, need a token in the market, and undo by vote takes the tokens off again, refused when
@@ -376,7 +378,7 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 
 - Arena turn indicators are advisory; participation and edits have their own permissions. Do not enforce them.
 - **Arena placement** (#409): a unit from the hand goes only on the player's own row (a barbarian unit on the barbarians' row); a drop on the other row is ignored and the row does not light up.
-- **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. It is log only: nothing is emptied or turned face up, so each player keeps their units. A later Reveal battlehand also names the units End battle discarded as killed, once and only while they are on the discard pile; drawing a new battlehand leaves the old dead out. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
+- **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. The units named then leave the battlehand and turn face up in the hand, as with Reveal battlehand (the human, 2026-12-20), so there is nothing left to reveal and a new battle needs a new battlehand. Undo of End battle gives the battlehand back, face down as before, replacing one drawn since. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
 - Kills are reversible flags during the battle. End battle discards the cards of the players' killed units, unless saved,
   each with a public discard line (human, #373). Killed barbarians stay with their controller (Discard barbarians). Loot
   and the loser's figures follow the end of the battle (see "Loot").

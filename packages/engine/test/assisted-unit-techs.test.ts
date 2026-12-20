@@ -714,8 +714,9 @@ describe('Code of Laws: a coin for winning a battle, once per turn, max 4', () =
   it('a second won battle the same turn, through End battle again, adds no coin', () => {
     const first = unwrap(endBattleAction(cashWins(), { playerId: CASH1981 }))
     expect(coins(first)).toBe(1)
-    // The units are back in the hand: Cash takes one into a battle against the barbarians, which have none, and wins again
-    let again = unwrap(initiateBattle(first, { initiatorId: CASH1981, opponentId: 'barbarians' }))
+    // The units are back in the hand: Cash draws one into a battle against the barbarians, which have none, and wins again
+    const drawn = unwrap(drawUnitsForBattle(first, { playerId: CASH1981, numberOfDraws: 1 }))
+    let again = unwrap(initiateBattle(drawn, { initiatorId: CASH1981, opponentId: 'barbarians' }))
     const unit = findPlayer(again, CASH1981)?.battlehand[0]
     if (unit === undefined) throw new Error('no unit in the battle hand')
     again = unwrap(placeUnitInArena(again, { playerId: CASH1981, unitId: unit.id, side: 'attacker', position: 0, attack: 1, health: 3 }))

@@ -2022,6 +2022,13 @@ export interface GameState {
   readonly rev: number
 }
 
+export interface EmptiedBattlehand {
+  readonly playerId: string
+  readonly unitIds: readonly string[]
+  /** Those that were face down in the hand before End battle revealed them. */
+  readonly hiddenIds: readonly string[]
+}
+
 /** A battle that was ended and can still be brought back by `endedBy`. */
 export interface EndedBattle {
   /** The battle exactly as it stood when it was ended, arena included. */
@@ -2044,6 +2051,8 @@ export interface EndedBattle {
   readonly chineseSaved?: string
   /** The cards of the killed units this end discarded, so a save can take one back and an undo all of them. */
   readonly killedDiscarded?: readonly DiscardedKilledCard[]
+  /** The battlehands this end revealed and emptied (the living units, in order), so an undo gives them back. */
+  readonly emptiedBattlehands?: readonly EmptiedBattlehand[]
   /** The players whose killed units a Reveal battlehand has named, or who drew a new battlehand since: those cards are not listed again (#415). */
   readonly killedRevealed?: readonly string[]
   /**
@@ -2274,10 +2283,13 @@ export interface OpaquePlayerhand {
    */
   readonly numberOfBattlehandUnits: number
   /**
-   * The units of the battlehand not yet placed in the arena, named to the owner of an active The Oracle in a battle against
-   * this player (decisions.md, "Wonder effects"). Absent for every other viewer.
+   * The units of the opponent's side not yet placed in the arena, named to the owner of an active The Oracle in a battle
+   * (`oracleSightOf`): their battlehand, or the barbarian units when this player controls the barbarians being fought.
+   * Absent otherwise.
    */
   readonly oracleBattlehand?: readonly UnitItem[]
+  /** `oracleBattlehand` holds barbarian units, not this player's battlehand. */
+  readonly oracleBarbarians?: true
   /**
    * Revealed techs only. Java: `getTechsForAllPlayers` filtered on
    * `!isHidden()`, which is how the tech pyramid becomes public.
@@ -2343,7 +2355,9 @@ function opaque(state: GameState, player: Playerhand, viewerId: string): OpaqueP
     numberOfBarbarians: player.barbarians.length,
     numberOfSocialPolicies: player.socialPolicies.length,
     numberOfBattlehandUnits: player.battlehand.length,
-    ...(oracleSight === undefined ? {} : { oracleBattlehand: oracleSight }),
+    ...(oracleSight === undefined
+      ? {}
+      : { oracleBattlehand: oracleSight.units, ...(oracleSight.barbarians ? { oracleBarbarians: true as const } : {}) }),
     revealedTechs: player.techsChosen.filter((tech) => !tech.hidden),
     revealedSocialPolicies: player.socialPolicies.filter((policy) => !policy.hidden),
     pyramidPlacements: player.pyramidPlacements.map((placement) => ({ slot: placement.slot })),

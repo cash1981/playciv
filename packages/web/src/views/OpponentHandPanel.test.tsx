@@ -3,7 +3,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import type { OpaquePlayerhand, PublicHandCounts, UnitItem } from '@civ/engine'
+import type { OpaquePlayerhand, PublicHandCounts } from '@civ/engine'
 
 import { OpponentHandPanel } from './OpponentHandPanel.js'
 
@@ -56,18 +56,4 @@ describe('OpponentHandPanel', () => {
     expect(screen.getByRole('heading', { name: 'Units (3): 2 infantry, 1 mounted' })).toBeTruthy()
   })
 
-  it('lists the battle hand only when The Oracle names it', () => {
-    const base = opponent('one', 'Alice', { cultureCards: 0, huts: 0, villages: 0, greatPersons: 0, units: 0 })
-    const { rerender } = render(<OpponentHandPanel opponents={[base]} />)
-    expect(screen.queryByRole('list', { name: 'Battle hand' })).toBeNull()
-
-    const units = [
-      { id: 'a', kind: 'infantry', attack: 3, health: 4 },
-      { id: 'b', kind: 'mounted', attack: 2, health: 2 },
-    ] as unknown as readonly UnitItem[]
-    rerender(<OpponentHandPanel opponents={[{ ...base, oracleBattlehand: units }]} />)
-    expect(screen.getByRole('heading', { name: 'Battle hand, shown by The Oracle (2)' })).toBeTruthy()
-    const list = screen.getByRole('list', { name: 'Battle hand' })
-    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Infantry 3/4', 'Mounted 2/2'])
-  })
 })

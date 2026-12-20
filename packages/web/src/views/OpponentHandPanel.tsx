@@ -42,18 +42,6 @@ export function OpponentHandPanel({ opponents }: Props): React.JSX.Element {
             )
           })}
           {CATEGORIES.every(({ key }) => opponent.publicHand[key] === 0) && <p className="muted">No cards in these categories.</p>}
-          {opponent.oracleBattlehand !== undefined && (
-            <div className="opponent-hand-category">
-              <h4>Battle hand, shown by The Oracle ({opponent.oracleBattlehand.length})</h4>
-              <ul className="opponent-hand-cards" aria-label="Battle hand">
-                {opponent.oracleBattlehand.map((unit) => (
-                  <li className="opponent-hand-unit" key={unit.id}>
-                    {unit.kind.charAt(0).toUpperCase() + unit.kind.slice(1)} {unit.attack}/{unit.health}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
         </section>
       ))}
     </CollapsiblePanel>

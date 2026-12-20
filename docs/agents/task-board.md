@@ -9,6 +9,15 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 
 ## Live claims
 
+### oracle-battlehand
+
+- **Owner:** Claude (Sonnet 5.5)
+- **Branch:** `feat/wonder-effects`
+- **Brief:** `docs/agents/tasks/oracle-battlehand.md`
+- **Status:** in review
+- **Claimed paths:** `packages/engine/src/wonder-effects.ts`, `packages/engine/src/actions/arena.ts`, `packages/web/src/views/GameView.tsx`
+- **Notes:** release with the branch's last commit
+
 ## Format
 
 ```markdown

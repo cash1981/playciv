@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { initiateBattle, placeUnitInArena } from '../src/actions/arena.js'
+import { initiateBarbarianAttack, initiateBattle, placeUnitInArena } from '../src/actions/arena.js'
 import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
 import { unwrap } from '../src/result.js'
 import { findPlayer, toPlayerView } from '../src/state.js'
@@ -60,6 +60,53 @@ describe('The Oracle', () => {
     expect(sightOn(state, KARANDRAS1, CASH1981)).toBeUndefined()
     expect(sightOn(battleOf(withBattlehands()), CASH1981, KARANDRAS1)).toBeUndefined()
     expect(sightOn(withOwnedWonder(withBattlehands(), ORACLE_ASSET_ID, CASH1981), CASH1981, KARANDRAS1)).toBeUndefined()
+  })
+
+  it('names the barbarian units of their controller in a barbarian battle, and not that player\'s battlehand', () => {
+    const fight = unwrap(initiateBattle(withBattlehands(), { initiatorId: CASH1981, opponentId: 'barbarians' }))
+    const state = withOwnedWonder(fight, ORACLE_ASSET_ID, CASH1981)
+    const controllerId = state.battle!.defender.playerId
+    const barbarians = findPlayer(state, controllerId)!.barbarians
+    expect(barbarians.length).toBeGreaterThan(0)
+    expect(sightOn(state, CASH1981, controllerId)?.map((u) => u.id)).toEqual(barbarians.map((u) => u.id))
+    expect(toPlayerView(state, CASH1981).opponents.find((o) => o.playerId === controllerId)?.oracleBarbarians).toBe(true)
+    const placed = unwrap(
+      placeUnitInArena(state, {
+        playerId: controllerId,
+        unitId: barbarians[0]!.id,
+        side: 'defender',
+        position: 0,
+        attack: barbarians[0]!.attack,
+        health: barbarians[0]!.health,
+      }),
+    )
+    expect(sightOn(placed, CASH1981, controllerId)?.map((u) => u.id)).toEqual(barbarians.slice(1).map((u) => u.id))
+    // Without the wonder, and for the controller who owns it, the barbarians stay hidden
+    expect(sightOn(fight, CASH1981, controllerId)).toBeUndefined()
+    const controllerOwns = withOwnedWonder(fight, ORACLE_ASSET_ID, controllerId)
+    expect(toPlayerView(controllerOwns, controllerId).opponents.some((o) => o.oracleBattlehand !== undefined)).toBe(false)
+  })
+
+  it('names the attacking barbarians to the defending owner (Roaming Horde), and to no other view', () => {
+    const attack = unwrap(
+      initiateBarbarianAttack(withBattlehands(), {
+        controllerId: KARANDRAS1,
+        targetId: CASH1981,
+        rank: 2,
+        openingTurn: 'defender',
+        publicLine: 'plays Roaming Horde',
+      }),
+    )
+    const state = withOwnedWonder(attack, ORACLE_ASSET_ID, CASH1981)
+    const ids = findPlayer(state, KARANDRAS1)!.barbarians.map((u) => u.id)
+    expect(ids).toHaveLength(3)
+    expect(sightOn(state, CASH1981, KARANDRAS1)?.map((u) => u.id)).toEqual(ids)
+    const others = [toPlayerView(state, 'nobody'), toPlayerView(state, KARANDRAS1).opponents, toPlayerView(attack, CASH1981)]
+    for (const view of others) {
+      const json = JSON.stringify(view)
+      expect(json).not.toContain('oracleBattlehand')
+      expect(ids.filter((id) => json.includes(`"${id}"`))).toEqual([])
+    }
   })
 
   it('keeps the opponent\'s hand out of every view without the sight', () => {
