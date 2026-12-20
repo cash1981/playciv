@@ -684,6 +684,20 @@ describe('fighting for a village', () => {
     expect(toPlayerView(accepted, KARANDRAS1).you?.items ?? []).not.toContainEqual(expect.objectContaining({ id: villageCards(accepted)[0]?.id }))
   })
 
+  it('adds Native Art to the Chinese conquest bonus only when the village is accepted', () => {
+    const ended = wonVillage({ civ: 'Chinese', culture: 5 })
+    const art = ended.items.find((item) => item.kind === 'village' && item.name === 'Native Art (6)')
+    if (art === undefined) throw new Error('missing Native Art village')
+    const ready = { ...ended, items: [art, ...ended.items.filter((item) => item !== art)] }
+    const id = offersOf(ready)[0]?.id ?? ''
+    expect(me(unwrap(claim(ready, id, false))).stats.culture).toBe(5)
+    const accepted = unwrap(claim(ready, id, true))
+    expect(me(accepted).stats.culture).toBe(14)
+    expect(villageCards(accepted)).toHaveLength(0)
+    expect(lines(accepted).join(' ')).not.toContain('into their area')
+    expect(unwrapErr(voteAll(accepted, 'claim-1')).kind).toBe('ASSISTED_UNDO_BLOCKED')
+  })
+
   it('gives the Romans the village and the advance, and the Chinese the village and 3 culture', () => {
     const roman = wonVillage()
     const advanced = unwrap(claim(roman, offersOf(roman)[0]?.id ?? '', true))

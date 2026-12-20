@@ -972,6 +972,11 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   - Board Undo returns token and card, binding the card back under the piece so the player's knowledge never becomes the
     next card anyone draws; refused once the card left the hand. Without confirmation, or with another player's figures on
     the square (the battle comes first), the token stays.
+  - **Native Art** (Fame and Fortune p. 7) resolves on collection or manual draw. The public discard gives the holder
+    3 culture for a hut or 6 for a village in addition to any civilization bonus. A known source token leaves the board.
+    The reward is final, like other immediate token rewards. An older hand can still use Discard to resolve the card.
+    Past discards are unchanged. Regression tests cover collection, conquest and manual draws in `village-reward.test.ts`,
+    `conquest.test.ts` and the server's `api.test.ts`.
   - **Villages that resolve themselves** (#411): a drawn village that is a City-state or a Great person is not left in the hand.
     City-state: the next city-state card is drawn and its piece is put on the village's square in the stack just above the
     village token, so the figures standing there lie on top; its card goes to the discard pile. Great person: drawn with
@@ -987,7 +992,8 @@ its lead army is on the square. The board Undo of the move calls the battle off 
     square. A figure is refused when the square is at the stacking limit, no such figure is left in the supply or another
     player's army stands there; the player then takes a unit. The answer has an undo (card back in its deck, or figure removed;
     it is not offered if the figure has moved) which reopens the offer. The Chinese still gain 3 culture for the hut. "No thanks" declines it (also undoable).
-    Only a draw by a figure's move, a conquest or a Zulu city resolves itself: the Draw button for villages also draws a Great Person at once (`drawResolvingVillage`); a City-state or Friendly Barbarian from a Draw button stays in the hand, as no square is known. The Teacher hut is a Start of Turn action (`sot:teacher`), unchanged.
+    The Draw buttons resolve Native Art and Great Person villages immediately (`drawResolvingVillage`). A City-state or
+    Friendly Barbarian from a Draw button stays in the hand. The Teacher hut remains a Start of Turn action (`sot:teacher`).
 - **Relic markers** (F&F p. 9, W&W): tiles 15a, 16a, 17a, 22b and 23b carry Atlantis, the School of Confucius, the Seven
   Cities of Gold (on forest, as the rulebook says), Attila's Village and the Ark of the Covenant. A laid tile gets its relic
   marker like a hut token, unless that relic is already on the map.
@@ -1069,7 +1075,9 @@ refused when its square or freed supply place has been used since. A disabled wo
   Ballistics are also never used twice in one battle (#455), and the heals are limited only per battle.
 - **Tokens follow what is used** (human, #456, #457): a coin taken from a Sheet by loot or Mysticism takes the owner's coin
   marker off the board. A hut or village card takes its token with it: off the board when it is spent, discarded or the
-  Teacher hut is used, and to the new owner's area when it is given or taken as loot. The board Undo steps past a
+  Teacher hut is used, and to the new owner's area when it is given or taken as loot. A card spent as it is drawn
+  (Native Art, a Great Person village) takes a token only when the area holds more than the player's cards account for.
+  The board Undo steps past a
   discard, give or loot move, so earlier moves stay undoable. Only the undo of that action gives
   them back (`loot.ts`, `assisted-resources.ts`, `assisted-abilities.ts`, `actions/player.ts`).
 

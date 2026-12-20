@@ -12,7 +12,7 @@
  * imports; nothing here is computed at load time (see the cycle note in `assisted.ts`).
  */
 
-import { BOARD_SYSTEM_ACTOR, markFollowsCard, movePieceUnchecked, removePiece } from './actions/board.js'
+import { BOARD_SYSTEM_ACTOR, markFollowsCard, movePieceUnchecked, removePiece, removePieceAsSystem } from './actions/board.js'
 import { READY, blocked, placeBack, playerOf, restoreSupplyBlock, waitingCardIds, withPlayerHand } from './assisted-core.js'
 import type { ApplyContext, AssistedAvailability } from './assisted-core.js'
 import { areaAt, areaSlotRegion, nextFreeSlot, playerAreas } from './board.js'
@@ -293,14 +293,34 @@ export interface SpendOutcome {
 
 /** One token of that kind lying in the player's area, never one bound under another. */
 export function collectedTokenOf(state: GameState, playerId: string, kind: 'hut' | 'village', preferredId?: string): BoardPiece | undefined {
+  const tokens = collectedTokensOf(state, playerId, kind)
+  return tokens.find((piece) => piece.id === preferredId) ?? tokens[0]
+}
+
+function collectedTokensOf(state: GameState, playerId: string, kind: 'hut' | 'village'): readonly BoardPiece[] {
   const areas = playerAreas(state.board, state.players)
-  const tokens = state.board.pieces.filter((piece) =>
+  return state.board.pieces.filter((piece) =>
     piece.category === 'resource' &&
     piece.assetId === `resources/${kind}` &&
     areaAt(areas, piece.x + piece.width / 2, piece.y + piece.height / 2)?.playerId === playerId &&
     !(state.underTokens ?? []).some((bound) => bound.pieceId === piece.id),
   )
-  return tokens.find((piece) => piece.id === preferredId) ?? tokens[0]
+}
+
+/**
+ * A card spent the moment it is drawn was never in the hand, so it takes a token only when the player's area holds more
+ * tokens of its kind than they hold cards: one dragged there by hand, not one that belongs to a card they keep.
+ */
+export function removeSurplusToken(state: GameState, playerId: string, kind: 'hut' | 'village'): GameState {
+  const tokens = collectedTokensOf(state, playerId, kind)
+  const cards = playerOf(state, playerId)?.items.filter((item) => item.kind === kind).length ?? 0
+  return tokens.length > cards ? removeFollowingToken(state, tokens[0]) : state
+}
+
+/** Takes a token off with its card; the board Undo steps past it. Nothing happens when there is none. */
+export function removeFollowingToken(state: GameState, token: BoardPiece | undefined): GameState {
+  const removed = token === undefined ? undefined : removePieceAsSystem(state, token.id)
+  return removed === undefined ? state : markFollowsCard(state, removed)
 }
 
 /**

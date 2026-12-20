@@ -73,6 +73,7 @@ import {
 
 import { markFollowsCard, placeUnchecked, removePieceAsSystem, setWonderCoinTokens } from './board.js'
 import { draw, drawWonderToBoard } from './draw.js'
+import { nativeArtCulture, resolveManualNativeArt } from './native-art.js'
 
 type ActionResult = Result<GameState, EngineError>
 
@@ -1209,6 +1210,10 @@ export function discardItem(state: GameState, input: DiscardInput): ActionResult
     player.items.find((item) => item.sheetName === input.sheetName && matchesName(item))
 
   if (found === undefined) return err({ kind: 'ITEM_NOT_FOUND', sheetName: input.sheetName })
+
+  // Games saved before Native Art resolved on draw may still have the marker in hand.
+  const culture = nativeArtCulture(found)
+  if (culture !== undefined) return ok(resolveManualNativeArt(state, player, found, culture, undefined, true))
 
   const discarded: Item = { ...found, hidden: true }
   const next: GameState = {
