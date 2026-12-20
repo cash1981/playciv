@@ -24,6 +24,9 @@
  * Not modelled: a resource token that lies in the loser's player area (a piece on the board). Only a hut or a village in the hand.
  */
 
+import { moveCollectedToken } from './assisted-resources.js'
+import { takeCoinMarker } from './culture-coins.js'
+import type { TakenCoinMarker } from './culture-coins.js'
 import { areaAt, areaSlotRegion, nextFreeSlot, playerAreas } from './board.js'
 import type { BoardPiece } from './board.js'
 import { cityDefenceOf, isCapital } from './city-defence.js'
@@ -44,7 +47,7 @@ import { err, ok } from './result.js'
 import type { EndedBattle, GameState, Playerhand, TechGrant } from './state.js'
 import { findPlayer, withPlayer } from './state.js'
 import { grantUndoBlock, waitingCardIds } from './assisted-core.js'
-import { movePieceUnchecked } from './actions/board.js'
+import { markFollowsCard, movePieceUnchecked, putPieceBackKeepingSheet } from './actions/board.js'
 import { turnStatus } from './turn.js'
 import { GREAT_WALL_ASSET_ID, ownsActiveWonder } from './wonder-effects.js'
 
@@ -122,10 +125,11 @@ export type LootTaking = {
   | { readonly effect: 'resource'; readonly item: Item }
   /** The piece moved from the loser's area to the winner's; `from` is where it lay, for the undo. */
   | { readonly effect: 'resourcePiece'; readonly pieceId: string; readonly label: string; readonly from: { readonly x: number; readonly y: number } }
-  | { readonly effect: 'coinDiscard'; readonly source: LootableCoinSource }
+  /** `marker`: the loser's coin marker that left their area with a Sheet coin. */
+  | { readonly effect: 'coinDiscard'; readonly source: LootableCoinSource; readonly marker?: TakenCoinMarker }
   | { readonly effect: 'tech'; readonly names: readonly string[]; readonly grantId: string }
   | { readonly effect: 'cultureCard'; readonly item: Item }
-  | { readonly effect: 'coinSteal'; readonly source: LootableCoinSource }
+  | { readonly effect: 'coinSteal'; readonly source: LootableCoinSource; readonly marker?: TakenCoinMarker }
 )
 
 export interface LootClaim {
@@ -171,6 +175,12 @@ export function lootClaimStillUndoable(state: GameState, claim: LootClaim): bool
   if (claim.source === 'battle') return endedBattlesInPlay(state).some((ended) => ended.lootClaimId === claim.id)
   return (state.startedLoot ?? []).some((record) => record.undone !== true && record.claimIds.includes(claim.id) && boardEntryUndoable(state, record.historyId))
 }
+
+/** A claim whose coin marker removal the board Undo can still reach: it must stay, or that Undo would give the coin back. */
+const guardsCoinMarker = (state: GameState, claim: LootClaim): boolean =>
+  claim.taken.some(
+    (taking) => (taking.effect === 'coinDiscard' || taking.effect === 'coinSteal') && taking.marker !== undefined && boardEntryUndoable(state, taking.marker.historyId),
+  )
 
 /**
  * The ended battles an undo can still bring back as `endedBattle`: the current one, and the one that a battle still on (or one
@@ -336,7 +346,7 @@ export function createLootClaim(state: GameState, input: CreateLootInput): { rea
     taken: [],
     rng: seedFrom(`${id}:loot`),
   }
-  const kept = (state.lootClaims ?? []).filter((claim) => isLootOpen(claim) || lootClaimStillUndoable(state, claim))
+  const kept = (state.lootClaims ?? []).filter((claim) => isLootOpen(claim) || lootClaimStillUndoable(state, claim) || guardsCoinMarker(state, claim))
   const where = input.square === '' ? '' : ` on ${input.square}`
   const bonus = mongolBonus ? ' (1 of it is the Mongols\' bonus for attacking)' : ''
   const wall = greatWall ? ` (${loser.username}'s Great Wall took 1 off)` : ''
@@ -448,16 +458,18 @@ function applyEffect(state: GameState, claim: LootClaim, winner: Playerhand, los
     case 'coinDiscard': {
       if (option?.kind !== 'coinDiscard' || !option.sources.includes(effect.source)) return refuse(`${who} has no coin on ${coinLabel(effect.source)} to discard.`)
       const sources = { ...loser.stats.coinSources, [effect.source]: loser.stats.coinSources[effect.source] - 1 }
-      const next = withPlayer(state, { ...loser, stats: { ...loser.stats, coinSources: sources } })
-      return ok({ state: next, taking: { effect: 'coinDiscard', source: effect.source }, said: `a coin from ${coinLabel(effect.source)}: ${who} discards it` })
+      const lowered = withPlayer(state, { ...loser, stats: { ...loser.stats, coinSources: sources } })
+      const { state: next, marker } = takeSheetMarker(lowered, effect.source, loser.playerId, winner.playerId)
+      return ok({ state: next, taking: { effect: 'coinDiscard', source: effect.source, ...(marker === undefined ? {} : { marker }) }, said: `a coin from ${coinLabel(effect.source)}: ${who} discards it` })
     }
     case 'coinSteal': {
       if (option?.kind !== 'coinSteal' || !option.sources.includes(effect.source)) return refuse(`${who} has no coin on ${coinLabel(effect.source)} to take.`)
       const lost = { ...loser.stats.coinSources, [effect.source]: loser.stats.coinSources[effect.source] - 1 }
       const withLoser = withPlayer(state, { ...loser, stats: { ...loser.stats, coinSources: lost } })
       const gained = { ...winner.stats.coinSources, sheet: winner.stats.coinSources.sheet + 1 }
-      const next = withPlayer(withLoser, { ...winner, stats: { ...winner.stats, coinSources: gained } })
-      return ok({ state: next, taking: { effect: 'coinSteal', source: effect.source }, said: `a coin from ${coinLabel(effect.source)} of ${who} onto their sheet` })
+      const paid = withPlayer(withLoser, { ...winner, stats: { ...winner.stats, coinSources: gained } })
+      const { state: next, marker } = takeSheetMarker(paid, effect.source, loser.playerId, winner.playerId)
+      return ok({ state: next, taking: { effect: 'coinSteal', source: effect.source, ...(marker === undefined ? {} : { marker }) }, said: `a coin from ${coinLabel(effect.source)} of ${who} onto their sheet` })
     }
     case 'tech': {
       if (option?.kind !== 'tech') return refuse(`${who} has no revealed tech you can learn now.`)
@@ -480,6 +492,10 @@ function applyEffect(state: GameState, claim: LootClaim, winner: Playerhand, los
   }
 }
 
+/** The loser's coin marker goes with a coin taken from their Sheet; the other counters have none. */
+const takeSheetMarker = (state: GameState, source: LootableCoinSource, loserId: string, winnerId: string) =>
+  source === 'sheet' ? takeCoinMarker(state, loserId, { playerId: winnerId }) : { state, marker: undefined }
+
 /** A hidden item picked at random from the loser's hand with the claim's generator, moved to the winner's hand. */
 function pickItem(
   state: GameState,
@@ -497,7 +513,8 @@ function pickItem(
   const withLoser = withPlayer(state, { ...loser, items: loser.items.filter((item) => item.id !== picked.id) })
   const next = withPlayer(withLoser, { ...winner, items: [...winner.items, { ...picked, ownerId: winner.playerId }] })
   return ok({
-    state: next,
+    // The winner sees a hut or village token leave with the card
+    state: picked.kind === 'hut' || picked.kind === 'village' ? moveCollectedToken(next, loser.playerId, winner.playerId, picked.kind) : next,
     taking: { effect, item: picked },
     said: `${publicName} from ${loser.username}`,
     named: numberedFor(state, loser, picked),
@@ -611,6 +628,11 @@ export function undoLootTaking(state: GameState, input: LootClaimInput): Result<
       }
       const current = findPlayer(next, loser.playerId) ?? loser
       next = withPlayer(next, { ...current, stats: { ...current.stats, coinSources: { ...current.stats.coinSources, [taking.source]: current.stats.coinSources[taking.source] + 1 } } })
+      if (taking.marker !== undefined) {
+        const put = putPieceBackKeepingSheet(next, { playerId: winner.playerId, piece: taking.marker.piece, index: taking.marker.index })
+        // Neither the removal nor the return is the board Undo's: it would leave the Sheet and the marker out of step
+        next = markFollowsCard(next, put, [taking.marker.historyId])
+      }
       break
     }
     case 'resourcePiece': {

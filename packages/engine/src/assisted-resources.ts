@@ -12,10 +12,10 @@
  * imports; nothing here is computed at load time (see the cycle note in `assisted.ts`).
  */
 
-import { removePiece } from './actions/board.js'
+import { BOARD_SYSTEM_ACTOR, markFollowsCard, movePieceUnchecked, removePiece, removePieceAsSystem } from './actions/board.js'
 import { READY, blocked, placeBack, playerOf, restoreSupplyBlock, waitingCardIds, withPlayerHand } from './assisted-core.js'
 import type { ApplyContext, AssistedAvailability } from './assisted-core.js'
-import { areaAt, playerAreas } from './board.js'
+import { areaAt, areaSlotRegion, nextFreeSlot, playerAreas } from './board.js'
 import type { BoardPiece } from './board.js'
 import { cardPlayRuleOf } from './card-timing.js'
 import type { EngineError } from './errors.js'
@@ -390,6 +390,68 @@ export interface SpendOutcome {
   readonly said: string
 }
 
+/** One token of that kind lying in the player's area, never one bound under another. */
+export function collectedTokenOf(state: GameState, playerId: string, kind: 'hut' | 'village', preferredId?: string): BoardPiece | undefined {
+  const tokens = collectedTokensOf(state, playerId, kind)
+  return tokens.find((piece) => piece.id === preferredId) ?? tokens[0]
+}
+
+function collectedTokensOf(state: GameState, playerId: string, kind: 'hut' | 'village'): readonly BoardPiece[] {
+  const areas = playerAreas(state.board, state.players)
+  return state.board.pieces.filter((piece) =>
+    piece.category === 'resource' &&
+    piece.assetId === `resources/${kind}` &&
+    areaAt(areas, piece.x + piece.width / 2, piece.y + piece.height / 2)?.playerId === playerId &&
+    !(state.underTokens ?? []).some((bound) => bound.pieceId === piece.id),
+  )
+}
+
+/**
+ * A card spent the moment it is drawn was never in the hand, so it takes a token only when the player's area holds more
+ * tokens of its kind than they hold cards: one dragged there by hand, not one that belongs to a card they keep.
+ */
+export function removeSurplusToken(state: GameState, playerId: string, kind: 'hut' | 'village'): GameState {
+  const tokens = collectedTokensOf(state, playerId, kind)
+  const cards = playerOf(state, playerId)?.items.filter((item) => item.kind === kind).length ?? 0
+  return tokens.length > cards ? removeFollowingToken(state, tokens[0]) : state
+}
+
+/** Takes a token off with its card; the board Undo steps past it. Nothing happens when there is none. */
+export function removeFollowingToken(state: GameState, token: BoardPiece | undefined): GameState {
+  const removed = token === undefined ? undefined : removePieceAsSystem(state, token.id)
+  return removed === undefined ? state : markFollowsCard(state, removed)
+}
+
+/**
+ * A hut or village card that changes hands (given, or taken as loot) takes its token to the new owner's area. No board
+ * Undo takes the token back without the card, and the Undo steps past the move. Nothing moves when there is no token.
+ */
+export function moveCollectedToken(state: GameState, fromId: string, toId: string, kind: 'hut' | 'village'): GameState {
+  const piece = collectedTokenOf(state, fromId, kind)
+  const area = playerAreas(state.board, state.players).find((candidate) => candidate.playerId === toId)
+  if (piece === undefined || area === undefined) return state
+  const region = areaSlotRegion(area)
+  const [x, y] = nextFreeSlot(state.board, area, state.board.pieces, { x: region.x, y: region.y })
+  const moved = movePieceUnchecked(state, { playerId: BOARD_SYSTEM_ACTOR, pieceId: piece.id, x, y, snap: false })
+  return moved === undefined ? state : markFollowsCard(state, moved)
+}
+
+/**
+ * A held hut or village card lies with its token in the player's area: both leave together. Removes at most one token of
+ * that kind, never one bound under another; `tokenPiece` is absent when there is none, `undefined` when it could not go.
+ */
+export function removeCollectedToken(
+  state: GameState,
+  playerId: string,
+  kind: 'hut' | 'village',
+  at: string | undefined,
+): { readonly state: GameState; readonly tokenPiece?: BoardPiece } | undefined {
+  const tokenPiece = collectedTokenOf(state, playerId, kind)
+  if (tokenPiece === undefined) return { state }
+  const removed = removePiece(state, { playerId, pieceId: tokenPiece.id, ...(at === undefined ? {} : { at }) })
+  return removed.ok ? { state: removed.value, tokenPiece } : undefined
+}
+
 /**
  * Pays one resource. A hut/village goes to `discardedItems` (hidden, as `discardItem` leaves it), removing at most
  * one same-kind, collected icon in the player's area. A piece is removed from
@@ -478,20 +540,11 @@ function payResource(
     let spent = token
     // Only A Gift from Afar names a recipient
     if (choice?.giftTo !== undefined && !(token.kind === 'card' && isGift(held))) return err('NO_RESOURCE')
-    if (token.kind !== 'card') {
-      const areas = playerAreas(state.board, state.players)
-      const tokenPiece = state.board.pieces.find((piece) =>
-        piece.category === 'resource' &&
-        piece.assetId === `resources/${held.kind}` &&
-        areaAt(areas, piece.x + piece.width / 2, piece.y + piece.height / 2)?.playerId === playerId &&
-        !(state.underTokens ?? []).some((bound) => bound.pieceId === piece.id),
-      )
-      if (tokenPiece !== undefined) {
-        const removed = removePiece(state, { playerId, pieceId: tokenPiece.id, ...(at === undefined ? {} : { at }) })
-        if (!removed.ok) return err('NO_RESOURCE')
-        working = removed.value
-        spent = { ...token, tokenPiece }
-      }
+    if (token.kind !== 'card' && (held.kind === 'hut' || held.kind === 'village')) {
+      const removed = removeCollectedToken(state, playerId, held.kind, at)
+      if (removed === undefined) return err('NO_RESOURCE')
+      working = removed.state
+      if (removed.tokenPiece !== undefined) spent = { ...token, tokenPiece: removed.tokenPiece }
     }
     const next: GameState = {
       ...withPlayerHand(working, {

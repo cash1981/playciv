@@ -1161,6 +1161,23 @@ export function killArenaUnit(
   })
 }
 
+/**
+ * Wounds paid for with Mathematics or Ballistics, and Animal Husbandry's heal, are used in the battle turn they were
+ * pressed in: what a player has left when they pass the battle turn is lost (issue #455). Only their own, so an opponent's
+ * End turn takes nothing from them. The entries stay, so the undo vote and the once-per-battle heal still see them.
+ */
+function lapseUnusedWounds(battle: Battle, playerId: string): Battle {
+  return {
+    ...battle,
+    ...(battle.techWounds === undefined
+      ? {}
+      : { techWounds: battle.techWounds.map((entry) => (entry.playerId === playerId ? { ...entry, total: entry.dealt } : entry)) }),
+    ...(battle.heals === undefined
+      ? {}
+      : { heals: battle.heals.map((entry) => (entry.playerId === playerId ? { ...entry, total: entry.healed } : entry)) }),
+  }
+}
+
 // ---------------------------------------------------------------------------
 // endBattleTurn
 // ---------------------------------------------------------------------------
@@ -1246,7 +1263,7 @@ export function endBattleTurn(
 
   return ok({
     ...nextState,
-    battle: { ...(nextState.battle ?? battle), turn: nextTurn },
+    battle: { ...lapseUnusedWounds(nextState.battle ?? battle, input.playerId), turn: nextTurn },
   })
 }
 
@@ -1301,7 +1318,7 @@ export function sunTzuPass(state: GameState, input: SunTzuPassInput): ActionResu
   return ok({
     ...next,
     battle: {
-      ...battle,
+      ...lapseUnusedWounds(battle, input.playerId),
       turn: side === 'attacker' ? 'defender' : 'attacker',
       sunTzu: [...(battle.sunTzu ?? []), input.playerId],
     },
@@ -1370,13 +1387,27 @@ export function zhukovWound(state: GameState, input: ZhukovWoundInput): ActionRe
 // techWound
 // ---------------------------------------------------------------------------
 
+/** The wounds one arena unit takes, or gets back, in an assignment. */
+export interface WoundTarget {
+  readonly arenaUnitId: string
+  readonly wounds: number
+}
+
 export interface TechWoundInput {
   readonly playerId: string
   /** Mathematics or Ballistics. */
   readonly tech: string
-  readonly arenaUnitId: string
-  /** How many of the owed wounds the player deals to this unit: a whole number from 1 up to what is owed and the unit's health. */
-  readonly wounds: number
+  /** Every enemy unit the wounds go to, each once: the whole use of the ability. */
+  readonly targets: readonly WoundTarget[]
+}
+
+/** What is wrong with the shape of an assignment, whatever the units are, or `undefined`. */
+function assignmentProblem(targets: readonly WoundTarget[], owed: number, verb: string): string | undefined {
+  if (targets.length === 0) return `Choose at least one unit to ${verb}.`
+  if (new Set(targets.map((target) => target.arenaUnitId)).size !== targets.length) return 'Name each unit once.'
+  if (targets.some((target) => !Number.isInteger(target.wounds) || target.wounds < 1)) return `Choose how many wounds to ${verb}: a whole number, at least 1.`
+  const total = targets.reduce((sum, target) => sum + target.wounds, 0)
+  return total > owed ? `There ${owed === 1 ? 'is only 1 wound' : `are only ${owed} wounds`} to ${verb}.` : undefined
 }
 
 /**
@@ -1389,9 +1420,9 @@ const publicUnitName = (unit: ArenaUnit): string =>
 /**
  * Mathematics and Ballistics (issue #327): "while involved in a battle, deal up to 3 (6) wounds, spread across enemy
  * units however you choose." Pressing the tech's button pays the Iron and records the wounds owed
- * (`Battle.techWounds`); each call deals the number of them the player chose to one living enemy unit, and a unit at 0 is
- * killed. The player may stop early. Like Zhukov's, the health is corrected by hand if wrong, and the
- * assisted-action undo is refused once a wound has been dealt.
+ * (`Battle.techWounds`); this assigns them all in one go, and a unit at 0 is killed. What is not assigned is void
+ * (issue #455). Like Zhukov's, the health is corrected by hand if wrong, and the assisted-action undo is refused once a
+ * wound has been dealt.
  */
 export function techWound(state: GameState, input: TechWoundInput): ActionResult {
   if (state.battle === null) return err({ kind: 'NO_BATTLE_ACTIVE' })
@@ -1404,43 +1435,40 @@ export function techWound(state: GameState, input: TechWoundInput): ActionResult
 
   const refuse = (reason: string): ActionResult => err({ kind: 'BATTLE_CARD_REFUSED', reason })
   if (!Object.hasOwn(TECH_WOUNDS, input.tech)) return refuse(`${input.tech} deals no wounds in a battle.`)
-  const entry = (battle.techWounds ?? []).find(
-    (candidate) => candidate.playerId === input.playerId && candidate.tech === input.tech && candidate.dealt < candidate.total,
-  )
-  if (entry === undefined || techWoundsOwed(battle, input.playerId, input.tech) <= 0) {
-    return refuse(`${input.tech} has no wound to deal: spend Iron on it first, or all its wounds have been dealt.`)
-  }
-  const target = battle.arena.find((unit) => unit.id === input.arenaUnitId)
-  if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId: input.arenaUnitId })
-  if (target.side === side) return refuse('Choose an enemy unit.')
-  if (target.killed) return refuse('That unit is already killed.')
-
-  // The player chooses how many wounds this unit takes (human, 2026-11-14), at most what is owed and what the unit has health for
   const owed = techWoundsOwed(battle, input.playerId, input.tech)
-  const dealing = input.wounds
-  if (!Number.isInteger(dealing) || dealing < 1) return refuse('Choose how many wounds to deal: a whole number, at least 1.')
-  if (dealing > owed) return refuse(`${input.tech} has only ${owed} wound${owed === 1 ? '' : 's'} left to deal.`)
-  if (dealing > Math.max(1, target.health)) return refuse(`That unit has only ${Math.max(1, target.health)} health, so it cannot take ${dealing} wounds.`)
-  const health = Math.max(0, target.health - dealing)
-  const dead = health === 0
-  const next = appendPublicLog(
-    state,
-    player.username,
-    player.playerId,
-    `uses ${input.tech}: deals ${dealing} wound${dealing === 1 ? '' : 's'} to ${publicUnitName(target)}${dead ? ', which is killed' : ` (${health} health left)`}`,
-  )
-  let left = dealing
+  if (owed <= 0) return refuse(`${input.tech} has no wound to deal: spend Iron on it first. A use is assigned once.`)
+  const problem = assignmentProblem(input.targets, owed, 'deal')
+  if (problem !== undefined) return refuse(problem)
+
+  const healthAfter = new Map<string, number>()
+  const parts: string[] = []
+  for (const { arenaUnitId, wounds } of input.targets) {
+    const target = battle.arena.find((unit) => unit.id === arenaUnitId)
+    if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId })
+    if (target.side === side) return refuse('Choose an enemy unit.')
+    if (target.killed) return refuse('That unit is already killed.')
+    if (wounds > Math.max(1, target.health)) return refuse(`That unit has only ${Math.max(1, target.health)} health, so it cannot take ${wounds} wounds.`)
+    const health = Math.max(0, target.health - wounds)
+    healthAfter.set(arenaUnitId, health)
+    parts.push(`${wounds} wound${wounds === 1 ? '' : 's'} to ${publicUnitName(target)}${health === 0 ? ', which is killed' : ` (${health} health left)`}`)
+  }
+
+  const next = appendPublicLog(state, player.username, player.playerId, `uses ${input.tech}: deals ${parts.join('; ')}`)
+  const dealt = input.targets.reduce((sum, target) => sum + target.wounds, 0)
   return ok({
     ...next,
     battle: {
       ...battle,
-      arena: battle.arena.map((unit) => (unit.id === target.id ? { ...unit, health, killed: dead } : unit)),
-      techWounds: (battle.techWounds ?? []).map((candidate) => {
-        if (candidate.playerId !== input.playerId || candidate.tech !== input.tech || left <= 0) return candidate
-        const take = Math.min(left, candidate.total - candidate.dealt)
-        left -= take
-        return take === 0 ? candidate : { ...candidate, dealt: candidate.dealt + take }
+      arena: battle.arena.map((unit) => {
+        const health = healthAfter.get(unit.id)
+        return health === undefined ? unit : { ...unit, health, killed: health === 0 }
       }),
+      // The one entry that is owed takes what was assigned, and the rest of it is void
+      techWounds: (battle.techWounds ?? []).map((entry) =>
+        entry.playerId === input.playerId && entry.tech === input.tech && entry.dealt < entry.total
+          ? { ...entry, total: entry.dealt + dealt, dealt: entry.dealt + dealt }
+          : entry,
+      ),
     },
   })
 }
@@ -1453,9 +1481,8 @@ export interface HealInput {
   readonly playerId: string
   /** Animal Husbandry. */
   readonly tech: string
-  readonly arenaUnitId: string
-  /** How many wounds this unit gets back: from 1 up to what is owed and what the unit has lost. */
-  readonly wounds: number
+  /** Every own unit that gets wounds back, each once: the whole use of the ability. */
+  readonly targets: readonly WoundTarget[]
 }
 
 /** How many wounds a unit can get back: up to the health its card has at its level (or what it already has when that is more). */
@@ -1463,9 +1490,9 @@ export const healableWounds = (unit: ArenaUnit): number => Math.max(0, arenaUnit
 
 /**
  * Animal Husbandry (issue #354): "Once per battle, heal up to a total of 3 wounds from your units in play." Pressing its
- * button owes the wounds (`Battle.heals`, free); each call heals the number the player chose on one of their own living arena
- * units, up to the health its card has at its level (a killed unit stays dead). The player may stop early. Like Mathematics'
- * wounds, the assisted undo is refused once a wound has been healed, and the health is corrected by hand if wrong.
+ * button owes the wounds (`Battle.heals`, free); this heals them on the player's own living arena units in one go, each up
+ * to the health its card has at its level (a killed unit stays dead). What is not assigned is void (issue #455). Like
+ * Mathematics' wounds, the assisted undo is refused once a wound has been healed, and the health is corrected by hand.
  */
 export function healUnits(state: GameState, input: HealInput): ActionResult {
   if (state.battle === null) return err({ kind: 'NO_BATTLE_ACTIVE' })
@@ -1479,36 +1506,37 @@ export function healUnits(state: GameState, input: HealInput): ActionResult {
   const refuse = (reason: string): ActionResult => err({ kind: 'BATTLE_CARD_REFUSED', reason })
   if (input.tech !== 'Animal Husbandry') return refuse(`${input.tech} heals nothing one unit at a time.`)
   const owed = healOwed(battle, input.playerId, input.tech)
-  if (owed <= 0) return refuse(`${input.tech} has no wound to heal: press its button first, or all its wounds have been healed.`)
-  const target = battle.arena.find((unit) => unit.id === input.arenaUnitId)
-  if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId: input.arenaUnitId })
-  if (target.side !== side) return refuse('Choose one of your own units.')
-  if (target.killed) return refuse('That unit is killed, and healing does not bring it back.')
-  const lost = healableWounds(target)
-  const healing = input.wounds
-  if (!Number.isInteger(healing) || healing < 1) return refuse('Choose how many wounds to heal: a whole number, at least 1.')
-  if (lost < 1) return refuse('That unit has no wound to heal.')
-  if (healing > owed) return refuse(`${input.tech} has only ${owed} wound${owed === 1 ? '' : 's'} left to heal.`)
-  if (healing > lost) return refuse(`That unit has lost only ${lost} health, so it cannot heal ${healing} wounds.`)
-  const health = target.health + healing
-  const next = appendPublicLog(
-    state,
-    player.username,
-    player.playerId,
-    `uses ${input.tech}: heals ${healing} wound${healing === 1 ? '' : 's'} on ${publicUnitName(target)} (${health} health)`,
-  )
-  let left = healing
+  if (owed <= 0) return refuse(`${input.tech} has no wound to heal: press its button first. A use is assigned once.`)
+  const problem = assignmentProblem(input.targets, owed, 'heal')
+  if (problem !== undefined) return refuse(problem)
+
+  const healthAfter = new Map<string, number>()
+  const parts: string[] = []
+  for (const { arenaUnitId, wounds } of input.targets) {
+    const target = battle.arena.find((unit) => unit.id === arenaUnitId)
+    if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId })
+    if (target.side !== side) return refuse('Choose one of your own units.')
+    if (target.killed) return refuse('That unit is killed, and healing does not bring it back.')
+    const lost = healableWounds(target)
+    if (lost < 1) return refuse('That unit has no wound to heal.')
+    if (wounds > lost) return refuse(`That unit has lost only ${lost} health, so it cannot heal ${wounds} wounds.`)
+    const health = target.health + wounds
+    healthAfter.set(arenaUnitId, health)
+    parts.push(`${wounds} wound${wounds === 1 ? '' : 's'} on ${publicUnitName(target)} (${health} health)`)
+  }
+
+  const next = appendPublicLog(state, player.username, player.playerId, `uses ${input.tech}: heals ${parts.join('; ')}`)
+  const healed = input.targets.reduce((sum, target) => sum + target.wounds, 0)
   return ok({
     ...next,
     battle: {
       ...battle,
-      arena: battle.arena.map((unit) => (unit.id === target.id ? { ...unit, health } : unit)),
-      heals: (battle.heals ?? []).map((candidate) => {
-        if (candidate.playerId !== input.playerId || candidate.tech !== input.tech || left <= 0) return candidate
-        const take = Math.min(left, candidate.total - candidate.healed)
-        left -= take
-        return take === 0 ? candidate : { ...candidate, healed: candidate.healed + take }
-      }),
+      arena: battle.arena.map((unit) => ({ ...unit, health: healthAfter.get(unit.id) ?? unit.health })),
+      heals: (battle.heals ?? []).map((entry) =>
+        entry.playerId === input.playerId && entry.tech === input.tech && entry.healed < entry.total
+          ? { ...entry, total: entry.healed + healed, healed: entry.healed + healed }
+          : entry,
+      ),
     },
   })
 }

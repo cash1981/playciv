@@ -26,7 +26,7 @@
  */
 
 import { earnTechCoin, returnTechCoin } from './tech-coins.js'
-import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, removePiece, setWonderOwner } from './actions/board.js'
+import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, putPieceBackKeepingSheet, removePiece, setWonderOwner } from './actions/board.js'
 import { availableKingId, holdsFaceupKing } from './twain.js'
 import { drawWonderToBoard } from './actions/draw.js'
 import { CARAVAN_ASSET_ID, cityMarkerMayReturn, cityMarkerOf } from './disband.js'
@@ -90,6 +90,7 @@ import type {
   StartBuildingProgramPayload,
   UpgradeBuildingsPayload,
 } from './assisted-core.js'
+import type { Cell } from './blockade.js'
 import { blockadedPieceIds, cityFootprintsOf, mapCellOf } from './blockade.js'
 import {
   areaAt,
@@ -122,10 +123,11 @@ import {
   cityActionsOf,
   describeUpgrades,
   ownCityFootprint,
+  upgradeOptionsOf,
   upgradePlanOf,
 } from './city-actions.js'
 import { figureSpotIn } from './movement.js'
-import { BUILDING_UPGRADES, buildingNameOf } from './building-data.js'
+import { BUILDING_TECH_UNLOCKS, BUILDING_UPGRADES, buildingNameOf } from './building-data.js'
 import { WONDERS_IN_ERA, WONDERS_PER_ERA, WONDER_ERAS } from './wonder-data.js'
 import type { WonderEra } from './wonder-data.js'
 import { BUILDING_PROGRAM_ASSET_ID } from './city-production.js'
@@ -136,7 +138,7 @@ import { MAX_DEVOTE_CULTURE } from './limits.js'
 import { itemName } from './item.js'
 import { deckWith } from './item-number.js'
 import type { Item } from './item.js'
-import { appendLog } from './log.js'
+import { appendLog, appendPublicLog } from './log.js'
 import type { Result } from './result.js'
 import { err, ok } from './result.js'
 import { SHEET_LABEL } from './sheet-name.js'
@@ -1823,9 +1825,50 @@ const harvest: AssistedActionDefinition = {
 
 // -- Upgrade buildings -------------------------------------------------------------
 
+/**
+ * Run the same free, vote-undoable flip as the manual button, once per family unlocked by this
+ * reveal. Leave any basic buildings from earlier techs for the player to correct by hand.
+ */
+export function upgradeBuildingsOnReveal(state: GameState, playerId: string, techName: string): GameState {
+  const unlocked = BUILDING_TECH_UNLOCKS[techName]
+  const player = playerOf(state, playerId)
+  if (unlocked === undefined || player === undefined) return state
+
+  let next = state
+  for (const option of upgradeOptionsOf(state, player)) {
+    if (!unlocked.includes(option.upgradedAssetId)) continue
+    // A client may already have used this id. Never mistake its action for a retry of our flip.
+    const base = `upgrade-${lastLogId(next)}`
+    let requestId = base
+    let suffix = 0
+    while (next.assistedActions.some((record) => record.id === requestId)) requestId = `${base}-${++suffix}`
+    const result = performAssistedAction(next, {
+      action: 'upgradeBuildings',
+      playerId,
+      requestId,
+      payload: { family: option.basicAssetId },
+    })
+    // A board correction must not prevent research or the next turn from starting.
+    next = result.ok
+      ? result.value
+      : appendPublicLog(next, player.username, playerId, `could not upgrade ${option.label} automatically. Check Your cities.`)
+  }
+  return next
+}
+
 /** The `upgradeBuildings` payload, or `undefined` when there is none or it is another action's. No payload means every family. */
 const upgradePayloadOf = (payload: AssistedPayload | undefined): UpgradeBuildingsPayload | undefined =>
   payload !== undefined && 'family' in payload ? payload : undefined
+
+/** Read the stack before removal. Keep the building's slot unless a figure on its square is already underneath it. */
+function buildingFlipIndex(board: Board, buildingId: string, cell: Cell): number {
+  return board.pieces.findIndex((piece) => {
+    if (piece.id === buildingId) return true
+    if (piece.category !== 'figure') return false
+    const at = mapCellOf(board, piece)
+    return at?.column === cell.column && at.row === cell.row
+  })
+}
 
 /**
  * Flips the basic buildings of the player's cities to the upgraded form whose tech is
@@ -1877,6 +1920,7 @@ const upgradeBuildings: AssistedActionDefinition = {
       const placed = placeUnchecked(removed.value, {
         playerId: player.playerId,
         assetId: upgradedAssetId,
+        index: buildingFlipIndex(next.board, piece.id, cell),
         x: piece.x + piece.width / 2 - asset.width / 2,
         y: piece.y + piece.height / 2 - asset.height / 2,
         rotation: piece.rotation,
@@ -1951,7 +1995,12 @@ const upgradeBuildings: AssistedActionDefinition = {
         ...(at === null ? {} : { at }),
       })
       if (!removed.ok) return err(refused(`The upgraded building on ${flip.square.label} could not be taken off the board.`))
-      next = placeBack(removed.value, player, flip.from, at)
+      next = putPieceBackKeepingSheet(removed.value, {
+        playerId: player.playerId,
+        piece: flip.from,
+        index: buildingFlipIndex(next.board, flip.pieceId, flip.square),
+        ...(at === null ? {} : { at }),
+      })
     }
     return ok({
       state: next,
@@ -2346,6 +2395,9 @@ export function reverseAssistedAction(
     effect.kind === 'gianniniBuild' ||
     effect.kind === 'wonderWalls' ||
     effect.kind === 'wonderFigure' ||
+    // The vote put Mysticism's coin marker or the Teacher hut's token back: the board Undo must not take it off again
+    (effect.kind === 'mysticism' && effect.marker !== undefined) ||
+    (effect.kind === 'sotGrant' && effect.tokenPiece !== undefined) ||
     (effect.kind === 'atomicTheory' && effect.mode === 'nuke') ||
     effect.kind === 'agriculture' ||
     (effect.kind === 'monarchy' && effect.wonder !== undefined) ||

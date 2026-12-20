@@ -160,10 +160,11 @@ async function buildTable(name: string, options: TableOptions = {}): Promise<Tab
   state = at(`cities/${colour.toLowerCase()}city2`, 1, 1)
   const cityId = state.board.pieces.at(-1)?.id ?? ''
   if (options.marker === true) state = at(MARKER, 1, 1)
-  for (const [assetId, column, row] of options.buildings ?? []) state = at(assetId, column, row)
   for (const techName of options.techs ?? []) {
     state = unwrap(revealTech(unwrap(chooseTech(state, { playerId: starterId, techName })), { playerId: starterId, techName }))
   }
+  // Place after known techs so manual corrections remain available.
+  for (const [assetId, column, row] of options.buildings ?? []) state = at(assetId, column, row)
   for (const techName of options.hiddenTechs ?? []) {
     state = unwrap(chooseTech(state, { playerId: starterId, techName }))
   }
@@ -444,6 +445,25 @@ describe('starting a Building Program over HTTP', () => {
 // ---------------------------------------------------------------------------
 
 describe('upgrading buildings over HTTP', () => {
+  it('publishes the matching upgrades with the reveal and only once', async () => {
+    const table = await upgradeTable('AutoUpgrade', { techs: [], hiddenTechs: ['Engineering'] })
+    const reveal = () => post(table.starter, `/api/games/${table.gameId}/techs/reveal`, { name: 'Engineering' })
+    expect(piecesOf(await stored(table), GRANARY)).toHaveLength(2)
+    const response = await reveal()
+    expect(response.status).toBe(200)
+    const owner = await response.json<View>()
+    expect(owner.you?.upgradeOptions).toEqual([])
+    expect(owner.assistedActions).toEqual([expect.objectContaining({
+      kind: 'upgradeBuildings',
+      text: `${table.starterName} upgraded 2 Granaries to Aqueducts at A1 and C2`,
+    })])
+    const opponent = await view(table.gameId, table.other)
+    expect(opponent.board.pieces.filter((piece) => piece.assetId === AQUEDUCT)).toHaveLength(2)
+    expect((await reveal()).status).toBe(200)
+    expect((await stored(table)).assistedActions).toHaveLength(1)
+    expect(piecesOf(await stored(table), LIBRARY)).toHaveLength(1)
+  })
+
   it('flips every family, answers with the projection and logs one public line', async () => {
     const table = await upgradeTable('Upgrade')
     const before = await view(table.gameId, table.starter)

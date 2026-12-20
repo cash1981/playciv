@@ -49,7 +49,7 @@ export function collectMapToken(
   const card = findPlayer(drawn.value, playerId)?.items.find((item) => !held.has(item.id))
   if (card === undefined) return undefined
 
-  // A village or hut that is a city-state, a Great Person or Friendly Barbarians resolves at once (issue #411): nothing is left in the hand to undo
+  // Immediate rewards spend the card and remove its token, leaving nothing in the hand to undo.
   const auto = autoVillageOf(card)
   if (auto !== undefined && (card.kind === 'village' || card.kind === 'hut')) {
     const resolved = resolveAutoVillage(drawn.value, playerId, token, card, auto, squareLabel(token.cell), options.at)

@@ -557,7 +557,43 @@ describe('games', () => {
   })
 })
 
+/** Tests that expect a hidden hut need a normal resource, since Native Art resolves on draw. */
+async function queueToken(gameId: string, kind: 'hut' | 'village', name: string): Promise<void> {
+  const state = await repo.findGame(gameId)
+  const token = state?.items.find((item) => item.kind === kind && item.name === name)
+  if (state === undefined || token === undefined) throw new Error(`missing ${name} in ${gameId}`)
+  const items = [...state.items]
+  items.splice(items.indexOf(token), 1)
+  items.splice(items.findIndex((item) => item.kind === kind), 0, token)
+  await repo.saveGame({ ...state, items })
+}
+
 describe('draws', () => {
+  it('credits both Native Art tokens once and shows the running total in the public log', async () => {
+    const { gameId, starter, waiting } = await startedGame('NativeArt')
+    await queueToken(gameId, 'hut', 'Native Art (3)')
+    await queueToken(gameId, 'village', 'Native Art (6)')
+    const url = `/api/games/${gameId}`
+    for (const [sheet, total] of [['HUTS', 3], ['VILLAGES', 9]] as const) {
+      const drawn = await inject(app, { method: 'POST', url: `${url}/draw/${sheet}`, headers: bearer(starter), payload: {} })
+      expect(drawn.status).toBe(200)
+      const view = await drawn.json<{ you: { stats: { culture: number }; items: unknown[] } }>()
+      expect(view.you.stats.culture).toBe(total)
+      expect(view.you.items).toEqual([])
+    }
+    const log = await inject(app, { url: `${url}/log/public`, headers: bearer(waiting) })
+    expect(log.body).toContain('gained 3 (3) culture from Native Art (3)')
+    expect(log.body).toContain('gained 6 (9) culture from Native Art (6)')
+    const retry = await inject(app, {
+      method: 'POST', url: `${url}/items/discard`, headers: bearer(starter),
+      payload: { sheetName: 'VILLAGES', name: 'Native Art (6)' },
+    })
+    expect(retry.status).toBe(404)
+    const saved = await repo.findGame(gameId)
+    expect(saved?.players.find((player) => player.yourTurn)?.stats.culture).toBe(9)
+    expect(saved?.discardedItems).toHaveLength(2)
+  })
+
   it('whoever has the turn may draw, and the card lands hidden in the hand', async () => {
     const creator = await register('cash1981')
     const gameId = await createGame(creator, 'Trekkspill', 2)
@@ -569,6 +605,7 @@ describe('draws', () => {
       payload: {},
     })
 
+    await queueToken(gameId, 'hut', 'Wheat')
     const state = await repo.findGame(gameId)
     const starter = state?.players.find((player) => player.yourTurn)
     const starterToken = starter?.username === 'cash1981' ? creator : other
@@ -592,6 +629,7 @@ describe('draws', () => {
     const gameId = await createGame(creator, 'Brikkespill', 2)
     const other = await register('Karandras1')
     await inject(app, { method: 'POST', url: `/api/games/${gameId}/join`, headers: bearer(other), payload: {} })
+    await queueToken(gameId, 'hut', 'Wheat')
     const state = await repo.findGame(gameId)
     const starter = state?.players.find((player) => player.yourTurn)
     const starterToken = starter?.username === 'cash1981' ? creator : other
@@ -1695,6 +1733,7 @@ describe('revealed and discarded items feed', () => {
     const myName = (await me.json() as { you: { username: string } }).you.username
 
     await drawAndReveal(gameId, starter, 'CULTURE_1')
+    await queueToken(gameId, 'hut', 'Wheat')
     await drawAndReveal(gameId, starter, 'HUTS')
 
     const first = await inject(app, {
@@ -3493,6 +3532,7 @@ describe('player governments (#43)', () => {
 describe('HTTP error mapping', () => {
   it('answers 304 with an empty body when an item is already revealed', async () => {
     const { gameId, starter } = await startedGame('AlleredeAvslort')
+    await queueToken(gameId, 'hut', 'Wheat')
     await inject(app, {
       method: 'POST',
       url: `/api/games/${gameId}/draw/HUTS`,

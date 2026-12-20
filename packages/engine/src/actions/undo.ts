@@ -12,10 +12,13 @@
  * no item, so an undo of one could never be started. The branch is not ported.
  */
 
+import { placeBack } from '../assisted-core.js'
+import { collectedTokenOf } from '../assisted-resources.js'
 import { assistedRecordOf, assistedSubject, reverseAssistedAction } from '../assisted.js'
 import { grantsAfterTechRemoved } from '../sot.js'
 import { setupStarted } from '../setup.js'
 import { civTileAssetId, leaderAssetId } from '../board.js'
+import { unitLevelFromTechs } from '../build-item.js'
 import { techCoinSource, withCoinSource } from '../coins.js'
 import type { EngineError } from '../errors.js'
 import { DEFAULT_GOVERNMENT } from '../government.js'
@@ -45,7 +48,7 @@ import {
 import { undoTechRevealAbilities } from '../tech-reveal-abilities.js'
 import { castVote, createUndo, resultOfVotes } from '../undo.js'
 
-import { removePieceAsSystem } from './board.js'
+import { markFollowsCard, removePieceAsSystem } from './board.js'
 import { DEFAULT_STARTING_UNITS, STARTING_UNITS } from './player.js'
 
 type ActionResult = Result<GameState, EngineError>
@@ -274,7 +277,20 @@ export function vote(state: GameState, input: VoteInput): ActionResult {
     return undoCivReveal(next, ownerId, entry.item, setup, input.logId)
   }
 
-  return putItemBack(next, ownerId, entry.item, entry.logType)
+  const undone = putItemBack(next, ownerId, entry.item, entry.logType)
+  const player = findPlayer(next, ownerId)
+  const { item, tokenPiece } = entry
+  if (!undone.ok || tokenPiece === undefined || player === undefined) return undone
+  const holds = (at: GameState): boolean => findPlayer(at, ownerId)?.items.some((candidate) => candidate.id === item.id) === true
+  if (entry.logType === 'DISCARD') {
+    // The token comes back only with the card: a card drawn again since goes to the deck instead
+    return holds(undone.value) ? ok(markFollowsCard(undone.value, placeBack(undone.value, player, tokenPiece, null))) : undone
+  }
+  // Undoing a give sends the card from the receiver's hand to the deck, and a token of its kind goes with it
+  if (!holds(next) || holds(undone.value) || (item.kind !== 'hut' && item.kind !== 'village')) return undone
+  const token = collectedTokenOf(undone.value, ownerId, item.kind, tokenPiece.id)
+  const removed = token === undefined ? undefined : removePieceAsSystem(undone.value, token.id)
+  return removed === undefined ? undone : ok(markFollowsCard(undone.value, removed))
 }
 
 /**
@@ -343,6 +359,12 @@ function undoCivReveal(
   // Only the tech the reveal handed out goes, not one the player chose again
   // themselves after removing it: that copy has the catalogue's id, not the civ's
   const techsChosen = owner.techsChosen.filter((tech) => tech.id !== civ.startingTech.id)
+  // Another face-up tech (e.g. Logistics) can still grant the same level after Japan's Chivalry goes.
+  let mounted = owner.stats.mounted
+  if (setup.mounted !== undefined && mounted === setup.mounted.set) {
+    const remaining = unitLevelFromTechs('mounted', techsChosen.filter((t) => !t.hidden).map((t) => t.name))
+    mounted = remaining > 1 ? Math.max(setup.mounted.before, remaining) : setup.mounted.before
+  }
   const discardedCivs = units.state.discardedItems.filter((item) =>
     setup.discardedCivIds.includes(item.id),
   )
@@ -369,6 +391,7 @@ function undoCivReveal(
       stats: {
         ...current.stats,
         coinSources: clearedCoinSources(current, civ, techsChosen),
+        mounted,
         // Spain's +1 travel speed goes with the reveal, unless the player typed another value since
         ...(setup.mvmt !== undefined && current.stats.mvmt === setup.mvmt.set ? { mvmt: setup.mvmt.before } : {}),
       },

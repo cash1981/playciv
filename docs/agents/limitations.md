@@ -273,3 +273,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - Gustavus Adolphus counts "unlocked" as the unit decks infantry, mounted and artillery, and aircraft with Flight; unit levels
   are not checked. End battle does not empty the battlehand (only Reveal battlehand or a new draw does), so with no battle on he
   also counts units that fought and came back to it; reveal the battlehand first.
+
+## Tokens left from before #456 and #457
+
+A coin marker or hut token left on the board by an earlier loot, Mysticism, Teacher use, discard or give is not removed or moved. Removing a
+stale coin marker by hand also lowers the Sheet counter, so raise it back by 1.
