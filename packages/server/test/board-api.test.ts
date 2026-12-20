@@ -250,6 +250,52 @@ describe('history over HTTP', () => {
     expect(persisted?.board.pieces[0]?.disabled).toBe(true)
   })
 
+  it('puts the Pyramids\' owner in Anarchy when the wonder is disabled by hand, and the board Undo stops before it (ruling 236)', async () => {
+    const { gameId, starter } = await startedGame('PyramidsDisabled')
+    const placed = await place(gameId, starter, 'wonders/pyramids', 1300, 1800)
+    const piece = (await placed.json() as { board: { pieces: { id: string }[] } }).board.pieces[0]
+    const stored = await repo.findGame(gameId)
+    const owner = stored?.players[0]
+    if (piece === undefined || stored === undefined || owner === undefined) throw new Error('The game should hold the wonder and a player')
+    await repo.saveGame({ ...stored, players: stored.players.map((p) => (p.playerId === owner.playerId ? { ...p, government: 'Monarchy' as const } : p)) })
+    const assign = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/owner`, headers: bearer(starter), payload: { ownerId: owner.playerId } })
+    expect(assign.status).toBe(200)
+
+    const disabled = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/owner`, headers: bearer(starter), payload: { ownerId: null, disable: true } })
+    expect(disabled.status).toBe(200)
+    expect((await disabled.json() as { log: { publicLog: string }[] }).log.at(-1)?.publicLog)
+      .toBe(`The Pyramids wonder is disabled; ${owner.username} does not know Monarchy without the Pyramids and goes into Anarchy`)
+    const after = await repo.findGame(gameId)
+    expect(after?.players.find((p) => p.playerId === owner.playerId)?.government).toBe('Anarchy')
+    const undo = await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/undo`, headers: bearer(starter) })
+    expect(undo.status).not.toBe(200)
+    expect((await repo.findGame(gameId))?.board.pieces.find((p) => p.id === piece.id)?.disabled).toBe(true)
+  })
+
+  it('puts the Pyramids\' owner in Anarchy after an enemy figure is put on them (ruling 236)', async () => {
+    const { gameId, starter } = await startedGame('PyramidsBlockade')
+    const board = (await repo.findGame(gameId))?.board
+    if (board === undefined) throw new Error('The game should be stored')
+    // The middle of a square on the map, where a figure can blockade a wonder
+    const x = 3 * SQUARE_SIZE + 4
+    const y = mapTop(board) + 3 * SQUARE_SIZE + 4
+    const placed = await place(gameId, starter, 'wonders/pyramids', x, y)
+    const piece = (await placed.json() as { board: { pieces: { id: string }[] } }).board.pieces[0]
+    const stored = await repo.findGame(gameId)
+    const [first, second] = stored?.players ?? []
+    if (piece === undefined || stored === undefined || first === undefined || second === undefined) throw new Error('The game should hold the wonder and two players')
+    await repo.saveGame({
+      ...stored,
+      players: stored.players.map((p) => (p.playerId === first.playerId ? { ...p, color: 'Blue', government: 'Monarchy' as const } : p.playerId === second.playerId ? { ...p, color: 'Red' } : p)),
+    })
+    await inject(app, { method: 'POST', url: `/api/games/${gameId}/board/pieces/${piece.id}/owner`, headers: bearer(starter), payload: { ownerId: first.playerId } })
+    expect((await repo.findGame(gameId))?.players.find((p) => p.playerId === first.playerId)?.government).toBe('Monarchy')
+
+    const army = await place(gameId, starter, 'figures/redarmy', x, y)
+    expect(army.status).toBe(200)
+    expect((await repo.findGame(gameId))?.players.find((p) => p.playerId === first.playerId)?.government).toBe('Anarchy')
+  })
+
   it('records every change with a description and a timestamp', async () => {
     const { gameId, starter } = await startedGame('History')
     await place(gameId, starter, 'figures/redarmy', 200, 300)

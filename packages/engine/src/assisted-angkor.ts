@@ -4,6 +4,8 @@
  * is not a city action of its own and needs an applied harvest of that city this turn. It writes the same effect as
  * a harvest (the token in the player's area) and an undo takes the token off again and frees the once-a-turn use.
  * A harvest that Mark Twain cancelled does not count, so the ability stays unused (the ruling on cancelled city actions).
+ * The two harvests are one city action (ruling 201): the first cannot be undone while the second stands, and a
+ * cancellation of the first takes the second back with it and gives Angkor Wat back.
  */
 
 import { placeUnchecked, removePiece } from './actions/board.js'
@@ -16,7 +18,7 @@ import { cityActionsOf } from './city-actions.js'
 import type { EngineError } from './errors.js'
 import { appendLog } from './log.js'
 import { err, ok } from './result.js'
-import type { GameState, Playerhand } from './state.js'
+import type { AssistedActionRecord, GameState, Playerhand } from './state.js'
 import { RESOURCE_KINDS } from './tile-icons.js'
 import type { ResourceKind } from './tile-icons.js'
 import { turnStatus } from './turn.js'
@@ -31,10 +33,10 @@ export interface AngkorWatOption {
   readonly reason: string
 }
 
-/** Whether an applied harvest of the city still stands this turn: the first of the two. */
-function harvestedThisTurn(state: GameState, player: Playerhand, cityPieceId: string): boolean {
+/** The latest applied harvest of the city this turn: the first of the two, or `undefined`. */
+function harvestOfThisTurn(state: GameState, player: Playerhand, cityPieceId: string): AssistedActionRecord | undefined {
   const turn = turnStatus(state).currentTurn
-  return state.assistedActions.some(
+  return state.assistedActions.filter(
     (record) =>
       record.kind === 'harvest' &&
       record.status === 'applied' &&
@@ -42,6 +44,26 @@ function harvestedThisTurn(state: GameState, player: Playerhand, cityPieceId: st
       record.turnNumber === turn &&
       record.effect.kind === 'harvest' &&
       record.effect.cityPieceId === cityPieceId,
+  ).at(-1)
+}
+
+const harvestedThisTurn = (state: GameState, player: Playerhand, cityPieceId: string): boolean =>
+  harvestOfThisTurn(state, player, cityPieceId) !== undefined
+
+/** The applied second harvest that shares this harvest's city action through Angkor Wat, if there is one. */
+export function angkorSecondOf(state: GameState, record: AssistedActionRecord): AssistedActionRecord | undefined {
+  const first = record.effect
+  if (record.kind !== 'harvest' || first.kind !== 'harvest') return undefined
+  return state.assistedActions.find(
+    (other) =>
+      other.kind === 'angkorWatHarvest' &&
+      other.status === 'applied' &&
+      other.playerId === record.playerId &&
+      other.turnNumber === record.turnNumber &&
+      other.effect.kind === 'harvest' &&
+      // A city with two harvests this turn (Atomic Theory) pairs only the one it was taken after; a record from before the
+      // link was kept pairs by city
+      (other.effect.pairedWith === undefined ? other.effect.cityPieceId === first.cityPieceId : other.effect.pairedWith === record.id),
   )
 }
 
@@ -104,7 +126,8 @@ export const angkorWatHarvest: AssistedActionDefinition = {
     }
     const city = cityActionsOf(state, player).find((candidate) => candidate.cityPieceId === payload.cityPieceId)
     if (city === undefined) return err(failed('That city is not yours, or it is no longer on the map.'))
-    if (!harvestedThisTurn(state, player, city.cityPieceId)) {
+    const first = harvestOfThisTurn(state, player, city.cityPieceId)
+    if (first === undefined) {
       return err(failed(`Harvest with ${city.label} first; Angkor Wat gives it a second harvest in the same action.`))
     }
     const choice = city.harvest.choices.find(
@@ -155,6 +178,7 @@ export const angkorWatHarvest: AssistedActionDefinition = {
         resource,
         pieceId: entry.change.piece.id,
         historyId: entry.id,
+        pairedWith: first.id,
       },
       logId: lastLogId(logged),
     })

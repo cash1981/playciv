@@ -219,9 +219,13 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   three the undo is by vote on the line only (the board Undo skips it); it takes the building, walls or figure off again
   and frees the use, refused when the piece has been replaced, moved off its square or removed.
   Angkor Wat's second harvest is a button on the Harvest panel of the same city (`assisted-angkor.ts`, kind
-  `angkorWatHarvest`, once a turn). It is a separate action that needs an applied harvest of that city this turn, not a
-  second city action; a harvest cancelled by Mark Twain does not count, so the ability stays free. It may take the same
-  square again. Undo is by vote and frees the use; undoing the first harvest while the second stands is not guarded.
+  `angkorWatHarvest`, once a turn). It is a separate record that needs an applied harvest of that city this turn, not a
+  second city action; a harvest cancelled by Mark Twain does not count, so the ability stays free for another city. It may
+  take the same square again. Undo is by vote and frees the use; the first harvest cannot be undone while the second stands.
+  The two are one city action (ruling 201): Mark Twain or Writing on the first harvest takes the second back with it and
+  gives Angkor Wat back, also when other play followed (only that other play is asked about). The second harvest records the
+  harvest it followed (`pairedWith`), so a city that harvested twice (Atomic Theory) pairs only the later one. The second
+  harvest is not a target of its own (`angkor-wat.test.ts`).
   Notre-Dame's second research is a button in the tech dialog (`assisted-notre-dame.ts`, kind `notreDameResearch`, once a
   turn). It needs a tech chosen this Research turn, a tech of the highest level researched this turn or lower, and
   `stats.trade` of at least the discounted cost of this turn's techs plus 6 (rulings 226-228, 234, 235: the Porcelain and
@@ -752,7 +756,15 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
 - **Mysticism's** extra card applies to every culture draw: advance, Patronage, Cristo Redentor (human).
 - **Government:** one change per Start of Turn. A government whose tech was revealed last turn or this Start of Turn is
   direct; anything else goes through Anarchy, and from Anarchy any known government is direct. The Pyramids and Dr. Martin
-  Luther King avoid Anarchy. Democracy +2 trade, Fundamentalism 1 culture per army on the map, Feudalism harvests a resource
+  Luther King avoid Anarchy. Losing the Pyramids (ruling 236): when they are made obsolete (Gunpowder, Monarchy) or
+  disabled by hand, an owner whose government is not unlocked by a revealed tech goes into Anarchy at once, with a note in
+  the line; with a revealed Martin Luther King they stay out of Anarchy and the line says they must take a government they
+  unlocked (a hidden King is not revealed for them; that is done by hand). Only the Pyramids do this, no other wonder. The vote undo of the obsolete gives the government back while the owner is still in Anarchy; the board Undo
+  cannot, so a hand-made disable that caused Anarchy is locked against it (`assisted-gunpowder.test.ts`,
+  `board-api.test.ts`). A blockade does the same (`pyramids-blockade.ts`, run by the server after every
+  action): Anarchy at once, and when it lifts the owner takes any government through a button (`pyramidsGovernment`, any phase,
+  not the turn's change, undone by vote); if the board Undo takes back the change that made the blockade, the old government
+  returns by itself (`pyramids-blockade.test.ts`). Democracy +2 trade, Fundamentalism 1 culture per army on the map, Feudalism harvests a resource
   chosen from around a city (human).
 - **Invest** (F&F p. 13): one coin per turn, only coin tokens, never printed or wonder coins (human). The Arabs advance one
   space free; a Public Education threshold gives a free tech grant.
@@ -1477,8 +1489,8 @@ City actions on the assisted contract, reading only the board.
 - **Indians:** +1 culture per outskirts square with an uncovered, unblockaded resource icon.
 - **Harvest** (p. 18): one token of a resource whose icon is in the outskirts; blockaded squares give nothing. A resource
   under a building, wonder, Great Person or disaster token is covered (human, also for scouts), and a disaster token also
-  covers culture (human). Market supply is as many as players, at most five. Angkor Wat's second harvest is not built;
-  harvesting one icon twice a turn (FAQ) is only noted.
+  covers culture (human). Market supply is as many as players, at most five. Angkor Wat's second harvest is a button
+  (see "Wonder effects").
 - **Undo:** Devote is refused when the culture was spent, Harvest when the token left the player's area.
 
 Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-person-data.ts`,

@@ -10,6 +10,8 @@
 
 import {
   BOARD_ASSETS,
+  PYRAMIDS_ASSET_ID,
+  anarchyForLostPyramids,
   announceManualBoardChange,
   bringToFront,
   movePiece,
@@ -290,14 +292,21 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
       const wonder = state.board.pieces.find((piece) => piece.id === pieceId)
       if (wonder?.category !== 'wonder') return changed
 
+      // Disabling the Pyramids may put their owner in Anarchy (unofficial ruling 236). The board Undo cannot give the
+      // government back, so it stops before the disable; assigning the owner again is the way back
+      const lost = body['disable'] === true && wonder.assetId === PYRAMIDS_ASSET_ID && wonder.ownerId != null
+        ? anarchyForLostPyramids(changed.value, wonder.ownerId)
+        : { state: changed.value, note: '' }
+      const locked = lost.loss === undefined ? lost.state
+        : { ...lost.state, board: { ...lost.state.board, redo: [], undoFloor: lost.state.board.history.length } }
       const publicLog = body['disable'] === true
-        ? `${wonder.label} wonder is disabled`
+        ? `${wonder.label} wonder is disabled${lost.note}`
         : ownerId === null
           ? undefined
           : `Wonder ${wonder.label} is assigned to ${state.players.find((player) => player.playerId === ownerId)?.username ?? ownerId}`
       return {
         ok: true,
-        value: announceManualBoardChange(state, changed.value, actor.id, now(), ...(publicLog === undefined ? [] : [publicLog])),
+        value: announceManualBoardChange(state, locked, actor.id, now(), ...(publicLog === undefined ? [] : [publicLog])),
       }
     })
   })

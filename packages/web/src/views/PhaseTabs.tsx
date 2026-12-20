@@ -38,7 +38,7 @@ import { turnTitle } from './ChatOrdersPanel.js'
 import { goToPanel } from './PhaseSummary.js'
 import { PlayableCardList } from './PlayableCards.js'
 import { SetupPanel } from './SetupPanel.js'
-import { SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
+import { PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
 import { focusPlayer } from './turnFocus.js'
 import { NoResearch } from './NoResearch.js'
 import { TechPanel } from './TechPanel.js'
@@ -277,6 +277,7 @@ export function PhaseActionsPanel({
         <ConquestPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <BarbarianPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <LootPanel gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+        <PyramidsGovernmentChoice gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <ChineseSavePrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <SpanishFreeBuild gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
         {(() => {

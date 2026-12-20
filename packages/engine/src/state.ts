@@ -39,6 +39,7 @@ import type { RepositionableFigure } from './build-reposition.js'
 import { notreDameViewOf } from './assisted-notre-dame.js'
 import type { NotreDameView } from './assisted-notre-dame.js'
 import { cityActionsOf, upgradeOptionsOf } from './city-actions.js'
+import { pyramidsChoiceOf } from './pyramids-blockade.js'
 import type { CityActionOptions, UpgradeFamilyOption } from './city-actions.js'
 import { BASE_CULTURE_HAND_SIZE, cultureHandSizeOf } from './culture-hand.js'
 import type { CoinSourceKey, CoinSources } from './coins.js'
@@ -76,6 +77,28 @@ import type { PlayableCard } from './card-timing.js'
 import { cultureMarkerOf } from './culture-track.js'
 import type { CultureLevel, CultureSpaceKind } from './culture-track.js'
 import type { SheetName } from './sheet-name.js'
+
+/**
+ * A government a player lost to Anarchy (The Citizens are Revolting!, or the Pyramids made obsolete), with what an undo needs
+ * to give it back: the Democracy and Organized Religion coins as they were, and whether the policy was revealed.
+ */
+export interface GovernmentLoss {
+  readonly targetId: string
+  readonly from: Government
+  readonly democracyCoin: number
+  readonly religionCoin: number
+  readonly religionPolicy: boolean
+}
+
+/**
+ * What a blockade of the Pyramids left on their owner (ruling 236). `loss` is what Anarchy took (`null` when Dr. Martin Luther
+ * King kept them out of it), `causedBy` the board history entry that made the blockade, `lifted` that the government is theirs to choose.
+ */
+export interface PyramidsBlockade {
+  readonly loss: GovernmentLoss | null
+  readonly causedBy: string | null
+  readonly lifted: boolean
+}
 
 export type GameType = 'WAW'
 
@@ -214,6 +237,8 @@ export interface Playerhand {
   readonly stats: PlayerStats
   /** Public shared bookkeeping for the civilization's current government. */
   readonly government: Government
+  /** Set while a blockade of the Pyramids has taken something from the player; see {@link PyramidsBlockade}. */
+  readonly pyramidsBlockade?: PyramidsBlockade
   /**
    * Card choices waiting for the owner after a culture advance. Private: the
    * candidates are in the hand, hidden, and only the owner's projection carries
@@ -517,6 +542,7 @@ export type AssistedActionKind =
   | 'fundamentalismCulture'
   | 'feudalismHarvest'
   | 'switchGovernment'
+  | 'pyramidsGovernment'
   | 'invest'
   | 'gianniniBuild'
   // The Start of Turn wonders that build for free (assisted-wonder-free.ts)
@@ -723,6 +749,8 @@ export type AssistedEffect =
       /** The two coin counters a government holds, before the change, so an undo puts them back exactly. */
       readonly democracyCoin: number
       readonly religionCoin: number
+      /** The choice after a lifted blockade of the Pyramids: the mark an undo puts back. */
+      readonly pyramids?: PyramidsBlockade
     }
   | {
       readonly kind: 'invest'
@@ -944,7 +972,7 @@ export type AssistedEffect =
       /** The extra hammers a culture card gave one city this turn (We Love the ... Day!). Derived into the city's production while the record stands. */
       readonly hammers?: { readonly cityPieceId: string; readonly cityLabel: string; readonly amount: number }
       /** The government a Citizens are Revolting card replaced with Anarchy, and the counters it changed, so an undo can put them back. */
-      readonly anarchy?: { readonly targetId: string; readonly from: Government; readonly democracyCoin: number; readonly religionCoin: number; readonly religionPolicy: boolean }
+      readonly anarchy?: GovernmentLoss
       /** A coin the card moved to another player (Mother Teresa). */
       readonly coin?: { readonly source: string; readonly targetId: string }
       /** The free culture advance the card gave (Mother Teresa). */
@@ -1345,6 +1373,8 @@ export type AssistedEffect =
       /** The token that was placed and the board history entry that placed it. */
       readonly pieceId: string
       readonly historyId: string
+      /** Angkor Wat's second harvest only: the record of the harvest it shares the city action with. */
+      readonly pairedWith?: string
     }
   | {
       readonly kind: 'upgradeBuildings'
@@ -1429,7 +1459,7 @@ export type TechAbilityEffect =
       readonly kind: 'gunpowder'
       readonly spent: readonly SpentResource[]
       readonly mode: 'obsolete' | 'destroy'
-      readonly wonder?: { readonly pieceId: string; readonly label: string; readonly ownerId: string; readonly ownerUsername: string; readonly historyId: string }
+      readonly wonder?: { readonly pieceId: string; readonly label: string; readonly ownerId: string; readonly ownerUsername: string; readonly historyId: string; readonly anarchy?: GovernmentLoss }
       readonly building?: { readonly piece: BoardPiece; readonly label: string; readonly square: string; readonly historyId: string }
     }
   | {
@@ -1496,7 +1526,7 @@ export type TechAbilityEffect =
       readonly kind: 'monarchy'
       readonly spent: readonly SpentResource[]
       readonly mode: 'obsolete' | 'kill'
-      readonly wonder?: { readonly pieceId: string; readonly label: string; readonly ownerId: string; readonly ownerUsername: string; readonly historyId: string }
+      readonly wonder?: { readonly pieceId: string; readonly label: string; readonly ownerId: string; readonly ownerUsername: string; readonly historyId: string; readonly anarchy?: GovernmentLoss }
       readonly targetId?: string
       readonly killed?: UnitItem
       /** The card was one of the units drawn for a battle (in the battlehand), so an undo puts it back there too. */
@@ -2541,6 +2571,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * of `OpaquePlayerhand`.
    */
   readonly blockadedGreatPersonTypes: readonly string[]
+  /** The governments the viewer may take because a blockade of the Pyramids lifted; `null` when there is no such choice. */
+  readonly pyramidsChoice: readonly Government[] | null
   /**
    * What the viewer can press right now, one entry per assisted action. Only
    * ever built for the viewer's own player: it depends on their hand and on
@@ -2847,6 +2879,7 @@ export function toPlayerView(
           cities: cityProductionsOf(state, player),
           tradeEstimate: tradeEstimateOf(state, player),
           blockadedGreatPersonTypes: blockadedGreatPersonTypes(state, player),
+          pyramidsChoice: pyramidsChoiceOf(state, player),
           availableActions: availableActionsFor(state, viewerId),
           playableCards: playableCardsOf(state, player),
           startOfTurn: startOfTurnViewOf(state, player),

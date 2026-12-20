@@ -5,6 +5,7 @@
  * state or views.
  */
 import { reverseAssistedAction } from './assisted.js'
+import { angkorSecondOf } from './assisted-angkor.js'
 import { cityActionOf, playerOf, resourceAbilityOf, techBlock, useTurnAction } from './assisted-core.js'
 import { currentTurnOf } from './assisted-tech-abilities.js'
 import { itemPaymentIds, joinList, kremlinItemChoices, paymentFailureText, spendResource } from './assisted-resources.js'
@@ -455,8 +456,11 @@ function playedAfter(state: GameState, record: AssistedActionRecord): boolean {
   if (at < 0) return false
   const stamp = state.log[at]?.createdAt ?? null
   const index = state.assistedActions.findIndex((r) => r.id === record.id)
-  return state.assistedActions.slice(index + 1).some((r) => r.beforeRevision !== record.beforeRevision) ||
-    state.log.slice(at + 1).some((l) => isPlayLine(l) && (stamp === null || l.createdAt !== stamp))
+  // Angkor Wat's second harvest is part of the harvest's city action (ruling 201), not later play
+  const pair = angkorSecondOf(state, record)
+  const own = (l: GameState['log'][number]): boolean => pair !== undefined && (l.id === pair.logId || l.assistedActionId === pair.id)
+  return state.assistedActions.slice(index + 1).some((r) => r.id !== pair?.id && r.beforeRevision !== record.beforeRevision) ||
+    state.log.slice(at + 1).some((l) => isPlayLine(l) && !own(l) && (stamp === null || l.createdAt !== stamp))
 }
 
 /** Whether the owner has played on since the question was asked: that is an answer of "keep", whatever they then click. */
@@ -494,11 +498,17 @@ function keepCancelledCosts(
 /** The action alone is taken back, as an undo vote would: what was played after it stays. `undefined` when that cannot be done. */
 function cancelAlone(state: GameState, record: AssistedActionRecord, reaction: Reaction, playerId: string):
   { readonly state: GameState; readonly said: string } | undefined {
-  const reversed = reverseAssistedAction(state, record.id)
+  // Angkor Wat's second harvest goes with the harvest it shares the city action with, and Angkor Wat is free again (ruling 201)
+  const pair = angkorSecondOf(state, record)
+  const withoutPair = pair === undefined ? ok(state) : reverseAssistedAction(state, pair.id)
+  if (!withoutPair.ok) return undefined
+  const reversed = reverseAssistedAction(withoutPair.value, record.id)
   if (!reversed.ok) return undefined
+  const ownLine = (l: GameState['log'][number], of: AssistedActionRecord): boolean => l.id === of.logId || l.assistedActionId === of.id
   const marked: GameState = { ...reversed.value,
-    assistedActions: reversed.value.assistedActions.map((r) => r.id === record.id ? { ...r, status: 'cancelled' as const } : r),
-    log: reversed.value.log.map((l) => l.id === record.logId || l.assistedActionId === record.id
+    assistedActions: reversed.value.assistedActions.map((r) => r.id === record.id ? { ...r, status: 'cancelled' as const }
+      : r.id === pair?.id ? { ...r, status: 'superseded' as const } : r),
+    log: reversed.value.log.map((l) => ownLine(l, record) || (pair !== undefined && ownLine(l, pair))
       ? { ...l, undo: null, superseded: true, publicLog: l.publicLog === '' ? '' : `Cancelled: ${l.publicLog}` } : l),
   }
   const kept = keepCancelledCosts(marked, record)

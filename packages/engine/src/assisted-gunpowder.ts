@@ -80,7 +80,7 @@ export const gunpowder = techAbility<'gunpowder', Plan>({
       if (!disabled.ok) return err(disabled.error)
       return ok({
         state: disabled.value.state,
-        said: `, obsoleting ${plan.wonder.label} of ${plan.wonder.ownerUsername}: the wonder is disabled`,
+        said: `, obsoleting ${plan.wonder.label} of ${plan.wonder.ownerUsername}: the wonder is disabled${disabled.value.said}`,
         historyIds: [disabled.value.disabled.historyId],
         effect: { kind: 'gunpowder', spent, mode: 'obsolete', wonder: disabled.value.disabled },
       })

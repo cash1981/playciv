@@ -11,7 +11,7 @@ import { resetPendingRequestIds } from './AssistedActions.js'
 import type { Run } from './GameView.js'
 import { MapPickerContext } from './mapPick.js'
 import type { MapPicker } from './mapPick.js'
-import { SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
+import { PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
 
 beforeEach(() => {
   resetPendingRequestIds()
@@ -1253,5 +1253,19 @@ describe('Spanish free building', () => {
     expect(within(section()).queryByText('Used')).toBeNull()
     // Said once, in the text: no second copy in a hint beside the button
     expect(screen.getAllByText(reason)).toHaveLength(1)
+  })
+})
+
+describe('PyramidsGovernmentChoice', () => {
+  const view = (pyramidsChoice: readonly string[] | null): PlayerView =>
+    ({ rev: 6, you: { playerId: 'me', username: 'Alice', pyramidsChoice }, opponents: [] }) as unknown as PlayerView
+
+  it('offers each government after a blockade has lifted, and nothing otherwise', () => {
+    const none = render(<PyramidsGovernmentChoice gameId="g1" view={view(null)} busy={false} readOnly={false} run={run} />)
+    expect(none.container.textContent).toBe('')
+    cleanup()
+    render(<PyramidsGovernmentChoice gameId="g1" view={view(['Republic', 'Monarchy'])} busy={false} readOnly={false} run={run} />)
+    expect(screen.getByRole('button', { name: 'Take Republic' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Take Monarchy' })).toBeTruthy()
   })
 })

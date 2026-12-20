@@ -22,7 +22,7 @@ import { isUnit } from '../src/item.js'
 import { obsoletableWondersOf } from '../src/obsolete-wonders.js'
 import { nextId, nextInt } from '../src/random.js'
 import { unwrap, unwrapErr } from '../src/result.js'
-import { toPlayerView } from '../src/state.js'
+import { findPlayer, toPlayerView } from '../src/state.js'
 import type { AssistedActionKind, GameState, Playerhand } from '../src/state.js'
 
 import { player, resourcePattern, resourceText, withCardInHand, withHutInHand, withPieceInArea } from './assisted-fixture.js'
@@ -807,6 +807,15 @@ describe('Monarchy (Silk, City Management: obsolete a wonder, or kill a random u
     )
     expect(used.assistedActions.at(-1)?.effect).toMatchObject({ kind: 'monarchy', mode: 'obsolete', wonder: { pieceId: pyramids, ownerId: KARANDRAS1 } })
     expect(usedKeys(used)).toContain('card:Monarchy')
+  })
+
+  it('obsoleting the Pyramids puts their owner in Anarchy without the government\'s tech, and the undo gives it back (ruling 236)', () => {
+    const { state, pyramids } = scene()
+    const governing = { ...state, players: state.players.map((p) => (p.playerId === KARANDRAS1 ? { ...p, government: 'Republic' as const } : p)) }
+    const used = unwrap(obsolete(governing, pyramids))
+    expect(findPlayer(used, KARANDRAS1)?.government).toBe('Anarchy')
+    expect(used.log.find((entry) => entry.assistedActionId === 'req-1')?.publicLog).toContain('Karandras1 does not know Republic without the Pyramids and goes into Anarchy')
+    expect(findPlayer(unwrap(tryVote(used, 'req-1')), KARANDRAS1)?.government).toBe('Republic')
   })
 
   it('may disable the player\'s own ancient wonder, but not a modern one, an unowned one or one already disabled', () => {

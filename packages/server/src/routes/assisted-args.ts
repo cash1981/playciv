@@ -638,6 +638,7 @@ const PARSERS: ReadonlyMap<string, Parser> = new Map<string, Parser>([
   ['atomicTheory', parseAtomicTheory],
   ['agriculture', parseAgriculture],
   ['switchGovernment', parseSwitchGovernment],
+  ['pyramidsGovernment', parseSwitchGovernment],
   ['invest', parseInvest],
   ['gianniniBuild', parseGianniniBuild],
   ['spanishBuild', parseGianniniBuild],

@@ -155,6 +155,35 @@ function TechGrants({ gameId, view, busy, run, grants }: ChoiceProps & { readonl
   )
 }
 
+/** The Pyramids are back after a blockade: any government at once, in whatever phase (ruling 236). */
+export function PyramidsGovernmentChoice({ gameId, view, busy, readOnly, run }: Props): React.JSX.Element | null {
+  const [sending, setSending] = useState(false)
+  const choices = view.you?.pyramidsChoice ?? null
+  if (view.you === null || choices === null) return null
+  const playerId = view.you.playerId
+  const take = (government: Government): void => {
+    setSending(true)
+    void pressOnce(
+      `${gameId}:${playerId}:pyramidsGovernment:${government}`,
+      run,
+      (requestId) => api.actionWithArgs(gameId, 'pyramidsGovernment', requestId, view.rev, { government }),
+      view,
+    ).then(() => setSending(false))
+  }
+  return (
+    <section className="phase-group sot-government" aria-label="The Pyramids: choose a government">
+      <h3 className="phase-group-title">The Pyramids are back: take any government</h3>
+      <div className="assisted-action">
+        {choices.map((government) => (
+          <button key={government} type="button" className="small" disabled={busy || readOnly || sending} onClick={() => take(government)}>
+            Take {government}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function GovernmentChange({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Element | null {
   const { government } = sot
   const ready = government.status === 'ready'

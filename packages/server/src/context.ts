@@ -4,7 +4,7 @@
  */
 
 import type { EngineError, GameState, PlayerView, Playerhand } from '@civ/engine'
-import { expireTradeOffers, reconcileGreatPersonBlockades, reconcileHenryFordMovement, toPlayerView } from '@civ/engine'
+import { expireTradeOffers, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, toPlayerView } from '@civ/engine'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
@@ -312,7 +312,9 @@ export async function applyToGame(
   // Which Great Person cards a blockade puts out of play follows the resulting state after every action, a cancellation's rewind
   // included: it reads the board and the cards as they stand and changes nothing when they already agree. Henry Ford's +1 in
   // the typed Movement follows his card too, except after a snapshot rewind (see `snapshotRewind`).
-  const greatPersonsReconciled = options.record === false ? result.value : reconcileGreatPersonBlockades(result.value)
+  const greatPersonsReconciled = options.record === false
+    ? result.value
+    : reconcilePyramidsBlockade(reconcileGreatPersonBlockades(result.value), given)
   const reconciled = expireTradeOffers(
     options.snapshotRewind === true ? greatPersonsReconciled : reconcileHenryFordMovement(given, greatPersonsReconciled),
     now,

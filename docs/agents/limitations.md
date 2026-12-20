@@ -4,6 +4,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 ## Game behavior
 
+- **Pyramids:** a government taken back after a hand-made disable is set by hand (assign the owner again, then change government).
+  A blockade taken back by vote undo or a cancellation offers the choice instead of restoring the government by itself.
 - **Engineering:** cancelling the first build of a split also takes back the second, which the cancel list does not say;
   cancelling only the second leaves the first. Remaining production comes from the first build's recorded cost and production,
   so a hand-set production changed between the two builds is not seen. Engineering is offered only when the build is the city's

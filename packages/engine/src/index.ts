@@ -64,6 +64,7 @@ export * from './culture-hand.js'
 export * from './culture-track.js'
 export * from './log.js'
 export * from './assisted.js'
+export { reconcilePyramidsBlockade } from './pyramids-blockade.js'
 export { playableCardsOf } from './assisted-cards.js'
 export { KING_NAME, TWAIN_NAME } from './twain.js'
 export { answerLaterUndo, applyCancellation, cancellationBaselineRevision, laterUndoBaselineRevision, cancellationHistory, cancellationView, isCancellationCard } from './cancellation.js'
@@ -77,6 +78,8 @@ export {
   GOVERNMENT_UNLOCK_TECH,
   INVESTABLE_COIN_SOURCES,
   INVESTMENT_CARDS,
+  PYRAMIDS_ASSET_ID,
+  anarchyForLostPyramids,
   canEnterAnarchy,
   governmentOptionsOf,
   isImmuneToAnarchy,
