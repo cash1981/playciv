@@ -45,8 +45,13 @@ export function resolveManualNativeArt(
   const pieceId = fromPieceId ?? state.tokenCollections?.find((entry) => entry.itemId === card.id)?.pieceId
   if (pieceId === undefined) return paid
   const removed = removePiece(paid, { playerId: player.playerId, pieceId })
-  if (!removed.ok) return paid
+  // Already taken off by hand: that removal must not be board-undone (or redone over) either
+  if (!removed.ok) return sealBoard(paid)
   // A board undo of the removal alone would put the spent token back on the map.
-  const board = removed.value.board
-  return countLinesIn({ ...removed.value, board: { ...board, undoFloor: board.history.length } }, [board.history.at(-1)?.id])
+  return countLinesIn(sealBoard(removed.value), [removed.value.board.history.at(-1)?.id])
 }
+
+const sealBoard = (state: GameState): GameState => ({
+  ...state,
+  board: { ...state.board, redo: [], undoFloor: state.board.history.length },
+})

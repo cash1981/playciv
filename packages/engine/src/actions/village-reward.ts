@@ -167,7 +167,9 @@ export function drawResolvingVillage(state: GameState, input: DrawInput): Return
   const card = holder?.items.find((item) => !held.has(item.id))
   if (holder === undefined || card === undefined) return drawn
   const culture = nativeArtCulture(card)
-  if (culture !== undefined) return { ok: true, value: resolveManualNativeArt(drawn.value, holder, card, culture, input.fromPieceId) }
+  // A card Zheng He saw under a token since removed loses that binding in the draw, so the piece is read from before it
+  const fromPieceId = input.fromPieceId ?? state.underTokens?.find((token) => token.item.id === card.id)?.pieceId
+  if (culture !== undefined) return { ok: true, value: resolveManualNativeArt(drawn.value, holder, card, culture, fromPieceId) }
   if (card.kind !== 'village' || autoVillageOf(card) !== 'greatperson') return drawn
   const spent: GameState = {
     ...withPlayer(drawn.value, { ...holder, items: holder.items.filter((item) => item.id !== card.id) }),

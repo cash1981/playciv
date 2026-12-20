@@ -2,10 +2,11 @@
  * A village that gives a city-state or a Great Person resolves itself when it is drawn (issue #411).
  */
 
+import type { HutItem } from '../src/item.js'
 import { describe, expect, it } from 'vitest'
 
 import { performAssistedAction, reverseAssistedAction } from '../src/assisted.js'
-import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { placePiece, removePiece, undoLastBoardChange } from '../src/actions/board.js'
 import { draw } from '../src/actions/draw.js'
 import { discardItem, revealItem } from '../src/actions/player.js'
 import { initiateUndo } from '../src/actions/undo.js'
@@ -120,6 +121,32 @@ describe('Native Art (Fame and Fortune p. 7)', () => {
     expect(me(done).stats.culture).toBe(me(state).stats.culture + 3)
     expect(mapTokensOf(done.board)).toHaveLength(0)
     expect(drawResolvingVillage(done, input).ok).toBe(false)
+    expect(undoLastBoardChange(done, CASH1981).ok).toBe(false)
+  })
+
+  it('keeps a token removed by hand off the board once an older card is discarded', () => {
+    const { state } = scene('Native Art (3)', 'resources/hut')
+    const pieceId = mapTokensOf(state.board)[0]?.piece.id ?? ''
+    const held = unwrap(draw(state, { playerId: CASH1981, sheetName: 'HUTS' }))
+    const card = me(held).items.at(-1)!
+    const linked: GameState = { ...held, tokenCollections: [{ historyId: 'old', pieceId, itemId: card.id, playerId: CASH1981, square: 'D2', under: null }] }
+    const removed = unwrap(removePiece(linked, { playerId: CASH1981, pieceId }))
+    const done = unwrap(discardItem(removed, { playerId: CASH1981, sheetName: 'HUTS', name: 'Native Art (3)' }))
+    expect(undoLastBoardChange(done, CASH1981).ok).toBe(false)
+  })
+
+  it('keeps a removed token Zheng He had looked under off the board after a loose draw', () => {
+    const { state } = scene('Native Art (3)', 'resources/hut')
+    const pieceId = mapTokensOf(state.board)[0]?.piece.id ?? ''
+    const card = state.items.find((item) => item.kind === 'hut' && item.name === 'Native Art (3)')!
+    const bound: GameState = {
+      ...state,
+      items: state.items.filter((item) => item !== card),
+      underTokens: [{ pieceId, item: card as HutItem, square: 'D2' }],
+    }
+    const removed = unwrap(removePiece(bound, { playerId: CASH1981, pieceId }))
+    const done = unwrap(drawResolvingVillage(removed, { playerId: CASH1981, sheetName: 'HUTS' }))
+    expect(me(done).stats.culture).toBe(me(state).stats.culture + 3)
     expect(undoLastBoardChange(done, CASH1981).ok).toBe(false)
   })
 
