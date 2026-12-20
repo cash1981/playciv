@@ -1425,8 +1425,9 @@ A second action asks first and the engine refuses it without that confirmation. 
 - **Upgrade** (p. 22) automatically flips matching buildings in all the player's cities on first tech reveal, including
   simultaneous Research. Each family gets its own free assisted action and Undo vote. Removing the tech alone leaves the
   board unchanged. The button still handles manual placements and older games in any phase. City outskirts determine
-  eligibility independently of `placedBy`. Known gaps include overlapping outskirts (the first upgrade wins), z order on
-  undo and the record's phase reading City Management when every phase is done.
+  eligibility independently of `placedBy`. A flip in either direction keeps the building's stack position or moves it
+  below the lowest figure on its square if needed. Known gaps include overlapping outskirts (the first upgrade wins)
+  and the record's phase reading City Management when every phase is done.
 
 Source: `engine/src/build-options.ts`, `build-reposition.ts`, `city-actions.ts`, `assisted-core.ts`
 (`extraCityActionFor`), `building-data.ts`, `wonder-data.ts`, `assisted.ts`, `web/src/views/BuildPicker.tsx`.
