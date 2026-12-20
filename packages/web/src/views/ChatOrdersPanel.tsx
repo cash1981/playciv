@@ -384,6 +384,7 @@ export function ChatOrdersPanel({
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
+  const [dealsTurn, setDealsTurn] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
   const [privateNote, setPrivateNote] = useState(view.you?.gamenote ?? '')
   const [privateDirty, setPrivateDirty] = useState(false)
@@ -447,6 +448,7 @@ export function ChatOrdersPanel({
     setLoadingMore(false)
     setLoadError(null)
     setUnreadCount(0)
+    setDealsTurn(null)
     firstPageLoaded.current = false
     initializedSeenRef.current = false
     seenChatIdsRef.current.clear()
@@ -697,6 +699,7 @@ export function ChatOrdersPanel({
               onKeyDown={handleTabKeyDown}
               onClick={() => {
                 setFilter(name)
+                setDealsTurn(null)
                 stickToBottom.current = true
               }}
             >
@@ -752,7 +755,13 @@ export function ChatOrdersPanel({
           </button>
         </>
       ) : filter === 'deals' ? (
-        <TradeDealsPanel view={view} tabPanelId="chat-orders-deals-panel" labelledBy="chat-orders-filter-deals" />
+        <TradeDealsPanel
+          view={view}
+          tabPanelId="chat-orders-deals-panel"
+          labelledBy="chat-orders-filter-deals"
+          pick={dealsTurn}
+          onPick={setDealsTurn}
+        />
       ) : (
         <div
           role="tabpanel"

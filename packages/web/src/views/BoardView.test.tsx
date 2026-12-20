@@ -1388,6 +1388,8 @@ describe('BoardView mobile placement', () => {
     // A tap only previews the route: nothing is sent until Move
     expect(travel).not.toHaveBeenCalled()
     expect(screen.getByRole('group', { name: 'Route for Red army' })).toBeTruthy()
+    // The floating chat sheet reads the bar's height to stand on it
+    expect(document.body.style.getPropertyValue('--route-bar-height')).toMatch(/^\d+px$/)
     // A real press starts with pointerdown on the bar, which must not clear the selection under it
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Move' }))
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
@@ -1399,6 +1401,7 @@ describe('BoardView mobile placement', () => {
     )
     travel.mockRestore()
     cleanup()
+    expect(document.body.style.getPropertyValue('--route-bar-height')).toBe('')
   })
 
   it('suspends targets and grabbing for a figure while its recorded route plays back (issue #362)', async () => {
@@ -3112,6 +3115,34 @@ describe('BoardView mobile placement', () => {
       await waitFor(() => expect(movePiece).toHaveBeenCalledWith('game', 'tile-a', expect.any(Number), expect.any(Number)))
       movePiece.mockRestore()
       cleanup()
+    })
+
+    it('arrow keys pressed in floating chat, or already used elsewhere, leave the selected figure alone', async () => {
+      const { movePiece, el, container } = setup()
+      mouse(el('army'), 'pointerdown', 20, 20)
+      mouse(el('army'), 'pointerup', 20, 20)
+      await waitFor(() => expect(container.querySelector('.board-piece.selected')?.getAttribute('data-piece-id')).toBe('army'))
+      const chat = document.createElement('div')
+      chat.className = 'chat-floating'
+      const filter = document.createElement('button')
+      chat.append(filter)
+      document.body.append(chat)
+      try {
+        filter.focus()
+        fireEvent.keyDown(filter, { key: 'ArrowRight' })
+        fireEvent.keyDown(filter, { key: 'ArrowDown' })
+        filter.blur()
+        const used = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
+        used.preventDefault()
+        document.dispatchEvent(used)
+        await act(async () => {})
+        expect(movePiece).not.toHaveBeenCalled()
+        // The figure is still selected and nudges once focus is back on the board's side
+        fireEvent.keyDown(document, { key: 'ArrowRight' })
+        await waitFor(() => expect(movePiece).toHaveBeenCalledTimes(1))
+      } finally {
+        chat.remove()
+      }
     })
 
     it('a drag of another player’s figure into a different square springs back, and the arrow keys only arrange it in its square', async () => {

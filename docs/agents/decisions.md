@@ -98,7 +98,8 @@ Worker migrations.
   `ResizeObserver` when switching modes, supports corner flip and `Esc` collapse (yielding to `defaultPrevented`, `[aria-modal="true"]`,
   `.nav-sheet`, and `.board-focus`), steps behind Focus mode and modal backdrops (`z-index: 15` under `body:has(.board-focus, .ds-backdrop, .reference-backdrop)`),
   lifts clear of `.route-bar`, and counts only newly polled chat messages from other players while collapsed. `Ctrl+Enter` / `Cmd+Enter`
-  submits the composer.
+  submits the composer. Arrow keys in the floating window (or already handled) never nudge the selected piece; the paged trade-deal
+  turn survives Pop out / Dock; on phones and short landscape the sheet stands on `.route-bar`, leaving Move / Cancel visible.
 
 Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `packages/web/src/views/ChatOrdersPanel.tsx`.
 

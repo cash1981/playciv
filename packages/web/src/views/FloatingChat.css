@@ -441,6 +441,27 @@ body:has(.route-bar) .panel.chat-floating-drawer {
   }
 }
 
+/* A pending move: either sheet stands on the route bar instead of covering Move and Cancel, and scrolls in what is left. */
+@media (max-width: 700px), (max-height: 500px) and (orientation: landscape) {
+  body:has(.route-bar) .chat-floating:has(.panel.chat-floating-drawer:not([hidden])) {
+    bottom: var(--route-bar-height, 10rem);
+  }
+
+  body:has(.route-bar) .panel.chat-floating-drawer {
+    height: min(32rem, calc(100vh - var(--route-bar-height, 10rem) - 0.5rem - env(safe-area-inset-top, 0px)));
+  }
+
+  @supports (height: 100dvh) {
+    body:has(.route-bar) .panel.chat-floating-drawer {
+      height: min(32rem, calc(100dvh - var(--route-bar-height, 10rem) - 0.5rem - env(safe-area-inset-top, 0px)));
+    }
+  }
+
+  body:has(.route-bar) .chat-floating-body {
+    overflow-y: auto;
+  }
+}
+
 /* Kept after mobile layout rules so coarse pointers always get 44px touch targets. */
 @media (pointer: coarse) {
   .chat-floating-launcher {

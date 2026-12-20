@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { PlayerView } from '../lib/api.js'
@@ -32,8 +33,12 @@ const offer = (id: string, overrides: Record<string, unknown> = {}) => ({
 const viewOf = (offers: readonly Record<string, unknown>[], turn = 3, you: unknown = null): PlayerView =>
   ({ rev: 1, you, opponents: [], activeTurn: { turnNumber: turn, waitingFor: [] }, tradeOffers: offers }) as unknown as PlayerView
 
-const renderPanel = (view: PlayerView) =>
-  render(<TradeDealsPanel view={view} tabPanelId="deals" labelledBy="chip" />)
+function Panel({ view }: { readonly view: PlayerView }): React.JSX.Element {
+  const [pick, setPick] = useState<number | null>(null)
+  return <TradeDealsPanel view={view} tabPanelId="deals" labelledBy="chip" pick={pick} onPick={setPick} />
+}
+
+const renderPanel = (view: PlayerView) => render(<Panel view={view} />)
 
 describe('the Trade deals panel', () => {
   it('opens on the current turn, with its turn number', () => {

@@ -757,18 +757,35 @@ export function BoardView({
 
   const replaySteps = useMoveReplay(board, gameId)
 
+  // The floating chat sheet stands on the route bar (FloatingChat.css), whose height follows its text and buttons
+  const publishRouteBarHeight = useCallback((bar: HTMLDivElement | null) => {
+    if (bar === null) return
+    const publish = () =>
+      document.body.style.setProperty('--route-bar-height', `${Math.ceil(bar.getBoundingClientRect().height)}px`)
+    publish()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish)
+    observer?.observe(bar)
+    return () => {
+      observer?.disconnect()
+      document.body.style.removeProperty('--route-bar-height')
+    }
+  }, [])
+
   useEffect(() => {
     if (selectedId === null) return
 
     const nudgeSelectedPiece = (event: KeyboardEvent) => {
-      if (busy || readOnly) return
+      // An arrow key something else already used (a tab list, say) is not a nudge
+      if (busy || readOnly || event.defaultPrevented) return
 
       const focused = document.activeElement
       if (
         focused instanceof HTMLInputElement ||
         focused instanceof HTMLTextAreaElement ||
         focused instanceof HTMLSelectElement ||
-        (focused instanceof HTMLElement && focused.isContentEditable)
+        (focused instanceof HTMLElement && focused.isContentEditable) ||
+        // Floating chat keeps the selection (clearSelectionOutsideBoard), so its arrow keys must not reach the piece
+        focused?.closest('.chat-floating') != null
       ) return
 
       let dx = 0
@@ -2239,7 +2256,7 @@ export function BoardView({
         )}
 
         {draft !== null && selected !== null && selectedMovement !== null && (
-          <div className="route-bar" role="group" aria-label={`Route for ${moverName}`}>
+          <div ref={publishRouteBarHeight} className="route-bar" role="group" aria-label={`Route for ${moverName}`}>
             <p className="route-bar-summary" role="status" aria-live="polite">
               {routePlan?.ok === true ? (
                 <>

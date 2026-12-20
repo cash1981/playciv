@@ -1057,6 +1057,25 @@ describe('floating chat (#436)', () => {
     expect((screen.getByLabelText('Chat message') as HTMLTextAreaElement).value).toBe('draft surviving pop out')
   })
 
+  it('keeps the trade-deal turn being read across Pop out and Dock', async () => {
+    stubViewport(false)
+    await renderPanel(makeView())
+    await click(filterChip('Trade deals'))
+    await click(screen.getByRole('button', { name: 'Previous turn' }))
+    expect(screen.getByText('Turn 3')).toBeTruthy()
+
+    await click(screen.getByRole('button', { name: 'Pop out' }))
+    expect(screen.getByText('Turn 3')).toBeTruthy()
+
+    await click(screen.getByRole('button', { name: 'Dock' }))
+    expect(screen.getByText('Turn 3')).toBeTruthy()
+
+    // Choosing a filter again still opens on the current turn
+    await click(filterChip('All'))
+    await click(filterChip('Trade deals'))
+    expect(screen.getByText('Turn 4')).toBeTruthy()
+  })
+
   it('re-observes the new scroll container after popping out and docking', async () => {
     const observed: Element[] = []
     const disconnected = vi.fn()
@@ -1250,6 +1269,13 @@ describe('floating chat (#436)', () => {
     expect(landscapeBlock).toContain('env(safe-area-inset-left, 0px)')
     expect(landscapeBlock).toContain('env(safe-area-inset-right, 0px)')
     expect(landscapeBlock).toContain('overflow-y: auto')
+    // Both sheets stand on the route bar, after their own `bottom: 0`, so Move and Cancel stay visible
+    const routeRules = css.slice(css.indexOf('@media (max-width: 700px), (max-height: 500px)'), coarseIndex)
+    expect(css.indexOf('@media (max-width: 700px), (max-height: 500px)')).toBeGreaterThan(landscapeIndex)
+    expect(routeRules).toContain('body:has(.route-bar) .chat-floating:has(.panel.chat-floating-drawer:not([hidden]))')
+    expect(routeRules).toContain('bottom: var(--route-bar-height, 10rem)')
+    expect(routeRules).toContain('100dvh - var(--route-bar-height, 10rem)')
+    expect(routeRules).toContain('overflow-y: auto')
     expect(coarseBlock).toContain('.chat-floating-launcher')
     expect(coarseBlock).toContain('min-height: 2.75rem')
   })
