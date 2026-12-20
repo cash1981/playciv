@@ -685,6 +685,18 @@ describe('Mysticism (Spy, City Management: an opponent discards a coin token of 
     expect(used.log.at(-1)?.publicLog).toMatch(new RegExp(`^cash1981 used Mysticism: spent 1 ${resourcePattern(used, 'Spy')}, so Karandras1 discards a coin from Code of Laws \\(I\\) \\(\\d+ left\\)$`))
   })
 
+  it('takes the coin marker off the opponent area with a Sheet coin, and the vote gives it back (issue #456)', () => {
+    const { state, piece } = withPieceInArea(ready(), 'markers/coin1', KARANDRAS1)
+    const sheet = counter(state, 'sheet')
+    const onBoard = (current: GameState) => current.board.pieces.some((candidate) => candidate.id === piece.id)
+    const used = unwrap(press(state, 'mysticism', { targetId: KARANDRAS1, source: 'sheet' }))
+    expect(onBoard(used)).toBe(false)
+    expect(counter(used, 'sheet')).toBe(sheet - 1)
+    const undone = voted(used, 'req-1')
+    expect(onBoard(undone)).toBe(true)
+    expect(counter(undone, 'sheet')).toBe(sheet)
+  })
+
   it('refuses an opponent with no coin on the counter, a counter that holds no tokens, yourself and bad payloads, and keeps the Spy', () => {
     const state = ready()
     for (const payload of [

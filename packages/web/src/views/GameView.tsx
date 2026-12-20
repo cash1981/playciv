@@ -23,7 +23,7 @@ import { LootPanel } from './LootPanel.js'
 import { BoardView } from './BoardView.js'
 import type { PickableSquare, PickSquares } from './BoardView.js'
 import { BuildBar } from './BuildPicker.js'
-import { ChoiceDialog } from './ChoiceDialog.js'
+import { WoundAssignDialog } from './WoundAssignDialog.js'
 import { useBuildFlow } from './buildFlow.js'
 import { ChatOrdersPanel, turnTitle, outOfTurnQuestion, TurnStatusStrip } from './ChatOrdersPanel.js'
 import type { ChatAuthor } from './ChatOrdersPanel.js'
@@ -1540,10 +1540,8 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
 
   const [opponentId, setOpponentId] = useState('')
   const [draggingUnitId, setDraggingUnitId] = useState<string | null>(null)
-  // Mathematics and Ballistics: the enemy unit the player is choosing a number of wounds for, and the number picked (`null` while closed)
-  const [woundPick, setWoundPick] = useState<{ readonly tech: string; readonly unitId: string; readonly wounds: number | null } | null>(null)
-  // Animal Husbandry: the own unit and the number of wounds being picked to heal (`null` while closed)
-  const [healPick, setHealPick] = useState<{ readonly unitId: string; readonly wounds: number | null } | null>(null)
+  // Mathematics, Ballistics and Animal Husbandry: the one assignment dialog that is open, for the battle it was opened in
+  const [assigning, setAssigning] = useState<{ readonly tech: string; readonly battleId: string } | null>(null)
   const [draggingArenaUnitId, setDraggingArenaUnitId] = useState<string | null>(null)
   const [selectedBattlePiece, setSelectedBattlePiece] = useState<{
     readonly kind: 'hand' | 'arena'
@@ -1558,9 +1556,6 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
     moved: boolean
   } | null>(null)
 
-  // The wound popup belongs to the battle it was opened in: it does not come back in a later battle or after End battle is undone
-  const battleId = battle?.id ?? null
-  useEffect(() => { setWoundPick(null); setHealPick(null) }, [battleId])
   useEffect(() => {
     if (selectedBattlePiece === null) return
     const stillAvailable = selectedBattlePiece.kind === 'hand'
@@ -1733,12 +1728,6 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
     battle !== null && mySideInBattle !== null
       ? battle.arena.filter((unit) => unit.side !== mySideInBattle && !unit.killed)
       : []
-  // The wound popup works from the current view: the unit's health and the wounds still owed are read again on every render, so the
-  // number offered is what the engine will accept
-  const woundTarget = woundPick === null ? undefined : zhukovTargets.find((unit) => unit.id === woundPick.unitId)
-  const woundOwed = woundPick === null || battle === null ? 0 : techWoundsOwed(battle, myId, woundPick.tech)
-  const woundMax = woundTarget === undefined ? 0 : Math.min(Math.max(1, woundTarget.health), woundOwed)
-  const woundCount = Math.min(Math.max(1, woundPick?.wounds ?? woundMax), Math.max(1, woundMax))
   // Mathematics and Ballistics: the button that pays the Iron, and the wounds it owes, dealt to one enemy unit at a time in the number the player chooses.
   // Metalworking sits in the same list: its button pays the Iron and asks which of the player's own units gets +3 attack, and owes nothing.
   // Listed once the tech is revealed and a battle is on, so the player sees why it is not pressable (no Iron, used this turn).
@@ -1767,10 +1756,8 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
           return owed > 0 || listed ? [{ tech, action, owed }] : []
         })
       : []
-  const healTarget = healPick === null ? undefined : healableUnits.find((unit) => unit.id === healPick.unitId)
-  const healOwedNow = battle === null ? 0 : healOwed(battle, myId, 'Animal Husbandry')
-  const healMax = healTarget === undefined ? 0 : Math.min(arenaUnitTier(healTarget).health - healTarget.health, healOwedNow)
-  const healCount = Math.min(Math.max(1, healPick?.wounds ?? healMax), Math.max(1, healMax))
+  const assigningTech = battle !== null && assigning !== null && assigning.battleId === battle.id ? assigning.tech : null
+  const assigningHeal = assigningTech === 'Animal Husbandry'
   const sunTzuCard = (view.you?.items ?? []).find((item) => item.kind === 'greatperson' && item.name === SUN_TZU)
   const sunTzuAvailable = myCombatant && sunTzuCard !== undefined && !(battle?.sunTzu ?? []).includes(myId)
   // The engine refuses the pass while every figure of the card's type is blockaded
@@ -2091,55 +2078,41 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               {owed > 0 && (
                 <>
                   <strong>
-                    {tech}: heal up to {owed} wound{owed === 1 ? '' : 's'}, choosing how many each of your units gets
+                    {tech}: heal up to {owed} wound{owed === 1 ? '' : 's'}, in one go
                   </strong>
-                  {healableUnits.length === 0 && <span className="muted">None of your units in the arena is wounded.</span>}
-                  {healableUnits.map((unit) => (
-                    <button key={unit.id} className="small" disabled={busy || noMutations} onClick={() => setHealPick({ unitId: unit.id, wounds: null })}>
-                      Heal {itemName(unit.unit)} (front {unit.position + 1}, {unit.health} HP)
+                  {healableUnits.length === 0 ? (
+                    <span className="muted">None of your units in the arena is wounded.</span>
+                  ) : (
+                    <button className="small" disabled={busy || noMutations} onClick={() => setAssigning({ tech, battleId: battle.id })}>
+                      Assign {tech} healing
                     </button>
-                  ))}
+                  )}
                 </>
               )}
             </div>
           ))}
 
-          {healPick !== null && (
-            <ChoiceDialog
-              title="Animal Husbandry: heal"
-              okDisabled={busy || noMutations || healTarget === undefined || healMax < 1}
-              onOk={() => {
-                const { unitId } = healPick
-                setHealPick(null)
-                runBattleAction(() => api.healUnits(gameId, 'Animal Husbandry', unitId, healCount, rev))
+          {assigningTech !== null && (
+            <WoundAssignDialog
+              key={assigningTech}
+              title={`${assigningTech}: ${assigningHeal ? 'heal' : 'wound'}`}
+              verb={assigningHeal ? 'heal' : 'deal'}
+              owed={assigningHeal ? healOwed(battle, myId, assigningTech) : techWoundsOwed(battle, myId, assigningTech)}
+              units={(assigningHeal ? healableUnits : zhukovTargets).map((unit) => ({
+                id: unit.id,
+                name: `${itemName(unit.unit)} (front ${unit.position + 1})`,
+                health: unit.health,
+                max: assigningHeal ? arenaUnitTier(unit).health - unit.health : Math.max(1, unit.health),
+              }))}
+              disabled={busy || noMutations}
+              onOk={(targets) => {
+                setAssigning(null)
+                runBattleAction(() =>
+                  assigningHeal ? api.healUnits(gameId, assigningTech, targets, rev) : api.techWound(gameId, assigningTech, targets, rev),
+                )
               }}
-              onCancel={() => setHealPick(null)}
-            >
-              {healTarget === undefined || healMax < 1 ? (
-                <p role="status" className="assisted-warning">
-                  {healTarget === undefined ? 'That unit is no longer wounded or in the arena.' : 'Animal Husbandry has no wound left to heal.'}
-                </p>
-              ) : (
-                <>
-                  <p>
-                    {itemName(healTarget.unit)} (front {healTarget.position + 1}, {healTarget.health} HP)
-                  </p>
-                  <label>
-                    Wounds to heal{' '}
-                    <select aria-label="Wounds to heal" value={healCount} onChange={(event) => setHealPick({ ...healPick, wounds: Number(event.target.value) })}>
-                      {Array.from({ length: healMax }, (_, index) => index + 1).map((count) => (
-                        <option key={count} value={count}>
-                          {count}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className="choice-summary">
-                    Heal {healCount} wound{healCount === 1 ? '' : 's'}; {healOwedNow - healCount} left to heal
-                  </p>
-                </>
-              )}
-            </ChoiceDialog>
+              onCancel={() => setAssigning(null)}
+            />
           )}
 
           {woundTechs.map(({ tech, action, owed, listed }) => (
@@ -2157,62 +2130,20 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               {owed > 0 && (
                 <>
                   <strong>
-                    {tech}: deal up to {owed} wound{owed === 1 ? '' : 's'}, choosing how many each enemy unit takes
+                    {tech}: deal up to {owed} wound{owed === 1 ? '' : 's'}, in one go
                   </strong>
-                  {zhukovTargets.length === 0 && <span className="muted">No living enemy unit is left.</span>}
-                  {zhukovTargets.map((unit) => (
-                    <button
-                      key={unit.id}
-                      className="small"
-                      disabled={busy || noMutations}
-                      onClick={() => setWoundPick({ tech, unitId: unit.id, wounds: null })}
-                    >
-                      Wound {itemName(unit.unit)} (front {unit.position + 1}, {unit.health} HP)
+                  {zhukovTargets.length === 0 ? (
+                    <span className="muted">No living enemy unit is left.</span>
+                  ) : (
+                    <button className="small" disabled={busy || noMutations} onClick={() => setAssigning({ tech, battleId: battle.id })}>
+                      Assign {tech} wounds
                     </button>
-                  ))}
+                  )}
                 </>
               )}
             </div>
           ))}
 
-          {woundPick !== null && (
-            <ChoiceDialog
-              title={`${woundPick.tech}: wound`}
-              okDisabled={busy || noMutations || woundTarget === undefined || woundMax < 1}
-              onOk={() => {
-                const { tech, unitId } = woundPick
-                setWoundPick(null)
-                runBattleAction(() => api.techWound(gameId, tech, unitId, woundCount, rev))
-              }}
-              onCancel={() => setWoundPick(null)}
-            >
-              {woundTarget === undefined || woundMax < 1 ? (
-                <p role="status" className="assisted-warning">
-                  {woundTarget === undefined ? 'That unit is no longer in the arena.' : `${woundPick.tech} has no wound left to deal.`}
-                </p>
-              ) : (
-                <>
-                  <p>
-                    {itemName(woundTarget.unit)} (front {woundTarget.position + 1}, {woundTarget.health} HP)
-                  </p>
-                  <label>
-                    Wounds to deal{' '}
-                    <select aria-label="Wounds to deal" value={woundCount} onChange={(event) => setWoundPick({ ...woundPick, wounds: Number(event.target.value) })}>
-                      {Array.from({ length: woundMax }, (_, index) => index + 1).map((count) => (
-                        <option key={count} value={count}>
-                          {count}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className="choice-summary">
-                    Deal {woundCount} wound{woundCount === 1 ? '' : 's'}
-                    {woundCount >= woundTarget.health ? ': the unit is killed' : ` (${woundTarget.health - woundCount} HP left)`}
-                  </p>
-                </>
-              )}
-            </ChoiceDialog>
-          )}
 
           <SavedCasualties units={(battle?.departedUnits ?? []).filter((u) => u.killed && u.saved === true)} />
 

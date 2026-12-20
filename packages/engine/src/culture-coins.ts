@@ -42,12 +42,36 @@ export interface CoinPick {
   readonly source: string
 }
 
+/** A coin marker taken off an area with its Sheet coin: the piece, its place in the stack and the board entry. */
+export interface TakenCoinMarker {
+  readonly piece: BoardPiece
+  readonly index: number
+  readonly historyId: string
+}
+
+/**
+ * A Sheet coin is a marker in its owner's area too, so it leaves the board with the coin. The caller lowers the Sheet,
+ * which is why the removal does not. A coin typed into the Sheet by hand has no marker to take.
+ */
+export function takeCoinMarker(
+  state: GameState,
+  ownerId: string,
+  by: { readonly playerId: string; readonly at?: string | null | undefined },
+): { readonly state: GameState; readonly marker?: TakenCoinMarker } {
+  const piece = [...state.board.pieces]
+    .reverse()
+    .find((candidate) => candidate.assetId === COIN_MARKER_ASSET_ID && areaOwnerAt(state, candidate, candidate.x, candidate.y) === ownerId)
+  if (piece === undefined) return { state }
+  const removed = removePieceKeepingSheet(state, { playerId: by.playerId, pieceId: piece.id, ...(by.at == null ? {} : { at: by.at }) })
+  return removed === undefined ? { state } : { state: removed.state, marker: { piece, index: removed.index, historyId: removed.historyId } }
+}
+
 /** What the card took, kept on the record so an undo gives every coin back to the same counter. */
 export interface CoinDiscard {
   readonly targetId: string
   readonly source: CoinSourceKey
-  /** A coin marker in the target's area that went with the Sheet coin: the piece, its place in the stack and the board entry. */
-  readonly piece?: { readonly piece: BoardPiece; readonly index: number; readonly historyId: string }
+  /** The coin marker in the target's area that went with the Sheet coin. */
+  readonly piece?: TakenCoinMarker
 }
 
 /** The counters of the player that hold a coin token, in the order of the status board. */
@@ -132,17 +156,12 @@ export function applyCoinDiscard(
       },
     }
     working = withPlayer(working, lowered)
-    // The Sheet coin is a marker in the target's area too: it goes with the coin, and the Sheet is lowered once, above
-    let taken: CoinDiscard['piece']
+    // The marker goes with the Sheet coin; the Sheet is lowered once, above
+    let taken: TakenCoinMarker | undefined
     if (counter.key === 'sheet') {
-      const marker = [...working.board.pieces]
-        .reverse()
-        .find((piece) => piece.assetId === COIN_MARKER_ASSET_ID && areaOwnerAt(working, piece, piece.x, piece.y) === holder.playerId)
-      const removed = marker === undefined ? undefined : removePieceKeepingSheet(working, { playerId: by.playerId, pieceId: marker.id, ...(by.at === undefined ? {} : { at: by.at }) })
-      if (marker !== undefined && removed !== undefined) {
-        working = removed.state
-        taken = { piece: marker, index: removed.index, historyId: removed.historyId }
-      }
+      const marker = takeCoinMarker(working, holder.playerId, by)
+      working = marker.state
+      taken = marker.marker
     }
     discarded.push({ targetId: holder.playerId, source: counter.key, ...(taken === undefined ? {} : { piece: taken }) })
     parts.push(`${holder.username} discards a coin from ${counter.label} (${totalCoins(coinSourcesOf(working, lowered))} left)`)

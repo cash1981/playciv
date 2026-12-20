@@ -826,10 +826,10 @@ export const api = {
     post<PlayerView>(`/api/games/${gameId}/battle/arena/sun-tzu`, { rev }),
   zhukovWound: (gameId: string, arenaUnitId: string, rev: number) =>
     post<PlayerView>(`/api/games/${gameId}/battle/arena/zhukov`, { arenaUnitId, rev }),
-  techWound: (gameId: string, tech: string, arenaUnitId: string, wounds: number, rev: number) =>
-    post<PlayerView>(`/api/games/${gameId}/battle/arena/tech-wound`, { tech, arenaUnitId, wounds, rev }),
-  healUnits: (gameId: string, tech: string, arenaUnitId: string, wounds: number, rev: number) =>
-    post<PlayerView>(`/api/games/${gameId}/battle/arena/heal`, { tech, arenaUnitId, wounds, rev }),
+  techWound: (gameId: string, tech: string, targets: readonly { arenaUnitId: string; wounds: number }[], rev: number) =>
+    post<PlayerView>(`/api/games/${gameId}/battle/arena/tech-wound`, { tech, targets, rev }),
+  healUnits: (gameId: string, tech: string, targets: readonly { arenaUnitId: string; wounds: number }[], rev: number) =>
+    post<PlayerView>(`/api/games/${gameId}/battle/arena/heal`, { tech, targets, rev }),
   endBattleArena: (gameId: string, rev: number) => post<PlayerView>(`/api/games/${gameId}/battle/arena/end`, { rev }),
   /** The Chinese save one of their killed units after the battle: `arenaUnitId` from `you.chineseSave`. */
   chineseSave: (gameId: string, arenaUnitId: string, rev: number) =>

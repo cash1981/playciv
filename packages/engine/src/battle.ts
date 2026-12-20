@@ -177,9 +177,9 @@ export interface ZhukovEntry {
 }
 
 /**
- * Wounds a player paid Iron for with Mathematics or Ballistics (issue #327): `total` may be dealt to living enemy
- * units one at a time, `dealt` of which have been. "Up to" lets the player stop early; what is left when the battle
- * ends is lost. `actionId` names the assisted action, so its undo takes the entry back.
+ * Wounds a player paid Iron for with Mathematics or Ballistics (issue #327): up to `total` are dealt to living enemy
+ * units in one assignment, after which `total` is lowered to the `dealt` number and the rest is void (issue #455). The
+ * same happens to wounds not assigned when the player passes the battle turn. `actionId` names the assisted action, so its undo takes the entry back.
  */
 export interface TechWoundEntry {
   readonly playerId: string
@@ -191,8 +191,8 @@ export interface TechWoundEntry {
 
 /**
  * Animal Husbandry's or Biology's heal, pressed in this battle (issue #354): "Once per battle, heal up to a total of 3 wounds
- * (all wounds) from your units in play." Animal Husbandry owes `total` (3) wounds, `healed` of which have been healed one unit
- * at a time; Biology heals every wounded unit when pressed, so `total` is what it healed and `healed` the same. `actionId`
+ * (all wounds) from your units in play." Animal Husbandry owes `total` (3) wounds, healed in one assignment (`total` is then
+ * lowered to `healed`); Biology heals every wounded unit when pressed, so `total` is what it healed and `healed` the same. `actionId`
  * names the assisted action, so its undo takes the entry back.
  */
 export interface HealEntry {

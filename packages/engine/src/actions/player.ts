@@ -6,6 +6,7 @@
  * infrastructure rather than game rules, and belong in the server package.
  */
 
+import { collectedTokenOf, moveCollectedToken } from '../assisted-resources.js'
 import {
   areaSlotRegion,
   civTileAssetId,
@@ -29,7 +30,7 @@ import {
   withCoinSource,
 } from '../coins.js'
 import { cultureCardsHeld, cultureHandSizeOf, isCultureHandOver } from '../culture-hand.js'
-import { applyCoinPurchase } from '../assisted.js'
+import { applyCoinPurchase, upgradeBuildingsOnReveal } from '../assisted.js'
 import { payArchimedesOnReveal } from '../archimedes.js'
 import { tradeCeilingOf } from '../limits.js'
 import { grantUsableIn, grantsAfterTechRemoved, openPhaseOf, statsAfterGovernmentChange } from '../sot.js'
@@ -70,8 +71,9 @@ import {
   withPlayer,
 } from '../state.js'
 
-import { placeUnchecked, setWonderCoinTokens } from './board.js'
+import { markFollowsCard, placeUnchecked, removePieceAsSystem, setWonderCoinTokens } from './board.js'
 import { draw, drawWonderToBoard } from './draw.js'
+import { nativeArtCulture, resolveManualNativeArt } from './native-art.js'
 
 type ActionResult = Result<GameState, EngineError>
 
@@ -293,7 +295,8 @@ export function revealTech(
     },
   })
 
-  const revealLogged = appendItemLog(next, 'REVEAL', player.username, player.playerId, revealed)
+  const shown = appendItemLog(next, 'REVEAL', player.username, player.playerId, revealed)
+  const revealLogged = tech.hidden ? upgradeBuildingsOnReveal(shown, player.playerId, tech.name) : shown
   // Space Flight: "Immediately win the game with a Tech victory." Like the Culture Victory space it only says so in the log: the game
   // does not end and no winner is set, since a Military victory can still be won (also by another player in the same turn) and the
   // players name the winner themselves when they end the game (human, 2026-11-15). Only the first reveal says it.
@@ -558,12 +561,15 @@ function revealCivilization(
   }
 
   const government = startingGovernmentFor(civ.name)
+  const stats = government === 'Democracy' ? statsAfterGovernmentChange(player, government) : player.stats
+  // Starting techs arrive face up, bypassing revealTech's unit upgrade.
+  const level = unitLevelFromTechs('mounted', [startingTech.name])
+  const mounted = level > 1 && level > stats.mounted ? { before: stats.mounted, set: level } : undefined
   let next = withPlayer(state, {
     ...player,
     civilization: civ,
     government,
-    // Democracy's coin is a counter on the sheet, as a government change sets it (the Greeks start with it)
-    stats: government === 'Democracy' ? statsAfterGovernmentChange(player, government) : player.stats,
+    stats: mounted === undefined ? stats : { ...stats, mounted: mounted.set },
     items: player.items.map((item) => (item.id === civ.id ? civ : item)),
     techsChosen: [...player.techsChosen, startingTech],
     // The setup before turn 1 (issue #374): the capital, figures, trade and the rest are done by the player in the Setup
@@ -624,6 +630,7 @@ function revealCivilization(
     wonders: ownWonders,
     ...(dealt === undefined ? {} : { dealt }),
     ...(mvmt === undefined ? {} : { mvmt }),
+    ...(mounted === undefined ? {} : { mounted }),
   }
   const withSetup: GameState = {
     ...next,
@@ -1146,6 +1153,8 @@ export function tradeToPlayer(state: GameState, input: TradeInput): ActionResult
   })
   const updatedTo = findPlayer(next, input.targetPlayerId) as Playerhand
   next = withPlayer(next, { ...updatedTo, items: [...updatedTo.items, traded] })
+  const token = found.kind === 'hut' || found.kind === 'village' ? collectedTokenOf(next, fromPlayer.playerId, found.kind) : undefined
+  if (found.kind === 'hut' || found.kind === 'village') next = moveCollectedToken(next, fromPlayer.playerId, toPlayer.playerId, found.kind)
 
   // Java: createTradeGameLog wrote two entries. The first is attributed to the
   // RECEIVER, because Java read the username from item.ownerId after the swap.
@@ -1163,6 +1172,8 @@ export function tradeToPlayer(state: GameState, input: TradeInput): ActionResult
     playerId: toPlayer.playerId,
     ...texts,
   })
+  // The token that moved with the card, for the undo of this line
+  if (token !== undefined) next = { ...next, log: next.log.map((entry, index) => (index === next.log.length - 1 ? { ...entry, tokenPiece: token } : entry)) }
   // The second is attributed to the giver, and is private only
   next = appendLog(next, {
     username: fromPlayer.username,
@@ -1200,6 +1211,10 @@ export function discardItem(state: GameState, input: DiscardInput): ActionResult
 
   if (found === undefined) return err({ kind: 'ITEM_NOT_FOUND', sheetName: input.sheetName })
 
+  // Games saved before Native Art resolved on draw may still have the marker in hand.
+  const culture = nativeArtCulture(found)
+  if (culture !== undefined) return ok(resolveManualNativeArt(state, player, found, culture, undefined, true))
+
   const discarded: Item = { ...found, hidden: true }
   const next: GameState = {
     ...withPlayer(state, {
@@ -1209,7 +1224,13 @@ export function discardItem(state: GameState, input: DiscardInput): ActionResult
     discardedItems: [...state.discardedItems, discarded],
   }
 
-  return ok(appendItemLog(next, 'DISCARD', player.username, player.playerId, discarded))
+  const logged = appendItemLog(next, 'DISCARD', player.username, player.playerId, discarded)
+  if (found.kind !== 'hut' && found.kind !== 'village') return ok(logged)
+  // The card's token leaves the player's area with it, and the undo of this line brings both back
+  const token = collectedTokenOf(logged, player.playerId, found.kind)
+  const removed = token === undefined ? undefined : removePieceAsSystem(logged, token.id)
+  if (token === undefined || removed === undefined) return ok(logged)
+  return ok({ ...markFollowsCard(logged, removed), log: removed.log.map((entry, index) => (index === logged.log.length - 1 ? { ...entry, tokenPiece: token } : entry)) })
 }
 
 export interface DiscardRandomGreatPersonInput {
