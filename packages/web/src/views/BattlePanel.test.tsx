@@ -718,65 +718,54 @@ describe('BattlePanel Mathematics and Ballistics', () => {
     expect(api.performAction).toHaveBeenCalledWith('game', 'mathematics', expect.any(String), 4)
   })
 
-  it('offers a wound on each living enemy unit while wounds are owed, asks how many in a popup, and sends the tech, the unit and the number', () => {
+  it('assigns the wounds to the living enemy units in one go and sends them together', () => {
     vi.mocked(api.techWound).mockResolvedValue(view)
-    const owed = { playerId: 'me', tech: 'Ballistics', total: 6, dealt: 2, actionId: 'x' }
-    const { getByText, getByRole, getByLabelText, queryAllByText, queryByRole } = render(
-      <BattlePanel gameId="game" busy={false} run={run} view={techView([owed], [action('ballistics', 'Ballistics', 'used')])} />,
-    )
+    const owed = { playerId: 'me', tech: 'Ballistics', total: 6, dealt: 0, actionId: 'x' }
+    const base = techView([owed], [action('ballistics', 'Ballistics', 'used')])
+    const two = { ...base, battle: { ...base.battle, arena: [...base.battle!.arena, unit('d3', 'defender', false, 3)] } } as unknown as PlayerView
+    const { getByText, getByRole, getAllByRole, queryByRole } = render(<BattlePanel gameId="game" busy={false} run={run} view={two} />)
     fireEvent.click(getByText('Battle'))
-    expect(getByText(/Ballistics: deal up to 4 wounds, choosing how many each enemy unit takes/)).toBeTruthy()
-    // The killed enemy unit and own units are not offered
-    expect(queryAllByText(/^Wound /)).toHaveLength(1)
-    fireEvent.click(queryAllByText(/^Wound /)[0] as HTMLElement)
-    // Nothing is sent by opening it; the unit has 3 HP and 4 wounds are owed, so 1 to 3 may be chosen (3 offered first)
-    expect(api.techWound).not.toHaveBeenCalled()
-    const select = getByLabelText('Wounds to deal') as HTMLSelectElement
-    expect(Array.from(select.options).map((option) => option.value)).toEqual(['1', '2', '3'])
-    expect(select.value).toBe('3')
-    expect(getByText('Deal 3 wounds: the unit is killed')).toBeTruthy()
-    fireEvent.change(select, { target: { value: '2' } })
-    expect(getByText('Deal 2 wounds (1 HP left)')).toBeTruthy()
+    expect(getByText(/Ballistics: deal up to 6 wounds, in one go/)).toBeTruthy()
+    fireEvent.click(getByRole('button', { name: 'Assign Ballistics wounds' }))
+    // Own and killed units are not offered; a unit takes at most its health
+    const selects = getAllByRole('combobox', { name: /^Wounds to deal/ }) as HTMLSelectElement[]
+    expect(selects).toHaveLength(2)
+    expect(Array.from(selects[0]!.options).map((option) => option.value)).toEqual(['0', '1', '2', '3'])
+    const ok = getByRole('button', { name: 'OK' }) as HTMLButtonElement
+    expect(ok.disabled).toBe(true)
     // Cancel sends nothing
-    expect(getByRole('dialog', { name: 'Ballistics: wound' })).toBeTruthy()
     fireEvent.click(getByRole('button', { name: 'Cancel' }))
     expect(queryByRole('dialog', { name: 'Ballistics: wound' })).toBeNull()
     expect(api.techWound).not.toHaveBeenCalled()
-    fireEvent.click(queryAllByText(/^Wound /)[0] as HTMLElement)
-    fireEvent.change(getByLabelText('Wounds to deal'), { target: { value: '2' } })
+    fireEvent.click(getByRole('button', { name: 'Assign Ballistics wounds' }))
+    const again = getAllByRole('combobox', { name: /^Wounds to deal/ }) as HTMLSelectElement[]
+    fireEvent.change(again[0]!, { target: { value: '3' } })
+    fireEvent.change(again[1]!, { target: { value: '2' } })
+    expect(getByText(/5 of 6 assigned.*what you do not assign is void/)).toBeTruthy()
     fireEvent.click(getByRole('button', { name: 'OK' }))
-    expect(api.techWound).toHaveBeenCalledWith('game', 'Ballistics', 'd1', 2, 4)
+    expect(api.techWound).toHaveBeenCalledWith('game', 'Ballistics', [{ arenaUnitId: 'd1', wounds: 3 }, { arenaUnitId: 'd3', wounds: 2 }], 4)
   })
 
-  it('offers at most the wounds that are owed, and what is owed is read again while the popup is open', () => {
-    vi.mocked(api.techWound).mockResolvedValue(view)
-    const owed = (dealt: number) => ({ playerId: 'me', tech: 'Mathematics', total: 3, dealt, actionId: 'x' })
-    const { getByText, getByRole, getByLabelText, queryAllByText, rerender } = render(
-      <BattlePanel gameId="game" busy={false} run={run} view={techView([owed(2)], [action('mathematics', 'Mathematics', 'used')])} />,
-    )
+  it('never lets the assignment pass what is owed, and reads the units again while the dialog is open', () => {
+    const owed = [{ playerId: 'me', tech: 'Mathematics', total: 3, dealt: 0, actionId: 'x' }]
+    const actions = [action('mathematics', 'Mathematics', 'used')]
+    const base = techView(owed, actions)
+    const two = { ...base, battle: { ...base.battle, arena: [...base.battle!.arena, unit('d3', 'defender', false, 3)] } } as unknown as PlayerView
+    const { getByText, getByRole, getAllByRole, rerender } = render(<BattlePanel gameId="game" busy={false} run={run} view={two} />)
     fireEvent.click(getByText('Battle'))
-    fireEvent.click(queryAllByText(/^Wound /)[0] as HTMLElement)
-    expect(Array.from((getByLabelText('Wounds to deal') as HTMLSelectElement).options).map((option) => option.value)).toEqual(['1'])
-    // All wounds are dealt in another tab: nothing is left to send
-    rerender(<BattlePanel gameId="game" busy={false} run={run} view={techView([owed(3)], [action('mathematics', 'Mathematics', 'used')])} />)
-    expect(getByText('Mathematics has no wound left to deal.')).toBeTruthy()
-    expect((getByRole('button', { name: 'OK' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(api.techWound).not.toHaveBeenCalled()
-  })
-
-  it('the unit being killed while the popup is open leaves nothing to send', () => {
-    vi.mocked(api.techWound).mockResolvedValue(view)
-    const owed = [{ playerId: 'me', tech: 'Ballistics', total: 6, dealt: 0, actionId: 'x' }]
-    const actions = [action('ballistics', 'Ballistics', 'used')]
-    const { getByText, getByRole, queryAllByText, rerender } = render(<BattlePanel gameId="game" busy={false} run={run} view={techView(owed, actions)} />)
-    fireEvent.click(getByText('Battle'))
-    fireEvent.click(queryAllByText(/^Wound /)[0] as HTMLElement)
-    const killed = techView(owed, actions)
-    const dead = { ...killed, battle: { ...killed.battle, arena: killed.battle!.arena.map((unit) => (unit.id === 'd1' ? { ...unit, killed: true } : unit)) } } as unknown as PlayerView
+    fireEvent.click(getByRole('button', { name: 'Assign Mathematics wounds' }))
+    const selects = getAllByRole('combobox') as HTMLSelectElement[]
+    const units = selects.filter((select) => select.getAttribute('aria-label')?.startsWith('Wounds to deal'))
+    fireEvent.change(units[0]!, { target: { value: '2' } })
+    expect(Array.from(units[1]!.options).map((option) => option.value)).toEqual(['0', '1'])
+    // The first unit is killed meanwhile: its pick goes with it
+    const dead = { ...two, battle: { ...two.battle, arena: two.battle!.arena.map((u) => (u.id === 'd1' ? { ...u, killed: true } : u)) } } as unknown as PlayerView
     rerender(<BattlePanel gameId="game" busy={false} run={run} view={dead} />)
-    expect(getByText('That unit is no longer in the arena.')).toBeTruthy()
     expect((getByRole('button', { name: 'OK' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(api.techWound).not.toHaveBeenCalled()
+    // The wounds lapse meanwhile: the dialog says so
+    const lapsed = { ...two, battle: { ...two.battle, techWounds: [{ ...owed[0]!, total: 0 }] } } as unknown as PlayerView
+    rerender(<BattlePanel gameId="game" busy={false} run={run} view={lapsed} />)
+    expect(getByText('No wound is left to deal.')).toBeTruthy()
   })
 
   it('lists nothing without the tech, for a player outside the battle, or for a spectator', () => {
@@ -790,7 +779,7 @@ describe('BattlePanel Mathematics and Ballistics', () => {
     cleanup()
     const spectator = render(<BattlePanel gameId="game" busy={false} run={run} readOnly view={techView([{ playerId: 'me', tech: 'Mathematics', total: 3, dealt: 0, actionId: 'x' }], [action('mathematics', 'Mathematics', 'used')])} />)
     fireEvent.click(spectator.getByText('Battle'))
-    expect((spectator.queryAllByText(/^Wound /)[0] as HTMLButtonElement).disabled).toBe(true)
+    expect((spectator.getByRole('button', { name: 'Assign Mathematics wounds' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('stops offering wounds once all have been dealt', () => {
@@ -939,33 +928,31 @@ describe('BattlePanel Animal Husbandry and Biology heal', () => {
     expect(api.performAction).toHaveBeenCalledWith('game', 'biologyHeal', expect.any(String), 4)
   })
 
-  it('offers only own wounded living units while wounds are owed, asks how many and sends the unit and the number', () => {
+  it('heals own wounded living units in one go and sends them together', () => {
     vi.mocked(api.healUnits).mockResolvedValue(view)
-    const owed = { playerId: 'me', tech: 'Animal Husbandry', total: 3, healed: 1, actionId: 'x' }
-    const { getByText, getByRole, getByLabelText, queryAllByText } = render(
+    const owed = { playerId: 'me', tech: 'Animal Husbandry', total: 3, healed: 0, actionId: 'x' }
+    const { getByText, getByRole, getAllByRole } = render(
       <BattlePanel gameId="game" busy={false} run={run} view={healView([owed], [action('animalHusbandryHeal', 'Animal Husbandry (heal)', 'used')])} />,
     )
     fireEvent.click(getByText('Battle'))
-    expect(getByText(/Animal Husbandry: heal up to 2 wounds, choosing how many each of your units gets/)).toBeTruthy()
-    // The whole unit, the enemy units and the killed one are not offered
-    expect(queryAllByText(/^Heal /)).toHaveLength(1)
-    fireEvent.click(queryAllByText(/^Heal /)[0] as HTMLElement)
+    expect(getByText(/Animal Husbandry: heal up to 3 wounds, in one go/)).toBeTruthy()
+    fireEvent.click(getByRole('button', { name: 'Assign Animal Husbandry healing' }))
+    // The whole unit, the enemy units and the killed one are not offered; a1 has lost 2
+    const selects = getAllByRole('combobox', { name: /^Wounds to heal/ }) as HTMLSelectElement[]
+    expect(selects).toHaveLength(1)
+    expect(Array.from(selects[0]!.options).map((option) => option.value)).toEqual(['0', '1', '2'])
     expect(api.healUnits).not.toHaveBeenCalled()
-    const select = getByLabelText('Wounds to heal') as HTMLSelectElement
-    // It has lost 2 and 2 are owed
-    expect(Array.from(select.options).map((option) => option.value)).toEqual(['1', '2'])
-    fireEvent.change(select, { target: { value: '1' } })
-    expect(getByText('Heal 1 wound; 1 left to heal')).toBeTruthy()
+    fireEvent.change(selects[0]!, { target: { value: '1' } })
     fireEvent.click(getByRole('button', { name: 'OK' }))
-    expect(api.healUnits).toHaveBeenCalledWith('game', 'Animal Husbandry', 'a1', 1, 4)
+    expect(api.healUnits).toHaveBeenCalledWith('game', 'Animal Husbandry', [{ arenaUnitId: 'a1', wounds: 1 }], 4)
   })
 
   it('closes an open heal dialog when the battle changes', () => {
     const owed = { playerId: 'me', tech: 'Animal Husbandry', total: 3, healed: 0, actionId: 'x' }
     const current = healView([owed], [action('animalHusbandryHeal', 'Animal Husbandry (heal)', 'used')])
-    const { getByText, queryByRole, rerender } = render(<BattlePanel gameId="game" busy={false} run={run} view={current} />)
+    const { getByText, getByRole, queryByRole, rerender } = render(<BattlePanel gameId="game" busy={false} run={run} view={current} />)
     fireEvent.click(getByText('Battle'))
-    fireEvent.click(getByText(/^Heal /))
+    fireEvent.click(getByRole('button', { name: 'Assign Animal Husbandry healing' }))
     expect(queryByRole('dialog', { name: 'Animal Husbandry: heal' })).toBeTruthy()
     const another = { ...current, battle: { ...current.battle, id: 'another-battle' } } as unknown as PlayerView
     rerender(<BattlePanel gameId="game" busy={false} run={run} view={another} />)

@@ -40,6 +40,7 @@ import {
   arrangeWithinSquare,
   boardHeight,
   boardUndoBlocked,
+  boardUndoTarget,
   boardWidth,
   clampToBoard,
   columnLabel,
@@ -1761,7 +1762,7 @@ export function BoardView({
         />
         <button
           className="small"
-          disabled={busy || readOnly || board.history.at(-1)?.playerId !== youId || board.history.at(-1)?.phaseEnded === true || board.history.at(-1)?.battleEnd === true || boardUndoBlocked(board)}
+          disabled={busy || readOnly || boardUndoTarget(board.history)?.playerId !== youId || boardUndoTarget(board.history)?.phaseEnded === true || boardUndoTarget(board.history)?.battleEnd === true || boardUndoBlocked(board)}
           title="Take back your last change to the board, as long as it was made in the phase you are in"
           onClick={() =>
             void run(async () => {

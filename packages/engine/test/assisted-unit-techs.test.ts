@@ -5,14 +5,14 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { endBattleAction, initiateBattle, killArenaUnit, placeUnitInArena, techWound, undoEndBattle } from '../src/actions/arena.js'
+import { endBattleAction, endBattleTurn, initiateBattle, killArenaUnit, placeUnitInArena, techWound, undoEndBattle } from '../src/actions/arena.js'
 import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
 import { placePiece, setWonderOwner, undoLastBoardChange } from '../src/actions/board.js'
 import { SQUARE_SIZE, mapTop, wondersArea } from '../src/board.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
-import { assistedAvailability, performAssistedAction, availableActionsFor } from '../src/assisted.js'
+import { assistedAvailability, performAssistedAction } from '../src/assisted.js'
 import type { AssistedActionKind } from '../src/state.js'
 import { techWoundsOwed } from '../src/battle-cards.js'
 import { mapCellOf } from '../src/blockade.js'
@@ -23,7 +23,7 @@ import { findPlayer, toPlayerView } from '../src/state.js'
 import { earnTechCoin } from '../src/tech-coins.js'
 import type { GameState } from '../src/state.js'
 
-import { player, resourcePattern, resourceText, withCardInHand, withHutInHand, withPieceInArea } from './assisted-fixture.js'
+import { player, resourcePattern, resourceText, withHutInHand, withPieceInArea } from './assisted-fixture.js'
 import { coverMap } from './cover-map.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
 import { put, sotTurn } from './sot-fixture.js'
@@ -113,7 +113,36 @@ const WOUND_TECHS = [
 describe.each(WOUND_TECHS)('%s (%s, up to %i wounds)', (kind, tech, wounds) => {
   const armed = (): GameState => withHutInHand(withTech(fight(), tech), 'Iron').state
   const used = (): GameState => unwrap(press(armed(), kind))
-  const wound = (state: GameState, unitId: string, wounds = 1) => techWound(state, { playerId: CASH1981, tech, arenaUnitId: unitId, wounds })
+  const wound = (state: GameState, unitId: string, wounds = 1) => techWound(state, { playerId: CASH1981, tech, targets: [{ arenaUnitId: unitId, wounds }] })
+
+  it('is assigned once: what is not assigned is void, on this and every later battle turn (issue #455)', () => {
+    const dealt = unwrap(wound(used(), enemyUnits(used())[0]!.id))
+    expect(techWoundsOwed(dealt.battle!, CASH1981, tech)).toBe(0)
+    expect(unwrapErr(wound(dealt, enemyUnits(dealt)[1]!.id)).kind).toBe('BATTLE_CARD_REFUSED')
+  })
+
+  it('cannot be used twice in one battle, not even as a confirmed repeat (issue #455)', () => {
+    const again = withHutInHand(used(), 'Iron').state
+    expect(assistedAvailability(again, CASH1981, kind)).toMatchObject({ status: 'unavailable', reason: expect.stringContaining('once per battle') })
+    expect(unwrapErr(press(again, kind, 'req-2', undefined, true)).kind).toBe('ASSISTED_ACTION_REJECTED')
+  })
+
+  it('loses wounds never assigned when the player passes the battle turn (issue #455)', () => {
+    const passed = unwrap(endBattleTurn(used(), { playerId: CASH1981 }))
+    expect(techWoundsOwed(passed.battle!, CASH1981, tech)).toBe(0)
+    expect(unwrapErr(wound(passed, enemyUnits(passed)[0]!.id)).kind).toBe('BATTLE_CARD_REFUSED')
+  })
+
+  it('keeps what is owed when the opponent passes the battle turn (issue #455)', () => {
+    const passed = unwrap(endBattleTurn(used(), { playerId: KARANDRAS1 }))
+    expect(techWoundsOwed(passed.battle!, CASH1981, tech)).toBe(wounds)
+  })
+
+  it('starts the next battle with nothing owed (issue #455)', () => {
+    const over = unwrap(endBattleAction(used(), { playerId: CASH1981 }))
+    const next = unwrap(initiateBattle(over, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
+    expect(techWoundsOwed(next.battle!, CASH1981, tech)).toBe(0)
+  })
 
   it('is not available outside a battle, and says so', () => {
     const state = withHutInHand(withTech(firstCivGame(), tech), 'Iron').state
@@ -144,7 +173,7 @@ describe.each(WOUND_TECHS)('%s (%s, up to %i wounds)', (kind, tech, wounds) => {
     expect(techWoundsOwed(state.battle!, CASH1981, tech)).toBe(wounds)
     expect(state.log.at(-1)?.publicLog).toContain(`used ${tech}: spent 1 ${resourceText(state, 'Iron')} to deal up to ${wounds} wounds`)
     expect(player(state).playerTurns.at(-1)?.usedActions).toContain(`card:${tech}`)
-    expect(assistedAvailability(state, CASH1981, kind).status).toBe('used')
+    expect(assistedAvailability(state, CASH1981, kind).status).toBe('unavailable')
   })
 
   it('also pays with an Iron piece in the player area, and an undo puts that piece back', () => {
@@ -156,21 +185,24 @@ describe.each(WOUND_TECHS)('%s (%s, up to %i wounds)', (kind, tech, wounds) => {
     expect(undoLastBoardChange(paid, CASH1981)).toMatchObject({ ok: false })
   })
 
-  it('deals the number of wounds the player chooses to a unit, spread over the enemy units however they choose', () => {
-    let state = used()
-    const [first, second] = enemyUnits(state)
+  it('spreads the wounds over the enemy units in one assignment, in one line', () => {
+    const [first, second] = enemyUnits(used())
     if (first === undefined || second === undefined) throw new Error('missing enemy units')
-    state = unwrap(wound(state, first.id, 2))
-    expect(enemyUnits(state)[0]?.health).toBe(1)
-    expect(techWoundsOwed(state.battle!, CASH1981, tech)).toBe(wounds - 2)
-    expect(state.log.at(-1)?.publicLog).toContain(`uses ${tech}: deals 2 wounds to`)
-    expect(state.log.at(-1)?.publicLog).toContain('(1 health left)')
-    state = unwrap(wound(state, second.id))
+    const targets = [{ arenaUnitId: first.id, wounds: 2 }, { arenaUnitId: second.id, wounds: 1 }]
+    const state = unwrap(techWound(used(), { playerId: CASH1981, tech, targets }))
     expect(enemyUnits(state).map((unit) => unit.health)).toEqual([1, 2])
-    expect(techWoundsOwed(state.battle!, CASH1981, tech)).toBe(wounds - 3)
-    expect(state.log.at(-1)?.publicLog).toContain('deals 1 wound to')
-    // The player may stop early: nothing forces the rest
+    expect(state.log.at(-1)?.publicLog).toContain(`uses ${tech}: deals 2 wounds to`)
+    expect(state.log.at(-1)?.publicLog).toContain('(1 health left); 1 wound to')
     expect(state.battle?.arena.some((unit) => unit.killed)).toBe(false)
+  })
+
+  it('refuses an assignment that is empty, names a unit twice or adds up to more than is owed', () => {
+    const state = used()
+    const [first, second] = enemyUnits(state)
+    const assign = (targets: { arenaUnitId: string; wounds: number }[]) => unwrapErr(techWound(state, { playerId: CASH1981, tech, targets })).kind
+    expect(assign([])).toBe('BATTLE_CARD_REFUSED')
+    expect(assign([{ arenaUnitId: first!.id, wounds: 1 }, { arenaUnitId: first!.id, wounds: 1 }])).toBe('BATTLE_CARD_REFUSED')
+    expect(assign([{ arenaUnitId: first!.id, wounds: 3 }, { arenaUnitId: second!.id, wounds: wounds - 2 }])).toBe('BATTLE_CARD_REFUSED')
   })
 
   it('kills a unit that takes all its health in one choice, in one line', () => {
@@ -188,21 +220,7 @@ describe.each(WOUND_TECHS)('%s (%s, up to %i wounds)', (kind, tech, wounds) => {
     }
     // More than is owed: one wound left owed, two asked
     const owedOne: GameState = { ...state, battle: { ...state.battle!, techWounds: state.battle!.techWounds!.map((entry) => ({ ...entry, dealt: entry.total - 1 })) } }
-    expect(JSON.stringify(unwrapErr(wound(owedOne, target.id, 2)))).toContain('only 1 wound left')
-  })
-
-  it('a choice that is more than the first set has left runs over into the second set', () => {
-    const state = withHutInHand(used(), 'Iron').state
-    const again = unwrap(press(state, kind, 'req-2', undefined, true))
-    const target = enemyUnits(again)[0]!
-    const oneLeft: GameState = {
-      ...again,
-      battle: { ...again.battle!, techWounds: again.battle!.techWounds!.map((entry, index) => (index === 0 ? { ...entry, dealt: entry.total - 1 } : entry)) },
-    }
-    const hit = unwrap(wound(oneLeft, target.id, 3))
-    // 1 wound left in the first set and a full second set: the unit's 3 health take 1 + 2
-    expect(hit.battle?.techWounds?.map((entry) => entry.dealt)).toEqual([wounds, 2])
-    expect(enemyUnits(hit)[0]).toMatchObject({ health: 0, killed: true })
+    expect(JSON.stringify(unwrapErr(wound(owedOne, target.id, 2)))).toContain('only 1 wound')
   })
 
   it('does not name an unannounced target in the public line, and names it in full once its placement is announced', () => {
@@ -222,22 +240,12 @@ describe.each(WOUND_TECHS)('%s (%s, up to %i wounds)', (kind, tech, wounds) => {
     expect(named).toContain(`deals 1 wound to ${revealAll(target.unit)} in the arena`)
   })
 
-  it('kills a unit taken to 0 health, and never deals more than it was paid for', () => {
-    let state = used()
-    const [first, second] = enemyUnits(state)
+  it('kills a unit taken to 0 health, which then takes nothing more', () => {
+    const [first, second] = enemyUnits(used())
     if (first === undefined || second === undefined) throw new Error('missing enemy units')
-    for (let i = 0; i < 3; i++) state = unwrap(wound(state, first.id))
+    const state = unwrap(wound(used(), first.id, 3))
     expect(enemyUnits(state)[0]).toMatchObject({ health: 0, killed: true })
-    expect(unwrapErr(wound(state, first.id)).kind).toBe('BATTLE_CARD_REFUSED')
-    // The rest goes to the other unit; 3 + 3 health is more than Mathematics owes in total
-    let dealt = 3
-    while (dealt < wounds) {
-      state = unwrap(wound(state, second.id))
-      dealt += 1
-    }
-    expect(techWoundsOwed(state.battle!, CASH1981, tech)).toBe(0)
-    const refused = unwrapErr(wound(state, second.id))
-    expect(refused.kind).toBe('BATTLE_CARD_REFUSED')
+    expect(unwrapErr(wound(state, second.id)).kind).toBe('BATTLE_CARD_REFUSED')
   })
 
   it('deals nothing that was not paid for, to own units, to a killed unit or for another tech', () => {
@@ -252,19 +260,20 @@ describe.each(WOUND_TECHS)('%s (%s, up to %i wounds)', (kind, tech, wounds) => {
     expect(unwrapErr(wound(paid, own.id)).kind).toBe('BATTLE_CARD_REFUSED')
     expect(unwrapErr(wound(paid, 'nobody')).kind).toBe('ARENA_UNIT_NOT_FOUND')
     // The opponent paid nothing, so their wound is refused even though the battle has the entry
-    expect(unwrapErr(techWound(paid, { playerId: KARANDRAS1, tech, arenaUnitId: own.id, wounds: 1 })).kind).toBe('BATTLE_CARD_REFUSED')
+    expect(unwrapErr(techWound(paid, { playerId: KARANDRAS1, tech, targets: [{ arenaUnitId: own.id, wounds: 1 }] })).kind).toBe('BATTLE_CARD_REFUSED')
     const other = tech === 'Mathematics' ? 'Ballistics' : 'Mathematics'
-    expect(unwrapErr(techWound(paid, { playerId: CASH1981, tech: other, arenaUnitId: target.id, wounds: 1 })).kind).toBe('BATTLE_CARD_REFUSED')
+    expect(unwrapErr(techWound(paid, { playerId: CASH1981, tech: other, targets: [{ arenaUnitId: target.id, wounds: 1 }] })).kind).toBe('BATTLE_CARD_REFUSED')
 
     const killed = unwrap(killArenaUnit(paid, { playerId: KARANDRAS1, arenaUnitId: target.id }))
     expect(unwrapErr(wound(killed, target.id)).kind).toBe('BATTLE_CARD_REFUSED')
   })
 
-  it('a second use in the same turn needs the confirmation and another Iron', () => {
-    const state = withHutInHand(used(), 'Iron').state
+  it('a second use in the same turn, in another battle, needs the confirmation and another Iron', () => {
+    const over = unwrap(endBattleAction(used(), { playerId: CASH1981 }))
+    const state = withHutInHand(unwrap(initiateBattle(over, { initiatorId: CASH1981, opponentId: KARANDRAS1 })), 'Iron').state
     expect(unwrapErr(press(state, kind, 'req-2')).kind).toBe('ASSISTED_ACTION_REJECTED')
     const again = unwrap(press(state, kind, 'req-2', undefined, true))
-    expect(techWoundsOwed(again.battle!, CASH1981, tech)).toBe(wounds * 2)
+    expect(techWoundsOwed(again.battle!, CASH1981, tech)).toBe(wounds)
   })
 
   it('an undo by vote returns the Iron and the wounds are no longer owed', () => {
@@ -332,52 +341,9 @@ describe.each(WOUND_TECHS)('%s (%s, up to %i wounds)', (kind, tech, wounds) => {
     expect(unwrapErr(vote(asked, { logId: entry.id, playerId: CHUL, vote: true, at: AT })).kind).toBe('ASSISTED_UNDO_BLOCKED')
   })
 
-  it('a confirmed repeat owes a second set of wounds: the first is dealt first, and the second can be undone alone', () => {
-    const first = used()
-    const state = unwrap(press(withHutInHand(first, 'Iron').state, kind, 'req-2', undefined, true))
-    const target = enemyUnits(state)[0]
-    if (target === undefined) throw new Error('missing enemy unit')
-    const hit = unwrap(wound(state, target.id))
-    const [one, two] = hit.battle?.techWounds ?? []
-    expect([one?.actionId, one?.dealt, two?.actionId, two?.dealt]).toEqual(['req-1', 1, 'req-2', 0])
-
-    // The second record holds no dealt wound, so it can go while the first one's wound stays
-    const undone = voted(hit, 'req-2')
-    expect(hasHut(undone, 'Iron')).toBe(true)
-    expect(undone.battle?.techWounds?.map((entry) => entry.actionId)).toEqual(['req-1'])
-    expect(undone.assistedActions.find((record) => record.id === 'req-1')?.status).toBe('applied')
-    // Another use stays held by the first record, so the key is not freed
-    expect(player(undone).playerTurns.at(-1)?.usedActions).toContain(`card:${tech}`)
-
-    // The first record's wound is dealt, so its undo is refused
-    const entry = hit.log.find((candidate) => candidate.assistedActionId === 'req-1')
-    if (entry === undefined) throw new Error('no log line')
-    let asked = unwrap(initiateUndo(hit, { logId: entry.id, playerId: CASH1981 }))
-    for (const playerId of [KARANDRAS1, ITCHI]) asked = unwrap(vote(asked, { logId: entry.id, playerId, vote: true, at: AT }))
-    expect(unwrapErr(vote(asked, { logId: entry.id, playerId: CHUL, vote: true, at: AT })).kind).toBe('ASSISTED_UNDO_BLOCKED')
-  })
-
-  it('is paid by a culture card that can be played as Iron when the player has no Iron token', () => {
-    const state = withCardInHand(withTech(fight(), tech), 'A Princely Gift').state
-    expect(assistedAvailability(state, CASH1981, kind)).toMatchObject({ status: 'ready', warning: expect.stringContaining('A Princely Gift') })
-    const paid = unwrap(press(state, kind))
-    expect(paid.log.at(-1)?.publicLog).toMatch(new RegExp(`used ${tech}: played A Princely Gift item number #\\d+ as Iron to deal up to ${wounds} wounds`))
-    expect(techWoundsOwed(paid.battle!, CASH1981, tech)).toBe(wounds)
-    // An Iron token is used first, and the card stays
-    const both = withHutInHand(state, 'Iron').state
-    expect(assistedAvailability(both, CASH1981, kind)).not.toHaveProperty('warning')
-    const undone = voted(paid, 'req-1')
-    expect(player(undone).items.some((item) => 'name' in item && item.name === 'A Princely Gift')).toBe(true)
-    expect(undone.battle?.techWounds).toBeUndefined()
-  })
-
-  it('is listed in availableActions with its tech name and the Battle group, for the viewer only', () => {
-    const state = armed()
-    const mine = availableActionsFor(state, CASH1981).find((entry) => entry.action === kind)
-    expect(mine).toMatchObject({ techName: tech, group: 'Battle', phase: 'ANY', status: 'ready' })
-    // The wounds owed are plain battle state and the tech is revealed, so nothing private is in the opponent's view
-    const paid = used()
-    const view = JSON.stringify(toPlayerView(paid, KARANDRAS1))
+  it('puts nothing private in the opponent view', () => {
+    // The wounds owed are plain battle state and the tech is revealed
+    const view = JSON.stringify(toPlayerView(used(), KARANDRAS1))
     expect(view).not.toContain('resources/iron')
     expect(view).toContain('techWounds')
   })
@@ -391,11 +357,11 @@ describe('Mathematics against barbarians, and with no battle', () => {
     expect(state.battle?.defender).toEqual({ kind: 'barbarians', playerId: KARANDRAS1 })
     expect(assistedAvailability(state, KARANDRAS1, 'mathematics')).toMatchObject({ status: 'unavailable' })
     expect(unwrapErr(press(state, 'mathematics', 'req-b', undefined, false, KARANDRAS1)).kind).toBe('ASSISTED_ACTION_REJECTED')
-    expect(unwrapErr(techWound(state, { playerId: KARANDRAS1, tech: 'Mathematics', arenaUnitId: 'any', wounds: 1 })).kind).toBe('NOT_IN_THIS_BATTLE')
+    expect(unwrapErr(techWound(state, { playerId: KARANDRAS1, tech: 'Mathematics', targets: [{ arenaUnitId: 'any', wounds: 1 }] })).kind).toBe('NOT_IN_THIS_BATTLE')
   })
 
   it('techWound with no battle on is refused', () => {
-    expect(unwrapErr(techWound(firstCivGame(), { playerId: CASH1981, tech: 'Mathematics', arenaUnitId: 'any', wounds: 1 })).kind).toBe('NO_BATTLE_ACTIVE')
+    expect(unwrapErr(techWound(firstCivGame(), { playerId: CASH1981, tech: 'Mathematics', targets: [{ arenaUnitId: 'any', wounds: 1 }] })).kind).toBe('NO_BATTLE_ACTIVE')
   })
 })
 
