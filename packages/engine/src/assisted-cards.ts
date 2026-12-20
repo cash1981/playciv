@@ -16,7 +16,7 @@
 import { tradeCeilingOf } from './limits.js'
 import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './assisted-arts.js'
 import { cityActionsOf } from './city-actions.js'
-import { BATTLE_CARDS, applyBattleCard, battleCardBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
+import { BATTLE_CARDS, applyBattleCard, battleCardBlock, battleCardUndoBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
 import { EDISON_MAX_LEVEL, TECH_EXCHANGE_CARDS, applyTechExchange, exchangeableTechs, techExchangeHasPartner, techExchangeUndoBlock, undoTechExchange } from './culture-tech-exchange.js'
 import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsDecksBlock, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
@@ -1780,6 +1780,8 @@ export const playCard: AssistedActionDefinition = {
     // A card played during a battle that End battle has since closed: its saved units were left in the hand, so taking the
     // marks back would leave killed units in the hand that End battle should have discarded
     const closedBattle = state.endedBattle
+    const lossBlock = effect.battleCard === undefined ? undefined : battleCardUndoBlock(state, effect.battleCard, record.playerId, effect.name)
+    if (lossBlock !== undefined) return blockedBy(lossBlock)
     if (
       effect.battleCard !== undefined &&
       effect.battleCard.returned === undefined &&
@@ -2194,7 +2196,7 @@ export const playCard: AssistedActionDefinition = {
       hand = playerOf(current, player.playerId) ?? hand
     }
     if (effect.battleCard !== undefined) {
-      current = undoBattleCard(current, effect.battleCard, record.id)
+      current = undoBattleCard(current, effect.battleCard, record.id, record.playerId)
       hand = playerOf(current, player.playerId) ?? hand
     }
 

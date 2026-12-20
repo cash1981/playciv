@@ -2057,6 +2057,18 @@ export interface EndedBattle {
   readonly militaryVictory?: string
   /** The loser's figures on the battle square that the end killed, taken off the board; an undo puts them back. */
   readonly killedFigures?: readonly RemovedPiece[]
+  /** Saved arena units that kept or returned a winning army. Undo the end before undoing that save. */
+  readonly armySavingUnits?: readonly string[]
+  /**
+   * The winner's unsaved deaths (less those Nightingale has saved since), the most armies the square could lose and the armies
+   * actually lost, for End battle undo and Nightingale's saves and their undo.
+   */
+  readonly winnerLosses?: {
+    readonly playerId: string
+    readonly killed: number
+    readonly cap: number
+    readonly removed: readonly RemovedPiece[]
+  }
   /** The city this end razed (the defender lost a non-capital city) with what it took along, in the order removed; an undo puts them back. */
   readonly razed?: { readonly cityLabel: string; readonly removed: readonly RemovedPiece[] }
 }
