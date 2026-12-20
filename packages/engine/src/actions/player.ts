@@ -1213,7 +1213,7 @@ export function discardItem(state: GameState, input: DiscardInput): ActionResult
 
   // Games saved before Native Art resolved on draw may still have the marker in hand.
   const culture = nativeArtCulture(found)
-  if (culture !== undefined) return ok(resolveManualNativeArt(state, player, found, culture))
+  if (culture !== undefined) return ok(resolveManualNativeArt(state, player, found, culture, undefined, true))
 
   const discarded: Item = { ...found, hidden: true }
   const next: GameState = {

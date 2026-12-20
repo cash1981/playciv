@@ -1075,7 +1075,9 @@ refused when its square or freed supply place has been used since. A disabled wo
   Ballistics are also never used twice in one battle (#455), and the heals are limited only per battle.
 - **Tokens follow what is used** (human, #456, #457): a coin taken from a Sheet by loot or Mysticism takes the owner's coin
   marker off the board. A hut or village card takes its token with it: off the board when it is spent, discarded or the
-  Teacher hut is used, and to the new owner's area when it is given or taken as loot. The board Undo steps past a
+  Teacher hut is used, and to the new owner's area when it is given or taken as loot. A card spent as it is drawn
+  (Native Art, a Great Person village) takes a token only when the area holds more than the player's cards account for.
+  The board Undo steps past a
   discard, give or loot move, so earlier moves stay undoable. Only the undo of that action gives
   them back (`loot.ts`, `assisted-resources.ts`, `assisted-abilities.ts`, `actions/player.ts`).
 

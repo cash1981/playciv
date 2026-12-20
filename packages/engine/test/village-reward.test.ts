@@ -3,6 +3,7 @@
  */
 
 import type { HutItem } from '../src/item.js'
+import { withPieceInArea } from './assisted-fixture.js'
 import { describe, expect, it } from 'vitest'
 
 import { performAssistedAction, reverseAssistedAction } from '../src/assisted.js'
@@ -122,6 +123,24 @@ describe('Native Art (Fame and Fortune p. 7)', () => {
     expect(mapTokensOf(done.board)).toHaveLength(0)
     expect(drawResolvingVillage(done, input).ok).toBe(false)
     expect(undoLastBoardChange(done, CASH1981).ok).toBe(false)
+  })
+
+  const inArea = (state: GameState, id: string): boolean => state.board.pieces.some((piece) => piece.id === id)
+
+  it('takes a token off the area when an older card with no linked token is discarded', () => {
+    const held = unwrap(draw(withTopVillage(firstCivGame(), 'Native Art (6)'), { playerId: CASH1981, sheetName: 'VILLAGES' }))
+    const { state, piece } = withPieceInArea(held, 'resources/village')
+    const done = unwrap(discardItem(state, { playerId: CASH1981, sheetName: 'VILLAGES', name: 'Native Art (6)' }))
+    expect(inArea(done, piece.id)).toBe(false)
+  })
+
+  it('takes a token dragged to the area when its card is drawn and spent, but not one another card holds', () => {
+    const dragged = withPieceInArea(withTopCard(firstCivGame(), 'HUTS', 'Native Art (3)'), 'resources/hut')
+    expect(inArea(unwrap(drawResolvingVillage(dragged.state, { playerId: CASH1981, sheetName: 'HUTS' })), dragged.piece.id)).toBe(false)
+
+    const first = unwrap(draw(withTopCard(firstCivGame(), 'HUTS', 'Wheat'), { playerId: CASH1981, sheetName: 'HUTS' }))
+    const kept = withPieceInArea(withTopCard(first, 'HUTS', 'Native Art (3)'), 'resources/hut')
+    expect(inArea(unwrap(drawResolvingVillage(kept.state, { playerId: CASH1981, sheetName: 'HUTS' })), kept.piece.id)).toBe(true)
   })
 
   it('keeps a token removed by hand off the board once an older card is discarded', () => {

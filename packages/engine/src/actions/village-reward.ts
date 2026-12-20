@@ -22,6 +22,7 @@ import { findPlayer, withPlayer } from '../state.js'
 import type { MapToken } from '../zheng-he.js'
 import { withBarbarianOffers } from '../assisted-barbarian.js'
 import { nextId } from '../random.js'
+import { removeSurplusToken } from '../assisted-resources.js'
 import { draw } from './draw.js'
 import { nativeArtCulture, resolveManualNativeArt, resolveNativeArt } from './native-art.js'
 import type { DrawInput } from './draw.js'
@@ -169,13 +170,13 @@ export function drawResolvingVillage(state: GameState, input: DrawInput): Return
   const culture = nativeArtCulture(card)
   // A card Zheng He saw under a token since removed loses that binding in the draw, so the piece is read from before it
   const fromPieceId = input.fromPieceId ?? state.underTokens?.find((token) => token.item.id === card.id)?.pieceId
-  if (culture !== undefined) return { ok: true, value: resolveManualNativeArt(drawn.value, holder, card, culture, fromPieceId) }
+  if (culture !== undefined) return { ok: true, value: resolveManualNativeArt(drawn.value, holder, card, culture, fromPieceId, false) }
   if (card.kind !== 'village' || autoVillageOf(card) !== 'greatperson') return drawn
   const spent: GameState = {
     ...withPlayer(drawn.value, { ...holder, items: holder.items.filter((item) => item.id !== card.id) }),
     discardedItems: [...drawn.value.discardedItems, { ...card, hidden: true }],
   }
-  const gained = gainFromVillage(spent, holder, 'a village', undefined)
+  const gained = gainFromVillage(removeSurplusToken(spent, holder.playerId, 'village'), holder, 'a village', undefined)
   if (gained === undefined) return drawn
   // The card was seen and spent: its draw line cannot be voted back on its own
   const sealed = { ...gained.state, log: gained.state.log.map((line) => (line.item?.id === card.id && line.logType === 'ITEM' ? { ...line, undo: null, superseded: true } : line)) }

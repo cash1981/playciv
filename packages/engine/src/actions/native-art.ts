@@ -1,4 +1,5 @@
 import { countLinesIn } from '../assisted-culture.js'
+import { collectedTokenOf, removeFollowingToken, removeSurplusToken } from '../assisted-resources.js'
 import type { Item } from '../item.js'
 import { itemName } from '../item.js'
 import { appendItemLog, appendPublicLog } from '../log.js'
@@ -33,17 +34,24 @@ export function resolveNativeArt(state: GameState, player: Playerhand, card: Ite
   return appendPublicLog(sealed, player.username, player.playerId, `gained ${culture} (${total}) culture from ${itemName(card)}`)
 }
 
-/** Manual draws and older hands have no new map collection record. Only remove a piece tied to this exact card. */
+/**
+ * Manual draws and older hands have no new map collection record. A piece tied to this exact card is the one removed;
+ * without one, a discarded card takes a token from the area (`held`), a drawn one only a token no other card accounts for.
+ */
 export function resolveManualNativeArt(
   state: GameState,
   player: Playerhand,
   card: Item,
   culture: 3 | 6,
-  fromPieceId?: string,
+  fromPieceId: string | undefined,
+  held: boolean,
 ): GameState {
   const paid = resolveNativeArt(state, player, card, culture)
   const pieceId = fromPieceId ?? state.tokenCollections?.find((entry) => entry.itemId === card.id)?.pieceId
-  if (pieceId === undefined) return paid
+  if (pieceId === undefined) {
+    const kind = card.kind === 'village' ? 'village' : 'hut'
+    return held ? removeFollowingToken(paid, collectedTokenOf(paid, player.playerId, kind)) : removeSurplusToken(paid, player.playerId, kind)
+  }
   const removed = removePiece(paid, { playerId: player.playerId, pieceId })
   // Already taken off by hand: that removal must not be board-undone (or redone over) either
   if (!removed.ok) return sealBoard(paid)
