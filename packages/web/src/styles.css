@@ -2120,6 +2120,14 @@ ul.history > li {
   min-width: 8rem;
 }
 
+.games-filter input[type='checkbox'] {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  padding: 0;
+}
+
 /* The Finished tab's count, the old ng-table caption. */
 .games-caption {
   margin: 0 0 0.7rem;

@@ -40,7 +40,7 @@ const correctSocialPolicyFlipsides = (
 /** Everything that did not exist in some earlier version of `GameState`. */
 type MaybeOlder = Omit<
   GameState,
-  'board' | 'withdrawnPlayers' | 'publicTurns' | 'wondersDealt' | 'battle' | 'endedBattle' | 'rev' | 'createdAt' | 'logSecret' | 'chatOrdersStartTurn' | 'startPlayerId' | 'turnStarters' | 'legacyOrdersCopied' | 'legacyRevealsCopied' | 'assistedActions' | 'tradeOffers' | 'houseRules'
+  'board' | 'withdrawnPlayers' | 'publicTurns' | 'wondersDealt' | 'battle' | 'endedBattle' | 'rev' | 'createdAt' | 'logSecret' | 'chatOrdersStartTurn' | 'startPlayerId' | 'turnStarters' | 'legacyOrdersCopied' | 'legacyRevealsCopied' | 'assistedActions' | 'tradeOffers' | 'houseRules' | 'pace'
 > & {
     /** The switch that used to choose between the old baton view and chat orders. Gone from `GameState`. */
     readonly chatOrders?: boolean
@@ -65,6 +65,7 @@ type MaybeOlder = Omit<
       | 'assistedActions'
       | 'tradeOffers'
       | 'houseRules'
+      | 'pace'
     >
   >
 
@@ -395,6 +396,8 @@ export function migrateGameState(state: GameState): GameState {
     assistedActions: older.assistedActions ?? [],
     // A game saved before house rules (issue #402) has none
     houseRules: older.houseRules ?? [],
+    // A game saved before expected pace (issue #448) has none
+    pace: older.pace ?? null,
     // An offer saved before deals could go to several players has one `recipientId`
     tradeOffers: (older.tradeOffers ?? []).map(({ recipientId, ...offer }: TradeOffer & { readonly recipientId?: string }) => ({
       ...offer,

@@ -57,6 +57,21 @@ function headers(): (string | null)[] {
   )
 }
 
+function withNarrowScreen(run: () => void): void {
+  const original = window.matchMedia
+  window.matchMedia = ((query: string) => ({
+    matches: query === '(max-width: 600px)',
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  })) as unknown as typeof window.matchMedia
+  try {
+    run()
+  } finally {
+    window.matchMedia = original
+  }
+}
+
 afterEach(cleanup)
 
 describe('GameList', () => {
@@ -587,22 +602,101 @@ describe('GameList house rules (issue #402)', () => {
   })
 
   it('on a narrow screen puts the chip under the name instead of a Rules column', () => {
-    const original = window.matchMedia
-    window.matchMedia = ((query: string) => ({
-      matches: query === '(max-width: 600px)',
-      media: query,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    })) as unknown as typeof window.matchMedia
-    try {
+    withNarrowScreen(() => {
       renderList([ruled()])
       expect(headers()).not.toContain('Rules')
       const nameCell = document.querySelector('tbody tr td a')?.closest('td') as HTMLElement
       expect(within(nameCell).getByRole('button', { name: /^3 rules/ })).toBeTruthy()
       expect(within(nameCell).getByRole('img', { name: 'This game has house rules' })).toBeTruthy()
-    } finally {
-      window.matchMedia = original
-    }
+    })
+  })
+})
+
+describe('GameList expected pace (issue #448)', () => {
+  const RULES = [
+    { id: 'r1', title: 'No Relics', description: 'Map tiles with relics are not used.', catalogId: 'c1' },
+  ]
+  const renderList = (games: PublicGameSummary[]): void => {
+    render(<GameList games={games} player={player} busy={false} onOpenGame={noop} onJoin={noop} />)
+  }
+
+  it('keeps the Rules header and renders the pace medallion next to Standard and next to N rules', () => {
+    renderList([
+      game({ id: 'std-paced', name: 'Calm standard', pace: 'relaxed' }),
+      game({ id: 'ruled-paced', name: 'Quick ruled', houseRules: RULES, pace: 'fast' }),
+      game({ id: 'plain', name: 'Unset standard', pace: null }),
+    ])
+
+    expect(headers()).toEqual(['Action', '#', 'Created', 'Name', 'Rules', 'Number of players', 'Players'])
+
+    const rows = Array.from(document.querySelectorAll('tbody tr'))
+    const stdRow = rows.find((row) => row.textContent?.includes('Calm standard')) as HTMLElement
+    const ruledRow = rows.find((row) => row.textContent?.includes('Quick ruled')) as HTMLElement
+    const plainRow = rows.find((row) => row.textContent?.includes('Unset standard')) as HTMLElement
+
+    expect(within(stdRow).getByText('Standard')).toBeTruthy()
+    expect(
+      within(stdRow).getByRole('img', { name: 'Expected pace: Relaxed — ~1 phase per day or a few moves per week' }),
+    ).toBeTruthy()
+
+    expect(within(ruledRow).getByRole('button', { name: /^1 rule,/ })).toBeTruthy()
+    expect(
+      within(ruledRow).getByRole('img', { name: 'Expected pace: Fast — Multiple rounds per day (finish in a few days)' }),
+    ).toBeTruthy()
+
+    expect(within(plainRow).getByText('Standard')).toBeTruthy()
+    expect(within(plainRow).queryByRole('img')).toBeNull()
+  })
+
+  it('shows the pace medallion under the name on a narrow screen even for a standard-rules game', () => {
+    withNarrowScreen(() => {
+      renderList([game({ id: 'live-std', name: 'Evening live', pace: 'live' })])
+      expect(headers()).not.toContain('Rules')
+      const nameCell = document.querySelector('tbody tr td a')?.closest('td') as HTMLElement
+      expect(
+        within(nameCell).getByRole('img', { name: 'Expected pace: Live — Real-time session (everyone online together)' }),
+      ).toBeTruthy()
+    })
+  })
+
+  it('shows the pace badge and description in the Join dialog when set', () => {
+    renderList([game({ id: 'mod', name: 'Moderate table', pace: 'moderate' })])
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Join Moderate table' })
+    expect(within(dialog).getByText('Expected pace:')).toBeTruthy()
+    expect(within(dialog).getByText('Moderate')).toBeTruthy()
+    expect(within(dialog).getByText(/~1–2 rounds per day/)).toBeTruthy()
+    expect(within(dialog).queryByRole('region')).toBeNull()
+  })
+
+  it('omits the pace block in the Join dialog when pace is null', () => {
+    renderList([game({ id: 'nopace', name: 'Plain table', pace: null })])
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Join Plain table' })
+    expect(dialog.querySelector('.join-game-pace')).toBeNull()
+  })
+
+  it('renders the pace medallion on the Finished tab as well', () => {
+    renderList([game({ id: 'done', name: 'Ended fast', active: false, winner: 'cash1981', pace: 'fast' })])
+    fireEvent.click(screen.getByRole('button', { name: 'Finished games' }))
+
+    const row = screen.getByRole('link', { name: 'Ended fast' }).closest('tr') as HTMLElement
+    expect(
+      within(row).getByRole('img', { name: 'Expected pace: Fast — Multiple rounds per day (finish in a few days)' }),
+    ).toBeTruthy()
+  })
+
+  it('shows both the house rules chip and pace medallion under the name on a narrow screen', () => {
+    withNarrowScreen(() => {
+      renderList([game({ id: 'both', name: 'Both badges', houseRules: RULES, pace: 'relaxed' })])
+      const nameCell = document.querySelector('tbody tr td a')?.closest('td') as HTMLElement
+      expect(within(nameCell).getByRole('button', { name: /^1 rule,/ })).toBeTruthy()
+      expect(
+        within(nameCell).getByRole('img', { name: 'Expected pace: Relaxed — ~1 phase per day or a few moves per week' }),
+      ).toBeTruthy()
+    })
   })
 })
 

@@ -116,6 +116,81 @@ describe('LandingView house rules (issue #402)', () => {
   })
 })
 
+describe('LandingView expected pace (issue #448)', () => {
+  it('defaults to unspecified and sends the selected pace as the 6th argument, then resets', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    const paceSelect = screen.getByLabelText('Expected pace') as HTMLSelectElement
+    expect(paceSelect.value).toBe('')
+    expect(Array.from(paceSelect.options).map((option) => option.textContent)).toEqual([
+      'Not specified',
+      'Relaxed',
+      'Moderate',
+      'Fast',
+      'Live',
+    ])
+
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Plain' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith('Plain', 4, 'Green'))
+
+    apiMocks.createGame.mockClear()
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Express' } })
+    fireEvent.change(paceSelect, { target: { value: 'live' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() =>
+      expect(apiMocks.createGame).toHaveBeenCalledWith('Express', 4, 'Green', undefined, undefined, 'live'),
+    )
+    await waitFor(() => expect(paceSelect.value).toBe(''))
+  })
+
+  it('is not offered to a signed-out visitor', () => {
+    render(<LandingView player={null} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(screen.queryByLabelText('Expected pace')).toBeNull()
+  })
+
+  it('opens a help dialog explaining all expected pace tiers from the ? button', () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Help: Expected pace' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Expected pace' })
+    expect(dialog.textContent).toContain('It does not enforce timers or clocks.')
+    expect(dialog.textContent).toContain('Relaxed')
+    expect(dialog.textContent).toContain('Moderate')
+    expect(dialog.textContent).toContain('Fast')
+    expect(dialog.textContent).toContain('Live')
+    expect(dialog.textContent).toContain('Not specified')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Expected pace' })).toBeNull()
+  })
+
+  it('sends pace together with invitees and house rules when all are set', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'All set' } })
+    fireEvent.change(screen.getByLabelText('Number of players'), { target: { value: '2' } })
+    fireEvent.click(screen.getByLabelText('Private game'))
+    fireEvent.change(screen.getByLabelText('Invite player'), { target: { value: 'bo' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'bob' }))
+    fireEvent.change(screen.getByLabelText('Expected pace'), { target: { value: 'fast' } })
+    fireEvent.click(screen.getByRole('button', { name: /^House rules:/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() =>
+      expect(apiMocks.createGame).toHaveBeenCalledWith(
+        'All set',
+        2,
+        'Green',
+        ['bob'],
+        [{ catalogId: 'c1' }],
+        'fast',
+      ),
+    )
+  })
+})
+
 describe('LandingView', () => {
   it('shows the selected creator color and submits it with the game', async () => {
     render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)

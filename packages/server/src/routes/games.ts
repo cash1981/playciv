@@ -3,12 +3,14 @@
  * join, withdraw, end, chat.
  */
 
-import type { GameState, HouseRule } from '@civ/engine'
+import type { GamePace, GameState, HouseRule } from '@civ/engine'
 import {
   availablePlayerColors,
   canInitiateUndo,
   createGame,
   endGame,
+  GAME_PACES,
+  isGamePace,
   joinGame,
   mayJoinGame,
   remainingTechsForPlayer,
@@ -135,6 +137,8 @@ export interface GameSummary {
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
   /** House rules (issue #402): public text the creator attached, listed even for a private game. */
   readonly houseRules: readonly HouseRule[]
+  /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
+  readonly pace: GamePace | null
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
 }
@@ -160,6 +164,8 @@ export interface PublicGameSummary {
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
   /** House rules (issue #402): public text the creator attached, listed even for a private game. */
   readonly houseRules: readonly HouseRule[]
+  /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
+  readonly pace: GamePace | null
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
 }
@@ -206,6 +212,7 @@ function toSummary(game: GameState, viewerId: string): GameSummary {
     availableColors: availablePlayerColors(game),
     placements: placementsOf(game),
     houseRules: game.houseRules,
+    pace: game.pace ?? null,
     finishedAt: finishedAtOf(game),
   }
 }
@@ -230,6 +237,7 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
     availableColors: availablePlayerColors(game),
     placements: placementsOf(game),
     houseRules: game.houseRules,
+    pace: game.pace ?? null,
     finishedAt: finishedAtOf(game),
   }
 }
@@ -327,6 +335,16 @@ function newestFirst<T extends { readonly createdAt: string | null }>(entries: r
 const SPECTATOR = { id: '', username: 'Spectator' }
 
 const PLAYER_SEARCH_LIMIT = 8
+
+/**
+ * The optional `pace` of a create request (issue #448): `null` when omitted, null, or empty; a valid tier otherwise.
+ */
+function readPace(body: Record<string, unknown>): GamePace | null | { readonly error: string } {
+  const raw = body['pace']
+  if (raw === undefined || raw === null || raw === '') return null
+  if (isGamePace(raw)) return raw
+  return { error: `pace must be ${GAME_PACES.join(', ')}` }
+}
 
 /**
  * The `houseRules` of a create request (issue #402): each entry is `{ catalogId }` (copied from the admin catalog as it
@@ -442,6 +460,9 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     const houseRules = await readHouseRules(body, context)
     if (typeof houseRules === 'string') return sendError(c, 400, 'BAD_REQUEST', houseRules)
 
+    const pace = readPace(body)
+    if (pace !== null && typeof pace !== 'string') return sendError(c, 400, 'BAD_REQUEST', pace.error)
+
     const me = currentPlayer(c)
 
     // A private game (issue #348): the creator names who may join, before the game exists.
@@ -488,6 +509,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       players: [],
       createdAt: new Date().toISOString(),
       houseRules,
+      pace,
     })
     const empty = invitedPlayerIds === undefined ? created : { ...created, invitedPlayerIds }
 

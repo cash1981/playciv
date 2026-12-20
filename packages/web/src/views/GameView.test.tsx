@@ -1221,6 +1221,90 @@ describe('House rules panel (issue #402)', () => {
   })
 })
 
+describe('GameView expected pace (issue #448)', () => {
+  const baseView = {
+    rev: 1,
+    id: 'game-1',
+    name: 'Paced game',
+    active: true,
+    winner: null,
+    activeTurn: null,
+    you: null,
+    opponents: [],
+    board: {},
+    boardAreas: [],
+    numOfPlayers: 2,
+    battle: null,
+    battleSummary: [],
+    houseRules: [],
+  }
+
+  async function renderGame(pace: unknown, signedIn: boolean): Promise<void> {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.spyOn(api, 'game').mockResolvedValue({ ...baseView, pace } as unknown as PlayerView)
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    render(
+      <GameView
+        gameId="game-1"
+        player={signedIn ? ({ username: 'viewer' } as unknown as PlayerDto) : null}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    await waitFor(() => expect(screen.getByText('Paced game')).toBeTruthy())
+  }
+
+  it('shows the pace badge in the game header for players and spectators', async () => {
+    await renderGame('live', false)
+    expect(screen.getByText('Live')).toBeTruthy()
+    cleanup()
+
+    await renderGame('moderate', true)
+    expect(screen.getByText('Moderate')).toBeTruthy()
+  })
+
+  it('omits the pace badge when pace is null or missing', async () => {
+    await renderGame(null, false)
+    expect(document.querySelector('.pace-badge')).toBeNull()
+    cleanup()
+
+    await renderGame(undefined, true)
+    expect(document.querySelector('.pace-badge')).toBeNull()
+  })
+
+  it('shows both expected pace and house rules in the in-game Join dialog', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.spyOn(api, 'game').mockResolvedValue({
+      ...baseView,
+      pace: 'fast',
+      houseRules: [{ id: 'r1', title: 'No Relics', description: 'No relics allowed.', catalogId: 'c1' }],
+      mayJoin: true,
+      availableColors: ['Red', 'Blue'],
+    } as unknown as PlayerView)
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    render(
+      <GameView
+        gameId="game-1"
+        player={{ username: 'viewer' } as unknown as PlayerDto}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Join' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Join Paced game' })
+    expect(within(dialog).getByText('Expected pace:')).toBeTruthy()
+    expect(within(dialog).getByText('Fast')).toBeTruthy()
+    expect(within(dialog).getByText(/Multiple rounds per day/)).toBeTruthy()
+    expect(within(dialog).getByText('No Relics')).toBeTruthy()
+  })
+})
+
 /**
  * New in this port — see the pyramid-reposition task brief. "Place in tech
  * pyramid" must appear only for Sir Isaac Newton, by exact name match, never

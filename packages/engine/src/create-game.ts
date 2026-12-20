@@ -19,6 +19,7 @@ import { deriveLogSecret } from './log.js'
 import type { GameState, GameType, HouseRule, Playerhand } from './state.js'
 import { DEFAULT_PLAYER_STATS } from './state.js'
 import { DEFAULT_GOVERNMENT } from './government.js'
+import type { GamePace } from './game-pace.js'
 
 /** Every great person's printed text in print order, computed once for the menu reference. */
 export const GREAT_PERSON_REFERENCE: readonly GreatPersonReference[] = greatPersonReference(
@@ -115,6 +116,8 @@ export interface CreateGameOptions {
    * only and stay as given for the life of the game.
    */
   readonly houseRules?: readonly HouseRule[]
+  /** Expected play pace (issue #448). Pure metadata; defaults to `null` when unspecified. */
+  readonly pace?: GamePace | null
 }
 
 export function emptyPlayerhand(player: NewPlayer, playernumber: number): Playerhand {
@@ -211,6 +214,7 @@ export function createGame(options: CreateGameOptions): GameState {
     createdAt: options.createdAt ?? null,
     numOfPlayers: options.numOfPlayers,
     houseRules: options.houseRules ?? [],
+    pace: options.pace ?? null,
     active: true,
     winner: null,
     items: numberedItems.map((item) =>

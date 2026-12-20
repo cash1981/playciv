@@ -1541,3 +1541,18 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   Theology discount rather than the raw sheet's 10); they take no game state or player props.
 - Source: `packages/engine/src/gamedata.ts`, `packages/engine/src/create-game.ts`, `packages/web/src/views/Navigation.tsx`,
   `CultureCardsDialog.tsx`, `WondersDialog.tsx`.
+
+## Expected game pace (#448)
+
+- A game may carry an optional expected play pace (`relaxed`, `moderate`, `fast`, `live`), fixed at creation with no
+  enforced timers or clock mechanics. Both existing migrated games and newly created games default to `null` (unspecified).
+- Descriptions: `relaxed` ("~1 phase per day or a few moves per week"), `moderate` ("~1–2 rounds per day"), `fast`
+  ("Multiple rounds per day (finish in a few days)"), `live` ("Real-time session (everyone online together)").
+- Icons are unit-ring SVG medallions mirroring the board game's four unit rings: 1 upward chevron (Artillery green),
+  2 upward chevrons (Mounted blue), 3 upward chevrons (Infantry red), and a 5-pointed star (Aircraft purple).
+- Shown as public metadata in: the New game form (`Expected pace` select defaulting to `Not specified`, with a `?` help
+  dialog listing all tiers), the games table inside the `Rules` column (header unchanged) on both Active and Finished
+  tabs and under the name on narrow screens (`<= 600px`), the Join dialog (both lobby and in-game, which also now shows
+  `houseRules`), and the game header next to the game name.
+- Source: `packages/engine/src/game-pace.ts`, `packages/engine/src/state.ts` (`GameState.pace`, `PlayerView.pace`),
+  `packages/server/src/routes/games.ts` (`readPace`), `packages/web/src/views/PaceBadge.tsx`.

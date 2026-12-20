@@ -52,6 +52,7 @@ import { EndGameDialog } from './EndGameDialog.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { HouseRulesPanel } from './HouseRulesView.js'
+import { PaceBadge } from './PaceBadge.js'
 import { PanelStack } from './PanelStack.js'
 import { DigitInput } from './DigitInput.js'
 import { groupByOldClientBucket } from './itemBuckets.js'
@@ -703,6 +704,8 @@ export function GameView({
       {showJoin && joinable && player !== null && !replaying && (
         <JoinGameDialog
           gameName={view.name}
+          houseRules={view.houseRules ?? []}
+          pace={view.pace ?? null}
           availableColors={availableJoinColors}
           selectedColor={selectedJoinColor}
           busy={busy}
@@ -724,6 +727,7 @@ export function GameView({
               : turnTitle(displayedView.activeTurn, you?.username)}
           </h1>
           <span className="muted" style={{ fontSize: '0.9rem' }}>{displayedView.name}</span>
+          {displayedView.pace != null && <PaceBadge pace={displayedView.pace} />}
           {ended && displayedView.winner !== null && <span className="tag">ended</span>}
           <span style={{ flex: 1 }} />
           <AutoRefreshSwitch

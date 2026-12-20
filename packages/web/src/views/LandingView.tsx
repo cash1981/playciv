@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { PLAYER_COLORS } from '@civ/engine'
+import { GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isGamePace } from '@civ/engine'
+import type { GamePace } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
@@ -12,7 +13,10 @@ import { HouseRulesDialog, NO_HOUSE_RULES, houseRuleCount, houseRulesSummary, to
 import type { HouseRulesSelection } from './HouseRulesDialog.js'
 import { HighscoreView } from './HighscoreView.js'
 import { InvitePicker } from './InvitePicker.js'
+import { HelpHint } from './HelpHint.js'
 import { LobbyChat } from './LobbyChat.js'
+import { PaceIcon } from './PaceBadge.js'
+import './LandingView.css'
 
 interface Props {
   readonly player: PlayerDto | null
@@ -29,6 +33,7 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
   const [isPrivate, setIsPrivate] = useState(false)
   const [invited, setInvited] = useState<readonly string[]>([])
   const [houseRules, setHouseRules] = useState<HouseRulesSelection>(NO_HOUSE_RULES)
+  const [pace, setPace] = useState<GamePace | null>(null)
   const [rulesOpen, setRulesOpen] = useState(false)
   const rulesButtonRef = useRef<HTMLButtonElement | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -137,84 +142,128 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
         <section className="panel">
           <h2>New game</h2>
           <form
-            className="row new-game-form"
+            className="new-game-form"
             onSubmit={(event) => {
               event.preventDefault()
               void run(async () => {
-                // The rules are the last argument, so a game without any is requested exactly as before
+                // The rules and pace are the last arguments, so a game without them is requested exactly as before
+                const hasRules = houseRuleCount(houseRules) > 0
+                const invitedArg = isPrivate ? invited : undefined
+                const rulesArg = hasRules ? toHouseRuleInputs(houseRules) : undefined
                 const created =
-                  houseRuleCount(houseRules) > 0
-                    ? await api.createGame(
-                        name,
-                        numOfPlayers,
-                        color,
-                        isPrivate ? invited : undefined,
-                        toHouseRuleInputs(houseRules),
-                      )
-                    : isPrivate
-                      ? await api.createGame(name, numOfPlayers, color, invited)
-                      : await api.createGame(name, numOfPlayers, color)
+                  pace !== null
+                    ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, pace)
+                    : hasRules
+                      ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg)
+                      : isPrivate
+                        ? await api.createGame(name, numOfPlayers, color, invited)
+                        : await api.createGame(name, numOfPlayers, color)
                 setName('')
                 setInvited([])
                 setHouseRules(NO_HOUSE_RULES)
+                setPace(null)
                 onOpenGame(created.id)
               }).catch(() => undefined)
             }}
           >
-            <input
-              aria-label="Game name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Game name"
-              required
-            />
-            <select
-              aria-label="Player color"
-              value={color}
-              onChange={(event) => setColor(event.target.value)}
-            >
-              {PLAYER_COLORS.map((choice) => (
-                <option key={choice} value={choice}>{choice}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Number of players"
-              value={numOfPlayers}
-              onChange={(event) => {
-                const next = Number(event.target.value)
-                setNumOfPlayers(next)
-                // A private game has one invitee per other seat; drop any beyond the new count.
-                setInvited((current) => current.slice(0, next - 1))
-              }}
-            >
-              {[2, 3, 4, 5].map((count) => <option key={count} value={count}>{count} players</option>)}
-            </select>
-            <label>
+            <div className="row">
               <input
-                type="checkbox"
-                checked={isPrivate}
-                onChange={(event) => setIsPrivate(event.target.checked)}
-              />{' '}
-              Private game
-            </label>
-            {isPrivate && (
-              <InvitePicker selected={invited} onChange={setInvited} max={numOfPlayers - 1} />
-            )}
-            <button
-              ref={rulesButtonRef}
-              type="button"
-              className="house-rules-button"
-              onClick={() => setRulesOpen(true)}
-            >
-              House rules: <strong>{houseRulesSummary(houseRules)}</strong>
-            </button>
-            <button
-              className="primary"
-              type="submit"
-              disabled={busy || name.trim() === '' || (isPrivate && invited.length !== numOfPlayers - 1)}
-            >
-              Create
-            </button>
+                aria-label="Game name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Game name"
+                required
+              />
+              <select
+                aria-label="Player color"
+                value={color}
+                onChange={(event) => setColor(event.target.value)}
+              >
+                {PLAYER_COLORS.map((choice) => (
+                  <option key={choice} value={choice}>{choice}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Number of players"
+                value={numOfPlayers}
+                onChange={(event) => {
+                  const next = Number(event.target.value)
+                  setNumOfPlayers(next)
+                  // A private game has one invitee per other seat; drop any beyond the new count.
+                  setInvited((current) => current.slice(0, next - 1))
+                }}
+              >
+                {[2, 3, 4, 5].map((count) => <option key={count} value={count}>{count} players</option>)}
+              </select>
+              <label className="inline-label private-game-label">
+                Private game
+                <input
+                  type="checkbox"
+                  checked={isPrivate}
+                  onChange={(event) => setIsPrivate(event.target.checked)}
+                />
+              </label>
+              <div className="invite-slot">
+                {isPrivate && (
+                  <InvitePicker selected={invited} onChange={setInvited} max={numOfPlayers - 1} />
+                )}
+              </div>
+            </div>
+            <div className="row">
+              <span className="pace-control">
+                <label className="inline-label pace-select-label">
+                  Expected pace
+                  <select
+                    aria-label="Expected pace"
+                    value={pace ?? ''}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      setPace(isGamePace(value) ? value : null)
+                    }}
+                  >
+                    <option value="">Not specified</option>
+                    {GAME_PACES.map((tier) => (
+                      <option key={tier} value={tier}>
+                        {GAME_PACE_INFO[tier].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <HelpHint label="Expected pace">
+                  <p>Optional hint telling players how quickly this table plans to play. It does not enforce timers or clocks.</p>
+                  <ul className="pace-help-list">
+                    {GAME_PACES.map((tier) => (
+                      <li key={tier}>
+                        <PaceIcon pace={tier} size={22} decorative />
+                        <strong>{GAME_PACE_INFO[tier].label}</strong>
+                        <span className="muted"> — {GAME_PACE_INFO[tier].description}</span>
+                      </li>
+                    ))}
+                    <li>
+                      <strong>Not specified</strong>
+                      <span className="muted"> — No pace expectation shown.</span>
+                    </li>
+                  </ul>
+                </HelpHint>
+              </span>
+              <button
+                ref={rulesButtonRef}
+                type="button"
+                className="house-rules-button"
+                onClick={() => setRulesOpen(true)}
+              >
+                House rules: <strong>{houseRulesSummary(houseRules)}</strong>
+              </button>
+            </div>
+            <div className="row">
+              <button
+                className="primary"
+                type="submit"
+                disabled={busy || name.trim() === '' || (isPrivate && invited.length !== numOfPlayers - 1)}
+              >
+                Create
+              </button>
+            </div>
           </form>
           {rulesOpen && (
             <HouseRulesDialog
