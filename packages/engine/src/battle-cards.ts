@@ -124,17 +124,35 @@ function recoverableKilled(
   )
 }
 
-/** Only Nightingale changes the loss count. A Chinese save comes after it (FAQ p. 2).
- * Keep the original cap: a partial recovery may still cost every army actually taken. */
-function sparedArmies(ended: EndedBattle, playerId: string, saved: number) {
+/**
+ * The winner's losses once `saved` more of their casualties are saved (negative: a save is undone). Only Nightingale changes the
+ * count; a Chinese save comes after the losses (FAQ p. 2). `returning` are the armies no longer due, and `missing` how many more
+ * would be due than were taken. `undefined` when the player is not the winner charged at End battle.
+ */
+function lossesAfter(ended: EndedBattle, playerId: string, saved: number) {
   const losses = ended.winnerLosses
   if (losses === undefined || losses.playerId !== playerId) return undefined
-  const due = Math.floor((losses.killed - saved) / 2)
-  if (due >= losses.removed.length) return undefined
+  const killed = losses.killed - saved
+  const due = Math.min(Math.floor(Math.max(killed, 0) / 2), losses.cap)
   return {
-    returning: { ...losses, removed: losses.removed.slice(due) },
-    remaining: { ...losses, killed: losses.killed - saved, removed: losses.removed.slice(0, due) },
+    returning: losses.removed.slice(due),
+    missing: Math.max(due - losses.removed.length, 0),
+    remaining: { ...losses, killed, removed: losses.removed.slice(0, due) },
   }
+}
+
+/**
+ * Why a Nightingale play on the battle End battle closed cannot be undone now, or `undefined`. Its saves are in the winner's
+ * loss count: taking them back must not call for an army the end did not take.
+ */
+export function battleCardUndoBlock(state: GameState, effect: BattleCardEffect, playerId: string, name: string): string | undefined {
+  const ended = state.endedBattle
+  if (ended === null || ended.battle.id !== effect.battleId) return undefined
+  const saved = effect.saved ?? []
+  if (saved.some((id) => ended.armySavingUnits?.includes(id)) || (lossesAfter(ended, playerId, -saved.length)?.missing ?? 0) > 0) {
+    return `${name} spared an army. Undo End battle first.`
+  }
+  return undefined
 }
 
 /**
@@ -176,8 +194,10 @@ export function battleCardBlock(state: GameState, player: Playerhand, name: stri
       if (state.battle === null && state.endedBattle !== null) {
         const returned = recoverableKilled(state, state.endedBattle, player.playerId, killed)
         if (returned.length === 0) return 'None of your killed units can come back: their cards are no longer on the discard pile.'
-        const spared = sparedArmies(state.endedBattle, player.playerId, returned.length)
-        if (spared !== undefined) return endedBattleRestoreBlock(state, { winnerLosses: spared.returning })
+        const after = lossesAfter(state.endedBattle, player.playerId, returned.length)
+        if (after !== undefined && after.returning.length > 0) {
+          return endedBattleRestoreBlock(state, { winnerLosses: { ...after.remaining, removed: after.returning } })
+        }
       }
       return undefined
     }
@@ -233,17 +253,19 @@ export function applyBattleCard(
     }
     // After the battle End battle has discarded the killed units' cards: the saved ones go back to the hand
     const back = returned.reduce((next, record) => returnKilledCard(next, record), state)
-    const spared = sparedArmies(ended, player.playerId, returned.length)
-    const count = spared?.returning.removed.length ?? 0
-    const { winnerLosses, ...rest } = ended
-    const remaining = spared?.remaining ?? winnerLosses
+    // Every recovered card counts, even while the cap keeps the armies off: a later save may then bring one back
+    const after = lossesAfter(ended, player.playerId, returned.length)
+    const returning = after?.returning ?? []
+    const count = returning.length
     const updated = {
-      ...rest,
+      ...ended,
       battle: marked,
-      ...(remaining?.removed.length ? { winnerLosses: remaining } : {}),
+      ...(after === undefined ? {} : { winnerLosses: after.remaining }),
       ...(count === 0 ? {} : { armySavingUnits: [...(ended.armySavingUnits ?? []), ...saved] }),
     }
-    const restored = spared === undefined ? back : restoreEndedBattleBoard(back, { winnerLosses: spared.returning }, { playerId: player.playerId })
+    const restored = count === 0 || after === undefined
+      ? back
+      : restoreEndedBattleBoard(back, { winnerLosses: { ...after.remaining, removed: returning } }, { playerId: player.playerId })
     return {
       state: { ...restored, endedBattle: updated },
       effect: { battleId: target.id, saved, returned },
@@ -295,7 +317,7 @@ function withoutCard(battle: Battle, effect: BattleCardEffect, actionId: string)
  * for its ender to bring back, which must not return with the card's bonus in it. A battle that is gone altogether
  * has nothing left to take back (its result stands), so the card alone returns.
  */
-export function undoBattleCard(state: GameState, effect: BattleCardEffect, actionId: string): GameState {
+export function undoBattleCard(state: GameState, effect: BattleCardEffect, actionId: string, playerId: string): GameState {
   const battle = state.battle
   if (battle !== null && battle.id === effect.battleId) {
     return { ...state, battle: withoutCard(battle, effect, actionId) }
@@ -303,7 +325,16 @@ export function undoBattleCard(state: GameState, effect: BattleCardEffect, actio
   const ended = state.endedBattle
   if (ended !== null && ended.battle.id === effect.battleId) {
     const discarded = (effect.returned ?? []).reduce((next, record) => rediscardKilledCard(next, record), state)
-    return { ...discarded, endedBattle: { ...ended, battle: withoutCard(ended.battle, effect, actionId) } }
+    // Its saved units count among the winner's casualties again (`battleCardUndoBlock` has checked no army is then due)
+    const after = lossesAfter(ended, playerId, -(effect.saved ?? []).length)
+    return {
+      ...discarded,
+      endedBattle: {
+        ...ended,
+        battle: withoutCard(ended.battle, effect, actionId),
+        ...(after === undefined ? {} : { winnerLosses: { ...after.remaining, removed: ended.winnerLosses?.removed ?? [] } }),
+      },
+    }
   }
   return state
 }

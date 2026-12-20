@@ -416,7 +416,7 @@ export function applyWinnerArmyLosses(
   return {
     state: appendPublicLog(marked, player.username, player.playerId, `loses ${plural(count, 'army', 'armies')} on ${square.label} for ${killed} killed units`),
     ...spared,
-    losses: { playerId: winner.playerId, killed, removed },
+    losses: { playerId: winner.playerId, killed, cap: armies.length - 1, removed },
   }
 }
 

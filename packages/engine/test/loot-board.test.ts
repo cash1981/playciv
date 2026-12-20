@@ -378,22 +378,29 @@ const ended = (state: GameState, win: 'attacker' | 'defender'): GameState =>
   unwrap(endBattleAction(killSide(state, win === 'attacker' ? 'defender' : 'attacker'), { playerId: CASH1981 }))
 
 describe('the winner’s army losses', () => {
-  function stack(dead: number, armies = 3, civ = 'Japanese', village = false): GameState {
+  function stack(dead: number, armies = 3, civ = 'Japanese', village = false, alive = 1): GameState {
     let state = base(civ)
     for (let i = 0; i < armies; i++) state = put(state, CASH1981, 'figures/redarmy', 1, 1)
     if (!village) state = put(state, KARANDRAS1, 'figures/bluearmy', 1, 1)
     else state = { ...state, pendingConquests: [{ kind: 'village', playerId: CASH1981, pieceId: find(state, 'figures/redarmy').id, column: 1, row: 1, square: 'B2' }] }
-    state = fight(state, village ? 'barbarians' : KARANDRAS1, {}, dead + 1)
+    state = fight(state, village ? 'barbarians' : KARANDRAS1, {}, dead + alive)
     for (const unit of state.battle!.arena.filter((u) => u.side === 'attacker').slice(0, dead)) {
       state = unwrap(killArenaUnit(state, { playerId: CASH1981, arenaUnitId: unit.id }))
     }
     return state
   }
 
-  const play = (state: GameState, name = 'Florence Nightingale', playerId = CASH1981) => {
-    const held = withCardInHand(state, name, playerId)
+  const play = (state: GameState, name = 'Florence Nightingale', playerId = CASH1981, requestId = 'save') => {
+    // A second play takes the card played before off the pile, as if the deck had brought it round again
+    const used = state.items.some((item) => 'name' in item && item.name === name)
+      ? undefined
+      : state.discardedItems.find((item) => 'name' in item && item.name === name)
+    const deck = used === undefined ? state : { ...state, items: [...state.items, used], discardedItems: state.discardedItems.filter((item) => item !== used) }
+    // An undone play has put the card back in the hand
+    const inHand = findPlayer(state, playerId)?.items.find((item) => 'name' in item && item.name === name)
+    const held = inHand === undefined ? withCardInHand(deck, name, playerId) : { state, itemId: inHand.id }
     return unwrap(performAssistedAction(held.state, {
-      playerId, action: 'playCard', requestId: 'save', at: '2026-12-15T12:00:00.000Z', payload: { itemId: held.itemId, targets: [] },
+      playerId, action: 'playCard', requestId, at: '2026-12-15T12:00:00.000Z', payload: { itemId: held.itemId, targets: [] },
     }))
   }
 
@@ -502,6 +509,39 @@ describe('the winner’s army losses', () => {
     const gone = after.endedBattle!.killedDiscarded!.filter((c) => c.ownerId === CASH1981).slice(0, 2)
     const saved = play({ ...after, discardedItems: after.discardedItems.filter((c) => !gone.some((g) => g.cardId === c.id)) })
     expect(count(saved, 'figures/redarmy')).toBe(1)
+  })
+
+  it('remembers a capped partial recovery, so a later recovery returns the army', () => {
+    const after = ended(stack(4, 2), 'attacker')
+    const gone = after.endedBattle!.killedDiscarded!.filter((c) => c.ownerId === CASH1981).slice(0, 2)
+    const goneCards = after.discardedItems.filter((c) => gone.some((g) => g.cardId === c.id))
+    const partial = play({ ...after, discardedItems: after.discardedItems.filter((c) => !goneCards.includes(c)) })
+    expect(count(partial, 'figures/redarmy')).toBe(1)
+    expect(partial.endedBattle!.winnerLosses?.killed).toBe(2)
+    const back = { ...partial, discardedItems: [...partial.discardedItems, ...goneCards] }
+    const rest = play(back, 'Florence Nightingale', CASH1981, 'save2')
+    expect(count(rest, 'figures/redarmy')).toBe(2)
+    // The first save is in the count that let the army return
+    expect(() => undoSave(rest)).toThrow(/ASSISTED_UNDO_BLOCKED/)
+    // Undone on its own it counts its casualties again
+    const undone = undoSave(back)
+    expect(undone.endedBattle!.winnerLosses?.killed).toBe(4)
+    expect(count(play(undone, 'Florence Nightingale', CASH1981, 'save2'), 'figures/redarmy')).toBe(2)
+  })
+
+  it('counts a capped in-combat save again when it is undone after its cards left the hand', () => {
+    let before = play(stack(2, 3, 'Japanese', false, 5))
+    for (const unit of before.battle!.arena.filter((u) => u.side === 'attacker' && !u.killed).slice(0, 4)) {
+      before = unwrap(killArenaUnit(before, { playerId: CASH1981, arenaUnitId: unit.id }))
+    }
+    const after = ended(before, 'attacker')
+    expect(count(after, 'figures/redarmy')).toBe(1)
+    const discarded = after.endedBattle!.battle.arena.filter((unit) => unit.saved).reduce((next, { unit }) =>
+      unwrap(discardItem(next, { playerId: CASH1981, sheetName: 'INFANTRY', itemNumber: unit.itemNumber, name: itemName(unit) })), after)
+    const undone = undoSave(discarded)
+    expect(undone.endedBattle!.winnerLosses?.killed).toBe(6)
+    // The four settlement discards come back; two casualties still cost one army
+    expect(count(play(undone, 'Florence Nightingale', CASH1981, 'save2'), 'figures/redarmy')).toBe(2)
   })
 
   it('does not count a Chinese save again when Nightingale recovers one of the other two cards', () => {

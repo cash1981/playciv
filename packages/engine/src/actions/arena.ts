@@ -1908,7 +1908,7 @@ export function undoEndBattle(
   const backParts = [
     ended.razed === undefined ? undefined : `${ended.razed.cityLabel} with what stood around it`,
     (ended.killedFigures?.length ?? 0) === 0 ? undefined : 'the killed figures',
-    ended.winnerLosses === undefined ? undefined : "the winner's lost armies",
+    (ended.winnerLosses?.removed.length ?? 0) === 0 ? undefined : "the winner's lost armies",
     boardBack && restoring ? 'the fortification' : undefined,
   ].filter((part) => part !== undefined)
   const putBackText =
