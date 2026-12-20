@@ -81,14 +81,13 @@ body:has(.board-focus, .ds-backdrop, .reference-backdrop) .chat-floating {
   line-height: 1;
 }
 
-/* Expanded floating drawer (paired with .panel so it overrides .panel's padding/margin regardless of CSS order). */
+/* Expanded floating drawer (paired with .panel to keep its padding and inset frame, resetting only margin). */
 .panel.chat-floating-drawer {
   display: flex;
   flex-direction: column;
   width: min(26rem, calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
   height: min(34rem, calc(100vh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   margin: 0;
-  padding: 0;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
   border-radius: var(--radius);
@@ -96,10 +95,6 @@ body:has(.board-focus, .ds-backdrop, .reference-backdrop) .chat-floating {
   color: var(--text);
   box-shadow: var(--shadow);
   animation: chat-floating-in 0.16s ease-out;
-}
-
-.panel.chat-floating-drawer::before {
-  display: none;
 }
 
 .panel.chat-floating-drawer:focus:not(:focus-visible) {
@@ -185,7 +180,7 @@ body:has(.route-bar) .panel.chat-floating-drawer {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  padding: 0.45rem 0.55rem 0.5rem;
+  padding: 0.45rem 0.25rem 0;
   overflow: hidden;
 }
 
@@ -212,6 +207,10 @@ body:has(.route-bar) .panel.chat-floating-drawer {
   max-height: none;
 }
 
+.chat-floating-body .chat-orders-message {
+  margin-bottom: 0;
+}
+
 .chat-floating-body .chat-orders-more,
 .chat-floating-body .chat-orders-save {
   min-height: 2.2rem;
@@ -223,20 +222,20 @@ body:has(.route-bar) .panel.chat-floating-drawer {
 }
 
 .chat-floating-body .chat-orders-composer .markdown-editor {
-  max-height: 8rem;
+  max-height: 10rem;
 }
 
 .chat-floating-body .chat-orders-composer .markdown-editor .milkdown {
-  min-height: 3.6rem;
+  min-height: 7rem;
 }
 
 .chat-floating-body .chat-orders-composer .markdown-editor .milkdown .ProseMirror {
-  min-height: 2.6rem;
-  padding: 0.35rem 0.55rem;
+  min-height: 5rem;
+  padding: 0.4rem 0.6rem;
 }
 
 .chat-floating-body .chat-orders-composer .markdown-editor-fallback {
-  min-height: 3.6rem;
+  min-height: 5rem;
 }
 
 /* Slim down Milkdown's text-styles toolbar inside the compact floating drawer. */
