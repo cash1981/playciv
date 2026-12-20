@@ -992,7 +992,7 @@ describe('floating chat (#436)', () => {
     expect(countUnreadChat(rowsList, seen, null)).toBe(2)
   })
 
-  it('renders docked by default with Pop out, and hides Pop out on a phone', async () => {
+  it('renders docked by default with Pop out on desktop and phones', async () => {
     stubViewport(false)
     const { container } = await renderPanel(makeView())
     expect(container.querySelector('.chat-floating')).toBeNull()
@@ -1001,7 +1001,7 @@ describe('floating chat (#436)', () => {
     cleanup()
     stubViewport(true)
     await renderPanel(makeView())
-    expect(screen.queryByRole('button', { name: 'Pop out' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Pop out' })).toBeTruthy()
   })
 
   it('pops out out of PanelStack tabs, preserves draft and private note, and docks back', async () => {
@@ -1227,12 +1227,30 @@ describe('floating chat (#436)', () => {
     expect(sendChat).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps floating chat behind Focus mode and modals, with dvh fallback and route-bar clearance', () => {
+  it('keeps floating chat behind Focus mode and modals, with dvh fallback, route-bar clearance, safe-area insets, and coarse targets after mobile rules', () => {
     const css = readFileSync('src/views/FloatingChat.css', 'utf8')
     expect(css).toContain('body:has(.board-focus, .ds-backdrop, .reference-backdrop) .chat-floating')
     expect(css).toContain('z-index: 15;')
     expect(css).toContain('body:has(.route-bar) .chat-floating')
     expect(css).toContain('@supports (height: 100dvh)')
-    expect(css).toContain('@media (pointer: coarse)')
+    const phoneIndex = css.indexOf('@media (max-width: 700px)')
+    const landscapeIndex = css.indexOf('@media (max-height: 500px) and (orientation: landscape)')
+    const coarseIndex = css.indexOf('@media (pointer: coarse)')
+    expect(phoneIndex).toBeGreaterThan(-1)
+    expect(landscapeIndex).toBeGreaterThan(phoneIndex)
+    // Coarse pointer 44px touch targets must follow both mobile blocks so they are never shrunk.
+    expect(coarseIndex).toBeGreaterThan(landscapeIndex)
+    const phoneBlock = css.slice(phoneIndex, landscapeIndex)
+    const landscapeBlock = css.slice(landscapeIndex, coarseIndex)
+    const coarseBlock = css.slice(coarseIndex)
+    expect(phoneBlock).toContain('env(safe-area-inset-left, 0px)')
+    expect(phoneBlock).toContain('env(safe-area-inset-right, 0px)')
+    expect(phoneBlock).toContain('env(safe-area-inset-bottom, 0px)')
+    expect(phoneBlock).toContain('.chat-floating:has(.panel.chat-floating-drawer:not([hidden]))')
+    expect(landscapeBlock).toContain('env(safe-area-inset-left, 0px)')
+    expect(landscapeBlock).toContain('env(safe-area-inset-right, 0px)')
+    expect(landscapeBlock).toContain('overflow-y: auto')
+    expect(coarseBlock).toContain('.chat-floating-launcher')
+    expect(coarseBlock).toContain('min-height: 2.75rem')
   })
 })

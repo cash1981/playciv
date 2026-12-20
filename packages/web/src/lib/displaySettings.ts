@@ -176,11 +176,6 @@ export function resolvePanelLayout(setting: PanelLayoutSetting, narrow: boolean 
   return narrow === false ? 'tabs' : 'stacked'
 }
 
-/** Whether Chat floats in a corner window: only when turned on and the screen is not a phone ({@link PHONE_QUERY}). */
-export function resolveFloatingChat(setting: boolean, phone: boolean): boolean {
-  return setting && !phone
-}
-
 /**
  * The `max-width` of the page for a page width setting, or `null` for `auto`, which leaves the
  * stylesheet's own value. `max(1200px, ...)` is what keeps a narrower window unchanged: there the

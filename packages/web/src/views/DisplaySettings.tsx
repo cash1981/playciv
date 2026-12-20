@@ -511,16 +511,13 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
                   type="checkbox"
                   role="switch"
                   checked={settings.floatingChat}
-                  disabled={phone}
                   aria-describedby={`${idPrefix}-floating-chat-note`}
                   onChange={(event) => onChange({ ...settings, floatingChat: event.target.checked })}
                 />
                 <span>Floating chat</span>
               </label>
               <span id={`${idPrefix}-floating-chat-note`} className="ds-note">
-                {phone
-                  ? 'On a phone Chat stays in the panels, so this has no effect.'
-                  : 'Keep Chat as a collapsible window in the bottom corner so you can see the board and other panels while writing.'}
+                Keep Chat as a collapsible window in the bottom corner so you can see the board and other panels while writing.
               </span>
             </div>
 

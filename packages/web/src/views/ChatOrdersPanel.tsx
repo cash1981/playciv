@@ -18,9 +18,7 @@ import type { ActiveTurnStatus, PlayerView, TimelineMessageDto } from '../lib/ap
 import {
   DISPLAY_SETTINGS_EVENT,
   DISPLAY_SETTINGS_KEY,
-  PHONE_QUERY,
   loadDisplaySettings,
-  resolveFloatingChat,
   saveDisplaySettings,
 } from '../lib/displaySettings.js'
 import type { DisplaySettings } from '../lib/displaySettings.js'
@@ -75,31 +73,40 @@ function writeFloatingCorner(corner: FloatingCorner): void {
   } catch {}
 }
 
-function useFloatingChat(): { readonly floating: boolean; readonly phone: boolean } {
-  const [setting, setSetting] = useState<boolean>(() => loadDisplaySettings().floatingChat)
-  const isPhone = (): boolean =>
-    typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches
-  const [phone, setPhone] = useState<boolean>(isPhone)
+function useFloatingChat(): {
+  readonly floating: boolean
+  readonly setFloating: (next: boolean) => void
+} {
+  const latestRef = useRef<DisplaySettings>(loadDisplaySettings())
+  const [setting, setSetting] = useState<boolean>(() => latestRef.current.floatingChat)
   useEffect(() => {
-    const onResize = (): void => setPhone(isPhone())
     const onSettings = (event: Event): void => {
       const detail = (event as CustomEvent<Partial<DisplaySettings> | undefined>).detail
-      setSetting(detail?.floatingChat ?? loadDisplaySettings().floatingChat)
+      const next = detail === undefined ? loadDisplaySettings() : { ...latestRef.current, ...detail }
+      latestRef.current = next
+      setSetting(next.floatingChat)
     }
     const onStorage = (event: StorageEvent): void => {
-      if (event.key === null || event.key === DISPLAY_SETTINGS_KEY) setSetting(loadDisplaySettings().floatingChat)
+      if (event.key === null || event.key === DISPLAY_SETTINGS_KEY) {
+        const next = loadDisplaySettings()
+        latestRef.current = next
+        setSetting(next.floatingChat)
+      }
     }
-    onResize()
-    window.addEventListener('resize', onResize)
     window.addEventListener(DISPLAY_SETTINGS_EVENT, onSettings)
     window.addEventListener('storage', onStorage)
     return () => {
-      window.removeEventListener('resize', onResize)
       window.removeEventListener(DISPLAY_SETTINGS_EVENT, onSettings)
       window.removeEventListener('storage', onStorage)
     }
   }, [])
-  return { floating: resolveFloatingChat(setting, phone), phone }
+  const setFloating = useCallback((next: boolean): void => {
+    const updated: DisplaySettings = { ...latestRef.current, floatingChat: next }
+    latestRef.current = updated
+    setSetting(next)
+    saveDisplaySettings(updated)
+  }, [])
+  return { floating: setting, setFloating }
 }
 
 function ChatBubbleIcon(): React.JSX.Element {
@@ -381,7 +388,7 @@ export function ChatOrdersPanel({
   const [privateNote, setPrivateNote] = useState(view.you?.gamenote ?? '')
   const [privateDirty, setPrivateDirty] = useState(false)
   const [privateStatus, setPrivateStatus] = useState<SaveStatus>('saved')
-  const { floating, phone } = useFloatingChat()
+  const { floating, setFloating } = useFloatingChat()
   const [floatingOpen, setFloatingOpen] = useState<boolean>(readFloatingOpen)
   const [corner, setCorner] = useState<FloatingCorner>(readFloatingCorner)
   const [unreadCount, setUnreadCount] = useState(0)
@@ -518,8 +525,32 @@ export function ChatOrdersPanel({
       focusIntentRef.current = null
       launcherRef.current?.focus()
     } else if (intent === 'popout' && !floating) {
-      focusIntentRef.current = null
-      popOutRef.current?.focus()
+      let cancelled = false
+      const focusTarget = (): void => {
+        if (cancelled || focusIntentRef.current !== 'popout') return
+        focusIntentRef.current = null
+        const button = popOutRef.current
+        if (button !== null && button.closest('[hidden]') === null) {
+          button.focus()
+          return
+        }
+        const tab = document.getElementById('chat-orders-tab')
+        if (tab !== null) {
+          tab.focus()
+          return
+        }
+        const toggle = document.querySelector<HTMLElement>('[aria-controls="chat-orders-content"]')
+        if (toggle !== null && toggle.closest('[hidden]') === null) toggle.focus()
+      }
+      const button = popOutRef.current
+      if (button !== null && button.closest('[hidden]') === null) {
+        focusTarget()
+        return
+      }
+      // PanelStack re-renders CollapsiblePanel (not ChatOrdersPanel) after register's useLayoutEffect;
+      // defer one microtask so the active tabpanel is unhidden before choosing the focus target.
+      queueMicrotask(focusTarget)
+      return () => { cancelled = true }
     }
   }, [floating, floatingOpen])
 
@@ -617,13 +648,13 @@ export function ChatOrdersPanel({
     focusIntentRef.current = 'drawer'
     setFloatingOpen(true)
     writeFloatingOpen(true)
-    saveDisplaySettings({ ...loadDisplaySettings(), floatingChat: true })
+    setFloating(true)
   }
 
   const dock = (): void => {
     syncDraftsFromEditors()
     focusIntentRef.current = 'popout'
-    saveDisplaySettings({ ...loadDisplaySettings(), floatingChat: false })
+    setFloating(false)
   }
 
   const collapseFloating = (): void => {
@@ -676,11 +707,9 @@ export function ChatOrdersPanel({
         {!floating && (
           <div className="chat-orders-head-meta">
             <AutoRefreshStatus on={autoRefresh} />
-            {!phone && (
-              <button ref={popOutRef} type="button" className="small chat-orders-popout" onClick={popOut}>
-                Pop out
-              </button>
-            )}
+            <button ref={popOutRef} type="button" className="small chat-orders-popout" onClick={popOut}>
+              Pop out
+            </button>
           </div>
         )}
       </div>
@@ -774,7 +803,7 @@ export function ChatOrdersPanel({
                 send()
               }}
               onKeyDown={(event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !busy) {
+                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing && !busy) {
                   event.preventDefault()
                   send()
                 }

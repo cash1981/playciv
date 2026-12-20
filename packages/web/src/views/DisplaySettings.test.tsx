@@ -643,14 +643,14 @@ describe('DisplaySettings', () => {
     window.removeEventListener('playciv:display-settings', heard)
   })
 
-  it('reads a saved floatingChat setting and disables the switch on phones', () => {
+  it('reads a saved floatingChat setting and stays enabled on phones', () => {
     localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: true }))
     stubMatchMedia(true)
     render(<Harness />)
     const dialog = within(openPanel())
     const toggle = dialog.getByRole('switch', { name: 'Floating chat' }) as HTMLInputElement
     expect(toggle.checked).toBe(true)
-    expect(toggle.disabled).toBe(true)
-    expect(dialog.getByText('On a phone Chat stays in the panels, so this has no effect.')).toBeTruthy()
+    expect(toggle.disabled).toBe(false)
+    expect(dialog.getByText(/Keep Chat as a collapsible window/)).toBeTruthy()
   })
 })

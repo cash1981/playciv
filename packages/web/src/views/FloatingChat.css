@@ -314,7 +314,139 @@ body:has(.route-bar) .panel.chat-floating-drawer {
   }
 }
 
+@media (max-width: 700px) {
+  .chat-floating {
+    right: calc(0.75rem + env(safe-area-inset-right, 0px));
+    bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+
+  .chat-floating-left {
+    right: auto;
+    left: calc(0.75rem + env(safe-area-inset-left, 0px));
+  }
+
+  /* When expanded on a phone, dock flush as a full-width bottom sheet. */
+  .chat-floating:has(.panel.chat-floating-drawer:not([hidden])) {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    max-width: none;
+    align-items: stretch;
+  }
+
+  .panel.chat-floating-drawer,
+  body:has(.route-bar) .panel.chat-floating-drawer {
+    width: 100%;
+    height: min(32rem, 75vh);
+    padding: 0.55rem calc(0.6rem + env(safe-area-inset-right, 0px)) calc(0.55rem + env(safe-area-inset-bottom, 0px)) calc(0.6rem + env(safe-area-inset-left, 0px));
+    border-radius: 0.75rem 0.75rem 0 0;
+    border-right: none;
+    border-bottom: none;
+    border-left: none;
+  }
+
+  .panel.chat-floating-drawer::before {
+    display: none;
+  }
+
+  @supports (height: 100dvh) {
+    .panel.chat-floating-drawer,
+    body:has(.route-bar) .panel.chat-floating-drawer {
+      height: min(32rem, 75dvh);
+    }
+  }
+
+  .chat-floating-header {
+    flex-wrap: wrap;
+    padding: 0.25rem 0.4rem;
+  }
+
+  .chat-floating-title .auto-refresh-status {
+    font-size: 0.72rem;
+  }
+
+  .chat-floating-body .chat-orders-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-floating-body .chat-orders-chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .chat-floating-body .chat-orders-composer .markdown-editor {
+    max-height: 8.5rem;
+  }
+
+  .chat-floating-body .chat-orders-composer .markdown-editor .milkdown {
+    min-height: 6.5rem;
+  }
+
+  .chat-floating-body .chat-orders-composer .markdown-editor .milkdown .ProseMirror,
+  .chat-floating-body .chat-orders-composer .markdown-editor-fallback {
+    min-height: 4.5rem;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .chat-floating:has(.panel.chat-floating-drawer:not([hidden])) {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    max-width: none;
+    align-items: stretch;
+  }
+
+  .panel.chat-floating-drawer,
+  body:has(.route-bar) .panel.chat-floating-drawer {
+    width: 100%;
+    height: calc(100vh - 1.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 0.4rem calc(0.6rem + env(safe-area-inset-right, 0px)) calc(0.4rem + env(safe-area-inset-bottom, 0px)) calc(0.6rem + env(safe-area-inset-left, 0px));
+    border-radius: 0.75rem 0.75rem 0 0;
+    border-right: none;
+    border-bottom: none;
+    border-left: none;
+  }
+
+  .panel.chat-floating-drawer::before {
+    display: none;
+  }
+
+  @supports (height: 100dvh) {
+    .panel.chat-floating-drawer,
+    body:has(.route-bar) .panel.chat-floating-drawer {
+      height: calc(100dvh - 1.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  /* Keep the composer and Send button reachable when a virtual keyboard shrinks 100dvh. */
+  .chat-floating-body {
+    overflow-y: auto;
+  }
+
+  .chat-floating-body .chat-orders-composer .markdown-editor {
+    max-height: 5.5rem;
+  }
+
+  .chat-floating-body .chat-orders-composer .markdown-editor .milkdown {
+    min-height: 4.5rem;
+  }
+
+  .chat-floating-body .chat-orders-composer .markdown-editor .milkdown .ProseMirror,
+  .chat-floating-body .chat-orders-composer .markdown-editor-fallback {
+    min-height: 2.75rem;
+  }
+}
+
+/* Kept after mobile layout rules so coarse pointers always get 44px touch targets. */
 @media (pointer: coarse) {
+  .chat-floating-launcher {
+    min-height: 2.75rem;
+  }
+
   .chat-floating-ctrl {
     min-width: 2.75rem;
     min-height: 2.75rem;

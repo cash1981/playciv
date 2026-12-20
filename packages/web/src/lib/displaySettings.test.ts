@@ -17,7 +17,6 @@ import {
   loadDisplaySettings,
   pageMaxWidthCss,
   parseDisplaySettings,
-  resolveFloatingChat,
   resolvePanelLayout,
   saveDisplaySettings,
   serialiseDisplaySettings,
@@ -225,13 +224,6 @@ describe('floating chat setting', () => {
         pageWidth: 97,
       })
     }
-  })
-
-  it('stays docked on phones even when turned on', () => {
-    expect(resolveFloatingChat(false, false)).toBe(false)
-    expect(resolveFloatingChat(false, true)).toBe(false)
-    expect(resolveFloatingChat(true, true)).toBe(false)
-    expect(resolveFloatingChat(true, false)).toBe(true)
   })
 })
 
