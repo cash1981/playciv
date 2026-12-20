@@ -1070,7 +1070,11 @@ describe('floating chat (#436)', () => {
     await click(screen.getByRole('button', { name: 'Dock' }))
     expect(screen.getByText('Turn 3')).toBeTruthy()
 
-    // Choosing a filter again still opens on the current turn
+    // Clicking the chip already selected leaves the turn alone
+    await click(filterChip('Trade deals'))
+    expect(screen.getByText('Turn 3')).toBeTruthy()
+
+    // Choosing another filter and coming back opens on the current turn
     await click(filterChip('All'))
     await click(filterChip('Trade deals'))
     expect(screen.getByText('Turn 4')).toBeTruthy()
@@ -1276,6 +1280,9 @@ describe('floating chat (#436)', () => {
     expect(routeRules).toContain('bottom: var(--route-bar-height, 10rem)')
     expect(routeRules).toContain('100dvh - var(--route-bar-height, 10rem)')
     expect(routeRules).toContain('overflow-y: auto')
+    expect(routeRules).toContain('padding-bottom: 0.55rem')
+    // The collapsed pill stands on the measured bar too, not on a fixed 10rem
+    expect(css).toContain('bottom: calc(var(--route-bar-height, calc(10rem + env(safe-area-inset-bottom, 0px))) + 0.5rem)')
     expect(coarseBlock).toContain('.chat-floating-launcher')
     expect(coarseBlock).toContain('min-height: 2.75rem')
   })

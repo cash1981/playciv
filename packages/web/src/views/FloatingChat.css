@@ -23,7 +23,7 @@
 
 /* Lift clear of the fixed movement route bar (matches .board-panel.route-previewing reserve). */
 body:has(.route-bar) .chat-floating {
-  bottom: calc(10rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--route-bar-height, calc(10rem + env(safe-area-inset-bottom, 0px))) + 0.5rem);
 }
 
 /* Step behind Focus mode (which marks sibling panels inert and hosts Display settings / Government reference inside its z-index: 40 stacking context) and any modal backdrop. */
@@ -455,6 +455,11 @@ body:has(.route-bar) .panel.chat-floating-drawer {
     body:has(.route-bar) .panel.chat-floating-drawer {
       height: min(32rem, calc(100dvh - var(--route-bar-height, 10rem) - 0.5rem - env(safe-area-inset-top, 0px)));
     }
+  }
+
+  /* The measured bar height already includes the safe-area inset */
+  body:has(.route-bar) .panel.chat-floating-drawer {
+    padding-bottom: 0.55rem;
   }
 
   body:has(.route-bar) .chat-floating-body {

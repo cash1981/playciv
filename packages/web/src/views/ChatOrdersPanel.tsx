@@ -699,7 +699,7 @@ export function ChatOrdersPanel({
               onKeyDown={handleTabKeyDown}
               onClick={() => {
                 setFilter(name)
-                setDealsTurn(null)
+                if (name !== filter) setDealsTurn(null)
                 stickToBottom.current = true
               }}
             >
