@@ -27,7 +27,7 @@ import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
 import { settleConquests, takeBackConquest } from '../conquest.js'
 import { createLootClaim, lootClaimOf, removeLootClaim } from '../loot.js'
-import { applyBattleBoardEffects, battleSquareOf, endedBattleRestoreBlock, restoreEndedBattleBoard } from '../loot-board.js'
+import { applyBattleBoardEffects, applyWinnerArmyLosses, battleSquareOf, endedBattleRestoreBlock, restoreEndedBattleBoard } from '../loot-board.js'
 import type { BattleBoardEffects } from '../loot-board.js'
 import { SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, healOwed, playerSideOf, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
 import { greatPersonBlockadeReason, isGreatPersonBlockaded } from '../blockade.js'
@@ -1719,10 +1719,13 @@ export function endBattleAction(
   // barbarians being nobody's. No claim when the loser has nothing to take, or the attacker took a capital.
   let lootClaimId: string | undefined
   let boardEffects: BattleBoardEffects | undefined
+  // Use the original board before any city or figure leaves it. A village requires a confirmed conquest on that square.
+  const village = settled.conquest?.pending.find((entry) => entry.kind === 'village' && entry.playerId === winner?.playerId)
+  const square = village !== undefined && loser?.kind === 'barbarians' && settled.conquest?.offerIds.length
+    ? { cell: village, label: village.square }
+    : battleSquareOf(state, battle)
   if (outcome !== null && outcome.winner.kind === 'player' && loser !== undefined && loser.kind === 'player') {
-    // The square is read off the board as it was before any of this changed: the claim is made first, and the city a razing takes
-    // off the board is the one the amount was judged on
-    const square = battleSquareOf(state, battle)
+    // Make the claim before razing the city its amount was judged on.
     const looted = createLootClaim(nextState, {
       winnerId: outcome.winner.playerId,
       loserId: loser.playerId,
@@ -1748,6 +1751,9 @@ export function endBattleAction(
     }
   }
 
+  const casualties = winner?.kind === 'player' ? applyWinnerArmyLosses(nextState, battle, winner, square, input) : undefined
+  if (casualties !== undefined) nextState = casualties.state
+
   // Keep the battle as it stood so its ender can undo an accidental press and
   // everyone can still see how it ended (`lastBattle`, ids scrubbed). The log
   // line above carries no unit names.
@@ -1766,6 +1772,8 @@ export function endBattleAction(
       ...(lootClaimId === undefined ? {} : { lootClaimId }),
       ...(boardEffects?.militaryVictory === undefined ? {} : { militaryVictory: boardEffects.militaryVictory }),
       ...(boardEffects?.killedFigures === undefined ? {} : { killedFigures: boardEffects.killedFigures }),
+      ...(casualties?.armySavingUnits === undefined ? {} : { armySavingUnits: casualties.armySavingUnits }),
+      ...(casualties?.losses === undefined ? {} : { winnerLosses: casualties.losses }),
       ...(boardEffects?.razed === undefined ? {} : { razed: boardEffects.razed }),
     },
   })
@@ -1897,7 +1905,7 @@ export function undoEndBattle(
   }
 
   // The razed city and the figures the end killed come back first: they went after the fortification
-  const boardBack = (ended.killedFigures?.length ?? 0) + (ended.razed?.removed.length ?? 0) > 0
+  const boardBack = (ended.winnerLosses?.removed.length ?? 0) + (ended.killedFigures?.length ?? 0) + (ended.razed?.removed.length ?? 0) > 0
   nextState = restoreEndedBattleBoard(nextState, ended, { playerId: player.playerId, ...(input.at === undefined ? {} : { at: input.at }) })
   // The fortification the end removed comes back, unless a board Undo already put it back or the
   // city has received another marker since (one per city)
@@ -1928,6 +1936,7 @@ export function undoEndBattle(
   const backParts = [
     ended.razed === undefined ? undefined : `${ended.razed.cityLabel} with what stood around it`,
     (ended.killedFigures?.length ?? 0) === 0 ? undefined : 'the killed figures',
+    (ended.winnerLosses?.removed.length ?? 0) === 0 ? undefined : "the winner's lost armies",
     boardBack && restoring ? 'the fortification' : undefined,
   ].filter((part) => part !== undefined)
   const putBackText =
