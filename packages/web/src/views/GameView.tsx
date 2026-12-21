@@ -764,7 +764,7 @@ export function GameView({
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
           {ended && displayedView.winner !== null && <span className="tag">ended</span>}
           <span style={{ flex: 1 }} />
-          {displayedView.live === true ? <span className="tag">Live</span> : (
+          {displayedView.live === true ? <span className="tag">Live game</span> : (
             <AutoRefreshSwitch
               on={autoRefresh}
               seconds={AUTO_REFRESH_MS / 1000}

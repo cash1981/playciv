@@ -1657,3 +1657,29 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   `houseRules`), and the game header next to the game name.
 - Source: `packages/engine/src/game-pace.ts`, `packages/engine/src/state.ts` (`GameState.pace`, `PlayerView.pace`),
   `packages/server/src/routes/games.ts` (`readPace`), `packages/web/src/views/PaceBadge.tsx`.
+
+## Live games (#473)
+
+- **A separate kind of game.** `GameState.live` is fixed at creation and absent on a turn-based game, whose state and views
+  carry no live field at all. Live and turn-based games are listed on separate pages (`/live`, `/turn-based`); `/` is a
+  front page with the two choices, who is online and the running live games.
+- **Ready check.** A live game does not start when the last seat is taken. Everybody has 60 seconds to confirm; after the
+  deadline the silent players lose their seats and the table is open again (the creator keeps it when nobody answered).
+  Nothing runs on a timer: any signed-in client may ask to expire a check, and a join expires a stale one first. A seat
+  holding nothing is dropped, one holding cards waits for a successor like any withdrawn seat.
+- **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
+  winner). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
+  player agrees, and one vote against closes the proposal. Withdrawing is refused, and deleting is admin only. An admin who
+  is not playing may still end or delete it; a playing admin votes like anybody else. Before the start the creator may
+  call the table off, without a winner. Turn-based games are unchanged.
+- **Votes are not gameplay.** A cancellation rewind keeps the current ready check and end vote.
+- **Presence** is one row per player, written by a heartbeat once a minute while the page is visible; a player counts as
+  online for 150 seconds. "In the lobby" means on `/live` or at a live table that has not started. Signed-out visitors are
+  not counted, and only the two totals are public, never names.
+- **Refresh:** a live game is polled every 3 seconds regardless of the auto-refresh switch, the live lobby every 5 and the
+  front page every 20. The server sends its own time with a live view, so the countdown ignores the device clock.
+- **House rule, not FFG:** none of this changes a game rule.
+
+Source: `packages/engine/src/actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
+`views/HomeView.tsx`, `lib/presence.ts`; tests named `live-games`, `LivePanel` and `HomeView`.
+

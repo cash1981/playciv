@@ -78,6 +78,10 @@ button.home-choice:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.home-live-list .tag {
+  justify-self: start;
+}
+
 @media (max-width: 600px) {
   .home-live-list li {
     grid-template-columns: minmax(0, 1fr) auto;

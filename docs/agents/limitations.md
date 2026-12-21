@@ -140,6 +140,15 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   between players. Only a catalog rule's web addresses become links; a player's own wording is plain text.
 - Production deployment, D1 migration and scheduled-mail status must be checked in the target environment.
 
+## Live games
+
+- No clocks, no kick and no way to leave a started live game yet (#473). A player who disappears blocks the end vote, and
+  only an admin who is not playing can end the game.
+- Apply migration `0010_presence.sql` with the deploy. Until then the site works, without the online and lobby counts.
+- Polling, not push: several live games at once use a noticeable share of the Workers free plan's daily requests. There is
+  no sound or browser notification for "ready?" or "your turn", and a phone that sleeps can miss the ready check.
+- The front page and the live lobby parse the full state of each running live game on every refresh.
+
 ## Scope
 
 - No tournaments or websockets; refresh polls.
