@@ -8,7 +8,7 @@
 import type { App } from '../src/app.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { SQUARE_SIZE, areaAt, boardAreas, chooseTech, mapTop, placePiece, revealTech, slotOrigin, unwrap } from '@civ/engine'
+import { SQUARE_SIZE, areaAt, boardAreas, chooseTech, mapTop, placePiece, playerAreas, revealTech, setWonderOwner, slotOrigin, unwrap } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
@@ -245,6 +245,49 @@ describe('cancellation over HTTP', () => {
     // The same request again answers the same and saves nothing
     expect((await cancelWith(t.other, t, { logId, tech: 'Writing', payment: spy, rev, requestId: 'writing' })).status).toBe(200)
     expect((await repo.findGame(t.gameId))?.rev).toBe(after?.rev)
+  })
+
+  it('cancels with Writing and two resources through The Kremlin: both are spent, and a half-named pair is refused', async () => {
+    const t = await table('WritingKremlin')
+    let state = await repo.findGame(t.gameId)
+    if (state === undefined) throw new Error('game missing')
+    const huts = ['Iron', 'Wheat'].map((name) => state?.items.find((item) => item.kind === 'hut' && item.name === name))
+    const given = huts.flatMap((hut) => hut === undefined ? [] : [hut])
+    if (given.length !== 2) throw new Error('no Iron or Wheat hut in the fixture')
+    state = unwrap(revealTech(unwrap(chooseTech(state, { playerId: t.otherId, techName: 'Writing' })), { playerId: t.otherId, techName: 'Writing' }))
+    const area = playerAreas(state.board, state.players).find((candidate) => candidate.playerId === t.otherId)
+    if (area === undefined) throw new Error('no player area')
+    state = unwrap(placePiece(state, { playerId: t.otherId, assetId: 'wonders/kremlin', x: area.x + 20, y: area.y + 80 }))
+    const wonder = state.board.pieces.at(-1)
+    if (wonder === undefined) throw new Error('wonder was not placed')
+    state = unwrap(setWonderOwner(state, { playerId: t.otherId, pieceId: wonder.id, ownerId: t.otherId }))
+    state = {
+      ...state,
+      items: state.items.filter((item) => !given.some((hut) => hut.id === item.id)),
+      players: state.players.map((player) => player.playerId === t.otherId
+        ? { ...player, items: [...player.items, ...given.map((hut) => ({ ...hut, hidden: true, ownerId: t.otherId }))] } : player),
+    }
+    await repo.saveGame(state)
+    expect((await post(t.other, `/api/games/${t.gameId}/note`, { note: 'ready' })).status).toBe(200)
+    expect((await startProgram(t, 'sp-1')).status).toBe(200)
+    const logId = await logIdOf(t, 'sp-1')
+    const rev = (await view(t.gameId, t.other)).rev
+    const [first, second] = given
+    if (first === undefined || second === undefined) throw new Error('no huts')
+    const pair = { resource: 'Spy', kind: 'kremlin', id: first.id, second: second.id }
+
+    // `second` belongs to the kremlin kind only, and the kind needs it, as another id than the first
+    expect((await cancelWith(t.other, t, { logId, tech: 'Writing', payment: { resource: 'Spy', kind: 'kremlin', id: first.id }, rev, requestId: 'bad-1' })).status).toBe(400)
+    expect((await cancelWith(t.other, t, { logId, tech: 'Writing', payment: { ...pair, second: first.id }, rev, requestId: 'bad-2' })).status).toBe(400)
+    expect((await cancelWith(t.other, t, { logId, tech: 'Writing', payment: { ...pair, kind: 'hut' }, rev, requestId: 'bad-3' })).status).toBe(400)
+
+    const response = await cancelWith(t.other, t, { logId, tech: 'Writing', payment: pair, rev, requestId: 'writing' })
+    const answer = response.status === 200 ? '' : JSON.stringify(await response.json())
+    expect([response.status, answer]).toEqual([200, ''])
+    const after = await repo.findGame(t.gameId)
+    expect(after?.assistedActions.map((record) => record.status)).toEqual(['cancelled'])
+    expect(given.every((hut) => after?.discardedItems.some((item) => item.id === hut.id))).toBe(true)
+    expect(after?.cancellations?.events).toMatchObject([{ kind: 'cancel', tech: 'Writing', payment: pair }])
   })
 
   it('cancels with Writing and A Gift from Afar as the Spy: giftTo is forwarded, the coin is given, and a bad giftTo is refused', async () => {

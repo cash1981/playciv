@@ -254,6 +254,29 @@ describe('Harvest', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Harvest a resource in Capital B3' })).toBeNull())
   })
 
+  it('offers Angkor Wat\'s second harvest only when it is ready, and sends it as its own action', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    renderPanel(viewOf([options({ harvest: { ...HARVEST, angkorWat: { status: 'ready', reason: 'Harvest a second time with this city (Angkor Wat).' } } })]))
+    fireEvent.click(harvestButton())
+    const section = screen.getByRole('region', { name: 'Angkor Wat: a second harvest' })
+    expect((within(section).getByRole('button', { name: 'Take a second Iron at A1' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(within(section).getByRole('button', { name: 'Take a second Wheat under a scout at E5' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send).toHaveBeenCalledWith('g1', 'angkorWatHarvest', expect.any(String), 7, { cityPieceId: 'city-1', resource: 'wheat', scoutPieceId: 'scout-1' })
+  })
+
+  it('shows Angkor Wat as used, or not at all without the wonder', () => {
+    renderPanel(viewOf([options({ harvest: { ...HARVEST, angkorWat: { status: 'used', reason: 'Angkor Wat has already been used this turn.' } } })]))
+    fireEvent.click(harvestButton())
+    const section = screen.getByRole('region', { name: 'Angkor Wat: a second harvest' })
+    expect(within(section).getByText('Used')).toBeTruthy()
+    expect(within(section).queryByRole('button')).toBeNull()
+    cleanup()
+    renderPanel(viewOf([options()]))
+    fireEvent.click(harvestButton())
+    expect(screen.queryByRole('region', { name: 'Angkor Wat: a second harvest' })).toBeNull()
+  })
+
   it('shows a refusal in the panel and keeps it open', async () => {
     vi.spyOn(api, 'harvest').mockRejectedValue(new ApiError(422, 'ACTION_REFUSED', 'The market has no incense token left.'))
     renderPanel(viewOf([options()]))

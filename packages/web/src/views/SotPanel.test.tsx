@@ -11,7 +11,7 @@ import { resetPendingRequestIds } from './AssistedActions.js'
 import type { Run } from './GameView.js'
 import { MapPickerContext } from './mapPick.js'
 import type { MapPicker } from './mapPick.js'
-import { SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
+import { PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
 
 beforeEach(() => {
   resetPendingRequestIds()
@@ -77,6 +77,9 @@ function sotWith(overrides: Partial<StartOfTurn> = {}): StartOfTurn {
     },
     giannini: null,
     spanish: null,
+    tajMahal: null,
+    greatWall: null,
+    hangingGardens: null,
     cityLimit: { have: 2, max: 2 },
     cities: [
       { pieceId: 'c1', label: 'Capital B3' },
@@ -1155,6 +1158,46 @@ describe('A. P. Giannini', () => {
   })
 })
 
+describe('The Great Wall and The Hanging Gardens', () => {
+  it('shows nothing without the wonder', () => {
+    renderChoices(viewOf(sotWith()))
+    expect(screen.queryByRole('region', { name: 'The Great Wall: free City Walls' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'The Hanging Gardens: a free figure' })).toBeNull()
+  })
+
+  it('walls the chosen city with one request', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const wall = { status: 'ready', reason: 'ready', cities: [{ pieceId: 'c1', label: 'Capital B3' }, { pieceId: 'c2', label: 'City F6' }] }
+    renderChoices(viewOf(sotWith({ greatWall: wall } as unknown as Partial<StartOfTurn>)))
+    fireEvent.click(within(screen.getByRole('region', { name: 'The Great Wall: free City Walls' })).getByRole('button', { name: 'Walls in City F6' }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith('g1', 'greatWallWalls', expect.any(String), 6, { cityPieceId: 'c2' }))
+  })
+
+  it('offers the figures the engine allows on the wonder square', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const gardens = {
+      status: 'ready',
+      reason: 'ready',
+      square: 'C3',
+      figures: [
+        { kind: 'army', available: true, reason: null },
+        { kind: 'scout', available: false, reason: 'None left in the supply.' },
+      ],
+    }
+    renderChoices(viewOf(sotWith({ hangingGardens: gardens } as unknown as Partial<StartOfTurn>)))
+    const region = screen.getByRole('region', { name: 'The Hanging Gardens: a free figure' })
+    expect((within(region).getByRole('button', { name: 'Scout on C3' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(within(region).getByRole('button', { name: 'Army on C3' }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith('g1', 'hangingGardensFigure', expect.any(String), 6, { figure: 'army' }))
+  })
+
+  it('shows a used wonder as a tag', () => {
+    const wall = { status: 'used', reason: 'The Great Wall has already been done this turn.', cities: [] }
+    renderChoices(viewOf(sotWith({ greatWall: wall } as unknown as Partial<StartOfTurn>)))
+    expect(within(screen.getByRole('region', { name: 'The Great Wall: free City Walls' })).getByText('Used')).toBeTruthy()
+  })
+})
+
 const renderSpanish = (view: PlayerView) =>
   render(<SpanishFreeBuild gameId="g1" view={view} busy={false} readOnly={false} run={run} />)
 
@@ -1210,5 +1253,19 @@ describe('Spanish free building', () => {
     expect(within(section()).queryByText('Used')).toBeNull()
     // Said once, in the text: no second copy in a hint beside the button
     expect(screen.getAllByText(reason)).toHaveLength(1)
+  })
+})
+
+describe('PyramidsGovernmentChoice', () => {
+  const view = (pyramidsChoice: readonly string[] | null): PlayerView =>
+    ({ rev: 6, you: { playerId: 'me', username: 'Alice', pyramidsChoice }, opponents: [] }) as unknown as PlayerView
+
+  it('offers each government after a blockade has lifted, and nothing otherwise', () => {
+    const none = render(<PyramidsGovernmentChoice gameId="g1" view={view(null)} busy={false} readOnly={false} run={run} />)
+    expect(none.container.textContent).toBe('')
+    cleanup()
+    render(<PyramidsGovernmentChoice gameId="g1" view={view(['Republic', 'Monarchy'])} busy={false} readOnly={false} run={run} />)
+    expect(screen.getByRole('button', { name: 'Take Republic' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Take Monarchy' })).toBeTruthy()
   })
 })

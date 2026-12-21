@@ -35,7 +35,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { isGamePace } from '@civ/engine'
+import { GAME_PACE_INFO, isGamePace } from '@civ/engine'
 import type { GamePace, HouseRule, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
@@ -100,6 +100,16 @@ function rulesOf(game: PublicGameSummary): readonly HouseRule[] {
 /** A summary from before expected pace existed (or with an unknown pace) has none. */
 function paceOf(game: PublicGameSummary): GamePace | null {
   return isGamePace(game.pace) ? game.pace : null
+}
+
+/** The medallion with its tier named beside it: a touch screen never shows the tooltip. */
+function ListPace({ pace }: { readonly pace: GamePace }): React.JSX.Element {
+  return (
+    <span className="list-pace">
+      <PaceIcon pace={pace} />
+      <span aria-hidden="true">{GAME_PACE_INFO[pace].label}</span>
+    </span>
+  )
 }
 
 function ruleCountLabel(count: number): string {
@@ -321,7 +331,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
                   <RulesChip game={game} onView={options.onViewRules} />
                 </>
               )}
-              {pace !== null && <PaceIcon pace={pace} />}
+              {pace !== null && <ListPace pace={pace} />}
             </div>
           )}
           </>
@@ -347,7 +357,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
                 return (
                   <span className="rules-cell">
                     <span className="muted">Standard</span>
-                    <PaceIcon pace={pace} />
+                    <ListPace pace={pace} />
                   </span>
                 )
               }
@@ -355,7 +365,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
                 <span className="rules-cell">
                   <RulesIcon />
                   <RulesChip game={game} onView={options.onViewRules} />
-                  {pace !== null && <PaceIcon pace={pace} />}
+                  {pace !== null && <ListPace pace={pace} />}
                 </span>
               )
             },

@@ -95,6 +95,11 @@ label.inline-label.private-game-label {
     margin-left: 0;
   }
 
+  /* The pace help dialog sits inside the form; its Close button keeps its own width. */
+  .new-game-form .reference-heading button {
+    flex: none;
+  }
+
   .invite-slot {
     flex: 1 1 100%;
     min-width: 0;

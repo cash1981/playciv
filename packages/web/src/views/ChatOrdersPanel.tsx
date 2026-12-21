@@ -15,6 +15,13 @@ import { TURN_PHASE_LABEL } from '@civ/engine'
 import { errorMessage } from '../App.js'
 import { api } from '../lib/api.js'
 import type { ActiveTurnStatus, PlayerView, TimelineMessageDto } from '../lib/api.js'
+import {
+  DISPLAY_SETTINGS_EVENT,
+  DISPLAY_SETTINGS_KEY,
+  loadDisplaySettings,
+  saveDisplaySettings,
+} from '../lib/displaySettings.js'
+import type { DisplaySettings } from '../lib/displaySettings.js'
 import type { NavigationAttempt } from '../lib/navigationGuard.js'
 import { AutoRefreshStatus } from './AutoRefresh.js'
 import { ChatTimestamp } from './ChatTimestamp.js'
@@ -29,8 +36,113 @@ import { TradeDealsPanel } from './TradeDealsPanel.js'
 import { PHASE_SHORT } from './tradeDeals.js'
 import { focusPlayer } from './turnFocus.js'
 import './ChatOrdersPanel.css'
+import './FloatingChat.css'
 
 const TIMELINE_REFRESH_MS = 10_000
+
+/** Remembered open/closed state and corner for floating chat (#436). */
+export const CHAT_FLOATING_OPEN_KEY = 'civ.chat-floating-open'
+export const CHAT_FLOATING_CORNER_KEY = 'civ.chat-floating-corner'
+export type FloatingCorner = 'right' | 'left'
+
+function readFloatingOpen(): boolean {
+  try {
+    return localStorage.getItem(CHAT_FLOATING_OPEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeFloatingOpen(open: boolean): void {
+  try {
+    localStorage.setItem(CHAT_FLOATING_OPEN_KEY, open ? '1' : '0')
+  } catch {}
+}
+
+function readFloatingCorner(): FloatingCorner {
+  try {
+    return localStorage.getItem(CHAT_FLOATING_CORNER_KEY) === 'left' ? 'left' : 'right'
+  } catch {
+    return 'right'
+  }
+}
+
+function writeFloatingCorner(corner: FloatingCorner): void {
+  try {
+    localStorage.setItem(CHAT_FLOATING_CORNER_KEY, corner)
+  } catch {}
+}
+
+function useFloatingChat(): {
+  readonly floating: boolean
+  readonly setFloating: (next: boolean) => void
+} {
+  const latestRef = useRef<DisplaySettings>(loadDisplaySettings())
+  const [setting, setSetting] = useState<boolean>(() => latestRef.current.floatingChat)
+  useEffect(() => {
+    const onSettings = (event: Event): void => {
+      const detail = (event as CustomEvent<Partial<DisplaySettings> | undefined>).detail
+      const next = detail === undefined ? loadDisplaySettings() : { ...latestRef.current, ...detail }
+      latestRef.current = next
+      setSetting(next.floatingChat)
+    }
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === null || event.key === DISPLAY_SETTINGS_KEY) {
+        const next = loadDisplaySettings()
+        latestRef.current = next
+        setSetting(next.floatingChat)
+      }
+    }
+    window.addEventListener(DISPLAY_SETTINGS_EVENT, onSettings)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(DISPLAY_SETTINGS_EVENT, onSettings)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+  const setFloating = useCallback((next: boolean): void => {
+    const updated: DisplaySettings = { ...latestRef.current, floatingChat: next }
+    latestRef.current = updated
+    setSetting(next)
+    saveDisplaySettings(updated)
+  }, [])
+  return { floating: setting, setFloating }
+}
+
+function ChatBubbleIcon(): React.JSX.Element {
+  return (
+    <svg
+      className="chat-floating-icon"
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  )
+}
+
+/** Counts chat messages from other players that have not been seen yet. */
+export function countUnreadChat(
+  messages: readonly TimelineMessageDto[],
+  seenIds: ReadonlySet<string>,
+  viewerUsername: string | null,
+): number {
+  let count = 0
+  for (const row of messages) {
+    if (row.kind !== 'chat') continue
+    if (seenIds.has(row.id)) continue
+    if (viewerUsername !== null && row.username === viewerUsername) continue
+    count += 1
+  }
+  return count
+}
 
 /** What the timeline shows next to a nickname; both are already public in the view. */
 export interface ChatAuthor {
@@ -272,16 +384,27 @@ export function ChatOrdersPanel({
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
+  const [dealsTurn, setDealsTurn] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
   const [privateNote, setPrivateNote] = useState(view.you?.gamenote ?? '')
   const [privateDirty, setPrivateDirty] = useState(false)
   const [privateStatus, setPrivateStatus] = useState<SaveStatus>('saved')
+  const { floating, setFloating } = useFloatingChat()
+  const [floatingOpen, setFloatingOpen] = useState<boolean>(readFloatingOpen)
+  const [corner, setCorner] = useState<FloatingCorner>(readFloatingCorner)
+  const [unreadCount, setUnreadCount] = useState(0)
 
   const requestEpoch = useRef(0)
   // Bumped when the game changes or the panel goes: an answer for the old game
   // must land nowhere, Load more included.
   const gameEpoch = useRef(0)
   const firstPageLoaded = useRef(false)
+  const initializedSeenRef = useRef(false)
+  const seenChatIdsRef = useRef<Set<string>>(new Set())
+  const launcherRef = useRef<HTMLButtonElement>(null)
+  const drawerRef = useRef<HTMLElement>(null)
+  const popOutRef = useRef<HTMLButtonElement>(null)
+  const focusIntentRef = useRef<'drawer' | 'launcher' | 'popout' | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   // scrollHeight before older rows went in, so the view stays where it was
@@ -293,12 +416,18 @@ export function ChatOrdersPanel({
   const privateDirtyRef = useRef(false)
   const canWrite = (view.you !== null || isAdmin) && !readOnly
   const remoteNote = view.you?.gamenote ?? ''
+  const viewerUsername = view.you?.username ?? null
 
   const load = useCallback(async () => {
     const epoch = ++requestEpoch.current
     try {
       const page = await api.chatPage(gameId)
       if (epoch !== requestEpoch.current) return
+      // Seed seen ids on the first page for a game so initial history never triggers an unread badge.
+      if (!initializedSeenRef.current) {
+        initializedSeenRef.current = true
+        for (const row of page.messages) seenChatIdsRef.current.add(row.id)
+      }
       setMessages((held) => mergeTimeline(held, page.messages))
       // Later refreshes must not un-hide "Load more" after older turns were fetched
       if (!firstPageLoaded.current) {
@@ -318,7 +447,11 @@ export function ChatOrdersPanel({
     setHasMore(false)
     setLoadingMore(false)
     setLoadError(null)
+    setUnreadCount(0)
+    setDealsTurn(null)
     firstPageLoaded.current = false
+    initializedSeenRef.current = false
+    seenChatIdsRef.current.clear()
     requestEpoch.current += 1
     gameEpoch.current += 1
     return () => {
@@ -346,6 +479,8 @@ export function ChatOrdersPanel({
       const page = await api.chatPage(gameId, oldest.id)
       if (epoch !== gameEpoch.current) return
       prependFrom.current = scrollRef.current?.scrollHeight ?? null
+      // Older history loaded on request must never count as unread.
+      for (const row of page.messages) seenChatIdsRef.current.add(row.id)
       setMessages((held) => mergeTimeline(held, page.messages))
       setHasMore(page.hasMore)
       setLoadError(null)
@@ -356,6 +491,70 @@ export function ChatOrdersPanel({
       if (epoch === gameEpoch.current) setLoadingMore(false)
     }
   }
+
+  useEffect(() => {
+    if (!initializedSeenRef.current) return
+    if (!floating || floatingOpen) {
+      for (const row of messages) seenChatIdsRef.current.add(row.id)
+      setUnreadCount(0)
+      return
+    }
+    setUnreadCount(countUnreadChat(messages, seenChatIdsRef.current, viewerUsername))
+  }, [messages, floating, floatingOpen, viewerUsername])
+
+  // Escape collapses the floating drawer unless another handler, modal dialog or site menu owns it.
+  useEffect(() => {
+    if (!floating || !floatingOpen) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (document.querySelector('[aria-modal="true"], .nav-sheet, .board-focus') !== null) return
+      event.preventDefault()
+      focusIntentRef.current = 'launcher'
+      setFloatingOpen(false)
+      writeFloatingOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [floating, floatingOpen])
+
+  useEffect(() => {
+    const intent = focusIntentRef.current
+    if (intent === null) return
+    if (intent === 'drawer' && floating && floatingOpen) {
+      focusIntentRef.current = null
+      drawerRef.current?.focus()
+    } else if (intent === 'launcher' && floating && !floatingOpen) {
+      focusIntentRef.current = null
+      launcherRef.current?.focus()
+    } else if (intent === 'popout' && !floating) {
+      let cancelled = false
+      const focusTarget = (): void => {
+        if (cancelled || focusIntentRef.current !== 'popout') return
+        focusIntentRef.current = null
+        const button = popOutRef.current
+        if (button !== null && button.closest('[hidden]') === null) {
+          button.focus()
+          return
+        }
+        const tab = document.getElementById('chat-orders-tab')
+        if (tab !== null) {
+          tab.focus()
+          return
+        }
+        const toggle = document.querySelector<HTMLElement>('[aria-controls="chat-orders-content"]')
+        if (toggle !== null && toggle.closest('[hidden]') === null) toggle.focus()
+      }
+      const button = popOutRef.current
+      if (button !== null && button.closest('[hidden]') === null) {
+        focusTarget()
+        return
+      }
+      // PanelStack re-renders CollapsiblePanel (not ChatOrdersPanel) after register's useLayoutEffect;
+      // defer one microtask so the active tabpanel is unhidden before choosing the focus target.
+      queueMicrotask(focusTarget)
+      return () => { cancelled = true }
+    }
+  }, [floating, floatingOpen])
 
   const replaced = useMemo(() => replacedOrderIds(messages), [messages])
   const visible = useMemo(
@@ -371,8 +570,10 @@ export function ChatOrdersPanel({
       prependFrom.current = null
     } else if (stickToBottom.current) {
       element.scrollTop = element.scrollHeight
+    } else if (element.scrollTop === 0 && shownScrollTop.current > 0) {
+      element.scrollTop = shownScrollTop.current
     }
-  }, [visible])
+  }, [visible, floating])
 
   // The timeline changes height with the screen (dvh) and when messages fill it
   // up to its cap. Keep the newest message in view when it was in view.
@@ -387,7 +588,7 @@ export function ChatOrdersPanel({
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [filter])
+  }, [filter, floating])
 
   // A note someone else saved from another tab arrives with the view, unless
   // the one being typed here would be lost.
@@ -437,10 +638,50 @@ export function ChatOrdersPanel({
     })
   }
 
+  const syncDraftsFromEditors = (): void => {
+    const latestDraft = composerEditorRef.current?.getMarkdown()
+    if (latestDraft !== undefined) setDraft(latestDraft)
+    const latestPrivate = privateEditorRef.current?.getMarkdown()
+    if (latestPrivate !== undefined) setPrivateNote(latestPrivate)
+  }
+
+  const popOut = (): void => {
+    syncDraftsFromEditors()
+    focusIntentRef.current = 'drawer'
+    setFloatingOpen(true)
+    writeFloatingOpen(true)
+    setFloating(true)
+  }
+
+  const dock = (): void => {
+    syncDraftsFromEditors()
+    focusIntentRef.current = 'popout'
+    setFloating(false)
+  }
+
+  const collapseFloating = (): void => {
+    focusIntentRef.current = 'launcher'
+    setFloatingOpen(false)
+    writeFloatingOpen(false)
+  }
+
+  const expandFloating = (): void => {
+    focusIntentRef.current = 'drawer'
+    setFloatingOpen(true)
+    writeFloatingOpen(true)
+    stickToBottom.current = true
+  }
+
+  const flipCorner = (): void => {
+    const next: FloatingCorner = corner === 'right' ? 'left' : 'right'
+    setCorner(next)
+    writeFloatingCorner(next)
+  }
+
   const showFilters = FILTERS.filter(({ filter: name }) => name !== 'private' || view.you !== null)
 
-  return (
-    <CollapsiblePanel id="chat-orders" title="Chat" defaultOpen className="chat-orders">
+  const body = (
+    <>
       {loadError !== null && <div className="error">{loadError}</div>}
 
       <div className="chat-orders-head">
@@ -458,6 +699,7 @@ export function ChatOrdersPanel({
               onKeyDown={handleTabKeyDown}
               onClick={() => {
                 setFilter(name)
+                if (name !== filter) setDealsTurn(null)
                 stickToBottom.current = true
               }}
             >
@@ -465,7 +707,14 @@ export function ChatOrdersPanel({
             </button>
           ))}
         </div>
-        <AutoRefreshStatus on={autoRefresh} />
+        {!floating && (
+          <div className="chat-orders-head-meta">
+            <AutoRefreshStatus on={autoRefresh} />
+            <button ref={popOutRef} type="button" className="small chat-orders-popout" onClick={popOut}>
+              Pop out
+            </button>
+          </div>
+        )}
       </div>
 
       {filter === 'private' && view.you !== null && replaying ? (
@@ -506,7 +755,13 @@ export function ChatOrdersPanel({
           </button>
         </>
       ) : filter === 'deals' ? (
-        <TradeDealsPanel view={view} tabPanelId="chat-orders-deals-panel" labelledBy="chat-orders-filter-deals" />
+        <TradeDealsPanel
+          view={view}
+          tabPanelId="chat-orders-deals-panel"
+          labelledBy="chat-orders-filter-deals"
+          pick={dealsTurn}
+          onPick={setDealsTurn}
+        />
       ) : (
         <div
           role="tabpanel"
@@ -556,6 +811,12 @@ export function ChatOrdersPanel({
                 event.preventDefault()
                 send()
               }}
+              onKeyDown={(event) => {
+                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing && !busy) {
+                  event.preventDefault()
+                  send()
+                }
+              }}
             >
               <EditorComponent
                 key="composer"
@@ -576,7 +837,79 @@ export function ChatOrdersPanel({
           )}
         </div>
       )}
+    </>
+  )
 
-    </CollapsiblePanel>
+  if (!floating) {
+    return (
+      <CollapsiblePanel id="chat-orders" title="Chat" defaultOpen className="chat-orders">
+        {body}
+      </CollapsiblePanel>
+    )
+  }
+
+  return (
+    <div className={`chat-floating chat-floating-${corner}`}>
+      <section
+        ref={drawerRef}
+        id="chat-floating-drawer"
+        className="panel chat-floating-drawer chat-orders"
+        aria-label="Chat"
+        tabIndex={-1}
+        hidden={!floatingOpen}
+      >
+        <header className="chat-floating-header">
+          <div className="chat-floating-title">
+            <ChatBubbleIcon />
+            <strong>Chat</strong>
+            <AutoRefreshStatus on={autoRefresh} />
+          </div>
+          <div className="chat-floating-controls">
+            <button
+              type="button"
+              className="chat-floating-ctrl"
+              aria-label={corner === 'right' ? 'Move chat to left corner' : 'Move chat to right corner'}
+              title={corner === 'right' ? 'Move to left corner' : 'Move to right corner'}
+              onClick={flipCorner}
+            >
+              {corner === 'right' ? '◧' : '◨'}
+            </button>
+            <button
+              type="button"
+              className="chat-floating-ctrl"
+              title="Dock back into panels"
+              onClick={dock}
+            >
+              Dock
+            </button>
+            <button
+              type="button"
+              className="chat-floating-ctrl"
+              aria-label="Collapse chat"
+              title="Collapse (Esc)"
+              onClick={collapseFloating}
+            >
+              —
+            </button>
+          </div>
+        </header>
+        <div className="chat-floating-body">{body}</div>
+      </section>
+
+      <button
+        ref={launcherRef}
+        type="button"
+        className="chat-floating-launcher"
+        hidden={floatingOpen}
+        aria-expanded={floatingOpen}
+        aria-controls="chat-floating-drawer"
+        aria-label={unreadCount > 0 ? `Open chat (${unreadCount} unread)` : 'Open chat'}
+        onClick={expandFloating}
+      >
+        <ChatBubbleIcon />
+        <span>Chat</span>
+        {unreadCount > 0 && <span className="chat-floating-badge">{unreadCount}</span>}
+      </button>
+    </div>
   )
 }

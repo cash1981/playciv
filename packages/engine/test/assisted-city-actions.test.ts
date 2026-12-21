@@ -686,14 +686,37 @@ describe('automatic upgrades on first reveal', () => {
     ['Military Science', SHIPYARD, MILITARY_DOCK],
     ['Railroad', 'buildings/workshop', 'buildings/ironmine'],
   ] as const)('%s flips %s in place', (tech, basic, upgraded) => {
-    const before = put(scene(), CASH1981, basic, 0, 0, 90)
+    const built = put(scene(), CASH1981, basic, 0, 0, 90)
+    const before = put(built, CASH1981, 'figures/redarmy', 0, 0)
     const after = learn(before, tech)
     expect(piecesOf(after, basic)).toEqual([])
     expect(pieceAt(after, upgraded, 0, 0)).toMatchObject({ rotation: 90, placedBy: CASH1981 })
+    expect(after.board.pieces.at(-1)).toEqual(before.board.pieces.at(-1))
     const asset = findBoardAsset(basic)
     if (asset === undefined) throw new Error('missing asset')
     const remaining = (s: GameState) => remainingBoardAssetCount(asset, s.board.pieces, s.numOfPlayers)
     expect(remaining(after)).toBe(remaining(before))
+  })
+
+  it('keeps the building below figures on its square even if it was placed over them', () => {
+    const army = put(scene(), CASH1981, 'figures/redarmy', 0, 0)
+    const built = put(army, CASH1981, BARRACKS, 0, 0)
+    const before = put(built, KARANDRAS1, 'figures/bluescout', 0, 0)
+    const after = learn(before, 'Military Science')
+    expect(after.board.pieces.slice(-3).map((piece) => piece.assetId)).toEqual([ACADEMY, 'figures/redarmy', 'figures/bluescout'])
+    expect(piecesAtStep(after.board.history, after.board.history.length)).toEqual(after.board.pieces)
+  })
+
+  it('keeps the stack order through manual upgrades, a vote to undo and replay', () => {
+    const first = put(ready('Military Science'), CASH1981, 'figures/redarmy', 2, 1)
+    const built = put(first, CASH1981, BARRACKS, 0, 0)
+    const before = put(put(built, CASH1981, 'figures/redarmy', 0, 0), CASH1981, 'figures/redarmy', 0, 0)
+    const done = upgrade(before)
+    const academy = pieceAt(done, ACADEMY, 0, 0)
+    expect(done.board.pieces).toEqual(before.board.pieces.map((piece) => piece.assetId === BARRACKS ? academy : piece))
+    const undone = undoByVote(done, 'up-1')
+    expect(undone.board.pieces).toEqual(before.board.pieces)
+    expect(piecesAtStep(undone.board.history, undone.board.history.length)).toEqual(before.board.pieces)
   })
 
   it('flips both Military Science families across cities when simultaneous research is shown', () => {

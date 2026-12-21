@@ -16,7 +16,7 @@ import { appendPrivatePublicLog, appendPublicLog, itemNumberText } from '../log.
 import { nextId } from '../random.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
-import type { GameState, Playerhand } from '../state.js'
+import type { EmptiedBattlehand, GameState, Playerhand } from '../state.js'
 import { battleSummaries, battleWinner, findPlayer, withPlayer } from '../state.js'
 import type { ArenaFaceOff, ArenaRefight, ArenaUnit, ArenaVitals, Battle, BattleSide, BattleSideId } from '../battle.js'
 import { barbarianSideControlledBy, barbarianSideOf } from '../battle.js'
@@ -27,7 +27,7 @@ import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
 import { settleConquests, takeBackConquest } from '../conquest.js'
 import { createLootClaim, lootClaimOf, removeLootClaim } from '../loot.js'
-import { applyBattleBoardEffects, battleSquareOf, endedBattleRestoreBlock, restoreEndedBattleBoard } from '../loot-board.js'
+import { applyBattleBoardEffects, applyWinnerArmyLosses, battleSquareOf, endedBattleRestoreBlock, restoreEndedBattleBoard } from '../loot-board.js'
 import type { BattleBoardEffects } from '../loot-board.js'
 import { SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, healOwed, playerSideOf, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
 import { greatPersonBlockadeReason, isGreatPersonBlockaded } from '../blockade.js'
@@ -36,6 +36,7 @@ import { earnTechCoin, returnTechCoin } from '../tech-coins.js'
 import { discardKilledUnits, killedCardOnPile, restoreKilledCard, returnKilledCard } from '../killed-units.js'
 import { chineseSaveCandidates } from '../chinese-save.js'
 import { civilizationAttackBonus } from '../civ-strength.js'
+import { HIMEJI_ASSET_ID, HIMEJI_STRENGTH, PENTAGON_ASSET_ID, ownsActiveWonder } from '../wonder-effects.js'
 import { unitLevelFromTechs } from '../build-item.js'
 import type { TechCoinGrant } from '../tech-coins.js'
 
@@ -371,11 +372,11 @@ export function arenaUnitTier(unit: ArenaUnit): { readonly attack: number; reado
  * One round between two facing units. A trumping unit strikes first: if that
  * is lethal the trumped unit never strikes back and the trumper takes no
  * damage. Otherwise (no trump, or the first strike does not kill) they lock
- * and both take the other's attack.
+ * and both take the other's attack. The Pentagon's owner's units cannot be trumped (`untrumpable`): they trump as usual.
  */
 function faceOffDamage(a: ArenaUnit, b: ArenaUnit): { readonly toA: number; readonly toB: number } {
-  if (TRUMPS[a.unit.kind] === b.unit.kind && a.attack >= b.health) return { toA: 0, toB: a.attack }
-  if (TRUMPS[b.unit.kind] === a.unit.kind && b.attack >= a.health) return { toA: b.attack, toB: 0 }
+  if (TRUMPS[a.unit.kind] === b.unit.kind && b.untrumpable !== true && a.attack >= b.health) return { toA: 0, toB: a.attack }
+  if (TRUMPS[b.unit.kind] === a.unit.kind && a.untrumpable !== true && b.attack >= a.health) return { toA: b.attack, toB: 0 }
   return { toA: b.attack, toB: a.attack }
 }
 
@@ -711,9 +712,12 @@ export function placeUnitInArena(
   const [arenaUnitId, rng2] = nextId(nextState.rng)
   nextState = { ...nextState, rng: rng2 }
 
-  // A civilization's strength (the Japanese infantry's +1) is added to the printed attack the client sends. A
-  // barbarian unit is not the controller's army.
-  const attackBonus = isBarbController ? 0 : civilizationAttackBonus(player, sourceUnit)
+  // A civilization's strength (the Japanese infantry's +1) and Himeji Samurai Castle's +1 for every unit are added to the
+  // printed attack the client sends. A barbarian unit is not the controller's army.
+  const attackBonus = isBarbController
+    ? 0
+    : civilizationAttackBonus(player, sourceUnit) +
+      (ownsActiveWonder(state, player.playerId, HIMEJI_ASSET_ID) ? HIMEJI_STRENGTH : 0)
   // The unit's level from the player's techs (Chivalry makes mounted level 2, a 3/3 for the printed 2/2): the card is placed
   // already turned to that tier, so a rotate press goes on to the next one. A barbarian unit has no techs behind it: rank I
   // barbarians stand at the printed card, rank II ones (Roaming Horde) one level above it, as a tech's level 2 would be.
@@ -725,6 +729,7 @@ export function placeUnitInArena(
     unit: sourceUnit,
     attack: input.attack + attackBonus + techBonus,
     ...(attackBonus > 0 ? { attackBonus } : {}),
+    ...(!isBarbController && ownsActiveWonder(state, player.playerId, PENTAGON_ASSET_ID) ? { untrumpable: true } : {}),
     health: input.health + techBonus,
     placedBy: input.playerId,
     rotation: rotationOfLevel(techBonus),
@@ -1156,12 +1161,40 @@ export function killArenaUnit(
   })
 }
 
+/**
+ * Wounds paid for with Mathematics or Ballistics, and Animal Husbandry's heal, are used in the battle turn they were
+ * pressed in: what a player has left when they pass the battle turn is lost (issue #455). Only their own, so an opponent's
+ * End turn takes nothing from them. The entries stay, so the undo vote and the once-per-battle heal still see them.
+ */
+function lapseUnusedWounds(battle: Battle, playerId: string): Battle {
+  return {
+    ...battle,
+    ...(battle.techWounds === undefined
+      ? {}
+      : { techWounds: battle.techWounds.map((entry) => (entry.playerId === playerId ? { ...entry, total: entry.dealt } : entry)) }),
+    ...(battle.heals === undefined
+      ? {}
+      : { heals: battle.heals.map((entry) => (entry.playerId === playerId ? { ...entry, total: entry.healed } : entry)) }),
+  }
+}
+
 // ---------------------------------------------------------------------------
 // endBattleTurn
 // ---------------------------------------------------------------------------
 
 export interface EndBattleTurnInput {
   readonly playerId: string
+}
+
+/** The placement log's note on `attackBonus`: the civilization's part, and the rest from Himeji Samurai Castle. */
+function attackBonusNote(owner: Playerhand, u: ArenaUnit): string {
+  if (u.attackBonus === undefined) return ''
+  const civilization = civilizationAttackBonus(owner, u.unit)
+  const sources = [
+    ...(civilization > 0 ? ['Japanese strength'] : []),
+    ...(u.attackBonus > civilization ? ['Himeji Samurai Castle'] : []),
+  ]
+  return ` (+${u.attackBonus} ${sources.join(' and ')})`
 }
 
 /**
@@ -1180,7 +1213,7 @@ function announcePlacements(state: GameState, playerId: string): GameState {
       next,
       owner.username,
       owner.playerId,
-      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner.username, u.unit)} (${u.attack}/${u.health})${u.attackBonus === undefined ? '' : ` (+${u.attackBonus} Japanese strength)`} into the arena`,
+      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner.username, u.unit)} (${u.attack}/${u.health})${attackBonusNote(owner, u)} into the arena`,
     )
   }
   const markAnnounced = (u: ArenaUnit): ArenaUnit =>
@@ -1230,7 +1263,7 @@ export function endBattleTurn(
 
   return ok({
     ...nextState,
-    battle: { ...(nextState.battle ?? battle), turn: nextTurn },
+    battle: { ...lapseUnusedWounds(nextState.battle ?? battle, input.playerId), turn: nextTurn },
   })
 }
 
@@ -1285,7 +1318,7 @@ export function sunTzuPass(state: GameState, input: SunTzuPassInput): ActionResu
   return ok({
     ...next,
     battle: {
-      ...battle,
+      ...lapseUnusedWounds(battle, input.playerId),
       turn: side === 'attacker' ? 'defender' : 'attacker',
       sunTzu: [...(battle.sunTzu ?? []), input.playerId],
     },
@@ -1354,13 +1387,27 @@ export function zhukovWound(state: GameState, input: ZhukovWoundInput): ActionRe
 // techWound
 // ---------------------------------------------------------------------------
 
+/** The wounds one arena unit takes, or gets back, in an assignment. */
+export interface WoundTarget {
+  readonly arenaUnitId: string
+  readonly wounds: number
+}
+
 export interface TechWoundInput {
   readonly playerId: string
   /** Mathematics or Ballistics. */
   readonly tech: string
-  readonly arenaUnitId: string
-  /** How many of the owed wounds the player deals to this unit: a whole number from 1 up to what is owed and the unit's health. */
-  readonly wounds: number
+  /** Every enemy unit the wounds go to, each once: the whole use of the ability. */
+  readonly targets: readonly WoundTarget[]
+}
+
+/** What is wrong with the shape of an assignment, whatever the units are, or `undefined`. */
+function assignmentProblem(targets: readonly WoundTarget[], owed: number, verb: string): string | undefined {
+  if (targets.length === 0) return `Choose at least one unit to ${verb}.`
+  if (new Set(targets.map((target) => target.arenaUnitId)).size !== targets.length) return 'Name each unit once.'
+  if (targets.some((target) => !Number.isInteger(target.wounds) || target.wounds < 1)) return `Choose how many wounds to ${verb}: a whole number, at least 1.`
+  const total = targets.reduce((sum, target) => sum + target.wounds, 0)
+  return total > owed ? `There ${owed === 1 ? 'is only 1 wound' : `are only ${owed} wounds`} to ${verb}.` : undefined
 }
 
 /**
@@ -1373,9 +1420,9 @@ const publicUnitName = (unit: ArenaUnit): string =>
 /**
  * Mathematics and Ballistics (issue #327): "while involved in a battle, deal up to 3 (6) wounds, spread across enemy
  * units however you choose." Pressing the tech's button pays the Iron and records the wounds owed
- * (`Battle.techWounds`); each call deals the number of them the player chose to one living enemy unit, and a unit at 0 is
- * killed. The player may stop early. Like Zhukov's, the health is corrected by hand if wrong, and the
- * assisted-action undo is refused once a wound has been dealt.
+ * (`Battle.techWounds`); this assigns them all in one go, and a unit at 0 is killed. What is not assigned is void
+ * (issue #455). Like Zhukov's, the health is corrected by hand if wrong, and the assisted-action undo is refused once a
+ * wound has been dealt.
  */
 export function techWound(state: GameState, input: TechWoundInput): ActionResult {
   if (state.battle === null) return err({ kind: 'NO_BATTLE_ACTIVE' })
@@ -1388,43 +1435,40 @@ export function techWound(state: GameState, input: TechWoundInput): ActionResult
 
   const refuse = (reason: string): ActionResult => err({ kind: 'BATTLE_CARD_REFUSED', reason })
   if (!Object.hasOwn(TECH_WOUNDS, input.tech)) return refuse(`${input.tech} deals no wounds in a battle.`)
-  const entry = (battle.techWounds ?? []).find(
-    (candidate) => candidate.playerId === input.playerId && candidate.tech === input.tech && candidate.dealt < candidate.total,
-  )
-  if (entry === undefined || techWoundsOwed(battle, input.playerId, input.tech) <= 0) {
-    return refuse(`${input.tech} has no wound to deal: spend Iron on it first, or all its wounds have been dealt.`)
-  }
-  const target = battle.arena.find((unit) => unit.id === input.arenaUnitId)
-  if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId: input.arenaUnitId })
-  if (target.side === side) return refuse('Choose an enemy unit.')
-  if (target.killed) return refuse('That unit is already killed.')
-
-  // The player chooses how many wounds this unit takes (human, 2026-11-14), at most what is owed and what the unit has health for
   const owed = techWoundsOwed(battle, input.playerId, input.tech)
-  const dealing = input.wounds
-  if (!Number.isInteger(dealing) || dealing < 1) return refuse('Choose how many wounds to deal: a whole number, at least 1.')
-  if (dealing > owed) return refuse(`${input.tech} has only ${owed} wound${owed === 1 ? '' : 's'} left to deal.`)
-  if (dealing > Math.max(1, target.health)) return refuse(`That unit has only ${Math.max(1, target.health)} health, so it cannot take ${dealing} wounds.`)
-  const health = Math.max(0, target.health - dealing)
-  const dead = health === 0
-  const next = appendPublicLog(
-    state,
-    player.username,
-    player.playerId,
-    `uses ${input.tech}: deals ${dealing} wound${dealing === 1 ? '' : 's'} to ${publicUnitName(target)}${dead ? ', which is killed' : ` (${health} health left)`}`,
-  )
-  let left = dealing
+  if (owed <= 0) return refuse(`${input.tech} has no wound to deal: spend Iron on it first. A use is assigned once.`)
+  const problem = assignmentProblem(input.targets, owed, 'deal')
+  if (problem !== undefined) return refuse(problem)
+
+  const healthAfter = new Map<string, number>()
+  const parts: string[] = []
+  for (const { arenaUnitId, wounds } of input.targets) {
+    const target = battle.arena.find((unit) => unit.id === arenaUnitId)
+    if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId })
+    if (target.side === side) return refuse('Choose an enemy unit.')
+    if (target.killed) return refuse('That unit is already killed.')
+    if (wounds > Math.max(1, target.health)) return refuse(`That unit has only ${Math.max(1, target.health)} health, so it cannot take ${wounds} wounds.`)
+    const health = Math.max(0, target.health - wounds)
+    healthAfter.set(arenaUnitId, health)
+    parts.push(`${wounds} wound${wounds === 1 ? '' : 's'} to ${publicUnitName(target)}${health === 0 ? ', which is killed' : ` (${health} health left)`}`)
+  }
+
+  const next = appendPublicLog(state, player.username, player.playerId, `uses ${input.tech}: deals ${parts.join('; ')}`)
+  const dealt = input.targets.reduce((sum, target) => sum + target.wounds, 0)
   return ok({
     ...next,
     battle: {
       ...battle,
-      arena: battle.arena.map((unit) => (unit.id === target.id ? { ...unit, health, killed: dead } : unit)),
-      techWounds: (battle.techWounds ?? []).map((candidate) => {
-        if (candidate.playerId !== input.playerId || candidate.tech !== input.tech || left <= 0) return candidate
-        const take = Math.min(left, candidate.total - candidate.dealt)
-        left -= take
-        return take === 0 ? candidate : { ...candidate, dealt: candidate.dealt + take }
+      arena: battle.arena.map((unit) => {
+        const health = healthAfter.get(unit.id)
+        return health === undefined ? unit : { ...unit, health, killed: health === 0 }
       }),
+      // The one entry that is owed takes what was assigned, and the rest of it is void
+      techWounds: (battle.techWounds ?? []).map((entry) =>
+        entry.playerId === input.playerId && entry.tech === input.tech && entry.dealt < entry.total
+          ? { ...entry, total: entry.dealt + dealt, dealt: entry.dealt + dealt }
+          : entry,
+      ),
     },
   })
 }
@@ -1437,9 +1481,8 @@ export interface HealInput {
   readonly playerId: string
   /** Animal Husbandry. */
   readonly tech: string
-  readonly arenaUnitId: string
-  /** How many wounds this unit gets back: from 1 up to what is owed and what the unit has lost. */
-  readonly wounds: number
+  /** Every own unit that gets wounds back, each once: the whole use of the ability. */
+  readonly targets: readonly WoundTarget[]
 }
 
 /** How many wounds a unit can get back: up to the health its card has at its level (or what it already has when that is more). */
@@ -1447,9 +1490,9 @@ export const healableWounds = (unit: ArenaUnit): number => Math.max(0, arenaUnit
 
 /**
  * Animal Husbandry (issue #354): "Once per battle, heal up to a total of 3 wounds from your units in play." Pressing its
- * button owes the wounds (`Battle.heals`, free); each call heals the number the player chose on one of their own living arena
- * units, up to the health its card has at its level (a killed unit stays dead). The player may stop early. Like Mathematics'
- * wounds, the assisted undo is refused once a wound has been healed, and the health is corrected by hand if wrong.
+ * button owes the wounds (`Battle.heals`, free); this heals them on the player's own living arena units in one go, each up
+ * to the health its card has at its level (a killed unit stays dead). What is not assigned is void (issue #455). Like
+ * Mathematics' wounds, the assisted undo is refused once a wound has been healed, and the health is corrected by hand.
  */
 export function healUnits(state: GameState, input: HealInput): ActionResult {
   if (state.battle === null) return err({ kind: 'NO_BATTLE_ACTIVE' })
@@ -1463,36 +1506,37 @@ export function healUnits(state: GameState, input: HealInput): ActionResult {
   const refuse = (reason: string): ActionResult => err({ kind: 'BATTLE_CARD_REFUSED', reason })
   if (input.tech !== 'Animal Husbandry') return refuse(`${input.tech} heals nothing one unit at a time.`)
   const owed = healOwed(battle, input.playerId, input.tech)
-  if (owed <= 0) return refuse(`${input.tech} has no wound to heal: press its button first, or all its wounds have been healed.`)
-  const target = battle.arena.find((unit) => unit.id === input.arenaUnitId)
-  if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId: input.arenaUnitId })
-  if (target.side !== side) return refuse('Choose one of your own units.')
-  if (target.killed) return refuse('That unit is killed, and healing does not bring it back.')
-  const lost = healableWounds(target)
-  const healing = input.wounds
-  if (!Number.isInteger(healing) || healing < 1) return refuse('Choose how many wounds to heal: a whole number, at least 1.')
-  if (lost < 1) return refuse('That unit has no wound to heal.')
-  if (healing > owed) return refuse(`${input.tech} has only ${owed} wound${owed === 1 ? '' : 's'} left to heal.`)
-  if (healing > lost) return refuse(`That unit has lost only ${lost} health, so it cannot heal ${healing} wounds.`)
-  const health = target.health + healing
-  const next = appendPublicLog(
-    state,
-    player.username,
-    player.playerId,
-    `uses ${input.tech}: heals ${healing} wound${healing === 1 ? '' : 's'} on ${publicUnitName(target)} (${health} health)`,
-  )
-  let left = healing
+  if (owed <= 0) return refuse(`${input.tech} has no wound to heal: press its button first. A use is assigned once.`)
+  const problem = assignmentProblem(input.targets, owed, 'heal')
+  if (problem !== undefined) return refuse(problem)
+
+  const healthAfter = new Map<string, number>()
+  const parts: string[] = []
+  for (const { arenaUnitId, wounds } of input.targets) {
+    const target = battle.arena.find((unit) => unit.id === arenaUnitId)
+    if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId })
+    if (target.side !== side) return refuse('Choose one of your own units.')
+    if (target.killed) return refuse('That unit is killed, and healing does not bring it back.')
+    const lost = healableWounds(target)
+    if (lost < 1) return refuse('That unit has no wound to heal.')
+    if (wounds > lost) return refuse(`That unit has lost only ${lost} health, so it cannot heal ${wounds} wounds.`)
+    const health = target.health + wounds
+    healthAfter.set(arenaUnitId, health)
+    parts.push(`${wounds} wound${wounds === 1 ? '' : 's'} on ${publicUnitName(target)} (${health} health)`)
+  }
+
+  const next = appendPublicLog(state, player.username, player.playerId, `uses ${input.tech}: heals ${parts.join('; ')}`)
+  const healed = input.targets.reduce((sum, target) => sum + target.wounds, 0)
   return ok({
     ...next,
     battle: {
       ...battle,
-      arena: battle.arena.map((unit) => (unit.id === target.id ? { ...unit, health } : unit)),
-      heals: (battle.heals ?? []).map((candidate) => {
-        if (candidate.playerId !== input.playerId || candidate.tech !== input.tech || left <= 0) return candidate
-        const take = Math.min(left, candidate.total - candidate.healed)
-        left -= take
-        return take === 0 ? candidate : { ...candidate, healed: candidate.healed + take }
-      }),
+      arena: battle.arena.map((unit) => ({ ...unit, health: healthAfter.get(unit.id) ?? unit.health })),
+      heals: (battle.heals ?? []).map((entry) =>
+        entry.playerId === input.playerId && entry.tech === input.tech && entry.healed < entry.total
+          ? { ...entry, total: entry.healed + healed, healed: entry.healed + healed }
+          : entry,
+      ),
     },
   })
 }
@@ -1520,6 +1564,8 @@ export interface EndBattleInput {
  *   - The cards of the killed units of the player sides go to the discard pile
  *     (`discardKilledUnits`), each with a public discard line. Issue #75 left
  *     that to the players; the human asked for it to be automatic in #373.
+ *   - The units left in each player's battlehand, named in the log, leave it
+ *     and turn face up in the hand.
  *   - Sets `battle` to null.
  *
  * If no battle is active, falls back to the original `endBattle` behaviour in
@@ -1585,12 +1631,13 @@ export function endBattleAction(
         }
 
   // Every combatant's battlehand is shown in the log, the killed units too: they are still in the hand here, before
-  // their cards are discarded below (#415). Log only: nothing is emptied or turned face up, so each player keeps their
-  // units as they were
+  // their cards are discarded below (#415). Once named, the living ones leave the battlehand face up, as Reveal does
+  const shownBattlehands: string[] = []
   for (const side of [battle.attacker, battle.defender]) {
     if (side.kind !== 'player') continue
     const owner = findPlayer(nextState, side.playerId)
     if (owner === undefined || owner.battlehand.length === 0) continue
+    shownBattlehands.push(owner.playerId)
     nextState = appendPrivatePublicLog(
       nextState,
       owner.username,
@@ -1660,6 +1707,25 @@ export function endBattleAction(
   const killed = discardKilledUnits(nextState, announcedBattle)
   nextState = killed.state
 
+  // Only now, so the discard above recorded where each killed card stood
+  const emptiedBattlehands: EmptiedBattlehand[] = []
+  for (const playerId of shownBattlehands) {
+    const owner = findPlayer(nextState, playerId)
+    // Recorded even with no survivor, so an undo still replaces a battlehand drawn since
+    if (owner === undefined) continue
+    const shown = new Set(owner.battlehand.map((unit) => unit.id))
+    emptiedBattlehands.push({
+      playerId,
+      unitIds: [...shown],
+      hiddenIds: owner.items.filter((item) => shown.has(item.id) && item.hidden).map((item) => item.id),
+    })
+    nextState = withPlayer(nextState, {
+      ...owner,
+      battlehand: [],
+      items: owner.items.map((item) => (shown.has(item.id) ? { ...item, hidden: false } : item)),
+    })
+  }
+
   // The Romans' and the Chinese's conquests (civ cards): a won battle for the village or city their army stands on makes an
   // offer they answer later; the pending conquests of the combatants are used up whatever the outcome
   const settled = settleConquests(nextState, battle, outcome?.winner.side ?? null)
@@ -1691,10 +1757,13 @@ export function endBattleAction(
   // barbarians being nobody's. No claim when the loser has nothing to take, or the attacker took a capital.
   let lootClaimId: string | undefined
   let boardEffects: BattleBoardEffects | undefined
+  // Use the original board before any city or figure leaves it. A village requires a confirmed conquest on that square.
+  const village = settled.conquest?.pending.find((entry) => entry.kind === 'village' && entry.playerId === winner?.playerId)
+  const square = village !== undefined && loser?.kind === 'barbarians' && settled.conquest?.offerIds.length
+    ? { cell: village, label: village.square }
+    : battleSquareOf(state, battle)
   if (outcome !== null && outcome.winner.kind === 'player' && loser !== undefined && loser.kind === 'player') {
-    // The square is read off the board as it was before any of this changed: the claim is made first, and the city a razing takes
-    // off the board is the one the amount was judged on
-    const square = battleSquareOf(state, battle)
+    // Make the claim before razing the city its amount was judged on.
     const looted = createLootClaim(nextState, {
       winnerId: outcome.winner.playerId,
       loserId: loser.playerId,
@@ -1720,6 +1789,9 @@ export function endBattleAction(
     }
   }
 
+  const casualties = winner?.kind === 'player' ? applyWinnerArmyLosses(nextState, battle, winner, square, input) : undefined
+  if (casualties !== undefined) nextState = casualties.state
+
   // Keep the battle as it stood so its ender can undo an accidental press and
   // everyone can still see how it ended (`lastBattle`, ids scrubbed). The log
   // line above carries no unit names.
@@ -1734,10 +1806,15 @@ export function endBattleAction(
       ...(codeOfLawsCoin === undefined ? {} : { codeOfLawsCoin }),
       ...(aztecs === undefined ? {} : { aztecs }),
       ...(killed.discarded.length === 0 ? {} : { killedDiscarded: killed.discarded }),
+      ...(emptiedBattlehands.length === 0 ? {} : { emptiedBattlehands }),
+      // The killed units were named above, so a later Reveal battlehand does not list them again
+      ...(shownBattlehands.length === 0 ? {} : { killedRevealed: shownBattlehands }),
       ...(settled.conquest === undefined ? {} : { conquest: settled.conquest }),
       ...(lootClaimId === undefined ? {} : { lootClaimId }),
       ...(boardEffects?.militaryVictory === undefined ? {} : { militaryVictory: boardEffects.militaryVictory }),
       ...(boardEffects?.killedFigures === undefined ? {} : { killedFigures: boardEffects.killedFigures }),
+      ...(casualties?.armySavingUnits === undefined ? {} : { armySavingUnits: casualties.armySavingUnits }),
+      ...(casualties?.losses === undefined ? {} : { winnerLosses: casualties.losses }),
       ...(boardEffects?.razed === undefined ? {} : { razed: boardEffects.razed }),
     },
   })
@@ -1787,7 +1864,8 @@ function lockArenaUnitCard(
  *
  * Available until a new battle is initiated; other game actions do not expire
  * it. Only the battle comes back: the arena, the turn, `inBattle` on the
- * source cards and the killed units' cards End battle put on the discard pile.
+ * source cards, the battlehands End battle emptied (face down again) and the
+ * killed units' cards it put on the discard pile.
  * A card discarded, removed or reshuffled in between is simply skipped, and
  * the arena unit keeps its own snapshot of it.
  *
@@ -1861,6 +1939,18 @@ export function undoEndBattle(
   const killedBack = (ended.killedDiscarded ?? []).filter(
     (record) => killedCardOnPile(nextState, record) && findPlayer(nextState, record.ownerId) !== undefined,
   )
+  // The battlehands come back first, so each killed card finds its old place among them. One drawn since is replaced:
+  // it was not this battle's. A card that has left the hand is skipped
+  let replacedDraw = false
+  for (const emptied of ended.emptiedBattlehands ?? []) {
+    const owner = findPlayer(nextState, emptied.playerId)
+    if (owner === undefined) continue
+    if (owner.battlehand.some((unit) => !emptied.unitIds.includes(unit.id))) replacedDraw = true
+    const hidden = new Set(emptied.hiddenIds)
+    const items = owner.items.map((item) => (hidden.has(item.id) ? { ...item, hidden: true } : item))
+    const battlehand = emptied.unitIds.flatMap((id) => items.filter(isUnit).filter((item) => item.id === id))
+    nextState = withPlayer(nextState, { ...owner, items, battlehand })
+  }
   for (const record of [...(ended.killedDiscarded ?? [])].reverse()) nextState = restoreKilledCard(nextState, record)
   for (const arenaUnit of [...battle.arena, ...battle.departedUnits]) {
     const ownerSide =
@@ -1869,7 +1959,7 @@ export function undoEndBattle(
   }
 
   // The razed city and the figures the end killed come back first: they went after the fortification
-  const boardBack = (ended.killedFigures?.length ?? 0) + (ended.razed?.removed.length ?? 0) > 0
+  const boardBack = (ended.winnerLosses?.removed.length ?? 0) + (ended.killedFigures?.length ?? 0) + (ended.razed?.removed.length ?? 0) > 0
   nextState = restoreEndedBattleBoard(nextState, ended, { playerId: player.playerId, ...(input.at === undefined ? {} : { at: input.at }) })
   // The fortification the end removed comes back, unless a board Undo already put it back or the
   // city has received another marker since (one per city)
@@ -1900,6 +1990,7 @@ export function undoEndBattle(
   const backParts = [
     ended.razed === undefined ? undefined : `${ended.razed.cityLabel} with what stood around it`,
     (ended.killedFigures?.length ?? 0) === 0 ? undefined : 'the killed figures',
+    (ended.winnerLosses?.removed.length ?? 0) === 0 ? undefined : "the winner's lost armies",
     boardBack && restoring ? 'the fortification' : undefined,
   ].filter((part) => part !== undefined)
   const putBackText =
@@ -1913,7 +2004,7 @@ export function undoEndBattle(
     nextState,
     player.username,
     player.playerId,
-    `undoes ending the battle${putBackText}${ended.militaryVictory === undefined ? '' : ', and the military victory is withdrawn'}${coinBack ? ' and takes the Code of Laws coin off' : ''}${aztecNote}${killedBack.length === 0 ? '' : `, and ${killedBack.length === 1 ? 'the killed unit goes' : `the ${killedBack.length} killed units go`} back to the hand`}${ended.chineseSaved === undefined ? '' : ', and the saved Chinese unit is killed again'}${(ended.conquest?.offerIds.length ?? 0) === 0 ? '' : ', and the conquest offer is withdrawn'}`,
+    `undoes ending the battle${putBackText}${ended.militaryVictory === undefined ? '' : ', and the military victory is withdrawn'}${coinBack ? ' and takes the Code of Laws coin off' : ''}${aztecNote}${killedBack.length === 0 ? '' : `, and ${killedBack.length === 1 ? 'the killed unit goes' : `the ${killedBack.length} killed units go`} back to the hand`}${replacedDraw ? ', and the battlehand drawn since is replaced by the one from the battle' : ''}${ended.chineseSaved === undefined ? '' : ', and the saved Chinese unit is killed again'}${(ended.conquest?.offerIds.length ?? 0) === 0 ? '' : ', and the conquest offer is withdrawn'}`,
   )
 
   return ok({ ...nextState, battle, endedBattle: null })

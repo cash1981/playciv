@@ -1389,6 +1389,14 @@ export function flipPieceUnchecked(
  * this file.
  */
 function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): boolean {
+  // A coin marker that went with a looted coin: only the loot's own undo gives both back
+  if (
+    state.lootClaims?.some((claim) =>
+      claim.taken.some((taking) => (taking.effect === 'coinDiscard' || taking.effect === 'coinSteal') && taking.marker?.historyId === entry.id),
+    ) === true
+  ) {
+    return true
+  }
   const { change } = entry
   // What a cancellation spent again after its rewind (a cancelled ability's resource, a tech's Spy) was taken off the map by it: not the board Undo's to give back
   if (state.cancellations?.events.some((event) => event.keptHistoryIds?.includes(entry.id) === true) === true) return true
@@ -1452,6 +1460,9 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if (effect.kind === 'playCard' && effect.coinDiscard?.some((taken) => taken.piece?.historyId === entry.id) === true) return true
     // A disaster token was placed as part of playing the card: only the vote takes it off, with the card
     if (effect.kind === 'playCard' && effect.disaster?.historyId === entry.id) return true
+    // Mysticism's coin marker and the Teacher hut's token: only the vote on the line gives them back
+    if (effect.kind === 'mysticism' && effect.marker?.historyId === entry.id) return true
+    if (effect.kind === 'sotGrant' && change.kind === 'remove' && effect.tokenPiece?.id === change.piece.id) return true
     // A village token was placed as part of playing Barbarian Encampment: only the vote takes it off, with the card
     if (effect.kind === 'playCard' && effect.encampment?.historyId === entry.id) return true
     // The figures a Defection killed leave the board with the card: only its vote undo, or a cancel, brings them back
@@ -1471,6 +1482,9 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
         effect.reserved?.historyId === entry.id
       )
     }
+    // The Great Wall's free walls and the Hanging Gardens' free figure are their own actions: only the vote on their line takes them back
+    if (effect.kind === 'wonderWalls') return effect.walls.historyId === entry.id
+    if (effect.kind === 'wonderFigure') return effect.historyId === entry.id
     // Monarchy's obsolete disabled a wonder: only the vote on its line enables it again
     if (effect.kind === 'monarchy' && effect.wonder?.historyId === entry.id) return true
     // Gunpowder disabled a wonder or removed a building: only the vote puts it back
@@ -1504,6 +1518,8 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
     if (effect.kind === 'feudalismHarvest' || effect.kind === 'sotCoin') {
       if (effect.historyId === entry.id) return true
     }
+    // The tokens Big Ben or Machu Picchu took from the market: only the vote on its line gives them back
+    if (effect.kind === 'marketResources' && effect.tokens.some((token) => token.historyId === entry.id)) return true
     // A culture advance, or the free one another action holds (Romans, Arabs, Sydney Opera House)
     const advance = effect.kind === 'cultureAdvance' ? effect : 'advance' in effect ? effect.advance : null
     if (advance !== null && advance !== undefined) {
@@ -1950,6 +1966,46 @@ function returnDrawnTile(state: GameState, entry: BoardHistoryEntry): GameState 
  * `tagBoardGroup`). All or nothing: a step that is refused refuses the whole Undo.
  */
 export function undoLastBoardChange(
+  state: GameState,
+  playerId: string,
+  options: {
+    /**
+     * Refuse with `BOARD_UNDO_LOGGED` when the Undo would write to the game log (a draw, a collected token, a group
+     * move), so the caller can warn the player and ask again without it (#406).
+     */
+    readonly requireConfirmation?: boolean
+  } = {},
+): ActionResult {
+  // Entries that only followed a card stay where they are, and the Undo works on what lies before them
+  const { history } = state.board
+  let end = history.length
+  while (end > 0 && history[end - 1]?.followsCard === true) end -= 1
+  if (end === history.length) return undoLatest(state, playerId, options)
+  const tail = history.slice(end)
+  const target = history[end - 1]
+  // A token's own earlier move cannot be taken back once it has followed its card elsewhere
+  if (target !== undefined && tail.some((entry) => pieceIdOf(entry.change) === pieceIdOf(target.change))) return err({ kind: 'BOARD_UNDO_ASSISTED' })
+  const undone = undoLatest({ ...state, board: { ...state.board, history: history.slice(0, end) } }, playerId, options)
+  return undone.ok ? ok({ ...undone.value, board: { ...undone.value.board, history: [...undone.value.board.history, ...tail] } }) : undone
+}
+
+const pieceIdOf = (change: BoardChange): string | undefined =>
+  'piece' in change ? change.piece.id : 'pieceId' in change ? change.pieceId : undefined
+
+/** Marks the entries added since `before`, and those named, as following a card (`BoardHistoryEntry.followsCard`). */
+export function markFollowsCard(before: GameState, after: GameState, historyIds: readonly string[] = []): GameState {
+  const added = before.board.history.length
+  return {
+    ...after,
+    board: {
+      ...after.board,
+      history: after.board.history.map((entry, index) => (index >= added || historyIds.includes(entry.id) ? { ...entry, followsCard: true as const } : entry)),
+    },
+  }
+}
+
+/** The Undo itself, on a history whose newest entry is the one to take back. */
+function undoLatest(
   state: GameState,
   playerId: string,
   options: {

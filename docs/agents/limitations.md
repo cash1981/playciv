@@ -4,6 +4,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 ## Game behavior
 
+- **Pyramids:** a government taken back after a hand-made disable is set by hand (assign the owner again, then change government).
+  A blockade taken back by vote undo or a cancellation offers the choice instead of restoring the government by itself.
 - **Engineering:** cancelling the first build of a split also takes back the second, which the cancel list does not say;
   cancelling only the second leaves the first. Remaining production comes from the first build's recorded cost and production,
   so a hand-set production changed between the two builds is not seen. Engineering is offered only when the build is the city's
@@ -18,7 +20,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   or boosts, and a card sent with the first build is accepted only when that build needs it. The plain Play button on a We Love
   card, or a boost button, still adds hammers for the second build. The ways to pay offer up to 12 options per item, so a rarely
   useful set can be cut off. Cancelling one embedded card rewinds the other cards of the same build too. A Great Person's
-  hammers and Leonardo's Workshop are counted only through a hand-set production.
+  hammers are counted only through a hand-set production.
 - **Disaster cards (#352):** Drought, Deforestation and Flooding do not check ruling 240 (protection of a square in a city's
   outskirts from disasters).
 - **Social policy cap:** a lost city does not force a policy back: the panel prompts and blocks choosing until the player
@@ -27,7 +29,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   check) but not charged. Rationalism's learning gets no discount (unofficial rulings 93, 398). Notre-Dame's second research
   and Porcelain Tower are not modelled.
 - **Loot (human 2026-12-15):** the hut and village icons lying in the loser's player area are not moved when a hut or village is
-  taken from the hand. The winner's own army losses (one army per two units killed) are still by hand. A military
+  taken from the hand. An unlocated battle needs manual army losses. A military
   victory does not end the game. A wonder or Great Person razed with a city may become placeable again (not verified against the
   rulebook). A battle with several candidate squares or no map context has no board effects (no figures removed, no razing, 1 loot).
   The figures in a razed city's outskirts are not killed. A scout of a civilization nobody plays (the white scout) is not killed.
@@ -271,3 +273,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - Gustavus Adolphus counts "unlocked" as the unit decks infantry, mounted and artillery, and aircraft with Flight; unit levels
   are not checked. End battle does not empty the battlehand (only Reveal battlehand or a new draw does), so with no battle on he
   also counts units that fought and came back to it; reveal the battlehand first.
+
+## Tokens left from before #456 and #457
+
+A coin marker or hut token left on the board by an earlier loot, Mysticism, Teacher use, discard or give is not removed or moved. Removing a
+stale coin marker by hand also lowers the Sheet counter, so raise it back by 1.

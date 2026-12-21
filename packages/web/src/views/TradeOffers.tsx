@@ -108,6 +108,7 @@ export function TradeCollected({ gameId, view, busy, readOnly, run }: Props): Re
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur()
             if (event.key === 'Escape') {
+              event.preventDefault()
               editing.current = false
               cancelled.current = true
               setDraft(shown)

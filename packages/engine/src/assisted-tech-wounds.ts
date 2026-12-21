@@ -3,8 +3,8 @@
  * wounds, spread across enemy units however you choose."
  *
  * Pressing the button pays the Iron and records the wounds owed on the battle (`Battle.techWounds`); the
- * player then deals them with `techWound` (`actions/arena.ts`), choosing how many each unit takes, modelled on Georgy
- * Zhukov's wounds. The player may stop early. The undo vote returns the Iron and removes the wounds owed, and
+ * player then assigns them all at once with `techWound` (`actions/arena.ts`), choosing how many each unit takes; what is
+ * not assigned is void. Once per battle and once per turn. The undo vote returns the Iron and removes the wounds owed, and
  * is refused once a wound has been dealt (the health is corrected by hand, as for Zhukov), and once its battle
  * is gone altogether, since wounds already dealt cannot then be ruled out.
  */
@@ -35,6 +35,11 @@ const turnOf = (state: GameState, player: Playerhand) => {
   return player.playerTurns.find((turn) => turn.turnNumber === turnNumber) ?? createPlayerTurn(player.username, turnNumber)
 }
 
+const usedInBattle = (battle: Battle, playerId: string, tech: string): boolean =>
+  (battle.techWounds ?? []).some((entry) => entry.playerId === playerId && entry.tech === tech)
+
+const oncePerBattle = (tech: string): string => `${tech} has already been used in this battle: it works once per battle.`
+
 /** The same battle with a changed list of wounds owed. */
 const withWounds = (battle: Battle, techWounds: Battle['techWounds']): Battle => {
   const { techWounds: _old, ...rest } = battle
@@ -64,6 +69,8 @@ function woundTech(kind: AssistedActionKind, tech: string): AssistedActionDefini
       if (playerSideOf(state.battle, playerId) === null) {
         return blocked('unavailable', 'You are not fighting in this battle.')
       }
+      // Never twice in one battle, not even as a confirmed repeat (issue #455)
+      if (usedInBattle(state.battle, playerId, tech)) return blocked('unavailable', oncePerBattle(tech))
       if (turnOf(state, player).usedActions.includes(usageKey)) return blocked('used', usedReason(tech))
       return resourceAvailability(state, playerId, 'Iron')
     },
@@ -74,6 +81,7 @@ function woundTech(kind: AssistedActionKind, tech: string): AssistedActionDefini
       if (playerSideOf(battle, player.playerId) === null) {
         return err(rejected(kind, blocked('unavailable', 'You are not fighting in this battle.')))
       }
+      if (usedInBattle(battle, player.playerId, tech)) return err(rejected(kind, blocked('unavailable', oncePerBattle(tech))))
       const spend = spendActionResource(state, player.playerId, 'Iron', context)
       if (!spend.ok) return err(rejected(kind, blocked('needs-resource', paymentFailureText(state, player.playerId, context.payload?.payments, 'You need an Iron token.', ['Iron']))))
       const after = playerOf(spend.value.state, player.playerId) ?? player

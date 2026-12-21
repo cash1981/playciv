@@ -65,6 +65,16 @@ export function StartOfTurnChoices({ gameId, view, busy, readOnly, run }: Props)
         className="sot-giannini"
         showUnavailable={false}
       />
+      <FreeBuildPicker
+        {...common}
+        answer={sot.tajMahal}
+        action="tajMahalBuild"
+        title={TAJ_MAHAL_TITLE}
+        className="sot-taj-mahal"
+        showUnavailable={false}
+      />
+      <GreatWallWalls {...common} />
+      <HangingGardensFigure {...common} />
       <ScoutsAndCities {...common} />
       <NewCityTodo view={view} />
       <MetropolisGrowth gameId={gameId} view={view} busy={common.busy} run={run} />
@@ -141,6 +151,35 @@ function TechGrants({ gameId, view, busy, run, grants }: ChoiceProps & { readonl
         </HelpHint>
       </div>
       {open !== undefined && <FreeTechPicker gameId={gameId} view={view} grant={open} busy={busy} run={run} onClose={() => setChoosing(null)} />}
+    </section>
+  )
+}
+
+/** The Pyramids are back after a blockade: any government at once, in whatever phase (ruling 236). */
+export function PyramidsGovernmentChoice({ gameId, view, busy, readOnly, run }: Props): React.JSX.Element | null {
+  const [sending, setSending] = useState(false)
+  const choices = view.you?.pyramidsChoice ?? null
+  if (view.you === null || choices === null) return null
+  const playerId = view.you.playerId
+  const take = (government: Government): void => {
+    setSending(true)
+    void pressOnce(
+      `${gameId}:${playerId}:pyramidsGovernment:${government}`,
+      run,
+      (requestId) => api.actionWithArgs(gameId, 'pyramidsGovernment', requestId, view.rev, { government }),
+      view,
+    ).then(() => setSending(false))
+  }
+  return (
+    <section className="phase-group sot-government" aria-label="The Pyramids: choose a government">
+      <h3 className="phase-group-title">The Pyramids are back: take any government</h3>
+      <div className="assisted-action">
+        {choices.map((government) => (
+          <button key={government} type="button" className="small" disabled={busy || readOnly || sending} onClick={() => take(government)}>
+            Take {government}
+          </button>
+        ))}
+      </div>
     </section>
   )
 }
@@ -408,6 +447,7 @@ function Invest({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Elemen
 
 const GIANNINI_TITLE = 'A. P. Giannini: a free building'
 const SPANISH_TITLE = 'Spanish: a free building'
+const TAJ_MAHAL_TITLE = 'Taj Mahal: a free building'
 
 type FreeBuildChoice = NonNullable<StartOfTurn['giannini']>['choices'][number]
 type FreeBuildSquare = FreeBuildChoice['squares'][number]
@@ -417,7 +457,7 @@ interface FreeBuildPickerProps extends ChoiceProps {
   /** The engine's answer for this free building, `null` when it does not apply to the viewer. */
   readonly answer: StartOfTurn['giannini']
   /** The assisted action the choice is sent to. Both take the same payload. */
-  readonly action: 'gianniniBuild' | 'spanishBuild'
+  readonly action: 'gianniniBuild' | 'spanishBuild' | 'tajMahalBuild'
   readonly title: string
   readonly className: string
   /** Show the reason when nothing can be built now (the Spanish keep their credit), instead of hiding the section or tagging it as used. */
@@ -595,6 +635,85 @@ function FreeBuildPicker({ gameId, view, busy, run, answer, action, title, class
           ) : (
             <HelpHint label={title}>{answer.reason}</HelpHint>
           )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** The Great Wall: City Walls for free in one of the player's cities, picked from the list the engine gives. */
+function GreatWallWalls({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Element | null {
+  const wall = sot.greatWall
+  const [sending, setSending] = useState(false)
+  if (wall === null || (wall.status !== 'ready' && wall.status !== 'used')) return null
+  const playerId = view.you?.playerId ?? ''
+  const build = (cityPieceId: string): void => {
+    setSending(true)
+    void pressOnce(
+      `${gameId}:${playerId}:greatWallWalls:${cityPieceId}`,
+      run,
+      (requestId) => api.actionWithArgs(gameId, 'greatWallWalls', requestId, view.rev, { cityPieceId }),
+      view,
+    ).then(() => setSending(false))
+  }
+  return (
+    <section className="phase-group sot-great-wall" aria-label="The Great Wall: free City Walls">
+      <h3 className="phase-group-title">The Great Wall: free City Walls</h3>
+      {wall.status === 'ready' ? (
+        <div className="sot-form">
+          {wall.cities.map((city) => (
+            <button key={city.pieceId} type="button" className="small" disabled={busy || sending} onClick={() => build(city.pieceId)}>
+              Walls in {city.label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="assisted-action">
+          <span className="tag">Used</span>
+          <HelpHint label="The Great Wall">{wall.reason}</HelpHint>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** The Hanging Gardens: a free army or scout on the square of the wonder. Not pressing is declining (ruling 220). */
+function HangingGardensFigure({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Element | null {
+  const gardens = sot.hangingGardens
+  const [sending, setSending] = useState(false)
+  if (gardens === null || (gardens.status !== 'ready' && gardens.status !== 'used')) return null
+  const playerId = view.you?.playerId ?? ''
+  const build = (figure: 'army' | 'scout'): void => {
+    setSending(true)
+    void pressOnce(
+      `${gameId}:${playerId}:hangingGardensFigure:${figure}`,
+      run,
+      (requestId) => api.actionWithArgs(gameId, 'hangingGardensFigure', requestId, view.rev, { figure }),
+      view,
+    ).then(() => setSending(false))
+  }
+  return (
+    <section className="phase-group sot-hanging-gardens" aria-label="The Hanging Gardens: a free figure">
+      <h3 className="phase-group-title">The Hanging Gardens: a free figure</h3>
+      {gardens.status === 'ready' ? (
+        <div className="sot-form">
+          {gardens.figures.map((figure) => (
+            <button
+              key={figure.kind}
+              type="button"
+              className="small"
+              title={figure.reason ?? undefined}
+              disabled={busy || sending || !figure.available}
+              onClick={() => build(figure.kind)}
+            >
+              {figure.kind === 'army' ? 'Army' : 'Scout'} on {gardens.square ?? 'the wonder'}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="assisted-action">
+          <span className="tag">Used</span>
+          <HelpHint label="The Hanging Gardens">{gardens.reason}</HelpHint>
         </div>
       )}
     </section>

@@ -22,7 +22,7 @@ import { unwrap, unwrapErr } from '../src/result.js'
 import { toPlayerView } from '../src/state.js'
 import type { GameState } from '../src/state.js'
 
-import { player, withCardInHand, withHutInHand, withPieceInArea } from './assisted-fixture.js'
+import { player, withCardInHand, withHutInHand, withOwnedWonder, withPieceInArea } from './assisted-fixture.js'
 import { CASH1981 as A, CHUL as D, KARANDRAS1 as B, ITCHI as C, firstCivGame } from './fixture.js'
 
 const run = (state: GameState, baseline: GameState | undefined, playerId: string, requestId: string, cmd: CancellationCommand) =>
@@ -87,6 +87,36 @@ describe('Writing cancels a city action', () => {
     const done = unwrap(run(current, gift.state, B, 'w1', { logId: logOf(current, 'target'), tech: 'Writing', payment: payment(gift.itemId, 'card', C) }))
     expect(discarded(done, gift.itemId)).toBe(true)
     expect(player(done, B).items.some((item) => item.id === gift.itemId)).toBe(false)
+  })
+
+  it('pays with two resources through The Kremlin when there is no Spy, once a turn', () => {
+    const base = scene()
+    const kremlin = withOwnedWonder(withTech(base.state, 'Writing', B), 'wonders/kremlin', B)
+    const iron = withHutInHand(kremlin, 'Iron', B)
+    const wheat = withHutInHand(iron.state, 'Wheat', B)
+    const baseline = wheat.state
+    const current = devote(baseline, base.cityId)
+    const paid = { resource: 'Spy', kind: 'kremlin' as const, id: iron.hutId, second: wheat.hutId }
+    const view = toPlayerView(baseline, B).cancellations?.techCancels.find((entry) => entry.tech === 'Writing')
+    expect(view?.kremlins).toEqual([{ id: iron.hutId, second: wheat.hutId }])
+    const done = unwrap(run(current, baseline, B, 'w1', { logId: logOf(current, 'target'), tech: 'Writing', payment: paid }))
+    expect(discarded(done, iron.hutId) && discarded(done, wheat.hutId)).toBe(true)
+    expect(used(done, B, 'Writing')).toBe(true)
+    expect(done.log.at(-1)?.publicLog).toContain('instead of a Spy with The Kremlin')
+    expect(player(done, B).kremlinTurn).toBe(1)
+  })
+
+  it('offers no Kremlin payment with a piece, which cannot be spent again after a rewind', () => {
+    const base = scene()
+    const kremlin = withOwnedWonder(withTech(base.state, 'Writing', B), 'wonders/kremlin', B)
+    const iron = withHutInHand(kremlin, 'Iron', B)
+    const silk = withPieceInArea(iron.state, 'resources/silk', B)
+    const current = devote(silk.state, base.cityId)
+    const options = availableActionsFor(silk.state, B).find((action) => action.action === 'writing')?.payment?.options ?? []
+    expect(options.some((option) => option.choice.kind === 'kremlin')).toBe(false)
+    expect(refusal(run(current, silk.state, B, 'w1', {
+      logId: logOf(current, 'target'), tech: 'Writing', payment: { resource: 'Spy', kind: 'kremlin', id: iron.hutId, second: silk.piece.id },
+    }))).toContain('must be in your hand')
   })
 
   it('may not cancel a culture event, or its own action', () => {

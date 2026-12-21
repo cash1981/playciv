@@ -4,7 +4,7 @@
  *
  * The human (2026-11-03): the tech must still be paid for as its own level. A level III tech costs 16 trade, so a
  * player needs 16 trade to put one in the level II row, even though it sits one row lower (13 for the Japanese, who
- * research for 3 less: `researchTradeCostOf`). The move itself is the one
+ * research for 3 less, 5 less more with the Porcelain Tower: `researchTradeCostOf`). The move itself is the one
  * a player can already make by hand (`setTechSlot`): the row a tech is shown in, while its `level` stays as it is.
  *
  * "Adding" is read as a tech chosen in this Research phase, the same test the trade kept as coins uses
@@ -15,6 +15,7 @@
 import { openResearchTurnOf, withTechSlot } from './actions/player.js'
 import { withPlayerHand } from './assisted-core.js'
 import { researchTradeCostOf } from './research-cost.js'
+import { PORCELAIN_TOWER_ASSET_ID, ownsActiveWonder } from './wonder-effects.js'
 import { err, ok } from './result.js'
 import type { Result } from './result.js'
 import type { GameState, Playerhand } from './state.js'
@@ -53,13 +54,18 @@ function placesTaken(player: Playerhand, row: Row): number {
 }
 
 /** Why one tech cannot be lowered, or `undefined` when it can. */
-function refusalFor(player: Playerhand, tech: TechItem, researchTurn: number | null): string | undefined {
+function refusalFor(
+  player: Playerhand,
+  tech: TechItem,
+  researchTurn: number | null,
+  porcelainTower: boolean,
+): string | undefined {
   if (tech.level < 2 || tech.level > 4) return `${tech.name} is a level ${tech.level} tech. Tesla places a tech of level II, III or IV.`
   if (researchTurn === null || player.researchTurns[tech.name] !== researchTurn) {
     return `${tech.name} was not added to your pyramid in this Research phase.`
   }
   if (tech.slot !== undefined && tech.slot !== tech.level) return `${tech.name} is already in a different row than its level.`
-  const trade = researchTradeCostOf(tech.level, player.civilization?.name)
+  const trade = researchTradeCostOf(tech.level, player.civilization?.name, porcelainTower)
   if (trade !== null && player.stats.trade < trade) {
     return `${tech.name} is a level ${tech.level} tech, which needs ${trade} trade to research. You have ${player.stats.trade}.`
   }
@@ -73,9 +79,10 @@ function refusalFor(player: Playerhand, tech: TechItem, researchTurn: number | n
 /** The techs Tesla can place one level lower now. Own view only: a hidden tech is named. */
 export function teslaChoicesOf(state: GameState, player: Playerhand): readonly TeslaChoice[] {
   const researchTurn = openResearchTurnOf(state, player)
+  const porcelainTower = ownsActiveWonder(state, player.playerId, PORCELAIN_TOWER_ASSET_ID)
   return player.techsChosen.flatMap((tech): readonly TeslaChoice[] =>
-    refusalFor(player, tech, researchTurn) === undefined
-      ? [{ name: tech.name, level: tech.level as Row, trade: researchTradeCostOf(tech.level, player.civilization?.name) ?? 0, to: (tech.level - 1) as Row }]
+    refusalFor(player, tech, researchTurn, porcelainTower) === undefined
+      ? [{ name: tech.name, level: tech.level as Row, trade: researchTradeCostOf(tech.level, player.civilization?.name, porcelainTower) ?? 0, to: (tech.level - 1) as Row }]
       : [],
   )
 }
@@ -84,13 +91,14 @@ export function teslaChoicesOf(state: GameState, player: Playerhand): readonly T
 export function teslaBlock(state: GameState, player: Playerhand): string | undefined {
   if (teslaChoicesOf(state, player).length > 0) return undefined
   const researchTurn = openResearchTurnOf(state, player)
+  const porcelainTower = ownsActiveWonder(state, player.playerId, PORCELAIN_TOWER_ASSET_ID)
   const candidates = player.techsChosen.filter(
     (tech) => tech.level >= 2 && tech.level <= 4 && researchTurn !== null && player.researchTurns[tech.name] === researchTurn,
   )
   if (candidates.length === 0) {
     return 'Tesla places a tech of level II, III or IV that you have just added to your pyramid in Research.'
   }
-  return candidates.map((tech) => refusalFor(player, tech, researchTurn)).filter((reason) => reason !== undefined).join(' ')
+  return candidates.map((tech) => refusalFor(player, tech, researchTurn, porcelainTower)).filter((reason) => reason !== undefined).join(' ')
 }
 
 /** Puts the chosen tech one row lower. `Err` is a sentence for the player. */
@@ -102,7 +110,12 @@ export function applyTesla(
   if (techName === undefined) return err('Choose the tech to place one level lower.')
   const tech = player.techsChosen.find((candidate) => candidate.name === techName)
   if (tech === undefined) return err('That tech is not in your pyramid.')
-  const refusal = refusalFor(player, tech, openResearchTurnOf(state, player))
+  const refusal = refusalFor(
+    player,
+    tech,
+    openResearchTurnOf(state, player),
+    ownsActiveWonder(state, player.playerId, PORCELAIN_TOWER_ASSET_ID),
+  )
   if (refusal !== undefined) return err(refusal)
   const to = (tech.level - 1) as Row
   return ok({

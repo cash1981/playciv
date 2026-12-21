@@ -26,7 +26,7 @@
  */
 
 import { earnTechCoin, returnTechCoin } from './tech-coins.js'
-import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, removePiece, setWonderOwner } from './actions/board.js'
+import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, putPieceBackKeepingSheet, removePiece, setWonderOwner } from './actions/board.js'
 import { availableKingId, holdsFaceupKing } from './twain.js'
 import { drawWonderToBoard } from './actions/draw.js'
 import { CARAVAN_ASSET_ID, cityMarkerMayReturn, cityMarkerOf } from './disband.js'
@@ -63,6 +63,10 @@ import { findResourceToken, parseResourcePayments, paymentFailureText, resourceA
 import { CITY_ACTIONS, ROMANS } from './assisted-city.js'
 import { ABILITY_ACTIONS } from './assisted-abilities.js'
 import { SOT_ACTIONS } from './assisted-sot.js'
+import { angkorSecondOf, angkorWatHarvest } from './assisted-angkor.js'
+import { pyramidsGovernment } from './pyramids-blockade.js'
+import { notreDameResearch } from './assisted-notre-dame.js'
+import { WONDER_FREE_ACTIONS } from './assisted-wonder-free.js'
 import {
   advanceEffectOf,
   chooseReward,
@@ -86,6 +90,7 @@ import type {
   StartBuildingProgramPayload,
   UpgradeBuildingsPayload,
 } from './assisted-core.js'
+import type { Cell } from './blockade.js'
 import { blockadedPieceIds, cityFootprintsOf, mapCellOf } from './blockade.js'
 import {
   areaAt,
@@ -1795,6 +1800,10 @@ const harvest: AssistedActionDefinition = {
     const effect = record.effect
     if (effect.kind !== 'harvest') return err({ kind: 'NOTHING_TO_UNDO', logId: record.logId })
     const refused = (reason: string): EngineError => ({ kind: 'ASSISTED_UNDO_BLOCKED', logId: record.logId, reason })
+    // Angkor Wat's second harvest is part of this city action (ruling 201): taken back alone, this would leave it standing
+    if (angkorSecondOf(state, record) !== undefined) {
+      return err(refused(`Angkor Wat gave ${effect.cityLabel} a second harvest in the same action. Undo the second harvest first.`))
+    }
     const piece = state.board.pieces.find((candidate) => candidate.id === effect.pieceId)
     if (piece === undefined) {
       return err(refused(`The ${effect.resource} token from ${effect.cityLabel} is no longer on the board (it may have been spent), so this cannot be undone.`))
@@ -1851,6 +1860,16 @@ export function upgradeBuildingsOnReveal(state: GameState, playerId: string, tec
 const upgradePayloadOf = (payload: AssistedPayload | undefined): UpgradeBuildingsPayload | undefined =>
   payload !== undefined && 'family' in payload ? payload : undefined
 
+/** Read the stack before removal. Keep the building's slot unless a figure on its square is already underneath it. */
+function buildingFlipIndex(board: Board, buildingId: string, cell: Cell): number {
+  return board.pieces.findIndex((piece) => {
+    if (piece.id === buildingId) return true
+    if (piece.category !== 'figure') return false
+    const at = mapCellOf(board, piece)
+    return at?.column === cell.column && at.row === cell.row
+  })
+}
+
 /**
  * Flips the basic buildings of the player's cities to the upgraded form whose tech is
  * revealed (base rules p. 22): "they immediately flip over any of the corresponding
@@ -1901,6 +1920,7 @@ const upgradeBuildings: AssistedActionDefinition = {
       const placed = placeUnchecked(removed.value, {
         playerId: player.playerId,
         assetId: upgradedAssetId,
+        index: buildingFlipIndex(next.board, piece.id, cell),
         x: piece.x + piece.width / 2 - asset.width / 2,
         y: piece.y + piece.height / 2 - asset.height / 2,
         rotation: piece.rotation,
@@ -1975,7 +1995,12 @@ const upgradeBuildings: AssistedActionDefinition = {
         ...(at === null ? {} : { at }),
       })
       if (!removed.ok) return err(refused(`The upgraded building on ${flip.square.label} could not be taken off the board.`))
-      next = placeBack(removed.value, player, flip.from, at)
+      next = putPieceBackKeepingSheet(removed.value, {
+        playerId: player.playerId,
+        piece: flip.from,
+        index: buildingFlipIndex(next.board, flip.pieceId, flip.square),
+        ...(at === null ? {} : { at }),
+      })
     }
     return ok({
       state: next,
@@ -2035,6 +2060,10 @@ export const ASSISTED_ACTIONS: readonly AssistedActionDefinition[] = [
   upgradeBuildings,
   playCard,
   ...SOT_ACTIONS,
+  ...WONDER_FREE_ACTIONS,
+  angkorWatHarvest,
+  pyramidsGovernment,
+  notreDameResearch,
   ...ABILITY_ACTIONS,
   ...RELIC_ACTIONS,
   ...AZTEC_ACTIONS,
@@ -2103,7 +2132,7 @@ export function availableActionsFor(state: GameState, playerId: string): readonl
       payment: {
         cost: definition.cost,
         options: resourcePaymentOptions(state, playerId, definition.cost)
-          .filter((option) => definition.itemPaymentsOnly !== true || option.choice.kind !== 'piece'),
+          .filter((option) => definition.itemPaymentsOnly !== true || (option.choice.kind !== 'piece' && option.usesPiece !== true)),
       },
     }),
     repeatable: definition.strictOnce !== true,
@@ -2364,6 +2393,11 @@ export function reverseAssistedAction(
     // An ability paid with A Gift from Afar: the same, for the coin its payment gave
     resourceAbilityOf(record)?.some((spent) => spent.kind === 'card' && spent.gift !== undefined) === true ||
     effect.kind === 'gianniniBuild' ||
+    effect.kind === 'wonderWalls' ||
+    effect.kind === 'wonderFigure' ||
+    // The vote put Mysticism's coin marker or the Teacher hut's token back: the board Undo must not take it off again
+    (effect.kind === 'mysticism' && effect.marker !== undefined) ||
+    (effect.kind === 'sotGrant' && effect.tokenPiece !== undefined) ||
     (effect.kind === 'atomicTheory' && effect.mode === 'nuke') ||
     effect.kind === 'agriculture' ||
     (effect.kind === 'monarchy' && effect.wonder !== undefined) ||

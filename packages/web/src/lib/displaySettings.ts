@@ -32,6 +32,8 @@ export interface DisplaySettings {
   readonly fitHeight: boolean
   /** The panels under Your actions: one long stack, a row of tabs, or `auto` (tabs on a wide window, a stack at {@link STACKED_QUERY}). */
   readonly panelLayout: PanelLayoutSetting
+  /** Keep Chat as a collapsible window in the bottom corner instead of a panel in the stack (#436). */
+  readonly floatingChat: boolean
 }
 
 export type PanelLayoutSetting = 'auto' | 'stacked' | 'tabs'
@@ -79,6 +81,7 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   boardHeight: 'auto',
   fitHeight: false,
   panelLayout: 'auto',
+  floatingChat: false,
 }
 
 /** Clamps into the range and snaps to its step, so a stored value is always one the slider can show. */
@@ -116,7 +119,7 @@ export function parseDisplaySettings(raw: string | null): DisplaySettings {
     return DEFAULT_DISPLAY_SETTINGS
   }
   if (!isRecord(parsed)) return DEFAULT_DISPLAY_SETTINGS
-  const { mapZoom, showLabels, sidebarColumns, pageWidth, boardHeight, fitHeight, panelLayout } = parsed
+  const { mapZoom, showLabels, sidebarColumns, pageWidth, boardHeight, fitHeight, panelLayout, floatingChat } = parsed
   return {
     // Anything but a finite number or 'auto' is the default, which is auto.
     mapZoom: typeof mapZoom === 'number' && Number.isFinite(mapZoom) ? clampToRange(mapZoom, MAP_ZOOM_RANGE) : 'auto',
@@ -133,6 +136,7 @@ export function parseDisplaySettings(raw: string | null): DisplaySettings {
     fitHeight: typeof fitHeight === 'boolean' ? fitHeight : DEFAULT_DISPLAY_SETTINGS.fitHeight,
     // Settings saved before the panel layout existed, and anything unknown, load as Auto.
     panelLayout: PANEL_LAYOUT_SETTINGS.find((layout) => layout === panelLayout) ?? DEFAULT_DISPLAY_SETTINGS.panelLayout,
+    floatingChat: typeof floatingChat === 'boolean' ? floatingChat : DEFAULT_DISPLAY_SETTINGS.floatingChat,
   }
 }
 

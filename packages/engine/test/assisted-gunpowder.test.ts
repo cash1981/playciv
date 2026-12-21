@@ -17,8 +17,9 @@ import { destroyableBuildingsOf } from '../src/destroy-buildings.js'
 import { obsoletableWondersOf } from '../src/obsolete-wonders.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
+import type { Government } from '../src/government.js'
 
-import { player, resourcePattern, resourceText, withHutInHand } from './assisted-fixture.js'
+import { player, resourcePattern, resourceText, withCardInHand, withHutInHand } from './assisted-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
 
 const AT = '2026-11-13T12:00:00.000Z'
@@ -304,5 +305,57 @@ describe('Gunpowder: availability', () => {
     const noBuilding = { ...scene(), board: { ...scene().board, pieces: scene().board.pieces.filter((piece) => piece.category !== 'building') } }
     expect(assistedAvailability(noBuilding, CASH1981, 'gunpowder')).toMatchObject({ status: 'ready', warning: 'No building stands on the map, so there is none to destroy.' })
     expect(assistedAvailability(scene(), CASH1981, 'gunpowder')).not.toHaveProperty('warning')
+  })
+})
+
+describe('Gunpowder on the Pyramids: their owner goes into Anarchy without the government\'s own tech (unofficial ruling 236)', () => {
+  const governing = (state: GameState, government: Government): GameState => ({
+    ...state,
+    players: state.players.map((p) => (p.playerId === KARANDRAS1 ? { ...p, government } : p)),
+  })
+  const karandras = (state: GameState) => player(state, KARANDRAS1)
+  const obsoletePyramids = (state: GameState) => unwrap(press(state, { resources, mode: 'obsolete', wonderPieceId: idOf(state, 'wonders/pyramids') }))
+
+  it('puts the owner in Anarchy and says so; the undo vote gives the government back', () => {
+    const state = governing(scene(), 'Monarchy')
+    const used = obsoletePyramids(state)
+    expect(karandras(used).government).toBe('Anarchy')
+    expect(used.log.find((entry) => entry.assistedActionId === 'req-1')?.publicLog).toMatch(/the wonder is disabled; Karandras1 does not know Monarchy without the Pyramids and goes into Anarchy$/)
+    expect(used.assistedActions.at(-1)?.effect).toMatchObject({ wonder: { anarchy: { targetId: KARANDRAS1, from: 'Monarchy' } } })
+    const undone = unwrap(tryVote(used, 'req-1'))
+    expect(karandras(undone).government).toBe('Monarchy')
+    expect(undone.log.at(-1)?.publicLog).toContain('back in Monarchy')
+  })
+
+  it('leaves a government the owner unlocked with a revealed tech, and Despotism', () => {
+    const learned = unwrap(revealTech(unwrap(chooseTech(governing(scene(), 'Monarchy'), { playerId: KARANDRAS1, techName: 'Monarchy' })), { playerId: KARANDRAS1, techName: 'Monarchy' }))
+    expect(karandras(obsoletePyramids(learned)).government).toBe('Monarchy')
+    expect(karandras(obsoletePyramids(scene())).government).toBe('Despotism')
+  })
+
+  it('keeps a revealed Dr. Martin Luther King\'s holder out of Anarchy, with a note that a government must be taken', () => {
+    const king = withCardInHand(governing(scene(), 'Monarchy'), 'Dr. Martin Luther King', KARANDRAS1)
+    const revealed: GameState = { ...king.state, players: king.state.players.map((p) => p.playerId !== KARANDRAS1 ? p
+      : { ...p, items: p.items.map((item) => (item.id === king.itemId ? { ...item, hidden: false } : item)) }) }
+    const used = obsoletePyramids(revealed)
+    expect(karandras(used).government).toBe('Monarchy')
+    expect(used.log.find((entry) => entry.assistedActionId === 'req-1')?.publicLog).toContain('must take a government they unlocked')
+  })
+
+  it('leaves the government alone when another wonder of the owner is obsoleted', () => {
+    // The Pyramids are out of play already (disabled by hand), so Monarchy is not known; Machu Picchu going changes nothing
+    const state = governing(scene(), 'Monarchy')
+    const gone = unwrap(setWonderOwner(state, { playerId: CASH1981, pieceId: idOf(state, 'wonders/pyramids'), ownerId: null, disable: true }))
+    const used = unwrap(press(gone, { resources, mode: 'obsolete', wonderPieceId: idOf(gone, 'wonders/machupichu') }))
+    expect(karandras(used).government).toBe('Monarchy')
+    expect(used.log.find((entry) => entry.assistedActionId === 'req-1')?.publicLog).toMatch(/the wonder is disabled$/)
+  })
+
+  it('leaves the government alone on undo when the owner has left Anarchy since', () => {
+    const used = obsoletePyramids(governing(scene(), 'Monarchy'))
+    const moved = governing(used, 'Despotism')
+    const undone = unwrap(tryVote(moved, 'req-1'))
+    expect(karandras(undone).government).toBe('Despotism')
+    expect(undone.log.at(-1)?.publicLog).toContain('has left Anarchy since')
   })
 })

@@ -6,7 +6,7 @@
  * the base with 5 slots, narrowing to level 5 at the apex with 1 slot. A
  * researched slot shows the card art (issue #168), with the name kept as
  * `title`/text underneath as a fallback; an empty slot shows the trade cost
- * for that level (`researchTradeCostOf`, 3 less for the Japanese). The component only lays out
+ * for that level (`researchTradeCostOf`, 3 less for the Japanese, 5 less with the Porcelain Tower). The component only lays out
  * whatever list of techs it is given — it does not know or care whether those are the viewer's own or a
  * public set, so it deliberately does not import the engine `Item` type or
  * `itemImage()`. The file name is built inline instead, following the same
@@ -25,7 +25,7 @@
  * so moving a tech does not also open its detail view.
  */
 
-import { PYRAMID_PLACES, researchTradeCostOf } from '@civ/engine'
+import { JAPANESE_RESEARCH_DISCOUNT, PORCELAIN_TOWER_RESEARCH_DISCOUNT, PYRAMID_PLACES, hasResearchDiscount, researchTradeCostOf } from '@civ/engine'
 
 type Level = 1 | 2 | 3 | 4 | 5
 
@@ -66,11 +66,20 @@ interface Props {
   readonly disabled?: boolean
   /** The civilization of the pyramid's owner: the Japanese research for 3 less trade. */
   readonly civilization?: string | null | undefined
+  /** Whether the pyramid's owner has an active Porcelain Tower: techs research for 5 less trade. */
+  readonly porcelainTower?: boolean
   /** Present only on the viewer's own pyramid. */
   readonly onTechSlotChange?: (techName: string, slot: Level) => void
   readonly onPlacementSlotChange?: (name: string, slot: Level) => void
   /** Opens a researched tech's detail view; offered on any visible pyramid. */
   readonly onTechClick?: (techName: string, opener: HTMLElement) => void
+}
+
+function discountNote(japanese: boolean, porcelainTower: boolean): string {
+  if (japanese && porcelainTower) {
+    return `Japanese and Porcelain Tower: ${JAPANESE_RESEARCH_DISCOUNT + PORCELAIN_TOWER_RESEARCH_DISCOUNT} less`
+  }
+  return porcelainTower ? `Porcelain Tower: ${PORCELAIN_TOWER_RESEARCH_DISCOUNT} less` : `Japanese: ${JAPANESE_RESEARCH_DISCOUNT} less`
 }
 
 // Level 1 is the base of the pyramid (rendered last, more slots); level 5 is
@@ -83,6 +92,7 @@ export function TechTree({
   placements = [],
   disabled,
   civilization,
+  porcelainTower = false,
   onTechSlotChange,
   onPlacementSlotChange,
   onTechClick,
@@ -94,7 +104,7 @@ export function TechTree({
         const researched = techs.filter((tech) => (tech.slot ?? tech.level) === level)
         const placed = placements.filter((placement) => placement.slot === level)
         const emptyCount = Math.max(slots - researched.length - placed.length, 0)
-        const cost = researchTradeCostOf(level, civilization)
+        const cost = researchTradeCostOf(level, civilization, porcelainTower)
         const discounted = cost !== null && cost !== researchTradeCostOf(level)
 
         return (
@@ -221,7 +231,7 @@ export function TechTree({
                 title={
                   cost === null
                     ? undefined
-                    : `${cost} trade needed to learn a level ${level} tech${discounted ? ' (Japanese: 3 less)' : ''}`
+                    : `${cost} trade needed to learn a level ${level} tech${discounted ? ` (${discountNote(hasResearchDiscount(civilization), porcelainTower)})` : ''}`
                 }
               >
                 {cost ?? ''}

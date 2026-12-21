@@ -60,10 +60,15 @@ export interface ArenaUnit {
   /** Current attack value (user-entered, seeded from card). */
   readonly attack: number
   /**
-   * Strength the owner's civilization adds to the printed attack at every level (the Japanese infantry's +1), set
-   * when the unit is placed. Absent when there is none, and on saves from before it existed.
+   * Strength the owner's civilization (the Japanese infantry's +1) and Himeji Samurai Castle (+1 for every unit) add to the
+   * printed attack at every level, set when the unit is placed. Absent when there is none, and on saves from before it existed.
    */
   readonly attackBonus?: number
+  /**
+   * The owner's The Pentagon was active when the unit was placed: no unit trumps it, so it never loses the first strike to
+   * the unit facing it. Absent when it is not so, and on saves from before it existed.
+   */
+  readonly untrumpable?: boolean
   /** Current remaining health (user-entered, seeded from card). */
   readonly health: number
   /** The playerId of whoever dragged the card into the arena. */
@@ -172,9 +177,9 @@ export interface ZhukovEntry {
 }
 
 /**
- * Wounds a player paid Iron for with Mathematics or Ballistics (issue #327): `total` may be dealt to living enemy
- * units one at a time, `dealt` of which have been. "Up to" lets the player stop early; what is left when the battle
- * ends is lost. `actionId` names the assisted action, so its undo takes the entry back.
+ * Wounds a player paid Iron for with Mathematics or Ballistics (issue #327): up to `total` are dealt to living enemy
+ * units in one assignment, after which `total` is lowered to the `dealt` number and the rest is void (issue #455). The
+ * same happens to wounds not assigned when the player passes the battle turn. `actionId` names the assisted action, so its undo takes the entry back.
  */
 export interface TechWoundEntry {
   readonly playerId: string
@@ -186,8 +191,8 @@ export interface TechWoundEntry {
 
 /**
  * Animal Husbandry's or Biology's heal, pressed in this battle (issue #354): "Once per battle, heal up to a total of 3 wounds
- * (all wounds) from your units in play." Animal Husbandry owes `total` (3) wounds, `healed` of which have been healed one unit
- * at a time; Biology heals every wounded unit when pressed, so `total` is what it healed and `healed` the same. `actionId`
+ * (all wounds) from your units in play." Animal Husbandry owes `total` (3) wounds, healed in one assignment (`total` is then
+ * lowered to `healed`); Biology heals every wounded unit when pressed, so `total` is what it healed and `healed` the same. `actionId`
  * names the assisted action, so its undo takes the entry back.
  */
 export interface HealEntry {

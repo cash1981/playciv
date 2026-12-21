@@ -30,10 +30,15 @@ import type {
   FoundCityPayload,
   GovernmentPayload,
   FeudalismHarvestPayload,
+  HarvestPayload,
+  NotreDamePayload,
+  MarketResourcePayload,
   GianniniBuildPayload,
   InvestPayload,
   InvestmentCard,
   PlayCardPayload,
+  StartBuildingProgramPayload,
+  WonderFigurePayload,
 } from '@civ/engine'
 
 import { asRecord } from '../context.js'
@@ -518,6 +523,41 @@ function parseGianniniBuild(args: Record<string, unknown>): GianniniBuildPayload
   return { cityPieceId, assetId, column, row }
 }
 
+function parseWallsCity(args: Record<string, unknown>): StartBuildingProgramPayload | string {
+  const extra = extraKeys(args, ['cityPieceId'])
+  if (extra.length > 0) return `greatWallWalls takes only cityPieceId, not ${extra.join(', ')}`
+  const { cityPieceId } = args
+  if (!isId(cityPieceId)) return 'cityPieceId is required: 1 to 64 characters, letters, digits and . _ : -'
+  return { cityPieceId }
+}
+
+function parseNotreDame(args: Record<string, unknown>): NotreDamePayload | string {
+  const extra = extraKeys(args, ['techName'])
+  if (extra.length > 0) return `notreDameResearch takes only techName, not ${extra.join(', ')}`
+  const { techName } = args
+  if (typeof techName !== 'string' || techName.length === 0 || techName.length > 60) return 'techName must be a tech name'
+  return { techName }
+}
+
+function parseAngkorHarvest(args: Record<string, unknown>): HarvestPayload | string {
+  const extra = extraKeys(args, ['cityPieceId', 'resource', 'scoutPieceId'])
+  if (extra.length > 0) return `angkorWatHarvest takes only cityPieceId, resource and scoutPieceId, not ${extra.join(', ')}`
+  const { cityPieceId, resource, scoutPieceId } = args
+  if (!isId(cityPieceId)) return 'cityPieceId is required: 1 to 64 characters, letters, digits and . _ : -'
+  if (typeof resource !== 'string' || resource.length === 0 || resource.length > 20) return 'resource must be a short text'
+  if (scoutPieceId === undefined) return { cityPieceId, resource }
+  if (!isId(scoutPieceId)) return 'scoutPieceId must be a scout id'
+  return { cityPieceId, resource, scoutPieceId }
+}
+
+function parseWonderFigure(args: Record<string, unknown>): WonderFigurePayload | string {
+  const extra = extraKeys(args, ['figure'])
+  if (extra.length > 0) return `hangingGardensFigure takes only figure, not ${extra.join(', ')}`
+  const { figure } = args
+  if (figure !== 'army' && figure !== 'scout') return 'figure must be army or scout'
+  return { figure }
+}
+
 function parseHarvest(args: Record<string, unknown>): FeudalismHarvestPayload | string {
   const extra = extraKeys(args, ['cityPieceId', 'resource'])
   if (extra.length > 0) return `feudalismHarvest takes only cityPieceId and resource, not ${extra.join(', ')}`
@@ -525,6 +565,16 @@ function parseHarvest(args: Record<string, unknown>): FeudalismHarvestPayload | 
   if (!isId(cityPieceId)) return 'cityPieceId is required: 1 to 64 characters, letters, digits and . _ : -'
   if (typeof resource !== 'string' || resource.length === 0 || resource.length > 20) return 'resource must be a short text'
   return { cityPieceId, resource }
+}
+
+function parseMarketResource(args: Record<string, unknown>): MarketResourcePayload | string {
+  const extra = extraKeys(args, ['marketResource'])
+  if (extra.length > 0) return `this action takes only marketResource, not ${extra.join(', ')}`
+  const { marketResource } = args
+  if (typeof marketResource !== 'string' || marketResource.length === 0 || marketResource.length > 20) {
+    return 'marketResource must be a short text'
+  }
+  return { marketResource }
 }
 
 function parseFoundCity(args: Record<string, unknown>): FoundCityPayload | string {
@@ -588,10 +638,17 @@ const PARSERS: ReadonlyMap<string, Parser> = new Map<string, Parser>([
   ['atomicTheory', parseAtomicTheory],
   ['agriculture', parseAgriculture],
   ['switchGovernment', parseSwitchGovernment],
+  ['pyramidsGovernment', parseSwitchGovernment],
   ['invest', parseInvest],
   ['gianniniBuild', parseGianniniBuild],
   ['spanishBuild', parseGianniniBuild],
+  ['tajMahalBuild', parseGianniniBuild],
+  ['greatWallWalls', parseWallsCity],
+  ['hangingGardensFigure', parseWonderFigure],
+  ['angkorWatHarvest', parseAngkorHarvest],
+  ['notreDameResearch', parseNotreDame],
   ['feudalismHarvest', parseHarvest],
+  ['sot:machuPicchu', parseMarketResource],
   ['foundCity', parseFoundCity],
   ['assignScout', parseAssignScout],
   ['claimConquest', parseClaimConquest],

@@ -25,7 +25,7 @@ export interface DiscardedKilledCard {
   readonly battlehandIndex?: number
 }
 
-const killedUnsaved = (battle: Battle): readonly ArenaUnit[] =>
+export const killedUnsaved = (battle: Battle): readonly ArenaUnit[] =>
   [...battle.arena, ...battle.departedUnits].filter((unit) => unit.killed && unit.saved !== true)
 
 /**

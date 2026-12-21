@@ -57,6 +57,7 @@ import type { FreeBuildingChoice, GameState, Playerhand } from './state.js'
 import { BUILDING_TERRAIN, CATEGORY_TERRAIN, describeAllowed, terrainAt } from './terrain.js'
 import type { Terrain } from './terrain.js'
 import { wonderCostFor, wonderDataOf } from './wonder-data.js'
+import { LEONARDOS_WORKSHOP_ASSET_ID, LEONARDOS_WORKSHOP_UNIT_COST_CAP, ownsActiveWonder } from './wonder-effects.js'
 import { stackingLimitOf } from './great-person-effects.js'
 import { capitalOf } from './sot.js'
 import { pendingChineseSaveCardIds } from './killed-units.js'
@@ -1358,6 +1359,10 @@ function optionsForCity(
       const level = unitLevelOf(player, unitType, techs)
       cost = unitCostOfLevel(level)
       costText = `Costs ${cost} production (${unitType} level ${level})`
+    }
+    if (cost > LEONARDOS_WORKSHOP_UNIT_COST_CAP && ownsActiveWonder(state, player.playerId, LEONARDOS_WORKSHOP_ASSET_ID)) {
+      costText = `Costs ${LEONARDOS_WORKSHOP_UNIT_COST_CAP} production (${cost} printed, capped by Leonardo's Workshop)`
+      cost = LEONARDOS_WORKSHOP_UNIT_COST_CAP
     }
     const payment = paymentFor(cost, costText, city, production, player, sources)
     if ('short' in payment) {

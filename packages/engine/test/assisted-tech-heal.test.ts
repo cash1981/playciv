@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { undoEndBattle } from '../src/actions/arena.js'
+import { endBattleTurn, undoEndBattle } from '../src/actions/arena.js'
 import { arenaUnitTier, healUnits, initiateBattle, killArenaUnit, placeUnitInArena, rotateArenaUnit, setArenaUnitStat } from '../src/actions/arena.js'
 import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
@@ -64,7 +64,7 @@ const press = (state: GameState, action: AssistedActionKind, requestId = 'req-1'
   performAssistedAction(state, { playerId, action, requestId, at: AT })
 
 const heal = (state: GameState, id: string, wounds: number, tech = 'Animal Husbandry', playerId = CASH1981) =>
-  healUnits(state, { playerId, tech, arenaUnitId: id, wounds })
+  healUnits(state, { playerId, tech, targets: [{ arenaUnitId: id, wounds }] })
 
 /** Asks for the undo of `requestId` and gathers every vote but the last; the last vote's result is what the test judges. */
 const lastVote = (state: GameState, requestId: string) => {
@@ -106,6 +106,27 @@ describe('Animal Husbandry heal', () => {
     expect(assistedAvailability(notOwned, CASH1981, 'animalHusbandryHeal')).toMatchObject({ status: 'not-owned' })
   })
 
+  it('is assigned once: what is not healed in that use is void (issue #455)', () => {
+    const pressed = unwrap(press(hurt('Animal Husbandry'), 'animalHusbandryHeal'))
+    const [first, second] = own(pressed)
+    const once = unwrap(heal(pressed, first!.id, 1))
+    expect(healOwed(once.battle!, CASH1981, 'Animal Husbandry')).toBe(0)
+    expect(unwrapErr(heal(once, second!.id, 1)).kind).toBe('BATTLE_CARD_REFUSED')
+    expect(assistedAvailability(once, CASH1981, 'animalHusbandryHeal')).toMatchObject({ status: 'used' })
+  })
+
+  it('loses a heal never assigned when the player passes the battle turn (issue #455)', () => {
+    const passed = unwrap(endBattleTurn(unwrap(press(hurt('Animal Husbandry'), 'animalHusbandryHeal')), { playerId: CASH1981 }))
+    expect(healOwed(passed.battle!, CASH1981, 'Animal Husbandry')).toBe(0)
+  })
+
+  it('can be used again in the next battle (issue #455)', () => {
+    const pressed = unwrap(press(hurt('Animal Husbandry'), 'animalHusbandryHeal'))
+    const over = unwrap(endBattleAction(pressed, { playerId: CASH1981 }))
+    const next = unwrap(initiateBattle(over, { initiatorId: CASH1981, opponentId: KARANDRAS1 }))
+    expect(next.battle?.heals).toBeUndefined()
+  })
+
   it('puts the heals in the opponent view, with nothing private in them', () => {
     const state = unwrap(press(hurt('Animal Husbandry'), 'animalHusbandryHeal'))
     const seen = toPlayerView(state, KARANDRAS1).battle?.heals
@@ -121,7 +142,7 @@ describe('Animal Husbandry heal', () => {
     for (const [tech, action] of [['Animal Husbandry', 'animalHusbandryHeal'], ['Biology', 'biologyHeal']] as const) {
       const first = unwrap(press(hurt(tech), action))
       let again = first
-      if (tech === 'Animal Husbandry') for (const unit of own(first)) again = unwrap(heal(again, unit.id, 1))
+      if (tech === 'Animal Husbandry') again = unwrap(heal(again, own(first)[0]!.id, 1))
       const repeated = performAssistedAction(wound(again, own(again)[0]!.id, 1), { playerId: CASH1981, action, requestId: 'req-2', at: AT, confirmedRepeat: true })
       expect(unwrapErr(repeated).kind).toBe('ASSISTED_ACTION_REJECTED')
     }
@@ -156,18 +177,19 @@ describe('Animal Husbandry heal', () => {
     expect(assistedAvailability(state, CASH1981, 'animalHusbandry').status).not.toBe('used')
   })
 
-  it('heals the chosen number per unit, up to 3 in total, and not above full health', () => {
-    let state = unwrap(press(hurt('Animal Husbandry'), 'animalHusbandryHeal'))
-    const [a, b] = own(state)
-    const full = healthOf(state, a!.id) + 2
-    state = unwrap(heal(state, a!.id, 2))
+  it('heals the chosen number per unit in one go, up to 3 in total, and not above full health', () => {
+    const pressed = unwrap(press(hurt('Animal Husbandry'), 'animalHusbandryHeal'))
+    const [a, b] = own(pressed)
+    const full = healthOf(pressed, a!.id) + 2
+    const assign = (first: number, second: number) =>
+      healUnits(pressed, { playerId: CASH1981, tech: 'Animal Husbandry', targets: [{ arenaUnitId: a!.id, wounds: first }, { arenaUnitId: b!.id, wounds: second }] })
+    expect(unwrapErr(assign(2, 2)).kind).toBe('BATTLE_CARD_REFUSED')
+    expect(unwrapErr(assign(3, 0)).kind).toBe('BATTLE_CARD_REFUSED')
+    const state = unwrap(assign(2, 1))
     expect(healthOf(state, a!.id)).toBe(full)
-    expect(state.log.at(-1)?.publicLog).toContain('uses Animal Husbandry: heals 2 wounds')
-    expect(unwrapErr(heal(state, a!.id, 1)).kind).toBe('BATTLE_CARD_REFUSED')
-    expect(unwrapErr(heal(state, b!.id, 2)).kind).toBe('BATTLE_CARD_REFUSED')
-    state = unwrap(heal(state, b!.id, 1))
+    expect(state.log.at(-1)?.publicLog).toContain('uses Animal Husbandry: heals 2 wounds on')
+    expect(state.log.at(-1)?.publicLog).toContain('; 1 wound on')
     expect(healOwed(state.battle!, CASH1981, 'Animal Husbandry')).toBe(0)
-    expect(unwrapErr(heal(state, b!.id, 1)).kind).toBe('BATTLE_CARD_REFUSED')
     // Once per battle: pressing again is refused
     expect(unwrapErr(press(state, 'animalHusbandryHeal', 'req-2')).kind).toBe('ASSISTED_ACTION_REJECTED')
   })
@@ -194,7 +216,7 @@ describe('Animal Husbandry heal', () => {
     expect(assistedAvailability(back, CASH1981, 'animalHusbandryHeal').status).toBe('ready')
     const healed = unwrap(heal(pressed, own(pressed)[0]!.id, 1))
     expect(unwrapErr(lastVote(healed, 'req-1')).kind).toBe('ASSISTED_UNDO_BLOCKED')
-    expect(healOwed(healed.battle!, CASH1981, 'Animal Husbandry')).toBe(2)
+    expect(healOwed(healed.battle!, CASH1981, 'Animal Husbandry')).toBe(0)
   })
 })
 

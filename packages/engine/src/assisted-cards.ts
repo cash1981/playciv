@@ -16,7 +16,7 @@
 import { tradeCeilingOf } from './limits.js'
 import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './assisted-arts.js'
 import { cityActionsOf } from './city-actions.js'
-import { BATTLE_CARDS, applyBattleCard, battleCardBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
+import { BATTLE_CARDS, applyBattleCard, battleCardBlock, battleCardUndoBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
 import { EDISON_MAX_LEVEL, TECH_EXCHANGE_CARDS, applyTechExchange, exchangeableTechs, techExchangeHasPartner, techExchangeUndoBlock, undoTechExchange } from './culture-tech-exchange.js'
 import { FREE_UNIT_CARDS, applyFreeUnits, freeUnitsBlock, freeUnitsChoiceOf, freeUnitsDecksBlock, freeUnitsUndoBlock, undoFreeUnits } from './culture-unit-cards.js'
@@ -31,8 +31,8 @@ import {
   extraCityActionFor,
   lovelaceCreditWasUsed,
 } from './assisted-core.js'
-import { capitalOf, investableCoinsOf, isImmuneToAnarchy, statsAfterGovernmentChange } from './sot.js'
-import { coinSourcesOf, findCoinSource, socialPolicyCoinSource, totalCoins, withCoinSource } from './coins.js'
+import { capitalOf, enterAnarchy, investableCoinsOf, isImmuneToAnarchy, leaveAnarchy } from './sot.js'
+import { coinSourcesOf, findCoinSource, totalCoins, withCoinSource } from './coins.js'
 import { COIN_DISCARD_CARDS, applyCoinDiscard, coinTargetsOf, restoreCoinDiscard } from './culture-coins.js'
 import { buildingNameOf } from './building-data.js'
 import { putBackBlock } from './card-removal.js'
@@ -499,10 +499,6 @@ function supplyDropCityActionText(cities: number): string {
 /** Supply Drop's Start of Turn half: 7 trade. */
 const SUPPLY_DROP_TRADE = 7
 
-/** Whether the player has Organized Religion revealed: the policy whose coin Anarchy switches off. */
-const hasRevealedReligion = (player: Playerhand): boolean =>
-  player.socialPolicies.some((policy) => !policy.hidden && socialPolicyCoinSource(policy.name) === 'organizedReligion')
-
 function ownCityChoicesOf(state: GameState, player: Playerhand): readonly { readonly cityPieceId: string; readonly cityLabel: string }[] {
   if (player.color === null) return []
   return cityFootprintsOf(state, player.color.toLowerCase()).map((footprint) => ({
@@ -751,18 +747,10 @@ function automate(
       if (target === undefined) return err('Choose another player.')
       if (target.government === 'Anarchy') return err(`${target.username} is already in Anarchy.`)
       // The government card is replaced: its abilities and the social policies stop from the next phase, what the player already did this turn stands
-      const stats = statsAfterGovernmentChange(target, 'Anarchy')
+      const entered = enterAnarchy(state, target)
       return ok({
-        state: withPlayerHand(state, { ...target, government: 'Anarchy', stats }),
-        extra: {
-          anarchy: {
-            targetId: target.playerId,
-            from: target.government,
-            democracyCoin: target.stats.coinSources.democracyGovernment,
-            religionCoin: target.stats.coinSources.organizedReligion,
-            religionPolicy: hasRevealedReligion(target),
-          },
-        },
+        state: entered.state,
+        extra: { anarchy: entered.loss },
         said: `, so ${target.username}'s government changes from ${target.government} to Anarchy`,
       })
     }
@@ -1792,6 +1780,8 @@ export const playCard: AssistedActionDefinition = {
     // A card played during a battle that End battle has since closed: its saved units were left in the hand, so taking the
     // marks back would leave killed units in the hand that End battle should have discarded
     const closedBattle = state.endedBattle
+    const lossBlock = effect.battleCard === undefined ? undefined : battleCardUndoBlock(state, effect.battleCard, record.playerId, effect.name)
+    if (lossBlock !== undefined) return blockedBy(lossBlock)
     if (
       effect.battleCard !== undefined &&
       effect.battleCard.returned === undefined &&
@@ -2143,24 +2133,7 @@ export const playCard: AssistedActionDefinition = {
       hand = playerOf(current, player.playerId) ?? hand
     }
     if (effect.anarchy !== undefined && anarchyTarget !== undefined) {
-      const victim = playerOf(current, effect.anarchy.targetId) ?? anarchyTarget
-      const restored = statsAfterGovernmentChange(victim, effect.anarchy.from)
-      current = withPlayer(current, {
-        ...victim,
-        government: effect.anarchy.from,
-        stats: {
-          ...restored,
-          // The Organized Religion coin comes back only when the policy is as it was at the attack: one revealed or
-          // removed under Anarchy has its own counter, worked out from the policy as it stands
-          coinSources: withCoinSource(
-            hasRevealedReligion(victim) === effect.anarchy.religionPolicy
-              ? withCoinSource(restored.coinSources, 'organizedReligion', effect.anarchy.religionCoin)
-              : restored.coinSources,
-            'democracyGovernment',
-            effect.anarchy.democracyCoin,
-          ),
-        },
-      })
+      current = leaveAnarchy(current, effect.anarchy) ?? current
       hand = playerOf(current, player.playerId) ?? hand
     }
     if (effect.coin !== undefined && coinTarget !== undefined) {
@@ -2223,7 +2196,7 @@ export const playCard: AssistedActionDefinition = {
       hand = playerOf(current, player.playerId) ?? hand
     }
     if (effect.battleCard !== undefined) {
-      current = undoBattleCard(current, effect.battleCard, record.id)
+      current = undoBattleCard(current, effect.battleCard, record.id, record.playerId)
       hand = playerOf(current, player.playerId) ?? hand
     }
 

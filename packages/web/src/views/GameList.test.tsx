@@ -635,6 +635,8 @@ describe('GameList expected pace (issue #448)', () => {
     const plainRow = rows.find((row) => row.textContent?.includes('Unset standard')) as HTMLElement
 
     expect(within(stdRow).getByText('Standard')).toBeTruthy()
+    // Named in visible text too, for touch screens that never show the tooltip
+    expect(within(stdRow).getByText('Relaxed')).toBeTruthy()
     expect(
       within(stdRow).getByRole('img', { name: 'Expected pace: Relaxed — ~1 phase per day or a few moves per week' }),
     ).toBeTruthy()
