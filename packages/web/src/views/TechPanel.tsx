@@ -178,6 +178,16 @@ export function TechPanel({
   const active = tabs.find((tab) => tab.playerId === selectedPlayerId) ?? tabs[0]
   const assistedAction = detailTech === null ? undefined : ASSISTED_TECH_ACTIONS.get(detailTech.name)
   const notreDame = view.you?.notreDame
+  // The engine decides: why Research is refused for this tech now, if it is
+  const researchRefusal = detailTech === null ? undefined : view.you?.researchRefusals?.[detailTech.name]
+  const notreDameBlock =
+    detailTech === null || notreDame === null || notreDame === undefined
+      ? undefined
+      : notreDame.status !== 'ready'
+        ? notreDame.reason
+        : notreDame.maxLevel === null || detailTech.level > notreDame.maxLevel
+          ? `Notre-Dame: the second tech must be of level ${notreDame.maxLevel} or lower.`
+          : undefined
   // The spectator's Techs panel is a tab when the panel stack shows tabs; its section id stays `techs`.
   const tab = usePanelTab('techs', 'Techs', 'techs', standalone)
   const tabbed = standalone && tab.tabbed
@@ -306,7 +316,8 @@ export function TechPanel({
           {detailCanResearch && (
             <div className="row">
               <button
-                disabled={busy}
+                disabled={busy || researchRefusal !== undefined}
+                aria-describedby={researchRefusal === undefined ? undefined : 'research-refusal'}
                 onClick={() => {
                   const techName = detailTech.name
                   // A tech with no room on the pyramid is a warning, not a refusal: the player may go on
@@ -321,17 +332,18 @@ export function TechPanel({
               </button>
             </div>
           )}
+          {/* Visible text, not a tooltip: a phone has no hover */}
+          {detailCanResearch && researchRefusal !== undefined && (
+            <p id="research-refusal" className="muted">
+              {researchRefusal}
+            </p>
+          )}
           {detailCanResearch && notreDame !== null && notreDame !== undefined && (notreDame.status === 'ready' || notreDame.status === 'used') && (
             <div className="row">
               <button
-                disabled={busy || notreDame.status !== 'ready' || notreDame.maxLevel === null || detailTech.level > notreDame.maxLevel}
-                title={
-                  notreDame.status !== 'ready'
-                    ? notreDame.reason
-                    : detailTech.level > (notreDame.maxLevel ?? 0)
-                      ? `Notre-Dame: the second tech must be of level ${notreDame.maxLevel} or lower.`
-                      : notreDame.reason
-                }
+                disabled={busy || notreDameBlock !== undefined}
+                title={notreDameBlock ?? notreDame.reason}
+                aria-describedby={notreDameBlock === undefined ? undefined : 'notre-dame-block'}
                 onClick={() => {
                   const techName = detailTech.name
                   const question = noRoomQuestion(view.you, detailTech)
@@ -350,6 +362,11 @@ export function TechPanel({
               </button>
               {notreDame.status === 'used' && <span className="tag">Used</span>}
             </div>
+          )}
+          {detailCanResearch && (notreDame?.status === 'ready' || notreDame?.status === 'used') && notreDameBlock !== undefined && (
+            <p id="notre-dame-block" className="muted">
+              {notreDameBlock}
+            </p>
           )}
         </ReferenceDialog>
       )}

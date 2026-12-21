@@ -4,15 +4,17 @@ import { describe, expect, it } from 'vitest'
 
 import { chooseTech, removeTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
+import { performAssistedAction } from '../src/assisted.js'
 import { describeError } from '../src/errors.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, TechGrant } from '../src/state.js'
-import { findPlayer } from '../src/state.js'
+import { findPlayer, toPlayerView } from '../src/state.js'
 import { PORCELAIN_TOWER_ASSET_ID } from '../src/wonder-effects.js'
 
-import { withOwnedWonder } from './assisted-fixture.js'
+import { withCardInHand, withOwnedWonder } from './assisted-fixture.js'
 import { withCivilization, withStats } from './culture-advance-fixture.js'
-import { CASH1981, firstCivGame } from './fixture.js'
+import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
+import { sotTurn } from './sot-fixture.js'
 
 const me = (state: GameState) => {
   const found = findPlayer(state, CASH1981)
@@ -153,5 +155,71 @@ describe('Research needs trade (#461)', () => {
     const state = withGrants(research(0), [{ id: 'any' }, { id: 'one', level: 1 }])
     const shown = unwrap(revealTech(unwrap(choose(state, 'Pottery')), { playerId: CASH1981, techName: 'Pottery' }))
     expect(me(shown).techGrants.map((grant) => [grant.id, grant.usedFor])).toEqual([['any', undefined], ['one', 'Pottery']])
+  })
+})
+
+const AT = '2026-12-21T10:00:00.000Z'
+
+const endSot = (state: GameState, playerId = CASH1981): GameState =>
+  unwrap(markPhasesDone(state, { playerId, turnNumber: 1, upToPhase: 'MOVEMENT' }))
+
+const learn = (state: GameState, playerId: string, techName: string): GameState =>
+  unwrap(revealTech(unwrap(chooseTech(state, { playerId, techName })), { playerId, techName }))
+
+const refusalsOf = (state: GameState, playerId = CASH1981) => toPlayerView(state, playerId).you!.researchRefusals
+
+describe('what the player is told they cannot research (#461)', () => {
+  it('lists the same techs, with the same reason, as choosing refuses', () => {
+    const state = research(11)
+    expect(refusalsOf(state)['Banking']).toBe('Banking needs 16 trade to research. You have 11.')
+    expect(refusalsOf(state)['Pottery']).toBeUndefined()
+    for (const tech of state.techs.filter((candidate) => !me(state).techsChosen.some((chosen) => chosen.name === candidate.name))) {
+      expect(refusalsOf(state)[tech.name] === undefined).toBe(choose(state, tech.name).ok)
+    }
+  })
+
+  it('lists everything once this phase’s tech is chosen, and nothing outside Research', () => {
+    const done = unwrap(choose(research(27), 'Pottery'))
+    expect(refusalsOf(done)['Code of Laws']).toContain('You have already researched Pottery this turn.')
+    expect(refusalsOf(firstCivGame())).toEqual({})
+  })
+
+  it('leaves a free tech off the list', () => {
+    const state = withGrant(research(0), { allowedTechNames: ['Banking'], phase: 'ANY' })
+    expect(refusalsOf(state)['Banking']).toBeUndefined()
+    expect(refusalsOf(state)['Pottery']).toContain('needs 6 trade')
+  })
+
+  it('gives nobody else the list or the hidden tech it names', () => {
+    const done = unwrap(choose(research(27), 'Pottery'))
+    expect(JSON.stringify(toPlayerView(done, KARANDRAS1))).not.toContain('already researched Pottery')
+    expect(toPlayerView(done, 'a spectator').you).toBeNull()
+  })
+})
+
+describe('free techs leave the Research phase of the same turn open (#461)', () => {
+  it.each(['Exchange of Ideas', 'Knowledge Shared', 'Think Tank'])('%s: both players learn at no trade, then research', (card) => {
+    const known = learn(learn(firstCivGame(), CASH1981, 'Pottery'), KARANDRAS1, 'Code of Laws')
+    const held = withCardInHand(withStats(known, { trade: 0 }), card, CASH1981)
+    const played = unwrap(
+      performAssistedAction(held.state, { playerId: CASH1981, action: 'playCard', requestId: 'x', at: AT, payload: { itemId: held.itemId, targets: [KARANDRAS1] } }),
+    )
+    const swapped = learn(learn(played, CASH1981, 'Code of Laws'), KARANDRAS1, 'Pottery')
+
+    const mine = withStats(endSot(swapped), { trade: 6 })
+    expect(me(mine).researchTurns).toEqual({})
+    expect(me(unwrap(choose(mine, 'Navy'))).researchTurns).toEqual({ Navy: 1 })
+  })
+
+  it('Rationalism in Start of Turn, then a normal research in Research', () => {
+    const used = unwrap(
+      performAssistedAction(sotTurn({ policies: ['Rationalism'], trade: 12 }), { playerId: CASH1981, action: 'rationalismI', requestId: 'r', at: AT }),
+    )
+    const state = endSot(learn(used, CASH1981, 'Pottery'))
+    // 6 of the 12 trade went to Rationalism; the 6 left pay for this turn's research
+    expect(refusalsOf(state)['Navy']).toBeUndefined()
+    const done = unwrap(choose(state, 'Navy'))
+    expect(me(done).researchTurns).toEqual({ Navy: 1 })
+    expect(refusalsOf(done)['Code of Laws']).toContain('You have already researched Navy')
   })
 })

@@ -36,6 +36,7 @@ import type { CityBuildOptions, ReplacedPiece } from './build-options.js'
 import { buildOptionsOf } from './build-options.js'
 import { repositionableFiguresOf } from './build-reposition.js'
 import type { RepositionableFigure } from './build-reposition.js'
+import { researchRefusalsOf } from './actions/player.js'
 import { notreDameViewOf } from './assisted-notre-dame.js'
 import type { NotreDameView } from './assisted-notre-dame.js'
 import { cityActionsOf, upgradeOptionsOf } from './city-actions.js'
@@ -2639,6 +2640,12 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * `buildOptions`.
    */
   readonly cityActions: readonly CityActionOptions[]
+  /**
+   * The techs the viewer cannot research now, by name, with the reason (#461): the trade is too low, or this Research
+   * phase's tech is chosen. Free techs are never listed. Names hidden choices, so own view only; blanked for a replayed
+   * revision.
+   */
+  readonly researchRefusals: Readonly<Record<string, string>>
   /** Notre-Dame's second research, `null` without an active Notre-Dame. Own view only. */
   readonly notreDame: NotreDameView | null
   /**
@@ -2925,6 +2932,7 @@ export function toPlayerView(
           startOfTurn: startOfTurnViewOf(state, player),
           buildOptions: buildOptionsOf(state, player),
           cityActions: cityActionsOf(state, player),
+          researchRefusals: researchRefusalsOf(state, player),
           notreDame: notreDameViewOf(state, player),
           upgradeOptions: upgradeOptionsOf(state, player),
           repositionableFigures: repositionableFiguresOf(state, player),

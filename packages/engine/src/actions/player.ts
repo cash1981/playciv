@@ -226,6 +226,36 @@ function researchRefusal(state: GameState, player: Playerhand, tech: TechItem, r
 }
 
 /**
+ * What choosing `tech` now means: the Research turn it is recorded for (`null` for a free tech, or outside Research), and
+ * why it is refused, if it is. The one place both `chooseTech` and the player's view ask, so they cannot disagree.
+ */
+function researchChoiceOf(
+  state: GameState,
+  player: Playerhand,
+  tech: TechItem,
+): { readonly researchTurn: number | null; readonly refusal?: string } {
+  // A free tech is learned, not researched: no trade, and it is not this phase's research
+  const researchTurn = hasFreeTechFor(state, player, tech) ? null : openResearchTurnOf(state, player)
+  const refusal = researchTurn === null ? undefined : researchRefusal(state, player, tech, researchTurn)
+  return { researchTurn, ...(refusal === undefined ? {} : { refusal }) }
+}
+
+/** The techs the player cannot choose now, each with the reason. Holds the player's hidden choices: own view only. */
+export function researchRefusalsOf(state: GameState, player: Playerhand): Readonly<Record<string, string>> {
+  // Nothing is checked outside Research
+  if (openResearchTurnOf(state, player) === null) return {}
+  const chosen = new Set(player.techsChosen.map((tech) => tech.name))
+  return Object.fromEntries(
+    state.techs
+      .filter((tech) => !chosen.has(tech.name))
+      .flatMap((tech) => {
+        const { refusal } = researchChoiceOf(state, player, tech)
+        return refusal === undefined ? [] : [[tech.name, refusal] as const]
+      }),
+  )
+}
+
+/**
  * Java: `PlayerAction.chooseTech`.
  *
  * Java mutated the tech in `pbf.techs` (setting hidden and ownerId) and put
@@ -254,12 +284,10 @@ export function chooseTech(
   const chosen: TechItem = { ...tech, hidden: true, ownerId: input.playerId }
   // Choosing during the Research phase is what makes the trade at the end of
   // this turn count as researched; a free tech learned in Start of Turn is not.
-  // A free tech is learned, not researched: no trade, and it is not this phase's research
-  const researchTurn = !secondResearch && hasFreeTechFor(state, player, tech) ? null : openResearchTurnOf(state, player)
-  if (researchTurn !== null && !secondResearch) {
-    const refusal = researchRefusal(state, player, tech, researchTurn)
-    if (refusal !== undefined) return err({ kind: 'RESEARCH_REFUSED', reason: refusal })
-  }
+  const { researchTurn, refusal } = secondResearch
+    ? { researchTurn: openResearchTurnOf(state, player), refusal: undefined }
+    : researchChoiceOf(state, player, tech)
+  if (refusal !== undefined) return err({ kind: 'RESEARCH_REFUSED', reason: refusal })
   const next = withPlayer(state, {
     ...player,
     techsChosen: [...player.techsChosen, chosen],

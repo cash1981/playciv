@@ -497,12 +497,35 @@ describe('TechPanel picker', () => {
     fireEvent.click(screen.getByText('Banking'))
     const tooHigh = screen.getByRole('button', { name: /Notre-Dame, 6 extra trade/ }) as HTMLButtonElement
     expect(tooHigh.disabled).toBe(true)
+    expect(screen.getByText('Notre-Dame: the second tech must be of level 2 or lower.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Level 1' }))
     fireEvent.click(screen.getByText('Writing'))
     fireEvent.click(screen.getByRole('button', { name: /Notre-Dame, 6 extra trade/ }))
     await waitFor(() => expect(send).toHaveBeenCalledWith('game-1', 'notreDameResearch', expect.any(String), 4, { techName: 'Writing' }))
+  })
+
+  it('disables Research for a refused tech and says why on the page', async () => {
+    const send = vi.spyOn(api, 'chooseTech')
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([tech('Writing', false, 1), tech('Banking', false, 3)])
+    const researchRefusals = { Banking: 'Banking needs 16 trade to research. You have 9.' }
+    const refused = { ...view([]), you: { ...view([]).you, researchRefusals } } as unknown as PlayerView
+    render(<TechPanel gameId="game-1" busy={false} run={run} view={refused} reloadCount={0} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Level 3' }))
+    fireEvent.click(screen.getByText('Banking'))
+    const button = screen.getByRole('button', { name: 'Research' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(screen.getByText(researchRefusals.Banking)).toBeTruthy()
+    fireEvent.click(button)
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Level 1' }))
+    fireEvent.click(screen.getByText('Writing'))
+    expect((screen.getByRole('button', { name: 'Research' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText(researchRefusals.Banking)).toBeNull()
   })
 
   it('shows no Notre-Dame button without the wonder', async () => {

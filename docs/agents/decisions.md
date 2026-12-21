@@ -1269,6 +1269,8 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   other hidden free techs covered; on a tie the narrowest, and one of a single level before one of any level. A tech
   researched with trade takes no grant they need.
   Outside Research nothing is checked. Correction: remove the tech, or edit the trade by hand.
+  The Research button is disabled with the reason as visible text, from the engine's own answer (`researchRefusals`, own
+  view only), so a free tech stays enabled.
 - **Aztecs:** winning a battle as a player (not as the barbarians' controller) gives 3 trade and 1 culture per unit killed
   on either side, the trade capped at the track. The End battle undo is refused once the reward is no longer all there,
   since the ender undoes alone. Each Great Person gained through an assisted gain gives 2 free unit credits, modelled like
