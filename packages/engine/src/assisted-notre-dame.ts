@@ -7,10 +7,10 @@
  * - the second tech is of the same level or lower than the one researched;
  * - the trade is kept as coins as usual, which is how the engine already treats a research turn (`resetTradeToCoins`).
  *
- * The engine spends no trade in research, so this checks the trade the player has now against that sum and then chooses
+ * Trade is checked, not spent, in research, so this checks the trade the player has now against that sum and then chooses
  * the second tech like a research of this turn (`researchTurns`), so Archimedes, the reveal and the trade reset treat it as
- * one. Once a turn; an undo of the line takes the tech off again while it is still hidden. With several techs chosen in this
- * Research phase the costs are added and the highest level counts (not covered by a ruling).
+ * one. Once a turn; an undo of the line takes the tech off again while it is still hidden. A game saved with several techs chosen
+ * in one Research phase (before #461) adds their costs and counts the highest level.
  */
 
 import { chooseTech, openResearchTurnOf, removeTech } from './actions/player.js'
@@ -114,7 +114,7 @@ export const notreDameResearch: AssistedActionDefinition = {
     }
     if (player.techsChosen.some((chosen) => chosen.name === techName)) return err(failed(`You have already chosen ${techName}.`))
 
-    const chosen = chooseTech(state, { playerId: player.playerId, techName })
+    const chosen = chooseTech(state, { playerId: player.playerId, techName }, true)
     if (!chosen.ok) return err(chosen.error)
     const holder = playerOf(chosen.value, player.playerId) ?? player
     const used = useTurnAction(chosen.value, holder, gate.turn, NOTRE_DAME_KEY, holder.stats)

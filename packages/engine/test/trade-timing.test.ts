@@ -19,6 +19,7 @@ import type { PlayerTurn } from '../src/turn.js'
 import { createPlayerTurn, turnStatus } from '../src/turn.js'
 
 import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
+import { chooseAnyway } from './research-fixture.js'
 
 const AT = '2026-10-26T12:00:00.000Z'
 
@@ -145,7 +146,7 @@ describe('keeping trade as coins at the start of the next turn', () => {
 
   it('records a tech chosen in Research, keeps a free tech out, and clears a removed tech', () => {
     let state = mark(cityScene(), CASH1981, 1, 'MOVEMENT')
-    state = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Pottery' }))
+    state = chooseAnyway(state, CASH1981, 'Pottery')
     expect(playerOf(state).researchTurns).toEqual({ Pottery: 1 })
 
     state = unwrap(removeTech(state, { playerId: CASH1981, techName: 'Pottery' }))
@@ -158,7 +159,7 @@ describe('keeping trade as coins at the start of the next turn', () => {
   it('does not reset trade after an accepted undo removes the Research tech', () => {
     let state = withCoins(withTrade(cityScene(), 4), 1)
     state = mark(state, CASH1981, 1, 'MOVEMENT')
-    state = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Pottery' }))
+    state = chooseAnyway(state, CASH1981, 'Pottery')
     const logId = state.log.at(-1)?.id
     if (logId === undefined) throw new Error('no tech log entry')
     state = undoByVote(state, logId)
@@ -182,13 +183,13 @@ describe('keeping trade as coins at the start of the next turn', () => {
   it('records research marked ahead for the turn it belongs to', () => {
     let state = mark(cityScene(), CASH1981, 1, 'RESEARCH')
     state = mark(state, CASH1981, 2, 'MOVEMENT')
-    state = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Pottery' }))
+    state = chooseAnyway(state, CASH1981, 'Pottery')
     expect(playerOf(state).researchTurns).toEqual({ Pottery: 2 })
   })
 
   it('shows the research choice to its owner and not to opponents or spectators', () => {
     let state = mark(cityScene(), CASH1981, 1, 'MOVEMENT')
-    state = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Pottery' }))
+    state = chooseAnyway(state, CASH1981, 'Pottery')
     expect(toPlayerView(state, CASH1981).you?.researchTurns).toEqual({ Pottery: 1 })
     expect(JSON.stringify(toPlayerView(state, KARANDRAS1).opponents)).not.toContain('researchTurns')
     expect(JSON.stringify(toPlayerView(state, 'a-spectator'))).not.toContain('researchTurns')

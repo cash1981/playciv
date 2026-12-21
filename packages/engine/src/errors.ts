@@ -67,6 +67,8 @@ export type EngineError =
   | { readonly kind: 'SETUP_INCOMPLETE'; readonly reason: string }
   /** "No research" is refused: a tech is already chosen this turn, or an earlier phase is still open (#414). */
   | { readonly kind: 'NO_RESEARCH_REFUSED'; readonly reason: string }
+  /** A research is refused: one tech is already researched this turn, or the trade is too low (#461). */
+  | { readonly kind: 'RESEARCH_REFUSED'; readonly reason: string }
   /** Start of Turn cannot be marked done while a figure stands on the centre of a city founded this turn; `reason` names it. */
   | { readonly kind: 'FIGURES_NOT_PLACED'; readonly reason: string }
   /** Java: 400 "Cannot join the game. Its full!" */
@@ -275,6 +277,8 @@ export function describeError(error: EngineError): string {
     case 'SETUP_INCOMPLETE':
       return error.reason
     case 'NO_RESEARCH_REFUSED':
+      return error.reason
+    case 'RESEARCH_REFUSED':
       return error.reason
     case 'FIGURES_NOT_PLACED':
       return error.reason

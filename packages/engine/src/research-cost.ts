@@ -1,15 +1,15 @@
 /**
- * The trade a tech of each level costs to research: 6, 11, 16, 21 and 27 for level V (Space Flight), from the old
- * client's tooltips. The Japanese card, "Require 3 less trade to research new techs of any level", takes 3 off every
+ * The trade a tech of each level costs to research: 6, 11, 16, 21 and 26 for level V (Space Flight), rulebook p. 21.
+ * The Japanese card, "Require 3 less trade to research new techs of any level", takes 3 off every
  * level (human, 2026-11-24: display only, Space Flight too). The Porcelain Tower takes 5 off as well; the two stack, 8 in
  * all, for the research itself only (rulings 92, 231, 233: not Rationalism's learning, not Notre-Dame's second research).
  *
- * This is the amount the game shows (the Tech tree) or checks (Nikola Tesla). Research spends no trade in the engine, and
+ * This is the amount the game shows (the Tech tree) or checks (research, Nikola Tesla). Research spends no trade here, and
  * Rationalism's own costs (`assisted-sot.ts`) are learning, not research: they get no discount from here.
  */
 
 /** The base cost of researching a tech of level 1 to 5. */
-const BASE_RESEARCH_TRADE: Readonly<Record<number, number>> = { 1: 6, 2: 11, 3: 16, 4: 21, 5: 27 }
+const BASE_RESEARCH_TRADE: Readonly<Record<number, number>> = { 1: 6, 2: 11, 3: 16, 4: 21, 5: 26 }
 
 /** Civilization card: "Require 3 less trade to research new techs of any level". */
 export const JAPANESE_RESEARCH_DISCOUNT = 3

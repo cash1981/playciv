@@ -25,9 +25,10 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   outskirts from disasters).
 - **Social policy cap:** a lost city does not force a policy back: the panel prompts and blocks choosing until the player
   removes one. The cap counts city pieces on the map, so a city placed by hand counts.
-- **Japanese research discount:** research spends no trade in the engine, so the discount of 3 is shown (tech tree, Tesla's
-  check) but not charged. Rationalism's learning gets no discount (unofficial rulings 93, 398). Notre-Dame's second research
-  and Porcelain Tower are not modelled.
+- **Research trade (#461):** the check runs when the tech is chosen, so trade lowered afterwards is not re-checked. A tech
+  given by an effect with no free-tech grant counts as the phase's research if chosen by hand in Research. Research marked
+  ahead of the table checks no trade (the turn's trade is not known yet). A tech left hidden from an earlier turn that was
+  not researched can use up a free tech that covers it. A grant spent by a reveal is not moved for a tech chosen later.
 - **Loot (human 2026-12-15):** the hut and village icons lying in the loser's player area are not moved when a hut or village is
   taken from the hand. An unlocated battle needs manual army losses. A military
   victory does not end the game. A wonder or Great Person razed with a city may become placeable again (not verified against the

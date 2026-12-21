@@ -181,6 +181,16 @@ describe('a replayed revision', () => {
     expect(replay.view.you?.playableCards).toEqual([])
     expect(replay.view.you?.availableActions).toEqual([])
   })
+
+  it('lists nothing as refused research, though the live view in Research does (#461)', async () => {
+    const t = await table('replayresearch')
+    expect((await post(t.starter, `/api/games/${t.gameId}/turns/done`, { phase: 'MOVEMENT' })).status).toBe(200)
+    const live = await view(t.gameId, t.starter)
+    expect(Object.keys((live.you as unknown as { researchRefusals: object }).researchRefusals)).not.toEqual([])
+    const past = await inject(app, { url: `/api/games/${t.gameId}/revisions/${live.rev}`, headers: bearer(t.starter) })
+    const replay = await past.json<{ view: { you: { researchRefusals: unknown } | null } }>()
+    expect(replay.view.you?.researchRefusals).toEqual({})
+  })
 })
 
 describe('investing through the actions route', () => {

@@ -113,7 +113,7 @@ describe('Notre-Dame', () => {
     expect(view(owned)).toMatchObject({ status: 'ready', tradeNeeded: 19 })
     const porcelain = withOwnedWonder(owned, PORCELAIN_TOWER_ASSET_ID)
     expect(view(porcelain)).toMatchObject({ status: 'ready', tradeNeeded: 14 })
-    const tooLittle = withOwnedWonder(withOwnedWonder(withStats(learn(research(0), first), { trade: 10 }), NOTRE_DAME), PORCELAIN_TOWER_ASSET_ID)
+    const tooLittle = withOwnedWonder(withOwnedWonder(withStats(learn(research(16), first), { trade: 10 }), NOTRE_DAME), PORCELAIN_TOWER_ASSET_ID)
     expect(view(tooLittle)?.status).toBe('unavailable')
   })
 

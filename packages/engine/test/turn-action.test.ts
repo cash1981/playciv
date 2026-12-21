@@ -8,7 +8,6 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { chooseTech } from '../src/actions/player.js'
 import { markNoResearch, markPhasesDone, postOrder } from '../src/actions/turn.js'
 import { unwrap } from '../src/result.js'
 import { migrateGameState } from '../src/migrate.js'
@@ -17,6 +16,7 @@ import type { PlayerTurn } from '../src/turn.js'
 import { createPlayerTurn, migratePlayerTurn, publicTurn } from '../src/turn.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { chooseAnyway } from './research-fixture.js'
 import { savedOrder } from './saved-orders.js'
 
 describe('saved turns migrate', () => {
@@ -185,7 +185,7 @@ describe('No research (#414)', () => {
   })
 
   it('is refused after a tech was chosen in Research, and while an earlier phase is open', () => {
-    const chosen = unwrap(chooseTech(upToMovement(), { playerId: CASH1981, techName: 'Pottery' }))
+    const chosen = chooseAnyway(upToMovement(), CASH1981, 'Pottery')
     expect(markNoResearch(chosen, { playerId: CASH1981, turnNumber: 1 })).toMatchObject({ ok: false, error: { kind: 'NO_RESEARCH_REFUSED' } })
     expect(markNoResearch(firstCivGame(), { playerId: CASH1981, turnNumber: 1 })).toMatchObject({ ok: false, error: { kind: 'NO_RESEARCH_REFUSED' } })
   })

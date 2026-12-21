@@ -92,6 +92,7 @@ export function statusFor(error: EngineError): number {
       return 400
     case 'SETUP_INCOMPLETE':
     case 'NO_RESEARCH_REFUSED':
+    case 'RESEARCH_REFUSED':
     case 'FIGURES_NOT_PLACED':
     case 'CIV_REVEAL_SETUP_STARTED':
       return 409

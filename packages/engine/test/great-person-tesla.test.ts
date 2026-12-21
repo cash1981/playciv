@@ -20,6 +20,7 @@ import { withCardInHand, withOwnedWonder } from './assisted-fixture.js'
 import { PORCELAIN_TOWER_ASSET_ID } from '../src/wonder-effects.js'
 import { withCivilization, withStats } from './culture-advance-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { chooseAnyway } from './research-fixture.js'
 
 const AT = '2026-11-03T10:00:00.000Z'
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
@@ -41,7 +42,7 @@ const techOfLevel = (state: GameState, level: number, skip = 0): TechItem => {
 const research = (trade: number): GameState =>
   withStats(unwrap(markPhasesDone(firstCivGame(), { playerId: CASH1981, turnNumber: 1, upToPhase: 'MOVEMENT' })), { trade })
 
-const learn = (state: GameState, tech: TechItem): GameState => unwrap(chooseTech(state, { playerId: CASH1981, techName: tech.name }))
+const learn = (state: GameState, tech: TechItem): GameState => chooseAnyway(state, CASH1981, tech.name)
 
 const rowOf = (state: GameState, name: string): number | undefined => {
   const tech = me(state).techsChosen.find((candidate) => candidate.name === name)
