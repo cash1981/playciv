@@ -263,6 +263,11 @@ describe('tile-terrain.json', () => {
     expect((tiles['tiles/spain'] as string[][])[1]).toEqual(['water', 'forest', 'mountain', 'water'])
   })
 
+  it('reads the incense square of tile 16a as desert, not mountain', () => {
+    // The printed top right square; the mountain range ends one square to its left.
+    expect((tiles['tiles/tile16a'] as string[][])[0]).toEqual(['water', 'mountain', 'mountain', 'desert'])
+  })
+
   it('has no entry for the tile back, and none for an id that is not a tile asset', () => {
     expect(tiles['tiles/tileback']).toBeUndefined()
     const ids = new Set(tileAssets.map((asset) => asset.id))
