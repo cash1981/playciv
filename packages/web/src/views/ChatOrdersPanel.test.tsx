@@ -10,15 +10,21 @@ import type { TurnPhase } from '@civ/engine'
 
 import { api } from '../lib/api.js'
 import type { ChatPageDto, PlayerView, TimelineMessageDto } from '../lib/api.js'
+import { DEFAULT_DISPLAY_SETTINGS, DISPLAY_SETTINGS_KEY, PHONE_QUERY, saveDisplaySettings } from '../lib/displaySettings.js'
 import {
+  CHAT_FLOATING_CORNER_KEY,
+  CHAT_FLOATING_OPEN_KEY,
   ChatOrdersPanel,
+  countUnreadChat,
   turnTitle,
   mergeTimeline,
   outOfTurnQuestion,
   replacedOrderIds,
   TurnStatusStrip,
 } from './ChatOrdersPanel.js'
+import { CollapsiblePanel } from './CollapsiblePanel.js'
 import type { MarkdownEditorHandle, MarkdownEditorProps } from './MarkdownEditor.js'
+import { PanelStack } from './PanelStack.js'
 
 // The real module stays for `ApiError`, which `errorMessage` tests with instanceof
 vi.mock('../lib/api.js', async (importOriginal) => ({
@@ -199,8 +205,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   localStorage.removeItem('civ.panel.chat-orders')
+  localStorage.removeItem(DISPLAY_SETTINGS_KEY)
+  localStorage.removeItem(CHAT_FLOATING_OPEN_KEY)
+  localStorage.removeItem(CHAT_FLOATING_CORNER_KEY)
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
 
@@ -959,5 +969,321 @@ describe('header helpers', () => {
       'It is not your turn. Nobody is up. Draw anyway?',
     )
     expect(outOfTurnQuestion(makeView({ you: null, activeTurn: others }))).toBeNull()
+  })
+})
+
+describe('floating chat (#436)', () => {
+  const stubViewport = (phone: boolean): void => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === PHONE_QUERY ? phone : false,
+    }))
+  }
+
+  it('counts only unseen chat messages from other players', () => {
+    const seen = new Set(['a'])
+    const rowsList = [
+      message('a', { username: 'Bob' }),
+      message('b', { username: 'Bob' }),
+      message('c', { username: 'Alice' }),
+      message('d', { username: 'Bob', kind: 'system' }),
+      message('e', { username: 'Bob', kind: 'order', turnNumber: 4, phase: 'CM' }),
+    ]
+    expect(countUnreadChat(rowsList, seen, 'Alice')).toBe(1)
+    expect(countUnreadChat(rowsList, seen, null)).toBe(2)
+  })
+
+  it('renders docked by default with Pop out on desktop and phones', async () => {
+    stubViewport(false)
+    const { container } = await renderPanel(makeView())
+    expect(container.querySelector('.chat-floating')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Pop out' })).toBeTruthy()
+
+    cleanup()
+    stubViewport(true)
+    await renderPanel(makeView())
+    expect(screen.getByRole('button', { name: 'Pop out' })).toBeTruthy()
+  })
+
+  it('pops out out of PanelStack tabs, preserves draft and private note, and docks back', async () => {
+    stubViewport(false)
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, panelLayout: 'tabs' }))
+    await act(async () => {
+      render(
+        <PanelStack>
+          <CollapsiblePanel id="hand" title="Your cards">
+            <p>Cards</p>
+          </CollapsiblePanel>
+          <ChatOrdersPanel
+            gameId="game"
+            view={makeView()}
+            busy={false}
+            readOnly={false}
+            run={run}
+            reloadCount={0}
+            autoRefresh={false}
+            editorComponent={FakeEditor}
+          />
+        </PanelStack>,
+      )
+    })
+
+    const panelTabs = screen.getByRole('tablist', { name: 'Game panels' })
+    expect(within(panelTabs).getByRole('tab', { name: 'Chat' })).toBeTruthy()
+    await click(within(panelTabs).getByRole('tab', { name: 'Chat' }))
+
+    await type('Chat message', 'draft surviving pop out')
+    await click(filterChip('Private'))
+    await type('Private log', 'unsaved private note')
+    await click(filterChip('All'))
+
+    await click(screen.getByRole('button', { name: 'Pop out' }))
+
+    expect(within(panelTabs).queryByRole('tab', { name: 'Chat' })).toBeNull()
+    const drawer = screen.getByRole('region', { name: 'Chat' })
+    expect(drawer.hidden).toBe(false)
+    expect(document.activeElement).toBe(drawer)
+    expect((within(drawer).getByLabelText('Chat message') as HTMLTextAreaElement).value).toBe('draft surviving pop out')
+
+    await click(within(drawer).getByRole('tab', { name: 'Private' }))
+    expect((within(drawer).getByLabelText('Private log') as HTMLTextAreaElement).value).toBe('unsaved private note')
+
+    await click(within(drawer).getByRole('button', { name: 'Dock' }))
+
+    expect(within(panelTabs).getByRole('tab', { name: 'Chat' })).toBeTruthy()
+    expect(document.querySelector('.chat-floating')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pop out' }))
+    expect((screen.getByLabelText('Private log') as HTMLTextAreaElement).value).toBe('unsaved private note')
+    await click(filterChip('All'))
+    expect((screen.getByLabelText('Chat message') as HTMLTextAreaElement).value).toBe('draft surviving pop out')
+  })
+
+  it('keeps the trade-deal turn being read across Pop out and Dock', async () => {
+    stubViewport(false)
+    await renderPanel(makeView())
+    await click(filterChip('Trade deals'))
+    await click(screen.getByRole('button', { name: 'Previous turn' }))
+    expect(screen.getByText('Turn 3')).toBeTruthy()
+
+    await click(screen.getByRole('button', { name: 'Pop out' }))
+    expect(screen.getByText('Turn 3')).toBeTruthy()
+
+    await click(screen.getByRole('button', { name: 'Dock' }))
+    expect(screen.getByText('Turn 3')).toBeTruthy()
+
+    // Clicking the chip already selected leaves the turn alone
+    await click(filterChip('Trade deals'))
+    expect(screen.getByText('Turn 3')).toBeTruthy()
+
+    // Choosing another filter and coming back opens on the current turn
+    await click(filterChip('All'))
+    await click(filterChip('Trade deals'))
+    expect(screen.getByText('Turn 4')).toBeTruthy()
+  })
+
+  it('re-observes the new scroll container after popping out and docking', async () => {
+    const observed: Element[] = []
+    const disconnected = vi.fn()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(target: Element): void {
+          observed.push(target)
+        }
+        disconnect(): void {
+          disconnected()
+        }
+        unobserve(): void {}
+      },
+    )
+    stubViewport(false)
+    await renderPanel(makeView())
+    const dockedScroll = screen.getByRole('log', { name: 'Timeline' })
+    expect(observed).toEqual([dockedScroll])
+
+    await click(screen.getByRole('button', { name: 'Pop out' }))
+    const floatingScroll = screen.getByRole('log', { name: 'Timeline' })
+    expect(floatingScroll).not.toBe(dockedScroll)
+    expect(disconnected).toHaveBeenCalledTimes(1)
+    expect(observed.at(-1)).toBe(floatingScroll)
+
+    await click(screen.getByRole('button', { name: 'Dock' }))
+    const redockedScroll = screen.getByRole('log', { name: 'Timeline' })
+    expect(disconnected).toHaveBeenCalledTimes(2)
+    expect(observed.at(-1)).toBe(redockedScroll)
+  })
+
+  it('collapses with the minimize button or Escape, ignores Escape when handled or a modal/menu is open, and flips corner', async () => {
+    stubViewport(false)
+    saveDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: true })
+    localStorage.setItem(CHAT_FLOATING_OPEN_KEY, '1')
+    const { container } = await renderPanel(makeView())
+
+    const wrapper = container.querySelector('.chat-floating') as HTMLElement
+    const drawer = screen.getByRole('region', { name: 'Chat' })
+    const launcher = container.querySelector('.chat-floating-launcher') as HTMLButtonElement
+    expect(launcher).toBeTruthy()
+    expect(wrapper.className).toContain('chat-floating-right')
+    expect(drawer.hidden).toBe(false)
+    expect(launcher.hidden).toBe(true)
+
+    await click(screen.getByRole('button', { name: 'Move chat to left corner' }))
+    expect(wrapper.className).toContain('chat-floating-left')
+    expect(localStorage.getItem(CHAT_FLOATING_CORNER_KEY)).toBe('left')
+
+    // Already-prevented Escape leaves floating chat open
+    await act(async () => {
+      const prevented = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+      prevented.preventDefault()
+      window.dispatchEvent(prevented)
+    })
+    expect(drawer.hidden).toBe(false)
+
+    // Escape while a modal dialog, site menu or Focus mode is open leaves floating chat open
+    for (const marker of [{ role: 'dialog', ariaModal: 'true' }, { className: 'nav-sheet' }, { className: 'board-focus' }]) {
+      const overlay = document.createElement('div')
+      if (marker.role !== undefined) overlay.setAttribute('role', marker.role)
+      if (marker.ariaModal !== undefined) overlay.setAttribute('aria-modal', marker.ariaModal)
+      if (marker.className !== undefined) overlay.className = marker.className
+      document.body.appendChild(overlay)
+      try {
+        await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
+        expect(drawer.hidden).toBe(false)
+      } finally {
+        overlay.remove()
+      }
+    }
+
+    await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
+    expect(drawer.hidden).toBe(true)
+    expect(launcher.hidden).toBe(false)
+    expect(document.activeElement).toBe(launcher)
+
+    await click(launcher)
+    expect(drawer.hidden).toBe(false)
+    expect(document.activeElement).toBe(drawer)
+    await click(screen.getByRole('button', { name: 'Collapse chat' }))
+    expect(drawer.hidden).toBe(true)
+    expect(document.activeElement).toBe(launcher)
+  })
+
+  it('shows unread count only for newly arrived chat messages from others while collapsed, and clears on expand', async () => {
+    stubViewport(false)
+    saveDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: true })
+    localStorage.setItem(CHAT_FLOATING_OPEN_KEY, '0')
+    chatPage.mockResolvedValueOnce(page([message('m1', { username: 'Bob' })], true))
+    const rendered = await renderPanel(makeView())
+
+    // Initial load never counts as unread
+    expect(document.querySelector('.chat-floating-badge')).toBeNull()
+
+    // A refresh adds a system row, an order, Alice's own message, and one chat message from Bob
+    chatPage.mockResolvedValueOnce(
+      page([
+        message('m1', { username: 'Bob' }),
+        message('m2', { username: 'Bob', kind: 'system' }),
+        message('m3', { username: 'Bob', kind: 'order', turnNumber: 4, phase: 'CM' }),
+        message('m4', { username: 'Alice' }),
+        message('m5', { username: 'Bob' }),
+      ]),
+    )
+    await act(async () => {
+      rendered.rerender(
+        <ChatOrdersPanel
+          gameId="game"
+          view={makeView()}
+          busy={false}
+          readOnly={false}
+          run={run}
+          reloadCount={1}
+          autoRefresh={false}
+          editorComponent={FakeEditor}
+        />,
+      )
+    })
+    expect(document.querySelector('.chat-floating-badge')?.textContent).toBe('1')
+    expect(screen.getByRole('button', { name: 'Open chat (1 unread)' })).toBeTruthy()
+
+    // Loading older messages does not bump unread
+    chatPage.mockResolvedValueOnce(page([message('m0', { username: 'Bob' })], false))
+    await click(screen.getByRole('button', { name: 'Load more', hidden: true }))
+    expect(document.querySelector('.chat-floating-badge')?.textContent).toBe('1')
+
+    // Expanding clears the badge
+    await click(screen.getByRole('button', { name: 'Open chat (1 unread)' }))
+    expect(document.querySelector('.chat-floating-badge')).toBeNull()
+  })
+
+  it('submits a message with Ctrl+Enter or Cmd+Enter, and ignores plain/Shift+Enter or busy state', async () => {
+    const rendered = await renderPanel(makeView())
+    await type('Chat message', 'hello shortcut')
+    const box = screen.getByLabelText('Chat message')
+
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter', shiftKey: true }) })
+    expect(sendChat).not.toHaveBeenCalled()
+
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true }) })
+    expect(sendChat).toHaveBeenCalledTimes(1)
+    expect(sendChat).toHaveBeenLastCalledWith('game', 'hello shortcut')
+
+    await type('Chat message', 'hello mac')
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter', metaKey: true }) })
+    expect(sendChat).toHaveBeenCalledTimes(2)
+    expect(sendChat).toHaveBeenLastCalledWith('game', 'hello mac')
+
+    await act(async () => {
+      rendered.rerender(
+        <ChatOrdersPanel
+          gameId="game"
+          view={makeView()}
+          busy={true}
+          readOnly={false}
+          run={run}
+          reloadCount={0}
+          autoRefresh={false}
+          editorComponent={FakeEditor}
+        />,
+      )
+    })
+    await type('Chat message', 'blocked while busy')
+    await act(async () => { fireEvent.keyDown(screen.getByLabelText('Chat message'), { key: 'Enter', ctrlKey: true }) })
+    expect(sendChat).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps floating chat behind Focus mode and modals, with dvh fallback, route-bar clearance, safe-area insets, and coarse targets after mobile rules', () => {
+    const css = readFileSync('src/views/FloatingChat.css', 'utf8')
+    expect(css).toContain('body:has(.board-focus, .ds-backdrop, .reference-backdrop) .chat-floating')
+    expect(css).toContain('z-index: 15;')
+    expect(css).toContain('body:has(.route-bar) .chat-floating')
+    expect(css).toContain('@supports (height: 100dvh)')
+    const phoneIndex = css.indexOf('@media (max-width: 700px)')
+    const landscapeIndex = css.indexOf('@media (max-height: 500px) and (orientation: landscape)')
+    const coarseIndex = css.indexOf('@media (pointer: coarse)')
+    expect(phoneIndex).toBeGreaterThan(-1)
+    expect(landscapeIndex).toBeGreaterThan(phoneIndex)
+    // Coarse pointer 44px touch targets must follow both mobile blocks so they are never shrunk.
+    expect(coarseIndex).toBeGreaterThan(landscapeIndex)
+    const phoneBlock = css.slice(phoneIndex, landscapeIndex)
+    const landscapeBlock = css.slice(landscapeIndex, coarseIndex)
+    const coarseBlock = css.slice(coarseIndex)
+    expect(phoneBlock).toContain('env(safe-area-inset-left, 0px)')
+    expect(phoneBlock).toContain('env(safe-area-inset-right, 0px)')
+    expect(phoneBlock).toContain('env(safe-area-inset-bottom, 0px)')
+    expect(phoneBlock).toContain('.chat-floating:has(.panel.chat-floating-drawer:not([hidden]))')
+    expect(landscapeBlock).toContain('env(safe-area-inset-left, 0px)')
+    expect(landscapeBlock).toContain('env(safe-area-inset-right, 0px)')
+    expect(landscapeBlock).toContain('overflow-y: auto')
+    // Both sheets stand on the route bar, after their own `bottom: 0`, so Move and Cancel stay visible
+    const routeRules = css.slice(css.indexOf('@media (max-width: 700px), (max-height: 500px)'), coarseIndex)
+    expect(css.indexOf('@media (max-width: 700px), (max-height: 500px)')).toBeGreaterThan(landscapeIndex)
+    expect(routeRules).toContain('body:has(.route-bar) .chat-floating:has(.panel.chat-floating-drawer:not([hidden]))')
+    expect(routeRules).toContain('bottom: var(--route-bar-height, 10rem)')
+    expect(routeRules).toContain('100dvh - var(--route-bar-height, 10rem)')
+    expect(routeRules).toContain('overflow-y: auto')
+    expect(routeRules).toContain('padding-bottom: 0.55rem')
+    // The collapsed pill stands on the measured bar too, not on a fixed 10rem
+    expect(css).toContain('bottom: calc(var(--route-bar-height, calc(10rem + env(safe-area-inset-bottom, 0px))) + 0.5rem)')
+    expect(coarseBlock).toContain('.chat-floating-launcher')
+    expect(coarseBlock).toContain('min-height: 2.75rem')
   })
 })

@@ -92,6 +92,14 @@ Worker migrations.
   Research would pull the game back.
 - Only the timeline is height-capped: a cap on the thread let the composer overflow and hide Send. Guarded by
   `ChatOrdersPanel.test.tsx`.
+- **Floating chat (#436):** off by default in Display settings (`floatingChat`), with a Pop out / Dock button on Chat. It keeps the
+  single mounted `ChatOrdersPanel` instance (leaving `PanelStack` tabs while floating), opens as a full-width bottom sheet on phones,
+  preserves draft and private note across transitions, moves focus across Pop out/Dock/collapse/expand, re-binds its scroll
+  `ResizeObserver` when switching modes, supports corner flip and `Esc` collapse (yielding to `defaultPrevented`, `[aria-modal="true"]`,
+  `.nav-sheet`, and `.board-focus`), steps behind Focus mode and modal backdrops (`z-index: 15` under `body:has(.board-focus, .ds-backdrop, .reference-backdrop)`),
+  lifts clear of `.route-bar`, and counts only newly polled chat messages from other players while collapsed. `Ctrl+Enter` / `Cmd+Enter`
+  submits the composer. Arrow keys in the floating window (or already handled) never nudge the selected piece; the paged trade-deal
+  turn survives Pop out / Dock; on phones and short landscape the sheet stands on `.route-bar`, leaving Move / Cancel visible.
 
 Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `packages/web/src/views/ChatOrdersPanel.tsx`.
 

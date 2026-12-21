@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 
-import { DEFAULT_DISPLAY_SETTINGS, DISPLAY_SETTINGS_KEY } from '../lib/displaySettings.js'
+import { DEFAULT_DISPLAY_SETTINGS, DISPLAY_SETTINGS_KEY, saveDisplaySettings } from '../lib/displaySettings.js'
 import { DisplaySettings, useDisplaySettings } from './DisplaySettings.js'
 
 function Harness({ autoZoom = 0.65, focusBlocked = false }: { readonly autoZoom?: number; readonly focusBlocked?: boolean }): React.JSX.Element {
@@ -602,5 +602,55 @@ describe('DisplaySettings', () => {
     render(<Harness />)
     const group = within(openPanel()).getByRole('group', { name: 'Panel layout' })
     expect((within(group).getByRole('radio', { name: 'Tabs' }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('Floating chat is off by default, saves, emits, resets, and stays in sync with external updates', () => {
+    render(<Harness />)
+    const dialog = within(openPanel())
+    const toggle = dialog.getByRole('switch', { name: 'Floating chat' }) as HTMLInputElement
+    expect(toggle.checked).toBe(false)
+    expect(dialog.getByText(/Keep Chat as a collapsible window/)).toBeTruthy()
+
+    const heard = vi.fn()
+    window.addEventListener('playciv:display-settings', heard)
+    fireEvent.click(toggle)
+    expect(shown()).toMatchObject({ floatingChat: true })
+    expect(stored()).toMatchObject({ floatingChat: true })
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(toggle.checked).toBe(true)
+
+    // External update (e.g. Chat's Dock button) updates the switch without re-emitting
+    heard.mockClear()
+    act(() => saveDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: false }))
+    expect(shown()).toMatchObject({ floatingChat: false })
+    expect(toggle.checked).toBe(false)
+    expect(heard).toHaveBeenCalledTimes(1)
+
+    // Cross-tab storage update also syncs without re-emitting
+    heard.mockClear()
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: true }))
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: DISPLAY_SETTINGS_KEY })) })
+    expect(shown()).toMatchObject({ floatingChat: true })
+    expect(toggle.checked).toBe(true)
+    expect(heard).not.toHaveBeenCalled()
+
+    fireEvent.click(toggle)
+    expect(stored()).toMatchObject({ floatingChat: false })
+    fireEvent.click(toggle)
+    expect(stored()).toMatchObject({ floatingChat: true })
+    fireEvent.click(dialog.getByRole('button', { name: 'Reset to defaults' }))
+    expect(stored()).toMatchObject({ floatingChat: false })
+    window.removeEventListener('playciv:display-settings', heard)
+  })
+
+  it('reads a saved floatingChat setting and stays enabled on phones', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: true }))
+    stubMatchMedia(true)
+    render(<Harness />)
+    const dialog = within(openPanel())
+    const toggle = dialog.getByRole('switch', { name: 'Floating chat' }) as HTMLInputElement
+    expect(toggle.checked).toBe(true)
+    expect(toggle.disabled).toBe(false)
+    expect(dialog.getByText(/Keep Chat as a collapsible window/)).toBeTruthy()
   })
 })
