@@ -118,6 +118,8 @@ export interface CreateGameOptions {
   readonly houseRules?: readonly HouseRule[]
   /** Expected play pace (issue #448). Pure metadata; defaults to `null` when unspecified. */
   readonly pace?: GamePace | null
+  /** A live game (issue #473). Turn-based when left out. */
+  readonly live?: boolean
 }
 
 export function emptyPlayerhand(player: NewPlayer, playernumber: number): Playerhand {
@@ -215,6 +217,7 @@ export function createGame(options: CreateGameOptions): GameState {
     numOfPlayers: options.numOfPlayers,
     houseRules: options.houseRules ?? [],
     pace: options.pace ?? null,
+    ...(options.live === true ? { live: true } : {}),
     active: true,
     winner: null,
     items: numberedItems.map((item) =>

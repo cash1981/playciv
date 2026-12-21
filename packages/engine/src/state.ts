@@ -1849,6 +1849,21 @@ export interface HouseRule {
   readonly catalogId: string | null
 }
 
+/** Who has confirmed a live game may start, and until when the others can. */
+export interface ReadyCheck {
+  /** ISO time after which the players who did not answer lose their seats; `null` when the caller gave no time. */
+  readonly deadline: string | null
+  readonly readyPlayerIds: readonly string[]
+}
+
+/** A proposal to end a live game. It passes when every player in the game has agreed. */
+export interface EndVote {
+  readonly proposedBy: string
+  /** The username the proposal names as winner, or `null` to end without one. */
+  readonly winner: string | null
+  readonly agreedPlayerIds: readonly string[]
+}
+
 export interface GameState {
   readonly cancellations?: CancellationHistory
   readonly id: string
@@ -1866,6 +1881,16 @@ export interface GameState {
    * where anyone may take a free seat. Ids only, so nothing here is a hidden-information leak.
    */
   readonly invitedPlayerIds?: readonly string[]
+  /**
+   * A live game (issue #473): everybody plays in one sitting. Fixed at creation and absent on a turn-based game, so
+   * nothing about those changes. A live game starts when every seat is taken and everybody has confirmed they are ready
+   * (`actions/live.ts`), and once started it ends only when all players agree.
+   */
+  readonly live?: boolean
+  /** The ready check of a full live game that has not started yet; `null` or absent when none is running. */
+  readonly readyCheck?: ReadyCheck | null
+  /** The open proposal to end a started live game; `null` or absent when none is open. */
+  readonly endVote?: EndVote | null
   /** The house rules chosen at creation (issue #402). Text only, public, never changed afterwards; `[]` for none. */
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
@@ -2677,6 +2702,12 @@ export interface PlayerView {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448), public to every viewer; `null` when unspecified. */
   readonly pace: GamePace | null
+  /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
+  readonly live?: boolean
+  /** Usernames that have confirmed, and the deadline; `null` when no ready check is running. Public. */
+  readonly readyCheck?: { readonly deadline: string | null; readonly ready: readonly string[] } | null
+  /** The open proposal to end the game, by username; `null` when none is open. Public. */
+  readonly endVote?: { readonly proposedBy: string; readonly winner: string | null; readonly agreed: readonly string[] } | null
   readonly active: boolean
   readonly winner: string | null
   readonly numberOfItemsInDeck: number
@@ -2764,6 +2795,23 @@ export function availablePlayerColors(state: GameState): readonly string[] {
   }
   const taken = new Set(state.players.map((player) => player.color))
   return PLAYER_COLORS.filter((color) => !taken.has(color))
+}
+
+/** The live-game fields of a view: nothing at all for a turn-based game. Usernames only, all of it public. */
+function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'readyCheck' | 'endVote'> {
+  if (state.live !== true) return {}
+  const namesOf = (ids: readonly string[]): readonly string[] =>
+    state.players.filter((player) => ids.includes(player.playerId)).map((player) => player.username)
+  const { readyCheck, endVote } = state
+  return {
+    live: true,
+    readyCheck: readyCheck == null ? null : { deadline: readyCheck.deadline, ready: namesOf(readyCheck.readyPlayerIds) },
+    endVote: endVote == null ? null : {
+      proposedBy: namesOf([endVote.proposedBy])[0] ?? '',
+      winner: endVote.winner,
+      agreed: namesOf(endVote.agreedPlayerIds),
+    },
+  }
 }
 
 /**
@@ -2952,6 +3000,7 @@ export function toPlayerView(
     winner: state.winner,
     houseRules: state.houseRules,
     pace: state.pace ?? null,
+    ...liveViewOf(state),
     numberOfItemsInDeck: state.items.length,
     numberOfDiscardedItems: state.discardedItems.length,
     drawTokens: drawTokensOf(state),

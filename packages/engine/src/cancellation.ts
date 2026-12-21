@@ -336,6 +336,8 @@ function preserveWriting(baseline: GameState, current: GameState, rollbackTurn: 
 function rewind(current: GameState, baseline: GameState, rollbackTurn: number, cancelled: AssistedActionRecord | null, requestId: string): GameState {
   return keepBoardHistory({ ...preserveWriting(baseline, current, rollbackTurn),
     rev: current.rev, rng: current.rng, logSecret: current.logSecret,
+    // Votes of a live game are not gameplay: a rewind never brings back an answered one (issue #473)
+    ...(current.live === true ? { readyCheck: current.readyCheck ?? null, endVote: current.endVote ?? null } : {}),
     itemCounter: Math.max(current.itemCounter, baseline.itemCounter),
     cancellations: cancellationHistory(current),
     log: [...baseline.log, ...current.log.slice(baseline.log.length).map((entry) => entry.id.startsWith('cancellation:') ? entry : {

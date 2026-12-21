@@ -26,6 +26,7 @@ import { DEFAULT_PLAYER_STATS, withdrawnSeatLocksColor } from '../state.js'
 import { startMissingTurns } from './new-turn.js'
 import { BOARD_SYSTEM_ACTOR, movePieceUnchecked, placeStartMarker, rotatePieceUnchecked } from './board.js'
 import { civTileAssetId, startingCorner } from '../board.js'
+import { gameHasStarted } from '../turn.js'
 import {
   PLAYER_COLORS,
   findPlayer,
@@ -42,6 +43,8 @@ export interface JoinGameInput {
   readonly color?: string
   /** Java: `createNewGame` finished with `joinGame(..., gameCreator = true)`. */
   readonly gameCreator?: boolean
+  /** ISO time of the join, which a live game's ready check counts from. */
+  readonly at?: string
 }
 
 /**
@@ -156,7 +159,21 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
     `${joined.username} joined the game and is playing color ${joined.color}`,
   )
 
-  return ok(startIfAllPlayers(next))
+  // A live game waits for everybody to confirm instead of starting on the last seat (issue #473)
+  return ok(next.live === true ? openReadyCheck(next, input.at) : startIfAllPlayers(next))
+}
+
+/** How long a full live table has to confirm before the silent players lose their seats. */
+export const LIVE_READY_SECONDS = 60
+
+/** Starts the ready check of a live game whose last seat was just taken. */
+function openReadyCheck(state: GameState, at: string | undefined): GameState {
+  if (gameHasStarted(state) || state.players.length !== state.numOfPlayers) return state
+  const deadline = at === undefined ? null : new Date(Date.parse(at) + LIVE_READY_SECONDS * 1000).toISOString()
+  return appendInfoLog(
+    { ...state, readyCheck: { deadline, readyPlayerIds: [] } },
+    'Every seat is taken. Waiting for everybody to be ready',
+  )
 }
 
 /**
@@ -261,6 +278,10 @@ const ORDINAL_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'] a
  */
 export function withdrawFromGame(state: GameState, playerId: string): ActionResult {
   if (!hasUserAccess(state, playerId)) return err({ kind: 'NO_ACCESS', playerId })
+  // Leaving would drop the player from the standings, so it waits for a rule that records it as a loss (issue #473)
+  if (state.live === true && state.active && gameHasStarted(state)) {
+    return err({ kind: 'LIVE_REFUSED', reason: 'You cannot leave a live game that has started. Propose ending it instead.' })
+  }
 
   const player = findPlayer(state, playerId) as Playerhand
   let next = state
@@ -297,6 +318,9 @@ export function withdrawFromGame(state: GameState, playerId: string): ActionResu
     withdrawnPlayers: [...next.withdrawnPlayers, { ...player, gameCreator: false }],
   }
 
+  // A table that is no longer full has nothing to confirm
+  if (next.readyCheck != null) next = { ...next, readyCheck: null }
+
   // The player may have been the one holding the turn back; the turn then rolls over
   return ok(startMissingTurns(appendPublicLog(next, player.username, playerId, 'withdrew from game'), undefined, undefined))
 }
@@ -325,6 +349,17 @@ export function endGame(state: GameState, input: EndGameInput): ActionResult {
     }
   }
 
+  // Nobody ends a started live game alone, the creator included; only an admin who is not playing may (issue #473)
+  if (state.live === true) {
+    const outsideAdmin = input.username === 'admin' && findPlayer(state, input.playerId) === undefined
+    if (gameHasStarted(state) && !outsideAdmin) {
+      return err({ kind: 'LIVE_REFUSED', reason: 'A live game that has started ends when every player agrees to it.' })
+    }
+    if (!gameHasStarted(state) && input.winner !== undefined && input.winner !== '') {
+      return err({ kind: 'LIVE_REFUSED', reason: 'A game that has not started has no winner.' })
+    }
+  }
+
   let next = state
   let winner = state.winner
 
@@ -337,6 +372,7 @@ export function endGame(state: GameState, input: EndGameInput): ActionResult {
   }
 
   next = { ...next, active: false, winner }
+  if (next.live === true) next = { ...next, readyCheck: null, endVote: null }
   return ok(appendInfoLog(next, `${input.username} Ended this game`))
 }
 

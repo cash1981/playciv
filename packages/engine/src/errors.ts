@@ -81,6 +81,8 @@ export type EngineError =
   | { readonly kind: 'GAME_CREATOR_MUST_END_GAME'; readonly playerId: string }
   /** Java: 403 "Only game creator can end game" */
   | { readonly kind: 'ONLY_GAME_CREATOR_CAN_END_GAME'; readonly playerId: string }
+  /** A live-game step the game does not allow now (issue #473); `reason` is shown to the player */
+  | { readonly kind: 'LIVE_REFUSED'; readonly reason: string }
   | { readonly kind: 'TURN_NOT_FOUND'; readonly turnNumber: number }
   /** Every colour is taken */
   | { readonly kind: 'NO_COLOR_AVAILABLE' }
@@ -290,6 +292,8 @@ export function describeError(error: EngineError): string {
       return 'Cannot join the game. You have already joined!'
     case 'GAME_CREATOR_MUST_END_GAME':
       return 'As game creator, you must end game not withdraw from it'
+    case 'LIVE_REFUSED':
+      return error.reason
     case 'ONLY_GAME_CREATOR_CAN_END_GAME':
       return 'Only game creator can end game'
     case 'TURN_NOT_FOUND':
