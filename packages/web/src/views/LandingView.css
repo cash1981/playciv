@@ -1,0 +1,118 @@
+/* New game form layout on the public lobby (issue #448). */
+
+.new-game-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.pace-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.new-game-form .help-button {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  min-height: 0;
+}
+
+.new-game-form input[type='checkbox'] {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  padding: 0;
+}
+
+label.inline-label.private-game-label {
+  margin-left: 0.85rem;
+}
+
+.new-game-form .house-rules-button {
+  margin-left: 0.85rem;
+}
+
+.invite-slot {
+  flex: 0 1 18rem;
+  min-width: 15rem;
+}
+
+.invite-slot .invite-input {
+  flex: 1 1 14rem;
+}
+
+.new-game-form label.pace-select-label > select {
+  margin-top: 0;
+}
+
+.pace-help-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.6rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.pace-help-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .pace-control {
+    flex: 1 1 100%;
+  }
+
+  .pace-control .pace-select-label {
+    flex: 1 1 auto;
+  }
+
+  .new-game-form .help-button {
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .new-game-form input[type='checkbox'] {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    min-height: 0;
+  }
+
+  label.inline-label.private-game-label {
+    margin-left: 0;
+  }
+
+  .new-game-form .house-rules-button {
+    margin-left: 0;
+  }
+
+  /* The pace help dialog sits inside the form; its Close button keeps its own width. */
+  .new-game-form .reference-heading button {
+    flex: none;
+  }
+
+  .invite-slot {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .invite-slot:empty {
+    display: none;
+  }
+
+  .new-game-form label.pace-select-label > select {
+    min-height: 2.75rem;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+}

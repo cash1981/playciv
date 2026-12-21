@@ -562,7 +562,7 @@ describe('what is public and what migrates', () => {
       [
         'active', 'activeTurn', 'assistedActions', 'availableColors', 'battle', 'battleSummary', 'battleUndo', 'blockadedPieceIds', 'board', 'brandenburgZones', 'cancellations', 'communismLocks',
         'boardAreas', 'drawTokens', 'gameType', 'houseRules', 'id', 'lastBattle', 'log', 'lootClaims', 'mayJoin', 'name', 'numOfPlayers', 'numberOfDiscardedItems',
-        'numberOfItemsInDeck', 'opponents', 'private', 'rev', 'techs', 'tradeOffers', 'winner', 'you',
+        'numberOfItemsInDeck', 'opponents', 'pace', 'private', 'rev', 'techs', 'tradeOffers', 'winner', 'you',
       ].sort(),
     )
     expect(Object.keys(view.activeTurn ?? {}).sort()).toEqual(

@@ -78,6 +78,7 @@ import type { PlayableCard } from './card-timing.js'
 import { cultureMarkerOf } from './culture-track.js'
 import type { CultureLevel, CultureSpaceKind } from './culture-track.js'
 import type { SheetName } from './sheet-name.js'
+import type { GamePace } from './game-pace.js'
 
 /**
  * A government a player lost to Anarchy (The Citizens are Revolting!, or the Pyramids made obsolete), with what an undo needs
@@ -1866,6 +1867,8 @@ export interface GameState {
   readonly invitedPlayerIds?: readonly string[]
   /** The house rules chosen at creation (issue #402). Text only, public, never changed afterwards; `[]` for none. */
   readonly houseRules: readonly HouseRule[]
+  /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
+  readonly pace: GamePace | null
   readonly active: boolean
   readonly winner: string | null
   /** The deck. Java: `PBF.items`. */
@@ -2665,6 +2668,8 @@ export interface PlayerView {
   readonly numOfPlayers: number
   /** The game's house rules, public to every viewer. */
   readonly houseRules: readonly HouseRule[]
+  /** Expected play pace (issue #448), public to every viewer; `null` when unspecified. */
+  readonly pace: GamePace | null
   readonly active: boolean
   readonly winner: string | null
   readonly numberOfItemsInDeck: number
@@ -2938,6 +2943,7 @@ export function toPlayerView(
     active: state.active,
     winner: state.winner,
     houseRules: state.houseRules,
+    pace: state.pace ?? null,
     numberOfItemsInDeck: state.items.length,
     numberOfDiscardedItems: state.discardedItems.length,
     drawTokens: drawTokensOf(state),

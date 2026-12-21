@@ -30,6 +30,7 @@ import type {
   CoinSourceKey,
   CultureShare,
   DevoteToTheArtsOption,
+  GamePace,
   HarvestChoiceView,
   HarvestOption,
   HighscoreResult,
@@ -88,6 +89,7 @@ export type {
   CoinSourceKey,
   CultureShare,
   DevoteToTheArtsOption,
+  GamePace,
   HarvestChoiceView,
   HarvestOption,
   HighscoreResult,
@@ -342,6 +344,8 @@ export interface GameSummary {
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
   /** House rules (issue #402): plain text fixed at creation. Empty is a standard game. */
   readonly houseRules: readonly HouseRule[]
+  /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
+  readonly pace?: GamePace | null
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
 }
@@ -365,6 +369,8 @@ export interface PublicGameSummary {
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
   /** House rules (issue #402): plain text fixed at creation. Empty is a standard game. */
   readonly houseRules: readonly HouseRule[]
+  /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
+  readonly pace?: GamePace | null
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
 }
@@ -709,6 +715,7 @@ export const api = {
     color?: string,
     invitedUsernames?: readonly string[],
     houseRules?: readonly HouseRuleInput[],
+    pace?: GamePace | null,
   ) =>
     post<GameSummary>('/api/games', {
       name,
@@ -716,6 +723,7 @@ export const api = {
       ...(color === undefined ? {} : { color }),
       ...(invitedUsernames === undefined ? {} : { invitedUsernames }),
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
+      ...(pace === undefined || pace === null ? {} : { pace }),
     }),
   houseRuleCatalog: () => get<HouseRuleCatalogDto[]>('/api/house-rules/catalog'),
   /**

@@ -282,7 +282,10 @@
 
 .rules-under-name {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
   margin-top: 0.3rem;
 }
 

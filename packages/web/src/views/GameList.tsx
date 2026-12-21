@@ -35,9 +35,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { HouseRule, PlayerDto, PublicGameSummary } from '../lib/api.js'
+import { GAME_PACE_INFO, isGamePace } from '@civ/engine'
+import type { GamePace, HouseRule, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
+import { PaceIcon } from './PaceBadge.js'
 import { SortableTable } from './SortableTable.js'
 import type { SortableColumn } from './SortableTable.js'
 import { HouseRulesReadDialog } from './HouseRulesView.js'
@@ -93,6 +95,21 @@ const NO_RULES: readonly HouseRule[] = []
 /** A summary from before house rules existed (a stale cache, an older server) has none. */
 function rulesOf(game: PublicGameSummary): readonly HouseRule[] {
   return game.houseRules ?? NO_RULES
+}
+
+/** A summary from before expected pace existed (or with an unknown pace) has none. */
+function paceOf(game: PublicGameSummary): GamePace | null {
+  return isGamePace(game.pace) ? game.pace : null
+}
+
+/** The medallion with its tier named beside it: a touch screen never shows the tooltip. */
+function ListPace({ pace }: { readonly pace: GamePace }): React.JSX.Element {
+  return (
+    <span className="list-pace">
+      <PaceIcon pace={pace} />
+      <span aria-hidden="true">{GAME_PACE_INFO[pace].label}</span>
+    </span>
+  )
 }
 
 function ruleCountLabel(count: number): string {
@@ -283,34 +300,43 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
       key: 'name',
       header: 'Name',
       sortValue: (game) => game.name,
-      render: (game) => (
-        <>
-        <a
-          href={`/game/${encodeURIComponent(game.id)}`}
-          onClick={(event) => {
-            if (
-              event.button !== 0 ||
-              event.metaKey ||
-              event.ctrlKey ||
-              event.shiftKey ||
-              event.altKey
-            ) {
-              return
-            }
-            event.preventDefault()
-            options.onOpenGame(game.id)
-          }}
-        >
-          {game.name}
-        </a>
-        {options.narrow && rulesOf(game).length > 0 && (
-          <div className="rules-under-name">
-            <RulesIcon />
-            <RulesChip game={game} onView={options.onViewRules} />
-          </div>
-        )}
-        </>
-      ),
+      render: (game) => {
+        const rules = rulesOf(game)
+        const pace = paceOf(game)
+        return (
+          <>
+          <a
+            href={`/game/${encodeURIComponent(game.id)}`}
+            onClick={(event) => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              ) {
+                return
+              }
+              event.preventDefault()
+              options.onOpenGame(game.id)
+            }}
+          >
+            {game.name}
+          </a>
+          {options.narrow && (rules.length > 0 || pace !== null) && (
+            <div className="rules-under-name">
+              {rules.length > 0 && (
+                <>
+                  <RulesIcon />
+                  <RulesChip game={game} onView={options.onViewRules} />
+                </>
+              )}
+              {pace !== null && <ListPace pace={pace} />}
+            </div>
+          )}
+          </>
+        )
+      },
     },
     ...(options.narrow
       ? []
@@ -321,15 +347,28 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
             // Most rules first on the first click, like the other numeric column
             sortValue: (game: PublicGameSummary) => rulesOf(game).length,
             initialDirection: 'desc' as const,
-            render: (game: PublicGameSummary) =>
-              rulesOf(game).length === 0 ? (
-                <span className="muted">Standard</span>
-              ) : (
+            render: (game: PublicGameSummary) => {
+              const rules = rulesOf(game)
+              const pace = paceOf(game)
+              if (rules.length === 0 && pace === null) {
+                return <span className="muted">Standard</span>
+              }
+              if (rules.length === 0 && pace !== null) {
+                return (
+                  <span className="rules-cell">
+                    <span className="muted">Standard</span>
+                    <ListPace pace={pace} />
+                  </span>
+                )
+              }
+              return (
                 <span className="rules-cell">
                   <RulesIcon />
                   <RulesChip game={game} onView={options.onViewRules} />
+                  {pace !== null && <ListPace pace={pace} />}
                 </span>
-              ),
+              )
+            },
           },
         ]),
     {
@@ -490,13 +529,13 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
           onChange={(event) => setQuery(event.target.value)}
         />
         {player !== null && (
-          <label>
+          <label className="inline-label">
+            Show my games
             <input
               type="checkbox"
               checked={onlyMine}
               onChange={(event) => setOnlyMine(event.target.checked)}
-            />{' '}
-            Show my games
+            />
           </label>
         )}
       </div>
@@ -528,6 +567,7 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
         <JoinGameDialog
           gameName={joiningGame.name}
           houseRules={rulesOf(joiningGame)}
+          pace={paceOf(joiningGame)}
           availableColors={joiningGame.availableColors}
           selectedColor={selectedJoiningColor}
           busy={busy}

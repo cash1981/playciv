@@ -368,6 +368,32 @@ describe('api house rule calls (issue #402)', () => {
     expect(lastCall(plain).body).toEqual({ name: 'G', numOfPlayers: 3 })
   })
 
+  it('sends pace with a new game and omits it when null or undefined (issue #448)', async () => {
+    const withPace = respondWith(200, '{}')
+    await api.createGame('Fast game', 2, 'Blue', undefined, undefined, 'fast')
+    expect(lastCall(withPace).body).toEqual({
+      name: 'Fast game',
+      numOfPlayers: 2,
+      color: 'Blue',
+      pace: 'fast',
+    })
+
+    const withNull = respondWith(200, '{}')
+    await api.createGame('Unset pace', 2, 'Blue', undefined, undefined, null)
+    expect(lastCall(withNull).body).toEqual({
+      name: 'Unset pace',
+      numOfPlayers: 2,
+      color: 'Blue',
+    })
+
+    const withOmitted = respondWith(200, '{}')
+    await api.createGame('Omitted pace', 2)
+    expect(lastCall(withOmitted).body).toEqual({
+      name: 'Omitted pace',
+      numOfPlayers: 2,
+    })
+  })
+
   it('reads the catalog and the admin catalog, and writes through POST and PATCH', async () => {
     const catalog = respondWith(200, '[]')
     await api.houseRuleCatalog()

@@ -5,13 +5,15 @@
 
 import type { RefObject } from 'react'
 
-import type { HouseRule } from '../lib/api.js'
+import type { GamePace, HouseRule } from '../lib/api.js'
 import { HouseRulesView } from './HouseRulesView.js'
+import { PaceBadge } from './PaceBadge.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 
 interface Props {
   readonly gameName: string
   readonly houseRules?: readonly HouseRule[]
+  readonly pace?: GamePace | null
   readonly availableColors: readonly string[]
   readonly selectedColor: string
   readonly busy: boolean
@@ -24,6 +26,7 @@ interface Props {
 export function JoinGameDialog({
   gameName,
   houseRules = [],
+  pace = null,
   availableColors,
   selectedColor,
   busy,
@@ -41,6 +44,11 @@ export function JoinGameDialog({
       {...(returnFocusTo === undefined ? {} : { returnFocusTo })}
     >
       <div className="join-color-content">
+        {pace !== null && (
+          <div className="join-game-pace">
+            <PaceBadge pace={pace} showDescription />
+          </div>
+        )}
         {houseRules.length > 0 && (
           <section className="join-house-rules" aria-label="House rules of this game">
             <h3>House rules</h3>
