@@ -1669,10 +1669,21 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   holding nothing is dropped, one holding cards waits for a successor like any withdrawn seat.
 - **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
   winner). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
-  player agrees, and one vote against closes the proposal. Withdrawing is refused, also after the end, and deleting is for
+  player agrees, and one vote against closes the proposal. Withdrawing is refused (leaving is its own action), also after the end, and deleting is for
   an admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Before the
   start the creator may call the table off, without a winner. Turn-based games are unchanged.
-- **Votes are not gameplay.** A cancellation rewind keeps the current ready check and end vote.
+- **Votes, clocks and kicks are not gameplay.** A cancellation rewind keeps the current ready check, end vote, clock and
+  kick, so time is never given back.
+- **Clock** (#473, "Express 60+1" from #433): chosen at creation, a starting bank plus time for each phase a player marks
+  done for the first time; default 60 min + 1 min. Only the player the game waits for spends time: whoever has to answer
+  about a cancelled action, else the side to act in a battle (the barbarians' controller for them), else the turn holder.
+  It lives in `GameState` so it is saved with the action under the same `rev` guard, and `applyToGame` charges it.
+- **Kick:** nothing happens at 0:00. Another player may then start a 30-second countdown, called off when the game stops
+  waiting for that same thing (the late player ends the phase or battle turn). There is no timer: the countdown is
+  completed by a player's client or by the next request that would change the game, which is then refused.
+- **A lost game** (human 2026-12-21): a completed kick, or leaving a started live game, ends it at once. That player loses
+  and all the others win: each gets a highscore win, and in the rating they share first place with the loser behind them.
+  `winners` and `forfeit` record it; `winner` holds the names joined for display. Continuing to play is a later step.
 - **Presence** is one row per player, written by a heartbeat once a minute while the page is visible; a player counts as
   online for 150 seconds. "In the lobby" means on `/live` or at a live table that has not started. Signed-out visitors are
   not counted, and only the two totals are public, never names.
@@ -1680,6 +1691,6 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   front page every 20. The server sends its own time with a live view, so the countdown ignores the device clock.
 - **House rule, not FFG:** none of this changes a game rule.
 
-Source: `packages/engine/src/actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
-`views/HomeView.tsx`, `lib/presence.ts`; tests named `live-games`, `LivePanel` and `HomeView`.
+Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
+`views/HomeView.tsx`, `lib/presence.ts`; tests named `live-games`, `live-clock`, `LivePanel` and `HomeView`.
 

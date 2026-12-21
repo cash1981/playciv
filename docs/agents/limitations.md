@@ -142,8 +142,12 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 ## Live games
 
-- No clocks, no kick and no way to leave a started live game yet (#473). A player who disappears blocks the end vote, and
-  only an admin who is not playing can end the game.
+- No pause, reputation, sound or notification yet (#473), and no continuing after a kick.
+- The clock follows the turn holder and the battle turn, which players move by hand: moving the start player marker or a
+  forgotten battle turn can put the wrong clock on. Kicking is a player's choice for that reason. Work after a battle
+  (loot) runs on the turn holder's clock.
+- A player who disappears while the game is not waiting for them cannot be kicked until it is.
+- A kick countdown that runs out with every client closed is completed by the next visitor of the live lobby.
 - Apply migration `0010_presence.sql` with the deploy. Until then the site works, without the online and lobby counts.
 - Polling, not push: several live games at once use a noticeable share of the Workers free plan's daily requests. There is
   no sound or browser notification for "ready?" or "your turn", and a phone that sleeps can miss the ready check.

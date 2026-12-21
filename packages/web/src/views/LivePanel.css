@@ -47,7 +47,7 @@
 }
 
 .live-clocks li.out .live-clock-time {
-  color: var(--danger);
+  color: var(--bad);
 }
 
 .live-clock-note {
@@ -55,6 +55,6 @@
 }
 
 .live-kick {
-  color: var(--danger);
+  color: var(--bad);
   font-weight: 600;
 }
