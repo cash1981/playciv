@@ -18,6 +18,16 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 - **Claimed paths:** `packages/engine/src/wonder-effects.ts`, `packages/engine/src/actions/arena.ts`, `packages/web/src/views/GameView.tsx`
 - **Notes:** release with the branch's last commit
 
+### live-games
+
+- **Owner:** Claude (Sonnet 5.5)
+- **Branch:** `feat/live-games`
+- **Brief:** `docs/agents/tasks/live-games.md`
+- **Status:** in progress
+- **Claimed paths:** see the brief
+- **Notes:** shared integration branch for #473; base other live-game work on it. `oracle-battlehand` above is merged
+  (its branch is deleted), so its paths are not blocking.
+
 ## Format
 
 ```markdown
