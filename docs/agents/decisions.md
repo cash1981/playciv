@@ -203,7 +203,7 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   the attack ("strength") of each of its owner's units when placed, as the Japanese infantry bonus does (they stack; a
   barbarian-controlled unit gets none). The Great Wall takes 1 off the loot its owner's opponent gains from a battle the
   owner loses (not a scout kill), before the Mongol bonus; with none left there is no claim and no bonus (ruling 217).
-  The Porcelain Tower takes 5 off the trade to research a tech, display and Tesla only like the Japanese 3; the two stack
+  The Porcelain Tower takes 5 off the trade to research a tech (display, the research check and Tesla) like the Japanese 3; the two stack
   (8 in all, floor 0; rulings 92, 233) and neither applies to Rationalism's learning or Notre-Dame's second research.
   The Pentagon makes its owner's units untrumpable: a unit placed while its owner has an active Pentagon carries
   `untrumpable`, so the unit facing it never gets the first strike over it and the round is an ordinary one; the owner's
@@ -239,8 +239,8 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   Notre-Dame's second research is a button in the tech dialog (`assisted-notre-dame.ts`, kind `notreDameResearch`, once a
   turn). It needs a tech chosen this Research turn, a tech of the highest level researched this turn or lower, and
   `stats.trade` of at least the discounted cost of this turn's techs plus 6 (rulings 226-228, 234, 235: the Porcelain and
-  Japanese discounts do not apply to the 6). With several techs researched this turn the costs are added (no ruling).
-  The engine spends no trade for research, so the button only checks the sum. The public line names neither the tech nor its
+  Japanese discounts do not apply to the 6). Only one tech is researched normally (#461),
+  and the button checks the trade without spending it. The public line names neither the tech nor its
   level. Undo is by vote only while the tech is hidden.
   The Kremlin ("spend any two resources instead of a spy") is a payment variant of the shared resource layer
   (`assisted-resources.ts`, choice kind `kremlin` with `id` and `second`), so every Spy payment gets it: Mysticism, Writing,
@@ -1259,8 +1259,14 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 - **Japanese strength** (human): infantry has +1 attack, fixed at placement (so it is not in the combat bonus) and kept
   through rotation; Metalworking stacks; barbarian units they control get none; a hand edit wins until the next rotation.
 - **Japanese research discount** (human): 3 less trade at every level, Space Flight included, shown in the tech tree and
-  used by Tesla's check; research spends no trade in the engine (see limitations). Excluded by unofficial rulings 91-93, 233
-  and 398: Rationalism's costs, Notre-Dame's second research and Porcelain Tower.
+  used by the research and Tesla checks. Excluded by unofficial rulings 91-93, 233 and 398: Rationalism's costs and
+  Notre-Dame's second research.
+- **Research cost and limit** (#461, rulebook p. 20-21; human): a tech chosen in an open Research phase needs 6, 11, 16,
+  21 or 26 trade (level V was 27, from the old client's tooltips; 26 is the rulebook's), less the discounts. One tech per
+  Research phase; Notre-Dame's second is the exception. Trade is checked, not spent: it still drops to coins when the next
+  turn starts. A free tech usable now needs no trade and is not the phase's research; one grant covers one hidden tech. The narrowest free tech is spent first, in
+  every phase.
+  Outside Research nothing is checked. Correction: remove the tech, or edit the trade by hand.
 - **Aztecs:** winning a battle as a player (not as the barbarians' controller) gives 3 trade and 1 culture per unit killed
   on either side, the trade capped at the track. The End battle undo is refused once the reward is no longer all there,
   since the ender undoes alone. Each Great Person gained through an assisted gain gives 2 free unit credits, modelled like

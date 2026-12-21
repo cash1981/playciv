@@ -33,6 +33,8 @@ import { cultureCardsHeld, cultureHandSizeOf, isCultureHandOver } from '../cultu
 import { applyCoinPurchase, upgradeBuildingsOnReveal } from '../assisted.js'
 import { payArchimedesOnReveal } from '../archimedes.js'
 import { tradeCeilingOf } from '../limits.js'
+import { researchTradeCostOf } from '../research-cost.js'
+import { PORCELAIN_TOWER_ASSET_ID, ownsActiveWonder } from '../wonder-effects.js'
 import { grantUsableIn, grantsAfterTechRemoved, openPhaseOf, statsAfterGovernmentChange } from '../sot.js'
 import type { PlayerTurn } from '../turn.js'
 import { TRADE_SET_KEY, createPlayerTurn, turnStatus } from '../turn.js'
@@ -142,6 +144,42 @@ export function openResearchTurnOf(state: GameState, player: Playerhand): number
   return ahead?.turnNumber ?? null
 }
 
+/** The order free techs are used in: the narrowest first, so a broad one is left for the tech only it covers. */
+const narrowestFirst = (grants: Playerhand['techGrants']): Playerhand['techGrants'] =>
+  [...grants].sort((a, b) => (a.allowedTechNames?.length ?? Infinity) - (b.allowedTechNames?.length ?? Infinity))
+
+/** Whether a free tech the player can use now covers `tech`, and no other hidden tech is already waiting on it. */
+function hasFreeTechFor(state: GameState, player: Playerhand, tech: TechItem): boolean {
+  const open = openPhaseOf(state, player.playerId)
+  const turnNumber = turnStatus(state).currentTurn
+  const waiting = player.techsChosen.filter((chosen) => chosen.hidden && player.researchTurns[chosen.name] === undefined)
+  const taken = new Set<string>()
+  return narrowestFirst(player.techGrants).some((grant) => {
+    const covers = (candidate: TechItem): boolean =>
+      (grant.level === null || grant.level === candidate.level) &&
+      (grant.allowedTechNames === undefined || grant.allowedTechNames.includes(candidate.name))
+    if (!grantUsableIn(grant, open) || grant.usedFor !== undefined || grant.turnNumber !== turnNumber) return false
+    const claim = waiting.find((candidate) => !taken.has(candidate.name) && covers(candidate))
+    if (claim === undefined) return covers(tech)
+    taken.add(claim.name)
+    return false
+  })
+}
+
+/** Why `tech` cannot be researched in the Research phase of `researchTurn`, or `undefined`. */
+function researchRefusal(state: GameState, player: Playerhand, tech: TechItem, researchTurn: number): string | undefined {
+  const researched = player.techsChosen.find((chosen) => player.researchTurns[chosen.name] === researchTurn)
+  if (researched !== undefined) {
+    return `You have already researched ${researched.name} this turn. Remove it first to research another tech.`
+  }
+  // Research marked ahead of the table: the trade is still the previous turn's, so it says nothing about this one
+  if (researchTurn > turnStatus(state).currentTurn) return undefined
+  const porcelainTower = ownsActiveWonder(state, player.playerId, PORCELAIN_TOWER_ASSET_ID)
+  const cost = researchTradeCostOf(tech.level, player.civilization?.name, porcelainTower)
+  if (cost === null || player.stats.trade >= cost) return undefined
+  return `${tech.name} needs ${cost} trade to research. You have ${player.stats.trade}.`
+}
+
 /**
  * Java: `PlayerAction.chooseTech`.
  *
@@ -150,7 +188,12 @@ export function openResearchTurnOf(state: GameState, player: Playerhand): number
  * who chose what. Here a copy goes in the hand and `state.techs` is untouched —
  * it is the catalogue of available techs, not an ownership list.
  */
-export function chooseTech(state: GameState, input: ChooseTechInput): ActionResult {
+export function chooseTech(
+  state: GameState,
+  input: ChooseTechInput,
+  /** Set by Notre-Dame's second research, which has already checked its own trade. */
+  secondResearch = false,
+): ActionResult {
   const access = requireAccess(state, input.playerId)
   if (!access.ok) return access
   const player = access.value
@@ -166,7 +209,12 @@ export function chooseTech(state: GameState, input: ChooseTechInput): ActionResu
   const chosen: TechItem = { ...tech, hidden: true, ownerId: input.playerId }
   // Choosing during the Research phase is what makes the trade at the end of
   // this turn count as researched; a free tech learned in Start of Turn is not.
-  const researchTurn = openResearchTurnOf(state, player)
+  // A free tech is learned, not researched: no trade, and it is not this phase's research
+  const researchTurn = !secondResearch && hasFreeTechFor(state, player, tech) ? null : openResearchTurnOf(state, player)
+  if (researchTurn !== null && !secondResearch) {
+    const refusal = researchRefusal(state, player, tech, researchTurn)
+    if (refusal !== undefined) return err({ kind: 'RESEARCH_REFUSED', reason: refusal })
+  }
   const next = withPlayer(state, {
     ...player,
     techsChosen: [...player.techsChosen, chosen],
@@ -254,7 +302,7 @@ export function revealTech(
   const openPhase = openPhaseOf(state, player.playerId)
   const grant =
     endingTurn === undefined && tech.hidden
-      ? player.techGrants.find(
+      ? narrowestFirst(player.techGrants).find(
           (candidate) =>
             // A grant is spent in the Start of Turn, or in the phase it says (Education: City Management; Russia: Movement)
             grantUsableIn(candidate, openPhase) &&

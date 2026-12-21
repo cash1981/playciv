@@ -22,12 +22,12 @@ describe('TechTree', () => {
     expect(rows[4]?.querySelectorAll('.tech-slot')).toHaveLength(5)
   })
 
-  it('shows the trade cost on an empty slot, 27 on level 5 too', () => {
+  it('shows the trade cost on an empty slot, 26 on level 5 too', () => {
     const { container } = render(<TechTree techs={[]} />)
 
     const rows = container.querySelectorAll('.tech-pyramid-row')
     expect(rows[4]?.querySelector('.tech-slot.available')?.textContent).toBe('6')
-    expect(rows[0]?.querySelector('.tech-slot.available')?.textContent).toBe('27')
+    expect(rows[0]?.querySelector('.tech-slot.available')?.textContent).toBe('26')
   })
 
   // Apex (level 5) first, base (level 1) last.
@@ -36,20 +36,20 @@ describe('TechTree', () => {
   const titles = (container: HTMLElement): readonly (string | null | undefined)[] =>
     [...container.querySelectorAll('.tech-pyramid-row')].map((row) => row.querySelector('.tech-slot.available')?.getAttribute('title'))
 
-  it('shows 6, 11, 16, 21 and 27 to every civilization but the Japanese, with the tooltip', () => {
+  it('shows 6, 11, 16, 21 and 26 to every civilization but the Japanese, with the tooltip', () => {
     for (const civilization of [undefined, null, 'Romans']) {
       const { container } = render(<TechTree techs={[]} civilization={civilization} />)
-      expect(costs(container)).toEqual(['27', '21', '16', '11', '6'])
+      expect(costs(container)).toEqual(['26', '21', '16', '11', '6'])
       expect(titles(container)[2]).toBe('16 trade needed to learn a level 3 tech')
       cleanup()
     }
   })
 
-  it('shows 3, 8, 13, 18 and 24 to the Japanese, and the tooltip says it is 3 less', () => {
+  it('shows 3, 8, 13, 18 and 23 to the Japanese, and the tooltip says it is 3 less', () => {
     const { container } = render(<TechTree techs={[]} civilization="Japanese" />)
-    expect(costs(container)).toEqual(['24', '18', '13', '8', '3'])
+    expect(costs(container)).toEqual(['23', '18', '13', '8', '3'])
     expect(titles(container)).toEqual([
-      '24 trade needed to learn a level 5 tech (Japanese: 3 less)',
+      '23 trade needed to learn a level 5 tech (Japanese: 3 less)',
       '18 trade needed to learn a level 4 tech (Japanese: 3 less)',
       '13 trade needed to learn a level 3 tech (Japanese: 3 less)',
       '8 trade needed to learn a level 2 tech (Japanese: 3 less)',
@@ -57,13 +57,13 @@ describe('TechTree', () => {
     ])
   })
 
-  it('shows 1, 6, 11, 16 and 22 with a Porcelain Tower, and 0, 3, 8, 13 and 19 for the Japanese with it', () => {
+  it('shows 1, 6, 11, 16 and 21 with a Porcelain Tower, and 0, 3, 8, 13 and 18 for the Japanese with it', () => {
     const plain = render(<TechTree techs={[]} porcelainTower />)
-    expect(costs(plain.container)).toEqual(['22', '16', '11', '6', '1'])
+    expect(costs(plain.container)).toEqual(['21', '16', '11', '6', '1'])
     expect(titles(plain.container)[4]).toBe('1 trade needed to learn a level 1 tech (Porcelain Tower: 5 less)')
     cleanup()
     const { container } = render(<TechTree techs={[]} civilization="Japanese" porcelainTower />)
-    expect(costs(container)).toEqual(['19', '13', '8', '3', '0'])
+    expect(costs(container)).toEqual(['18', '13', '8', '3', '0'])
     expect(titles(container)[4]).toBe('0 trade needed to learn a level 1 tech (Japanese and Porcelain Tower: 8 less)')
   })
 

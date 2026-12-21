@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import { endBattleAction, initiateBattle, placeUnitInArena } from '../src/actions/arena.js'
 import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
-import { chooseTech, removeTech, revealTech } from '../src/actions/player.js'
+import { removeTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone, unmarkPhaseDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { isUnit } from '../src/item.js'
@@ -17,6 +17,7 @@ import { applyTechRevealAbilities } from '../src/tech-reveal-abilities.js'
 
 import { withCivilization } from './culture-advance-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { chooseAnyway } from './research-fixture.js'
 
 const me = (state: GameState, playerId = CASH1981) => {
   const found = findPlayer(state, playerId)
@@ -25,7 +26,7 @@ const me = (state: GameState, playerId = CASH1981) => {
 }
 const lines = (state: GameState): string[] => state.log.map((entry) => entry.publicLog)
 const choose = (state: GameState, techName: string, playerId = CASH1981): GameState =>
-  unwrap(chooseTech(state, { playerId, techName }))
+  chooseAnyway(state, playerId, techName)
 const reveal = (state: GameState, techName: string, playerId = CASH1981): GameState =>
   unwrap(revealTech(state, { playerId, techName }))
 const learn = (state: GameState, techName: string, playerId = CASH1981): GameState => reveal(choose(state, techName, playerId), techName, playerId)

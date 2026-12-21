@@ -44,6 +44,7 @@ import { buildingCountOf, findPlayer } from '../src/state.js'
 import type { GameState, Playerhand } from '../src/state.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { chooseAnyway } from './research-fixture.js'
 
 const AT = '2026-10-10T10:00:00.000Z'
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
@@ -723,7 +724,7 @@ describe('automatic upgrades on first reveal', () => {
     let state = put(scene(), CASH1981, 'cities/redcity2', 5, 1)
     state = put(put(state, CASH1981, BARRACKS, 0, 0), CASH1981, SHIPYARD, 6, 1)
     state = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'MOVEMENT' }))
-    const hidden = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Military Science' }))
+    const hidden = chooseAnyway(state, CASH1981, 'Military Science')
     expect(combatBonusOf(hidden, me(hidden))).toBe(4)
     expect(hidden.board).toEqual(state.board)
     const shown = revealResearch(hidden, 1)

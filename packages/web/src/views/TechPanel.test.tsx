@@ -311,9 +311,9 @@ describe('TechPanel research cost per player tab (Japanese discount, #368)', () 
   it('shows each tab the cost of its own civilization: the viewer is Roman, an opponent Japanese', () => {
     const container = renderPanel({ opponents: [opponent('p2', 'hiro', { civilization: 'Japanese' })] })
     // The viewer's own tab opens first: the base costs, level 5 at the top
-    expect(slotCosts(container)).toEqual(['27', '21', '16', '11', '6'])
+    expect(slotCosts(container)).toEqual(['26', '21', '16', '11', '6'])
     fireEvent.click(screen.getByRole('tab', { name: 'hiro' }))
-    expect(slotCosts(container)).toEqual(['24', '18', '13', '8', '3'])
+    expect(slotCosts(container)).toEqual(['23', '18', '13', '8', '3'])
   })
 })
 

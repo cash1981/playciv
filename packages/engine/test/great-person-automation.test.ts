@@ -27,6 +27,7 @@ import { unwrap, unwrapErr } from '../src/result.js'
 import { startOfTurn, withCardInHand, withHutInHand, withPieceInArea } from './assisted-fixture.js'
 import { withCivilization, withMarkerAt, withStats } from './culture-advance-fixture.js'
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { chooseAnyway } from './research-fixture.js'
 
 const AT = '2026-10-27T10:00:00.000Z'
 const OTHERS = [KARANDRAS1, ITCHI, CHUL]
@@ -102,7 +103,7 @@ describe('Archimedes', () => {
   it('pays 3 culture after everyone has finished Research, and removing the tech takes it back', () => {
     const card = withCardInHand(firstCivGame(), 'Archimedes')
     const state = researching(revealed(card.state, card.itemId))
-    const chosen = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Code of Laws' }))
+    const chosen = chooseAnyway(state, CASH1981, 'Code of Laws')
     const revealedTech = unwrap(revealTech(chosen, { playerId: CASH1981, techName: 'Code of Laws' }))
     expect(me(revealedTech).stats.culture).toBe(0)
 
@@ -118,14 +119,14 @@ describe('Archimedes', () => {
   it('gives nothing while the card is hidden or when another player has the tech revealed', () => {
     const hidden = withCardInHand(firstCivGame(), 'Archimedes')
     const state = researching(hidden.state)
-    const chosen = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Code of Laws' }))
+    const chosen = chooseAnyway(state, CASH1981, 'Code of Laws')
     expect(me(finishResearch(chosen)).stats.culture).toBe(0)
 
     const otherKnows = unwrap(chooseTech(firstCivGame(), { playerId: KARANDRAS1, techName: 'Code of Laws' }))
     const revealedOther = unwrap(revealTech(otherKnows, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
     const card = withCardInHand(revealedOther, 'Archimedes')
     const mine = researching(revealed(card.state, card.itemId))
-    const after = unwrap(chooseTech(mine, { playerId: CASH1981, techName: 'Code of Laws' }))
+    const after = chooseAnyway(mine, CASH1981, 'Code of Laws')
     expect(me(finishResearch(after)).stats.culture).toBe(0)
   })
 
@@ -134,7 +135,7 @@ describe('Archimedes', () => {
     const knownTechRevealed = unwrap(revealTech(knownTech, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
     const card = withCardInHand(knownTechRevealed, 'Archimedes')
     const chosenBy = (techName: string): GameState =>
-      unwrap(chooseTech(researching(revealed(card.state, card.itemId)), { playerId: CASH1981, techName }))
+      chooseAnyway(researching(revealed(card.state, card.itemId)), CASH1981, techName)
     const matching = chosenBy('Code of Laws')
     const different = chosenBy('Pottery')
 
@@ -172,7 +173,7 @@ describe('Automatic Research reveal (#414)', () => {
     const base = researching(firstCivGame())
     // Chosen while Research is closed (a free tech in Start of Turn) is not research
     const early = unwrap(chooseTech(firstCivGame(), { playerId: CASH1981, techName: 'Pottery' }))
-    const both = unwrap(chooseTech({ ...base, players: base.players.map((p) => (p.playerId === CASH1981 ? { ...p, techsChosen: early.players.find((e) => e.playerId === CASH1981)?.techsChosen ?? [] } : p)) }, { playerId: CASH1981, techName: 'Code of Laws' }))
+    const both = chooseAnyway({ ...base, players: base.players.map((p) => (p.playerId === CASH1981 ? { ...p, techsChosen: early.players.find((e) => e.playerId === CASH1981)?.techsChosen ?? [] } : p)) }, CASH1981, 'Code of Laws')
     expect(hiddenOf(both, 'Code of Laws')).toBe(true)
     const done = endResearch(both)
     expect(hiddenOf(done, 'Code of Laws')).toBe(false)
@@ -183,9 +184,9 @@ describe('Automatic Research reveal (#414)', () => {
   it('pays Archimedes to nobody when two players research the same tech together', () => {
     const card = withCardInHand(firstCivGame(), 'Archimedes')
     let state = researching(revealed(card.state, card.itemId))
-    state = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Pottery' }))
+    state = chooseAnyway(state, CASH1981, 'Pottery')
     state = unwrap(markPhasesDone(state, { playerId: KARANDRAS1, turnNumber: 1, upToPhase: 'MOVEMENT' }))
-    state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Pottery' }))
+    state = chooseAnyway(state, KARANDRAS1, 'Pottery')
     const done = endResearch(state)
     expect(hiddenOf(done, 'Pottery')).toBe(false)
     expect(me(done).stats.culture).toBe(0)
@@ -434,7 +435,7 @@ function placedCity(state: GameState) {
 describe('Thomas Edison', () => {
   it('grants a free tech from the named player, and refuses an unrelated one', () => {
     let state = firstCivGame()
-    state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
+    state = chooseAnyway(state, KARANDRAS1, 'Code of Laws')
     state = unwrap(revealTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
     const card = withCardInHand(state, 'Thomas Edison')
     state = card.state
@@ -459,7 +460,7 @@ describe('Thomas Edison', () => {
   it('offers only techs the player has not revealed and has room for on the pyramid, checked when the card is played', () => {
     let state = firstCivGame()
     for (const techName of ['Code of Laws', 'Mathematics']) {
-      state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName }))
+      state = chooseAnyway(state, KARANDRAS1, techName)
       state = unwrap(revealTech(state, { playerId: KARANDRAS1, techName }))
     }
     // Code of Laws is level I, Mathematics level II: with no level I tech, there is no room for Mathematics yet
@@ -477,9 +478,9 @@ describe('Thomas Edison', () => {
 
   it('refuses the card when the other player has nothing the player can learn', () => {
     let state = firstCivGame()
-    state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
+    state = chooseAnyway(state, KARANDRAS1, 'Code of Laws')
     state = unwrap(revealTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
-    state = unwrap(chooseTech(state, { playerId: CASH1981, techName: 'Code of Laws' }))
+    state = chooseAnyway(state, CASH1981, 'Code of Laws')
     state = unwrap(revealTech(state, { playerId: CASH1981, techName: 'Code of Laws' }))
     const card = withCardInHand(state, 'Thomas Edison')
     expect(unwrapErr(play(card.state, 'edison-none', card.itemId, { targets: [KARANDRAS1] }))).toBeDefined()
@@ -487,7 +488,7 @@ describe('Thomas Edison', () => {
 
   it('takes the grant back with the card when it has not been used', () => {
     let state = firstCivGame()
-    state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
+    state = chooseAnyway(state, KARANDRAS1, 'Code of Laws')
     state = unwrap(revealTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
     const card = withCardInHand(state, 'Thomas Edison')
     const played = unwrap(play(card.state, 'edison-2', card.itemId, { targets: [KARANDRAS1] }))
@@ -573,7 +574,7 @@ describe('Marie Curie', () => {
 describe('hidden information', () => {
   it('keeps the new hand fields and the Edison tech list out of opponent and spectator views', () => {
     let state = firstCivGame()
-    state = unwrap(chooseTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
+    state = chooseAnyway(state, KARANDRAS1, 'Code of Laws')
     state = unwrap(revealTech(state, { playerId: KARANDRAS1, techName: 'Code of Laws' }))
     const card = withCardInHand(state, 'Thomas Edison')
     const played = unwrap(play(card.state, 'edison-hidden', card.itemId, { targets: [KARANDRAS1] }))
