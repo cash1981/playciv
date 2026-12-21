@@ -159,3 +159,88 @@ describe('live games', () => {
     adapter.close()
   })
 })
+
+describe('the clock, the kick and leaving', () => {
+  /** Moves the running clock's start and any countdown into the past, as if `seconds` had gone by. */
+  async function elapse(gameId: string, seconds: number): Promise<void> {
+    const game = await repo.findGame(gameId)
+    if (game?.clock === undefined) throw new Error('no clock')
+    const earlier = (iso: string) => new Date(Date.parse(iso) - seconds * 1000).toISOString()
+    await repo.saveGame({
+      ...game,
+      clock: { ...game.clock, since: game.clock.since === null ? null : earlier(game.clock.since) },
+      ...(game.kick == null ? {} : { kick: { ...game.kick, deadline: earlier(game.kick.deadline) } }),
+    })
+  }
+
+  interface ClockedView {
+    readonly active: boolean
+    readonly winner: string | null
+    readonly clock?: { readonly running: string | null; readonly leftMs: Record<string, number> }
+    readonly kick?: { readonly target: string } | null
+    readonly forfeit?: { readonly reason: string; readonly username: string }
+  }
+
+  /** The two tokens, the late player's first. */
+  async function lateGame() {
+    const table = await startedGame()
+    const view = await (await inject(app, { url: `/api/games/${table.id}`, headers: bearer(table.anna) })).json<ClockedView>()
+    const late = view.clock?.running ?? ''
+    const [slow, other] = late === 'anna' ? [table.anna, table.bo] : [table.bo, table.anna]
+    return { id: table.id, late, slow, other }
+  }
+
+  it('takes the chosen time control, and refuses a silly one', async () => {
+    const anna = await register('anna')
+    const made = await post(anna, '/api/games',
+      { name: 'Quick', numOfPlayers: 2, live: true, timeControl: { bankSeconds: 1800, incrementSeconds: 30 } })
+    const summary = await made.json<{ timeControl: unknown }>()
+    expect(summary.timeControl).toEqual({ bankSeconds: 1800, incrementSeconds: 30 })
+    const bad = await post(anna, '/api/games',
+      { name: 'No', numOfPlayers: 2, live: true, timeControl: { bankSeconds: 1, incrementSeconds: 0 } })
+    expect(bad.status).toBe(400)
+  })
+
+  it('starts the clock with the game and ends it by a kick', async () => {
+    const { id, late, slow, other } = await lateGame()
+    expect(['anna', 'bo']).toContain(late)
+    expect((await post(other, `/api/games/${id}/kick`)).status).toBe(409)
+    await elapse(id, 3601)
+    expect((await post(slow, `/api/games/${id}/kick`)).status).toBe(409)
+    const kicked = await (await post(other, `/api/games/${id}/kick`)).json<ClockedView>()
+    expect(kicked.kick?.target).toBe(late)
+
+    // Asking early changes nothing
+    const rev = await repo.findGameRevisionCounter(id)
+    await post(other, `/api/games/${id}/kick/complete`)
+    expect(await repo.findGameRevisionCounter(id)).toBe(rev)
+
+    await elapse(id, 31)
+    const over = await (await post(other, `/api/games/${id}/kick/complete`)).json<ClockedView>()
+    expect(over.active).toBe(false)
+    expect(over.forfeit).toEqual({ reason: 'kick', username: late })
+    expect(over.winner).toBe(late === 'anna' ? 'bo' : 'anna')
+  })
+
+  it('ends the game instead of taking an action that arrives too late', async () => {
+    const { id, late, slow, other } = await lateGame()
+    await elapse(id, 3601)
+    await post(other, `/api/games/${id}/kick`)
+    await elapse(id, 31)
+    const refused = await post(slow, `/api/games/${id}/turns/done`, { turnNumber: 1, phase: 'SOT' })
+    expect(refused.status).toBe(409)
+    const game = await repo.findGame(id)
+    expect(game?.active).toBe(false)
+    expect(game?.forfeit?.username).toBe(late)
+  })
+
+  it('counts a leave as a loss for the leaver and a win for the other', async () => {
+    const { id, anna } = await startedGame()
+    const over = await (await post(anna, `/api/games/${id}/leave`)).json<ClockedView>()
+    expect(over.active).toBe(false)
+    expect(over.forfeit).toEqual({ reason: 'left', username: 'anna' })
+    const rows = await repo.finishedGamesForHighscore()
+    expect(rows[0]?.winners).toEqual(['bo'])
+    expect((await post(anna, `/api/games/${id}/leave`)).status).toBe(409)
+  })
+})

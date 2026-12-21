@@ -8,6 +8,7 @@ import type { ChatMessageDto, PlayerDto, PublicGameSummary, SiteStatusDto } from
 import { LobbyChat } from './LobbyChat.js'
 import { liveStatusLabel } from './liveStatus.js'
 import './HomeView.css'
+import { timeControlLabel } from './timeControl.js'
 
 export const STATUS_REFRESH_MS = 20_000
 
@@ -125,6 +126,7 @@ export function HomeView({ player, onOpenGame, onNavigate, onSignIn }: Props): R
                 <span className="home-live-name">{game.name}</span>
                 <span className="muted">
                   {game.players.length}/{game.numOfPlayers} · {game.players.map((seat) => seat.username).join(', ')}
+                  {game.timeControl != null && <> · {timeControlLabel(game.timeControl)}</>}
                 </span>
                 <span className="tag">{liveStatusLabel(game)}</span>
                 <button type="button" className="small info" aria-label={`${action(game)} ${game.name}`} onClick={() => onOpenGame(game.id)}>

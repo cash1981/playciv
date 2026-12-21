@@ -45,6 +45,7 @@ import type { SortableColumn } from './SortableTable.js'
 import { HouseRulesReadDialog } from './HouseRulesView.js'
 import { Tabs } from './Tabs.js'
 import './HouseRules.css'
+import { timeControlLabel } from './timeControl.js'
 
 /** The width at which the table's Rules column gives way to a chip under the name (the site's phone breakpoint). */
 const NARROW_QUERY = '(max-width: 600px)'
@@ -323,6 +324,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
           >
             {game.name}
           </a>
+          {game.timeControl != null && <div className="muted list-time-control">{timeControlLabel(game.timeControl)}</div>}
           {options.narrow && (rules.length > 0 || pace !== null) && (
             <div className="rules-under-name">
               {rules.length > 0 && (

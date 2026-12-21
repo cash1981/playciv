@@ -7,6 +7,7 @@
  * away.
  */
 
+import type { GameClock, TimeControl } from './clock.js'
 import type { HutItem, Item, SocialPolicyItem, TechItem, UnitItem, CivItem, PyramidPlacement, VillageItem } from './item.js'
 import { isUnit } from './item.js'
 import { drawTokensOf } from './zheng-he.js'
@@ -1864,6 +1865,23 @@ export interface EndVote {
   readonly agreedPlayerIds: readonly string[]
 }
 
+/** A kick counting down against the player the game waits for. */
+export interface PendingKick {
+  readonly targetId: string
+  readonly byId: string
+  readonly deadline: string
+  /** What the game waited for when the kick started (`waitingOn`): it is called off once that changes. */
+  readonly waitingKey: string
+}
+
+/** How a live game was lost: the player who ran out of time or left. Everybody else won. */
+export interface Forfeit {
+  readonly reason: 'kick' | 'left'
+  readonly playerId: string
+  readonly username: string
+  readonly at: string
+}
+
 export interface GameState {
   readonly cancellations?: CancellationHistory
   readonly id: string
@@ -1891,6 +1909,12 @@ export interface GameState {
   readonly readyCheck?: ReadyCheck | null
   /** The open proposal to end a started live game; `null` or absent when none is open. */
   readonly endVote?: EndVote | null
+  /** Absent on a turn-based game, and on a live game made before clocks. */
+  readonly clock?: GameClock
+  readonly kick?: PendingKick | null
+  /** The usernames that won, when a live game ended by a kick or by leaving. `winner` is then their names joined. */
+  readonly winners?: readonly string[]
+  readonly forfeit?: Forfeit
   /** The house rules chosen at creation (issue #402). Text only, public, never changed afterwards; `[]` for none. */
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
@@ -2709,6 +2733,9 @@ export interface PlayerView {
   readonly readyCheck?: { readonly deadline: string | null; readonly ready: readonly string[] } | null
   /** The open proposal to end the game, by username; `null` when none is open. Public. */
   readonly endVote?: { readonly proposedBy: string; readonly winner: string | null; readonly agreed: readonly string[] } | null
+  readonly clock?: ClockView | null
+  readonly kick?: { readonly target: string; readonly by: string; readonly deadline: string } | null
+  readonly forfeit?: { readonly reason: 'kick' | 'left'; readonly username: string }
   readonly active: boolean
   readonly winner: string | null
   readonly numberOfItemsInDeck: number
@@ -2798,8 +2825,29 @@ export function availablePlayerColors(state: GameState): readonly string[] {
   return PLAYER_COLORS.filter((color) => !taken.has(color))
 }
 
+/** The clocks as every player and spectator sees them, by username. */
+export interface ClockView extends TimeControl {
+  readonly leftMs: Readonly<Record<string, number>>
+  readonly running: string | null
+  readonly since: string | null
+}
+
+function clockViewOf(state: GameState): ClockView | null {
+  const clock = state.clock
+  if (clock === undefined) return null
+  return {
+    bankSeconds: clock.bankSeconds,
+    incrementSeconds: clock.incrementSeconds,
+    leftMs: Object.fromEntries(
+      state.players.map((player) => [player.username, clock.leftMs[player.playerId] ?? clock.bankSeconds * 1000]),
+    ),
+    running: state.players.find((player) => player.playerId === clock.running)?.username ?? null,
+    since: clock.since,
+  }
+}
+
 /** The live-game fields of a view: nothing at all for a turn-based game. Usernames only, all of it public. */
-function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'started' | 'readyCheck' | 'endVote'> {
+function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'started' | 'readyCheck' | 'endVote' | 'clock' | 'kick' | 'forfeit'> {
   if (state.live !== true) return {}
   const namesOf = (ids: readonly string[]): readonly string[] =>
     state.players.filter((player) => ids.includes(player.playerId)).map((player) => player.username)
@@ -2813,6 +2861,13 @@ function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'started' | 're
       winner: endVote.winner,
       agreed: namesOf(endVote.agreedPlayerIds),
     },
+    clock: clockViewOf(state),
+    kick: state.kick == null ? null : {
+      target: namesOf([state.kick.targetId])[0] ?? '',
+      by: namesOf([state.kick.byId])[0] ?? '',
+      deadline: state.kick.deadline,
+    },
+    ...(state.forfeit === undefined ? {} : { forfeit: { reason: state.forfeit.reason, username: state.forfeit.username } }),
   }
 }
 

@@ -155,6 +155,15 @@ describe('cancellation', () => {
     expect(done.readyCheck).toBeNull()
   })
 
+  it('never gives time back when a live game is rewound (#473)', () => {
+    const { baseline, cityId, twainId } = cityScene()
+    const clock = { bankSeconds: 600, incrementSeconds: 10, running: A, since: '2026-12-21T12:00:00.000Z', credited: [] }
+    const current = { ...devote(baseline, cityId), live: true, clock: { ...clock, leftMs: { [A]: 1000 } } }
+    const done = unwrap(cancel(current, { ...baseline, live: true, clock: { ...clock, leftMs: { [A]: 500_000 } } }, twainId))
+    expect(done.clock?.leftMs).toEqual({ [A]: 1000 })
+    expect(done.kick).toBeNull()
+  })
+
   it('rewinds cross-phase and interleaved work while preserving notes, order text, versions and superseded history', () => {
     const { baseline, cityId, twainId } = cityScene()
     let current = devote(baseline, cityId)

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isGamePace } from '@civ/engine'
-import type { GamePace } from '@civ/engine'
+import type { GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
@@ -19,6 +19,7 @@ import { InvitePicker } from './InvitePicker.js'
 import { HelpHint } from './HelpHint.js'
 import { LobbyChat } from './LobbyChat.js'
 import { PaceIcon } from './PaceBadge.js'
+import { TIME_PRESETS, timeControlLabel } from './timeControl.js'
 import './LandingView.css'
 
 interface Props {
@@ -27,6 +28,12 @@ interface Props {
   readonly onSignIn: () => void
   readonly mode?: 'live' | 'turn'
 }
+
+/** The limits the server enforces; it is asked before the button is pressed so that the reason is visible. */
+const isWholeTimeControl = (control: TimeControl | undefined): boolean =>
+  control !== undefined && Number.isInteger(control.bankSeconds) && Number.isInteger(control.incrementSeconds) &&
+  control.bankSeconds >= 60 && control.bankSeconds <= 36_000 &&
+  control.incrementSeconds >= 0 && control.incrementSeconds <= 600
 
 /** How often the live lobby looks for new tables and seats. */
 export const LIVE_LOBBY_REFRESH_MS = 5_000
@@ -43,6 +50,14 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
   const [invited, setInvited] = useState<readonly string[]>([])
   const [houseRules, setHouseRules] = useState<HouseRulesSelection>(NO_HOUSE_RULES)
   const [pace, setPace] = useState<GamePace | null>(null)
+  // A live game's clock: one of the presets, or the two numbers typed for a custom one
+  const [timeChoice, setTimeChoice] = useState('0')
+  const [bankMinutes, setBankMinutes] = useState('60')
+  const [extraSeconds, setExtraSeconds] = useState('60')
+  const timeControl = timeChoice === 'custom'
+    ? { bankSeconds: Number(bankMinutes) * 60, incrementSeconds: Number(extraSeconds) }
+    : TIME_PRESETS[Number(timeChoice)]
+  const badTime = live && !isWholeTimeControl(timeControl)
   const [rulesOpen, setRulesOpen] = useState(false)
   const rulesButtonRef = useRef<HTMLButtonElement | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -90,6 +105,10 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
         const stale = viewerId === null ? [] : status.liveGames.filter((game) =>
           game.readyDeadline != null && Date.parse(game.readyDeadline) < Date.parse(status.serverNow))
         for (const game of stale) await api.expireReady(game.id)
+        // And a kick that ran out with everybody gone is completed
+        const kicked = viewerId === null ? [] : status.liveGames.filter((game) =>
+          game.kickDeadline != null && Date.parse(game.kickDeadline) < Date.parse(status.serverNow))
+        for (const game of kicked) await api.completeKick(game.id)
       } catch {
         // The next round tries again; the page keeps what it has
       }
@@ -183,7 +202,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                 const rulesArg = hasRules ? toHouseRuleInputs(houseRules) : undefined
                 const created =
                   live
-                    ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, null, true)
+                    ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, null, true, timeControl)
                     : pace !== null
                     ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, pace)
                     : hasRules
@@ -243,6 +262,37 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
               </div>
             </div>
             <div className="row">
+              {live && (
+                <span className="time-control">
+                  <label className="inline-label">
+                    Time per player
+                    <select
+                      aria-label="Time per player"
+                      value={timeChoice}
+                      onChange={(event) => setTimeChoice(event.target.value)}
+                    >
+                      {TIME_PRESETS.map((preset, index) => (
+                        <option key={preset.bankSeconds} value={String(index)}>{timeControlLabel(preset)}</option>
+                      ))}
+                      <option value="custom">Custom</option>
+                    </select>
+                  </label>
+                  {timeChoice === 'custom' && (
+                    <>
+                      <label className="inline-label">
+                        Minutes
+                        <input type="number" inputMode="numeric" min={1} max={600} value={bankMinutes}
+                          onChange={(event) => setBankMinutes(event.target.value)} />
+                      </label>
+                      <label className="inline-label">
+                        Extra seconds per phase
+                        <input type="number" inputMode="numeric" min={0} max={600} value={extraSeconds}
+                          onChange={(event) => setExtraSeconds(event.target.value)} />
+                      </label>
+                    </>
+                  )}
+                </span>
+              )}
               {!live && <span className="pace-control">
                 <label className="inline-label pace-select-label">
                   Expected pace
@@ -292,7 +342,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
               <button
                 className="primary"
                 type="submit"
-                disabled={busy || name.trim() === '' || (isPrivate && invited.length !== numOfPlayers - 1)}
+                disabled={busy || name.trim() === '' || badTime || (isPrivate && invited.length !== numOfPlayers - 1)}
               >
                 Create
               </button>

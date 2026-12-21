@@ -3,27 +3,33 @@
  * join, withdraw, end, chat.
  */
 
-import type { GamePace, GameState, HouseRule } from '@civ/engine'
+import type {
+  GamePace,
+  GameState,
+  HouseRule,
+  TimeControl,
+} from '@civ/engine'
 import {
   availablePlayerColors,
   canInitiateUndo,
+  counterTradeOffer,
   createGame,
+  createTradeOffer,
   endGame,
+  expireReadyCheck,
   GAME_PACES,
+  gameHasStarted,
   isGamePace,
+  isTimeControl,
   joinGame,
   mayJoinGame,
   remainingTechsForPlayer,
   revealedFeed,
   revealedTechsForAllPlayers,
   toPlayerView,
-  turnStatus,
-  counterTradeOffer,
-  createTradeOffer,
   transitionTradeOffer,
+  turnStatus,
   withdrawFromGame,
-  expireReadyCheck,
-  gameHasStarted,
 } from '@civ/engine'
 
 import type { App } from '../app.js'
@@ -143,10 +149,12 @@ export interface GameSummary {
   readonly pace: GamePace | null
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
-  /** The three below are set only for a live game (issue #473). */
+  /** The five below are set only for a live game (issue #473). */
   readonly live?: boolean
   readonly started?: boolean
   readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
 }
 
 /** The public lobby summary. It deliberately has no viewer-specific fields. */
@@ -174,10 +182,12 @@ export interface PublicGameSummary {
   readonly pace: GamePace | null
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
-  /** The three below are set only for a live game (issue #473). */
+  /** The five below are set only for a live game (issue #473). */
   readonly live?: boolean
   readonly started?: boolean
   readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
 }
 
 /** Ranks come from the same evidence the rating system uses, so the list and the ratings agree. */
@@ -203,9 +213,17 @@ export function finishedAtOf(game: GameState): string | null {
 }
 
 /** What a list needs to know about a live game; nothing for a turn-based one. */
-function liveSummaryOf(game: GameState): Pick<GameSummary, 'live' | 'started' | 'readyDeadline'> {
+function liveSummaryOf(game: GameState): Pick<GameSummary, 'live' | 'started' | 'readyDeadline' | 'kickDeadline' | 'timeControl'> {
   return game.live === true
-    ? { live: true, started: gameHasStarted(game), readyDeadline: game.readyCheck?.deadline ?? null }
+    ? {
+        live: true,
+        started: gameHasStarted(game),
+        readyDeadline: game.readyCheck?.deadline ?? null,
+        kickDeadline: game.kick?.deadline ?? null,
+        timeControl: game.clock === undefined
+          ? null
+          : { bankSeconds: game.clock.bankSeconds, incrementSeconds: game.clock.incrementSeconds },
+      }
     : {}
 }
 
@@ -484,6 +502,11 @@ export function registerGameRoutes(app: App, context: AppContext): void {
 
     const live = body['live'] ?? false
     if (typeof live !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'live must be true or false')
+    const timeControl = body['timeControl']
+    if (timeControl !== undefined && !isTimeControl(timeControl)) {
+      return sendError(c, 400, 'BAD_REQUEST',
+        'timeControl takes bankSeconds (60 to 36000) and incrementSeconds (0 to 600), both whole numbers')
+    }
 
     const me = currentPlayer(c)
 
@@ -533,6 +556,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       houseRules,
       pace,
       live,
+      ...(timeControl !== undefined ? { timeControl } : {}),
     })
     const empty = invitedPlayerIds === undefined ? created : { ...created, invitedPlayerIds }
 

@@ -62,6 +62,7 @@ import type {
   UpgradeFamilyOption,
   WaitingFor,
   WinnerEntry,
+  TimeControl,
 } from '@civ/engine'
 
 import { beginActivity } from './activity.js'
@@ -348,10 +349,12 @@ export interface GameSummary {
   readonly pace?: GamePace | null
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
-  /** The three below are set only for a live game (issue #473). */
+  /** The five below are set only for a live game (issue #473). */
   readonly live?: boolean
   readonly started?: boolean
   readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
 }
 
 export interface PublicGameSummary {
@@ -377,10 +380,12 @@ export interface PublicGameSummary {
   readonly pace?: GamePace | null
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
-  /** The three below are set only for a live game (issue #473). */
+  /** The five below are set only for a live game (issue #473). */
   readonly live?: boolean
   readonly started?: boolean
   readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
 }
 
 export type PresencePlace = 'live' | 'site'
@@ -737,6 +742,7 @@ export const api = {
     houseRules?: readonly HouseRuleInput[],
     pace?: GamePace | null,
     live?: boolean,
+    timeControl?: TimeControl,
   ) =>
     post<GameSummary>('/api/games', {
       name,
@@ -746,12 +752,16 @@ export const api = {
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
       ...(pace === undefined || pace === null ? {} : { pace }),
       ...(live === true ? { live } : {}),
+      ...(timeControl === undefined ? {} : { timeControl }),
     }),
   status: () => get<SiteStatusDto>('/api/public/status'),
   /** Not through `post`: a heartbeat must not show the global spinner. */
   presence: (place: PresencePlace) => send<void>('POST', '/api/presence', { place }),
   readyUp: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready`),
   expireReady: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready/expire`),
+  startKick: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/kick`),
+  completeKick: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/kick/complete`),
+  leaveGame: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/leave`),
   proposeEnd: (gameId: string, winner?: string) =>
     post<PlayerView>(`/api/games/${gameId}/end-vote`, winner === undefined ? {} : { winner }),
   answerEnd: (gameId: string, agree: boolean) =>

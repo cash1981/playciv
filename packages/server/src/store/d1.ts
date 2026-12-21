@@ -1543,6 +1543,7 @@ export class D1Repository implements Repository {
       summaries.push({
         numOfPlayers: game.numOfPlayers,
         winner: row.winner,
+        ...(game.winners === undefined ? {} : { winners: game.winners }),
         players: game.players.map((player) => ({
           username: player.username,
           civName: player.civilization?.name ?? null,

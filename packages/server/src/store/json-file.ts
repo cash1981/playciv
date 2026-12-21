@@ -832,6 +832,7 @@ export class JsonFileRepository implements Repository {
       summaries.push({
         numOfPlayers: game.numOfPlayers,
         winner: game.winner,
+        ...(game.winners === undefined ? {} : { winners: game.winners }),
         players: game.players.map((player) => ({
           username: player.username,
           civName: player.civilization?.name ?? null,

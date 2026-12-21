@@ -1,13 +1,16 @@
 /**
- * Live games (issue #473): the ready check, the vote to end, who is online and what the front page shows.
+ * Live games (issue #473): the ready check, the vote to end, the kick and leaving, who is online and what the front page
+ * shows.
  */
 
-import { answerEndGame, expireReadyCheck, markReady, proposeEndGame } from '@civ/engine'
+import { answerEndGame, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, startKick } from '@civ/engine'
 import type { EngineError, GameState } from '@civ/engine'
 import type { Context } from 'hono'
 
 import type { App } from '../app.js'
-import { applyToGame, asRecord, authenticateOptionallyWith, authenticateWith, currentPlayer, optionalString } from '../context.js'
+import {
+  applyToGame, asRecord, authenticateOptionallyWith, authenticateWith, completeOverdueKick, currentPlayer, optionalString,
+} from '../context.js'
 import type { AppContext, Variables } from '../context.js'
 import { sendError } from '../errors.js'
 import type { PresencePlace } from '../store/types.js'
@@ -57,6 +60,26 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
     if (typeof agree !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'agree must be true or false')
     const playerId = currentPlayer(c).id
     return vote(c, c.req.param('gameId'), (state) => answerEndGame(state, { playerId, agree }))
+  })
+
+  app.post('/api/games/:gameId/kick', auth, async (c) => {
+    const playerId = currentPlayer(c).id
+    return applyToGame(context, c, c.req.param('gameId'),
+      (state) => startKick(state, { playerId, at: new Date().toISOString() }))
+  })
+
+  // Anyone signed in may ask: it only acts once the countdown has run out, also when the late player is long gone
+  app.post('/api/games/:gameId/kick/complete', auth, async (c) =>
+    completeOverdueKick(context, c, c.req.param('gameId')))
+
+  app.post('/api/games/:gameId/leave', auth, async (c) => {
+    const playerId = currentPlayer(c).id
+    return applyToGame(context, c, c.req.param('gameId'),
+      (state) => leaveLiveGame(state, { playerId, at: new Date().toISOString() }), undefined, {
+        after: async ({ before, after }) => {
+          if (before.active && !after.active) await context.notifications.gameEnded(after)
+        },
+      })
   })
 
   app.post('/api/presence', auth, async (c) => {

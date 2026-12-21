@@ -1,16 +1,18 @@
 /**
- * What only a live game has (issue #473): waiting for the table to fill, the ready check, and the vote to end.
+ * What only a live game has (issue #473): waiting for the table to fill, the ready check, the clocks and the kick, and the
+ * vote to end.
  */
 
 import { useEffect, useMemo, useState } from 'react'
 
 import type { PlayerView } from '@civ/engine'
 
+import { formatClock, timeControlLabel } from './timeControl.js'
 import './LivePanel.css'
 
-/** How often the countdown is redrawn. */
+/** How often countdowns and clocks are redrawn. */
 const TICK_MS = 500
-/** How often an overdue ready check is asked to expire again, until the server has done it. */
+/** How often an overdue ready check or kick is asked about again, until the server has acted on it. */
 const EXPIRE_RETRY_MS = 3_000
 
 interface Props {
@@ -20,39 +22,67 @@ interface Props {
   readonly onReady: () => void
   readonly onExpired: () => void
   readonly onAnswer: (agree: boolean) => void
+  readonly onKick: () => void
+  readonly onKickExpired: () => void
 }
 
-/** Whole seconds to the deadline by the server's clock, so a device clock that is off does not matter. */
-function useSecondsLeft(deadline: string | null, serverNow: string | undefined): number | null {
+/** The server's time, ticking, so a device clock that is off does not matter. */
+function useServerTime(serverNow: string | undefined, ticking: boolean): number {
   // Measured when the server's time arrives
   const skew = useMemo(() => (serverNow === undefined ? 0 : Date.parse(serverNow) - Date.now()), [serverNow])
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
-    if (deadline === null) return undefined
+    if (!ticking) return undefined
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
     return () => clearInterval(timer)
-  }, [deadline])
+  }, [ticking])
 
-  if (deadline === null) return null
-  return Math.max(0, Math.ceil((Date.parse(deadline) - now - skew) / 1000))
+  return now + skew
 }
 
-export function LivePanel({ view, signedIn, busy, onReady, onExpired, onAnswer }: Props): React.JSX.Element | null {
-  const check = view.readyCheck ?? null
-  const secondsLeft = useSecondsLeft(check?.deadline ?? null, view.serverNow)
-  const overdue = secondsLeft === 0 && signedIn && check?.deadline != null
-
-  // Asked again until the check is gone: one lost request must not leave the table stuck at "Time is up"
+/** Calls `ask` while `overdue`: one lost request must not leave the table stuck. */
+function useRetryWhile(overdue: boolean, ask: () => void): void {
   useEffect(() => {
     if (!overdue) return undefined
-    onExpired()
-    const timer = setInterval(onExpired, EXPIRE_RETRY_MS)
+    ask()
+    const timer = setInterval(ask, EXPIRE_RETRY_MS)
     return () => clearInterval(timer)
-  }, [overdue, onExpired])
+  }, [overdue, ask])
+}
 
-  if (view.live !== true || !view.active) return null
+const secondsTo = (deadline: string, now: number): number =>
+  Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000))
+
+export function LivePanel({
+  view, signedIn, busy, onReady, onExpired, onAnswer, onKick, onKickExpired,
+}: Props): React.JSX.Element | null {
+  const check = view.readyCheck ?? null
+  const kick = view.kick ?? null
+  const clock = view.clock ?? null
+  const running = view.live === true && view.active && view.started === true
+  const now = useServerTime(view.serverNow, running || check !== null)
+  const readyLeft = check?.deadline == null ? null : secondsTo(check.deadline, now)
+  const kickLeft = kick === null ? null : secondsTo(kick.deadline, now)
+
+  useRetryWhile(signedIn && readyLeft === 0, onExpired)
+  useRetryWhile(signedIn && running && kickLeft === 0, onKickExpired)
+
+  if (view.live !== true) return null
+
+  if (!view.active) {
+    const lost = view.forfeit
+    if (lost === undefined) return null
+    return (
+      <section className="panel live-panel" aria-label="How the game ended">
+        <p>
+          {lost.reason === 'kick' ? `${lost.username} was kicked: the time ran out.` : `${lost.username} left the game.`}
+          {' '}Everybody else won.
+        </p>
+      </section>
+    )
+  }
 
   const me = view.you?.username ?? null
   const names = [...(view.you === null ? [] : [view.you.username]), ...view.opponents.map((other) => other.username)]
@@ -69,12 +99,13 @@ export function LivePanel({ view, signedIn, busy, onReady, onExpired, onAnswer }
             </li>
           ))}
         </ul>
-        {secondsLeft !== null && (
+        {readyLeft !== null && (
           <p className="muted" role="timer">
-            {secondsLeft === 0 ? 'Time is up.' : `${secondsLeft} seconds left. A player who does not answer loses the seat.`}
+            {readyLeft === 0 ? 'Time is up.' : `${readyLeft} seconds left. A player who does not answer loses the seat.`}
           </p>
         )}
-        {me !== null && !check.ready.includes(me) && secondsLeft !== 0 && (
+        {clock !== null && <p className="muted">Time per player: {timeControlLabel(clock)}.</p>}
+        {me !== null && !check.ready.includes(me) && readyLeft !== 0 && (
           <button type="button" className="primary live-big-button" disabled={busy} onClick={onReady}>
             I am ready
           </button>
@@ -91,31 +122,81 @@ export function LivePanel({ view, signedIn, busy, onReady, onExpired, onAnswer }
           {names.length} of {view.numOfPlayers} seats are taken. When the table is full, everybody is asked to confirm
           within a minute, so keep this page open.
         </p>
+        {clock !== null && <p className="muted">Time per player: {timeControlLabel(clock)}.</p>}
       </section>
     )
   }
 
   const vote = view.endVote ?? null
-  if (vote === null) return null
+  const leftOf = (name: string): number => {
+    if (clock === null) return 0
+    const spent = clock.running === name && clock.since !== null ? Math.max(0, now - Date.parse(clock.since)) : 0
+    return (clock.leftMs[name] ?? clock.bankSeconds * 1000) - spent
+  }
+  const late = clock?.running ?? null
+  const mayKick = me !== null && late !== null && late !== me && kick === null && leftOf(late) <= 0
+
   return (
-    <section className="panel live-panel" aria-label="Vote on ending the game">
-      <h2>{vote.proposedBy} wants to end the game</h2>
-      <p>{vote.winner === null ? 'No winner is named.' : `${vote.winner} is named as the winner.`}</p>
-      <p className="muted">
-        {vote.agreed.length} of {names.length} agree: {vote.agreed.join(', ')}. Everybody has to agree.
-      </p>
-      {me !== null && (
-        <div className="row">
-          {!vote.agreed.includes(me) && (
-            <button type="button" className="danger live-big-button" disabled={busy} onClick={() => onAnswer(true)}>
-              Agree to end
+    <>
+      {clock !== null && (
+        <section className="panel live-panel" aria-label="Clocks">
+          <ul className="live-clocks">
+            {Object.keys(clock.leftMs).map((name) => (
+              <li
+                key={name}
+                className={[clock.running === name ? 'running' : '', leftOf(name) <= 0 ? 'out' : ''].join(' ').trim()}
+                aria-current={clock.running === name}
+              >
+                <span className="live-clock-name">{name}</span>
+                <span className="live-clock-time">{formatClock(leftOf(name))}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted live-clock-note">{timeControlLabel(clock)}</p>
+          {kick !== null && kickLeft !== null && (
+            <p className="live-kick" role="alert">
+              {kick.target === me
+                ? `${kick.by} is kicking you. Finish your phase or battle turn within ${kickLeft} seconds, or you lose.`
+                : `${kick.by} is kicking ${kick.target}: ${kickLeft} seconds left.`}
+            </p>
+          )}
+          {mayKick && (
+            <button
+              type="button"
+              className="danger live-big-button"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Start a kick against ${late}? Unless they finish within 30 seconds, they lose and the game ends.`)) {
+                  onKick()
+                }
+              }}
+            >
+              Kick {late}
             </button>
           )}
-          <button type="button" className="live-big-button" disabled={busy} onClick={() => onAnswer(false)}>
-            Keep playing
-          </button>
-        </div>
+        </section>
       )}
-    </section>
+      {vote !== null && (
+        <section className="panel live-panel" aria-label="Vote on ending the game">
+          <h2>{vote.proposedBy} wants to end the game</h2>
+          <p>{vote.winner === null ? 'No winner is named.' : `${vote.winner} is named as the winner.`}</p>
+          <p className="muted">
+            {vote.agreed.length} of {names.length} agree: {vote.agreed.join(', ')}. Everybody has to agree.
+          </p>
+          {me !== null && (
+            <div className="row">
+              {!vote.agreed.includes(me) && (
+                <button type="button" className="danger live-big-button" disabled={busy} onClick={() => onAnswer(true)}>
+                  Agree to end
+                </button>
+              )}
+              <button type="button" className="live-big-button" disabled={busy} onClick={() => onAnswer(false)}>
+                Keep playing
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+    </>
   )
 }

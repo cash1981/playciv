@@ -68,6 +68,8 @@ export interface GameMenuActions {
   readonly onEnd: (winner: string | undefined) => void
   /** A started live game is ended by a vote, which `onEnd` then opens (issue #473). */
   readonly endByVote?: boolean
+  /** Withdraw is leaving a running live game, which loses it (issue #473). */
+  readonly leaves?: boolean
 }
 
 interface NavigationProps {
@@ -284,10 +286,13 @@ export function Navigation({
                           className="nav-sub-row nav-danger"
                           disabled={game.withdrawDisabled}
                           onClick={() => {
-                            if (window.confirm('Withdraw from this game?')) game.onWithdraw()
+                            const question = game.leaves === true
+                              ? 'Leave this live game? You lose, all the others win, and the game ends.'
+                              : 'Withdraw from this game?'
+                            if (window.confirm(question)) game.onWithdraw()
                           }}
                         >
-                          Withdraw
+                          {game.leaves === true ? 'Leave game' : 'Withdraw'}
                         </button>
                       )}
                       {game.canEnd && (

@@ -7,6 +7,8 @@
  * the `itemNumber` each item gets. The order below follows PBFTestAction.
  */
 
+import { DEFAULT_TIME_CONTROL, newClock } from './clock.js'
+import type { TimeControl } from './clock.js'
 import gamedataWaw from '../data/gamedata-faf-waw.json' with { type: 'json' }
 
 import { createBoardForPlayers } from './board.js'
@@ -120,6 +122,8 @@ export interface CreateGameOptions {
   readonly pace?: GamePace | null
   /** A live game (issue #473). Turn-based when left out. */
   readonly live?: boolean
+  /** The clock of a live game; 60 minutes plus one per phase when left out. */
+  readonly timeControl?: TimeControl
 }
 
 export function emptyPlayerhand(player: NewPlayer, playernumber: number): Playerhand {
@@ -217,7 +221,9 @@ export function createGame(options: CreateGameOptions): GameState {
     numOfPlayers: options.numOfPlayers,
     houseRules: options.houseRules ?? [],
     pace: options.pace ?? null,
-    ...(options.live === true ? { live: true } : {}),
+    ...(options.live === true
+      ? { live: true, clock: newClock(options.timeControl ?? DEFAULT_TIME_CONTROL) }
+      : {}),
     active: true,
     winner: null,
     items: numberedItems.map((item) =>

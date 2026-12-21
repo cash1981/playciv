@@ -16,6 +16,8 @@ export interface FinishedGame {
   readonly numOfPlayers: number
   /** Username of the winner. */
   readonly winner: string
+  /** Every winner, when a live game was lost by one player and won by the rest (issue #473). */
+  readonly winners?: readonly string[]
   readonly players: readonly { readonly username: string; readonly civName: string | null }[]
 }
 
@@ -76,6 +78,14 @@ export interface RatedGame {
   readonly participants: readonly RankedParticipant[]
 }
 
+/** A lost live game: every winner shares first place and the player who lost is behind them all (issue #473). */
+export function rankForfeit(winners: readonly string[], loser: string): readonly RankedParticipant[] {
+  return [
+    ...winners.map((username) => ({ username, rank: 1 })),
+    { username: loser, rank: winners.length + 1 },
+  ]
+}
+
 /** Only complete comparable evidence can establish that one loser outranks another. */
 function dominates(a: PlacementEvidence, b: PlacementEvidence): boolean {
   const pairs = [[a.techs, b.techs], [a.cultureTier, b.cultureTier], [a.coins, b.coins]] as const
@@ -130,6 +140,8 @@ function compareWinnerEntries(a: WinnerEntry, b: WinnerEntry): number {
   return compareJavaStrings(b.username, a.username)
 }
 
+const winnersOf = (game: FinishedGame): readonly string[] => game.winners ?? [game.winner]
+
 function countBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, number> {
   const counts = new Map<string, number>()
   for (const item of items) {
@@ -168,7 +180,7 @@ function totalPlayerEntries(
   games: readonly FinishedGame[],
   allUsernames: readonly string[] | undefined,
 ): readonly WinnerEntry[] {
-  const wins = countBy(games, (game) => game.winner)
+  const wins = countBy(games.flatMap(winnersOf), (username) => username)
   const attempts = countBy(
     games.flatMap((game) => game.players),
     (player) => player.username,
@@ -188,7 +200,7 @@ function totalPlayerEntries(
  * comes straight from `pbf.getPlayers()` rather than from the winners map.
  */
 function bucketPlayerEntries(games: readonly FinishedGame[]): readonly WinnerEntry[] {
-  const wins = countBy(games, (game) => game.winner)
+  const wins = countBy(games.flatMap(winnersOf), (username) => username)
   const attempts = countBy(
     games.flatMap((game) => game.players),
     (player) => player.username,
@@ -200,8 +212,10 @@ function bucketPlayerEntries(games: readonly FinishedGame[]): readonly WinnerEnt
 // Civilizations
 // ---------------------------------------------------------------------------
 
-function winnerCivOf(game: FinishedGame): string | null {
-  return game.players.find((player) => player.username === game.winner)?.civName ?? null
+function winnerCivsOf(game: FinishedGame): readonly string[] {
+  const winners = winnersOf(game)
+  return game.players.flatMap((player) =>
+    winners.includes(player.username) && player.civName !== null ? [player.civName] : [])
 }
 
 /**
@@ -214,10 +228,7 @@ function winnerCivOf(game: FinishedGame): string | null {
  * flatMaps `pbf.getPlayers()`, `getCivWinners` maps `finishedGames` directly.
  */
 function civEntries(games: readonly FinishedGame[]): readonly WinnerEntry[] {
-  const wins = countBy(
-    games.map((game) => winnerCivOf(game)).filter((civ): civ is string => civ !== null),
-    (civ) => civ,
-  )
+  const wins = countBy(games.flatMap(winnerCivsOf), (civ) => civ)
   const attempts = countBy(
     games.flatMap((game) => game.players).filter((player) => player.civName !== null),
     (player) => player.civName as string,

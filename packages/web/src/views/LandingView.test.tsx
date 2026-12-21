@@ -309,7 +309,23 @@ describe('LandingView live mode (issue #473)', () => {
 
     fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Evening' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
-    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith('Evening', 4, 'Green', undefined, undefined, null, true))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      'Evening', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 3600, incrementSeconds: 60 }))
+  })
+
+  it('takes a custom time per player and will not create with a silly one (issue #473)', async () => {
+    apiMocks.publicGames.mockResolvedValueOnce([])
+    apiMocks.createGame.mockClear()
+    render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Evening' } })
+    fireEvent.change(screen.getByLabelText('Time per player'), { target: { value: 'custom' } })
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '0' } })
+    expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText('Extra seconds per phase'), { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      'Evening', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 600, incrementSeconds: 5 }))
   })
 
   it('keeps live games out of the turn-based list', async () => {

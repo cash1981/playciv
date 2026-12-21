@@ -373,7 +373,13 @@ export function endGame(state: GameState, input: EndGameInput): ActionResult {
   }
 
   next = { ...next, active: false, winner }
-  if (next.live === true) next = { ...next, readyCheck: null, endVote: null }
+  if (next.live === true) next = { ...next, readyCheck: null, endVote: null, kick: null }
+  // A newly named winner replaces the outcome of a kick or a leave
+  if (input.winner !== undefined && input.winner !== '') {
+    const { winners: _winners, forfeit: _forfeit, ...rest } = next
+    void _winners, void _forfeit
+    next = rest
+  }
   return ok(appendInfoLog(next, `${input.username} Ended this game`))
 }
 

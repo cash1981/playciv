@@ -4,7 +4,7 @@
  */
 
 import type { EngineError, GameState, PlayerView, Playerhand } from '@civ/engine'
-import { expireTradeOffers, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, toPlayerView } from '@civ/engine'
+import { completeKick, expireTradeOffers, kickIsOverdue, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, tickClock, toPlayerView } from '@civ/engine'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
@@ -240,6 +240,27 @@ export interface ApplyToGameOptions {
   readonly snapshotRewind?: boolean
   /** Allows an already-committed request ID to return its result on a stale revision. */
   readonly allowIdempotentRetry?: boolean
+  /** The action is the completion of a kick itself, so it is not completed first. */
+  readonly completesKick?: boolean
+}
+
+/**
+ * Ends a live game whose kick countdown has run out (issue #473). There is no background timer: this runs on the next
+ * request that would change the game, or when a player's client asks. Before the deadline it changes nothing.
+ */
+export function completeOverdueKick(
+  context: AppContext,
+  c: Context<{ Variables: Variables }>,
+  gameId: string,
+): Promise<Response> {
+  const at = new Date().toISOString()
+  return applyToGame(context, c, gameId, (state) => completeKick(state, { at }), undefined, {
+    completesKick: true,
+    skipSaveWhenUnchanged: true,
+    after: async ({ before, after }) => {
+      if (before.active && !after.active) await context.notifications.gameEnded(after)
+    },
+  })
 }
 
 /** An ended game is read-only for everyone except the admin role. */
@@ -265,6 +286,14 @@ export async function applyToGame(
   }
 
   if (isLockedForViewer(game, currentPlayer(c))) return gameEndedResponse(c)
+
+  // An action that arrives after the countdown ran out is too late: the game ends instead
+  if (options.completesKick !== true && kickIsOverdue(game, new Date().toISOString())) {
+    const ended = await completeOverdueKick(context, c, gameId)
+    return ended.ok
+      ? sendError(c, 409, 'LIVE_REFUSED', 'The kick countdown had run out, so the game has ended.')
+      : ended
+  }
 
   if (clientRev !== undefined && clientRev !== game.rev) {
     if (options.allowIdempotentRetry === true) {
@@ -327,7 +356,8 @@ export async function applyToGame(
   // Private notes do not create replay checkpoints, but they still advance the
   // optimistic-concurrency token. Otherwise a note and a shared transition
   // could both commit from the same base revision and one would be lost.
-  const stamped = stampLog({ ...reconciled, rev: game.rev + 1 }, now)
+  // The clock of a live game is charged here, the one place every change passes through
+  const stamped = stampLog({ ...tickClock(reconciled, now), rev: game.rev + 1 }, now)
 
   if (options.record === false) {
     // A note leaves the chain of revisions alone; anything else this path saves

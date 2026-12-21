@@ -255,6 +255,8 @@ export interface GameMenuGate {
   readonly endDisabled: boolean
   /** A started live game: ending it asks the other players first (issue #473). */
   readonly endByVote?: boolean
+  /** Withdraw is leaving a running live game, which loses it (issue #473). */
+  readonly leaves?: boolean
 }
 
 /**
@@ -280,8 +282,10 @@ export function gameMenuGate(
   const currentYou = currentView.you
   // Once a live game has started nobody leaves, deletes or ends it alone: any player may ask for a vote (issue #473)
   const liveStarted = currentView.live === true && currentView.started === true
+  // Leaving a running live game is allowed, but it is a loss: the menu says so
+  const leaves = liveStarted && currentView.active && currentYou !== null
   return {
-    canWithdraw: currentYou !== null && !liveStarted,
+    canWithdraw: currentYou !== null && (!liveStarted || leaves),
     withdrawDisabled: busyNow || !currentView.active,
     canDelete: liveStarted ? isAdmin && currentYou === null : currentYou?.gameCreator === true || isAdmin,
     deleteDisabled: busyNow,
@@ -291,6 +295,7 @@ export function gameMenuGate(
       : currentYou?.gameCreator === true || isAdmin) && currentView.active,
     endDisabled: busyNow,
     ...(liveStarted && currentYou !== null ? { endByVote: true } : {}),
+    ...(leaves ? { leaves: true } : {}),
   }
 }
 
@@ -516,6 +521,12 @@ export function GameView({
   const onLiveExpired = useCallback(() => {
     void api.expireReady(gameId).then(() => reload(true)).catch(() => undefined)
   }, [reload, gameId])
+  const onLiveKick = useCallback(() => {
+    void run(() => api.startKick(gameId), { playsOn: false })
+  }, [run, gameId])
+  const onLiveKickExpired = useCallback(() => {
+    void api.completeKick(gameId).then(() => reload(true)).catch(() => undefined)
+  }, [reload, gameId])
   const onLiveAnswer = useCallback(
     (agree: boolean) => { void run(() => retryOnConflict(() => api.answerEnd(gameId, agree)), { playsOn: false }) },
     [run, gameId],
@@ -543,6 +554,11 @@ export function GameView({
       onWithdraw: () => {
         setBusy(true)
         setError(null)
+        // Leaving a running live game ends it, so the player stays to see the result
+        if (gate.leaves === true) {
+          void run(() => api.leaveGame(gameId), { playsOn: false })
+          return
+        }
         void api.withdraw(gameId).then(
           () => {
             if (activeSessionRef.current !== sessionKey) return
@@ -851,6 +867,8 @@ export function GameView({
           onReady={onLiveReady}
           onExpired={onLiveExpired}
           onAnswer={onLiveAnswer}
+          onKick={onLiveKick}
+          onKickExpired={onLiveKickExpired}
         />
       )}
 

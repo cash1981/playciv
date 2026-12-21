@@ -1,8 +1,9 @@
 /**
- * Live games (issue #473): the ready check that starts one, and the vote that ends one. Both are public, and neither
- * touches a card. The time is always passed in by the caller.
+ * Live games (issue #473): the ready check that starts one, the vote that ends one, and the kick and the leave that end
+ * one with a loser. All of it is public, and none of it touches a card. The time is always passed in by the caller.
  */
 
+import { KICK_SECONDS, timeLeftMs, waitingOn } from '../clock.js'
 import type { EngineError } from '../errors.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
@@ -90,7 +91,7 @@ function settle(state: GameState, vote: EndVote): LiveResult {
   }
   const named = vote.winner === null ? state : appendInfoLog(state, `${vote.winner} won the game! Congratulations!`)
   return ok(appendInfoLog(
-    { ...named, active: false, winner: vote.winner ?? state.winner, endVote: null },
+    { ...named, active: false, winner: vote.winner ?? state.winner, endVote: null, kick: null },
     'All players agreed and Ended this game',
   ))
 }
@@ -140,4 +141,81 @@ export function answerEndGame(state: GameState, input: AnswerEndInput): LiveResu
   if (vote.agreedPlayerIds.includes(input.playerId)) return ok(state)
   const agreed = appendPublicLog(state, member.value.username, input.playerId, 'agreed to end the game')
   return settle(agreed, { ...vote, agreedPlayerIds: [...vote.agreedPlayerIds, input.playerId] })
+}
+
+/** One player loses and everybody else wins: the game ends here (issue #473). */
+function forfeit(state: GameState, loser: Playerhand, reason: 'kick' | 'left', at: string): LiveResult {
+  const winners = state.players.filter((player) => player.playerId !== loser.playerId).map((player) => player.username)
+  if (winners.length === 0) return refuse('There is nobody else in the game.')
+  const winner = winners.join(', ')
+  const lost = appendInfoLog(
+    state,
+    reason === 'kick' ? `${loser.username} was kicked: the time ran out` : `${loser.username} left the game`,
+  )
+  return ok({
+    ...appendInfoLog(lost, `${winner} won the game! Congratulations!`),
+    active: false,
+    winner,
+    winners,
+    forfeit: { reason, playerId: loser.playerId, username: loser.username, at },
+    readyCheck: null,
+    endVote: null,
+    kick: null,
+  })
+}
+
+export interface KickInput {
+  readonly playerId: string
+  readonly at: string
+}
+
+/** Starts the countdown against the player the game waits for, once their time is used up. */
+export function startKick(state: GameState, input: KickInput): LiveResult {
+  const member = liveMember(state, input.playerId)
+  if (!member.ok) return member
+  if (state.clock === undefined) return refuse('This game has no clock.')
+  if (state.kick != null) return refuse('A kick is already counting down.')
+
+  const waiting = waitingOn(state)
+  if (waiting === null) return refuse('The game is not waiting for anybody.')
+  if (waiting.playerId === input.playerId) return refuse('The game is waiting for you.')
+  const target = findPlayer(state, waiting.playerId)
+  if (target === undefined) return refuse('The game is not waiting for anybody.')
+  if (timeLeftMs(state.clock, target.playerId, input.at) > 0) return refuse(`${target.username} still has time left.`)
+
+  const started = appendPublicLog(
+    state,
+    member.value.username,
+    input.playerId,
+    `started a kick against ${target.username}: ${KICK_SECONDS} seconds`,
+  )
+  return ok({
+    ...started,
+    kick: {
+      targetId: target.playerId,
+      byId: input.playerId,
+      deadline: new Date(Date.parse(input.at) + KICK_SECONDS * 1000).toISOString(),
+      waitingKey: waiting.key,
+    },
+  })
+}
+
+/** Whether a countdown has run out, so the game is over whatever arrives next. */
+export function kickIsOverdue(state: GameState, at: string): boolean {
+  return state.live === true && state.active && state.kick != null && expired(state.kick.deadline, at)
+}
+
+/** Ends the game once the countdown has run out. Changes nothing before that, so anyone may ask at any time. */
+export function completeKick(state: GameState, input: { readonly at: string }): LiveResult {
+  if (!kickIsOverdue(state, input.at)) return ok(state)
+  const target = findPlayer(state, state.kick?.targetId ?? '')
+  return target === undefined ? ok({ ...state, kick: null }) : forfeit(state, target, 'kick', input.at)
+}
+
+/** Leaving a started live game loses it. */
+export function leaveLiveGame(state: GameState, input: KickInput): LiveResult {
+  const member = liveMember(state, input.playerId)
+  if (!member.ok) return member
+  if (!gameHasStarted(state)) return refuse('The game has not started: withdraw from it instead.')
+  return forfeit(state, member.value, 'left', input.at)
 }

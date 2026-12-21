@@ -2865,10 +2865,10 @@ describe('gameMenuGate for a live game (issue #473)', () => {
   const started = { live: true, started: true, active: true }
   const you = (gameCreator: boolean) => ({ gameCreator }) as never
 
-  it('leaves no way out alone once it has started: any player asks for a vote', () => {
+  it('once it has started, ends by a vote or by leaving, which is a loss: nobody deletes or ends it alone', () => {
     for (const creator of [true, false]) {
       expect(gameMenuGate({ ...started, you: you(creator) }, false, false)).toMatchObject({
-        canWithdraw: false, canDelete: false, canEnd: true, endByVote: true,
+        canWithdraw: true, leaves: true, canDelete: false, canEnd: true, endByVote: true,
       })
     }
   })

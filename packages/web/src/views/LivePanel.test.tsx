@@ -15,7 +15,7 @@ const view = (over: Record<string, unknown>): PlayerView & { serverNow?: string 
     you: { username: 'anna' }, opponents: [{ username: 'bo' }], ...over,
   }) as unknown as PlayerView & { serverNow?: string }
 
-const handlers = () => ({ onReady: vi.fn(), onExpired: vi.fn(), onAnswer: vi.fn() })
+const handlers = () => ({ onReady: vi.fn(), onExpired: vi.fn(), onAnswer: vi.fn(), onKick: vi.fn(), onKickExpired: vi.fn() })
 
 afterEach(() => {
   cleanup()
@@ -55,5 +55,41 @@ describe('LivePanel (issue #473)', () => {
     expect(calls.onAnswer.mock.calls).toEqual([[true], [false]])
     rerender(<LivePanel view={view({ started: true, endVote: { ...endVote, agreed: ['bo', 'anna'] } })} signedIn busy={false} {...calls} />)
     expect(screen.queryByRole('button', { name: 'Agree to end' })).toBeNull()
+  })
+
+  const clock = (leftMs: Record<string, number>, running: string) =>
+    ({ bankSeconds: 3600, incrementSeconds: 60, leftMs, running, since: NOW })
+
+  it('counts the running clock down and offers a kick once it is out', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(NOW))
+    const calls = handlers()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<LivePanel view={view({ started: true, clock: clock({ anna: 90_000, bo: 2_000 }, 'bo') })} signedIn busy={false} {...calls} />)
+    expect(screen.getByLabelText('Clocks').textContent).toContain('anna1:30bo0:02')
+    expect(screen.queryByRole('button', { name: 'Kick bo' })).toBeNull()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    expect(screen.getByLabelText('Clocks').textContent).toContain('anna1:30bo-0:03')
+    fireEvent.click(screen.getByRole('button', { name: 'Kick bo' }))
+    expect(calls.onKick).toHaveBeenCalledTimes(1)
+    confirm.mockRestore()
+  })
+
+  it('warns the player being kicked, and asks the server to finish an expired countdown', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(NOW))
+    const calls = handlers()
+    const kick = { target: 'anna', by: 'bo', deadline: '2026-12-21T12:00:30.000Z' }
+    render(<LivePanel view={view({ started: true, kick, clock: clock({ anna: -1_000, bo: 9_000 }, 'anna') })} signedIn busy={false} {...calls} />)
+    expect(screen.getByRole('alert').textContent).toContain('bo is kicking you')
+    expect(screen.queryByRole('button', { name: /^Kick / })).toBeNull()
+    act(() => { vi.advanceTimersByTime(31_000) })
+    expect(calls.onKickExpired).toHaveBeenCalled()
+  })
+
+  it('says how a lost game ended', () => {
+    const forfeit = { reason: 'left', username: 'bo' }
+    render(<LivePanel view={view({ active: false, started: true, forfeit })} signedIn busy={false} {...handlers()} />)
+    expect(screen.getByLabelText('How the game ended').textContent).toBe('bo left the game. Everybody else won.')
   })
 })
