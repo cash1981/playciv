@@ -279,8 +279,9 @@ const ORDINAL_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'] a
 export function withdrawFromGame(state: GameState, playerId: string): ActionResult {
   if (!hasUserAccess(state, playerId)) return err({ kind: 'NO_ACCESS', playerId })
   // Leaving would drop the player from the standings, so it waits for a rule that records it as a loss (issue #473)
-  if (state.live === true && state.active && gameHasStarted(state)) {
-    return err({ kind: 'LIVE_REFUSED', reason: 'You cannot leave a live game that has started. Propose ending it instead.' })
+  // Refused for a finished one too: leaving it would take the result out of the standings
+  if (state.live === true && gameHasStarted(state)) {
+    return err({ kind: 'LIVE_REFUSED', reason: 'You cannot leave a live game that has started.' })
   }
 
   const player = findPlayer(state, playerId) as Playerhand

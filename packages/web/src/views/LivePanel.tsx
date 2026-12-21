@@ -2,14 +2,16 @@
  * What only a live game has (issue #473): waiting for the table to fill, the ready check, and the vote to end.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import type { PlayerView } from '@civ/engine'
 
 import './LivePanel.css'
 
-/** How often the server's clock and the countdown are compared with the screen. */
+/** How often the countdown is redrawn. */
 const TICK_MS = 500
+/** How often an overdue ready check is asked to expire again, until the server has done it. */
+const EXPIRE_RETRY_MS = 3_000
 
 interface Props {
   readonly view: PlayerView & { readonly serverNow?: string }
@@ -22,12 +24,9 @@ interface Props {
 
 /** Whole seconds to the deadline by the server's clock, so a device clock that is off does not matter. */
 function useSecondsLeft(deadline: string | null, serverNow: string | undefined): number | null {
-  const offset = useRef(0)
+  // Measured when the server's time arrives
+  const skew = useMemo(() => (serverNow === undefined ? 0 : Date.parse(serverNow) - Date.now()), [serverNow])
   const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    if (serverNow !== undefined) offset.current = Date.parse(serverNow) - Date.now()
-  }, [serverNow])
 
   useEffect(() => {
     if (deadline === null) return undefined
@@ -37,21 +36,21 @@ function useSecondsLeft(deadline: string | null, serverNow: string | undefined):
   }, [deadline])
 
   if (deadline === null) return null
-  const skew = serverNow === undefined ? offset.current : offset.current || Date.parse(serverNow) - now
   return Math.max(0, Math.ceil((Date.parse(deadline) - now - skew) / 1000))
 }
 
 export function LivePanel({ view, signedIn, busy, onReady, onExpired, onAnswer }: Props): React.JSX.Element | null {
   const check = view.readyCheck ?? null
   const secondsLeft = useSecondsLeft(check?.deadline ?? null, view.serverNow)
-  const askedFor = useRef<string | null>(null)
+  const overdue = secondsLeft === 0 && signedIn && check?.deadline != null
 
-  // Once per deadline; the server does nothing when it is asked too early
+  // Asked again until the check is gone: one lost request must not leave the table stuck at "Time is up"
   useEffect(() => {
-    if (secondsLeft !== 0 || !signedIn || check?.deadline == null || askedFor.current === check.deadline) return
-    askedFor.current = check.deadline
+    if (!overdue) return undefined
     onExpired()
-  }, [secondsLeft, signedIn, check?.deadline, onExpired])
+    const timer = setInterval(onExpired, EXPIRE_RETRY_MS)
+    return () => clearInterval(timer)
+  }, [overdue, onExpired])
 
   if (view.live !== true || !view.active) return null
 
@@ -84,7 +83,7 @@ export function LivePanel({ view, signedIn, busy, onReady, onExpired, onAnswer }
     )
   }
 
-  if (view.activeTurn === null) {
+  if (view.started !== true) {
     return (
       <section className="panel live-panel" aria-label="Waiting for players">
         <h2>Waiting for players</h2>

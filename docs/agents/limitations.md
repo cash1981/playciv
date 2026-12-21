@@ -147,7 +147,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - Apply migration `0010_presence.sql` with the deploy. Until then the site works, without the online and lobby counts.
 - Polling, not push: several live games at once use a noticeable share of the Workers free plan's daily requests. There is
   no sound or browser notification for "ready?" or "your turn", and a phone that sleeps can miss the ready check.
-- The front page and the live lobby parse the full state of each running live game on every refresh.
+- The front page and the live lobby parse the full state of each running live game on every refresh, and index every active
+  game to count the turn-based ones.
 
 ## Scope
 

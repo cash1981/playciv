@@ -749,7 +749,9 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     }
 
     // Deleting would wipe a loss from the standings, so a started live game is only for an admin to delete (issue #473)
-    if (game.live === true && gameHasStarted(game) && me.role !== 'admin') {
+    // An admin who is playing is a player like the others here
+    const outsideAdmin = me.role === 'admin' && !game.players.some((player) => player.playerId === me.id)
+    if (game.live === true && gameHasStarted(game) && !outsideAdmin) {
       return sendError(c, 409, 'LIVE_REFUSED', 'A live game that has started cannot be deleted')
     }
 

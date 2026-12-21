@@ -145,6 +145,16 @@ interface Props {
  * How often the live game checks for changes while auto-refresh is on. The human asked for
  * 10 s specifically; the toggle was introduced at 30 s (issue #63).
  */
+/** Everybody presses Ready at once, so losing a write race is normal there: the same request is sent once more. */
+async function retryOnConflict<T>(action: () => Promise<T>): Promise<T> {
+  try {
+    return await action()
+  } catch (caught) {
+    if (caught instanceof ApiError && caught.code === 'CONFLICT') return action()
+    throw caught
+  }
+}
+
 export const AUTO_REFRESH_MS = 10_000
 /** A live game is followed closely whatever the switch says (issue #473). */
 export const LIVE_REFRESH_MS = 3_000
@@ -262,21 +272,23 @@ export interface GameMenuGate {
  * checks it again), but is only offered while the game is still active.
  */
 export function gameMenuGate(
-  currentView: (Pick<PlayerView, 'you' | 'active'> & Partial<Pick<PlayerView, 'live' | 'activeTurn'>>) | null,
+  currentView: (Pick<PlayerView, 'you' | 'active'> & Partial<Pick<PlayerView, 'live' | 'started' | 'endVote'>>) | null,
   isAdmin: boolean,
   busyNow: boolean,
 ): GameMenuGate | null {
   if (currentView === null || (currentView.you === null && !isAdmin)) return null
   const currentYou = currentView.you
   // Once a live game has started nobody leaves, deletes or ends it alone: any player may ask for a vote (issue #473)
-  const liveStarted = currentView.live === true && currentView.activeTurn != null
-  const startedLive = currentView.live === true && (currentView.activeTurn != null || !currentView.active)
+  const liveStarted = currentView.live === true && currentView.started === true
   return {
-    canWithdraw: currentYou !== null && !(liveStarted && currentView.active),
+    canWithdraw: currentYou !== null && !liveStarted,
     withdrawDisabled: busyNow || !currentView.active,
-    canDelete: isAdmin || (currentYou?.gameCreator === true && !startedLive),
+    canDelete: liveStarted ? isAdmin && currentYou === null : currentYou?.gameCreator === true || isAdmin,
     deleteDisabled: busyNow,
-    canEnd: (liveStarted ? currentYou !== null || isAdmin : currentYou?.gameCreator === true || isAdmin) && currentView.active,
+    // One vote at a time: while one is open it is answered in the live panel
+    canEnd: (liveStarted
+      ? (currentYou !== null && currentView.endVote == null) || (isAdmin && currentYou === null)
+      : currentYou?.gameCreator === true || isAdmin) && currentView.active,
     endDisabled: busyNow,
     ...(liveStarted && currentYou !== null ? { endByVote: true } : {}),
   }
@@ -422,7 +434,7 @@ export function GameView({
 
   // A live game is watched without the switch: players wait on each other in real time
   const livePolling = view?.live === true && view.active
-  useInLiveLobby(livePolling && view.activeTurn === null)
+  useInLiveLobby(livePolling && view.started !== true)
 
   useEffect(() => {
     try { localStorage.setItem('civ.autoRefresh', String(autoRefresh)) } catch {}
@@ -498,12 +510,14 @@ export function GameView({
     [gameId, reload, onUnauthorized, player, sessionKey],
   )
 
-  const onLiveReady = useCallback(() => { void run(() => api.readyUp(gameId), { playsOn: false }) }, [run, gameId])
+  const onLiveReady = useCallback(() => {
+    void run(() => retryOnConflict(() => api.readyUp(gameId)), { playsOn: false })
+  }, [run, gameId])
   const onLiveExpired = useCallback(() => {
     void api.expireReady(gameId).then(() => reload(true)).catch(() => undefined)
   }, [reload, gameId])
   const onLiveAnswer = useCallback(
-    (agree: boolean) => { void run(() => api.answerEnd(gameId, agree), { playsOn: false }) },
+    (agree: boolean) => { void run(() => retryOnConflict(() => api.answerEnd(gameId, agree)), { playsOn: false }) },
     [run, gameId],
   )
 
@@ -553,7 +567,7 @@ export function GameView({
         })
       },
       // A live table that has not started is only called off: there is no winner to name
-      endPlayers: currentView === null || (currentView.live === true && currentView.activeTurn === null)
+      endPlayers: currentView === null || (currentView.live === true && currentView.started !== true)
         ? []
         : winnerCandidatesOf(currentView),
       onEnd: (winner) => {

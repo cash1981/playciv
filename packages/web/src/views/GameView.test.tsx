@@ -2862,7 +2862,7 @@ describe('GameView in-game join button (issue #430)', () => {
 })
 
 describe('gameMenuGate for a live game (issue #473)', () => {
-  const started = { live: true, active: true, activeTurn: {} as never }
+  const started = { live: true, started: true, active: true }
   const you = (gameCreator: boolean) => ({ gameCreator }) as never
 
   it('leaves no way out alone once it has started: any player asks for a vote', () => {
@@ -2874,9 +2874,20 @@ describe('gameMenuGate for a live game (issue #473)', () => {
   })
 
   it('lets the creator call off a table that has not started', () => {
-    const gate = gameMenuGate({ live: true, active: true, activeTurn: null, you: you(true) }, false, false)
+    const gate = gameMenuGate({ live: true, started: false, active: true, you: you(true) }, false, false)
     expect(gate).toMatchObject({ canWithdraw: true, canDelete: true, canEnd: true })
     expect(gate?.endByVote).toBeUndefined()
+  })
+
+  it('holds an admin who is playing to the same, also after the game has ended', () => {
+    expect(gameMenuGate({ ...started, you: you(false) }, true, false)).toMatchObject({ canDelete: false, endByVote: true })
+    expect(gameMenuGate({ ...started, active: false, you: you(true) }, true, false))
+      .toMatchObject({ canDelete: false, canWithdraw: false })
+  })
+
+  it('hides End game while a vote is open', () => {
+    const endVote = { proposedBy: 'bo', winner: null, agreed: ['bo'] }
+    expect(gameMenuGate({ ...started, endVote, you: you(true) }, false, false)?.canEnd).toBe(false)
   })
 
   it('lets an admin who is not playing end and delete it directly', () => {

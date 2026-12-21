@@ -2704,6 +2704,7 @@ export interface PlayerView {
   readonly pace: GamePace | null
   /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
   readonly live?: boolean
+  readonly started?: boolean
   /** Usernames that have confirmed, and the deadline; `null` when no ready check is running. Public. */
   readonly readyCheck?: { readonly deadline: string | null; readonly ready: readonly string[] } | null
   /** The open proposal to end the game, by username; `null` when none is open. Public. */
@@ -2798,13 +2799,14 @@ export function availablePlayerColors(state: GameState): readonly string[] {
 }
 
 /** The live-game fields of a view: nothing at all for a turn-based game. Usernames only, all of it public. */
-function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'readyCheck' | 'endVote'> {
+function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'started' | 'readyCheck' | 'endVote'> {
   if (state.live !== true) return {}
   const namesOf = (ids: readonly string[]): readonly string[] =>
     state.players.filter((player) => ids.includes(player.playerId)).map((player) => player.username)
   const { readyCheck, endVote } = state
   return {
     live: true,
+    started: gameHasStarted(state),
     readyCheck: readyCheck == null ? null : { deadline: readyCheck.deadline, ready: namesOf(readyCheck.readyPlayerIds) },
     endVote: endVote == null ? null : {
       proposedBy: namesOf([endVote.proposedBy])[0] ?? '',

@@ -116,6 +116,11 @@ describe('ending a live game', () => {
     expect(unwrapErr(withdrawFromGame(state, 'id-bo')).kind).toBe('LIVE_REFUSED')
   })
 
+  it('keeps its players after it has ended, so no result is taken back', () => {
+    const over = unwrap(endGame(started(), { playerId: 'id-root', username: 'admin' }))
+    expect(unwrapErr(withdrawFromGame(over, 'id-bo')).kind).toBe('LIVE_REFUSED')
+  })
+
   it('holds an admin who is playing to the vote, but not one who is not', () => {
     const state = started()
     expect(unwrapErr(endGame(state, { playerId: 'id-anna', username: 'admin' })).kind).toBe('LIVE_REFUSED')

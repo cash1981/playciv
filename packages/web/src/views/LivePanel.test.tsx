@@ -11,7 +11,7 @@ const NOW = '2026-12-21T12:00:00.000Z'
 
 const view = (over: Record<string, unknown>): PlayerView & { serverNow?: string } =>
   ({
-    live: true, active: true, activeTurn: null, numOfPlayers: 2, readyCheck: null, endVote: null, serverNow: NOW,
+    live: true, started: false, active: true, numOfPlayers: 2, readyCheck: null, endVote: null, serverNow: NOW,
     you: { username: 'anna' }, opponents: [{ username: 'bo' }], ...over,
   }) as unknown as PlayerView & { serverNow?: string }
 
@@ -28,7 +28,7 @@ describe('LivePanel (issue #473)', () => {
     expect(container.textContent).toBe('')
   })
 
-  it('counts down by the server clock and asks to expire once', () => {
+  it('counts down by the server clock and keeps asking to expire', () => {
     // The device is an hour ahead: the countdown must not care
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-21T13:00:00.000Z'))
@@ -42,18 +42,18 @@ describe('LivePanel (issue #473)', () => {
     expect(screen.getByRole('timer').textContent).toBe('Time is up.')
     expect(screen.queryByRole('button', { name: 'I am ready' })).toBeNull()
     act(() => { vi.advanceTimersByTime(5_000) })
-    expect(calls.onExpired).toHaveBeenCalledTimes(1)
+    expect(calls.onExpired.mock.calls.length).toBeGreaterThan(1)
   })
 
   it('asks a player who has not agreed, and lets one who has call it off', () => {
     const calls = handlers()
     const endVote = { proposedBy: 'bo', winner: 'bo', agreed: ['bo'] }
-    const { rerender } = render(<LivePanel view={view({ activeTurn: {}, endVote })} signedIn busy={false} {...calls} />)
+    const { rerender } = render(<LivePanel view={view({ started: true, endVote })} signedIn busy={false} {...calls} />)
     expect(screen.getByText('bo is named as the winner.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Agree to end' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keep playing' }))
     expect(calls.onAnswer.mock.calls).toEqual([[true], [false]])
-    rerender(<LivePanel view={view({ activeTurn: {}, endVote: { ...endVote, agreed: ['bo', 'anna'] } })} signedIn busy={false} {...calls} />)
+    rerender(<LivePanel view={view({ started: true, endVote: { ...endVote, agreed: ['bo', 'anna'] } })} signedIn busy={false} {...calls} />)
     expect(screen.queryByRole('button', { name: 'Agree to end' })).toBeNull()
   })
 })

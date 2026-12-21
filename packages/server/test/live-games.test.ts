@@ -98,6 +98,21 @@ describe('live games', () => {
     expect((await viewOf(anna, id)).active).toBe(true)
   })
 
+  it('holds a playing admin to the same rules, and lets one who is not playing delete', async () => {
+    const { id, anna } = await startedGame()
+    const account = await repo.findPlayerByUsername('anna')
+    if (account === undefined) throw new Error('no account')
+    await repo.updatePlayer(account.id, { role: 'admin' })
+    expect((await post(anna, `/api/games/${id}/delete`)).status).toBe(409)
+    expect((await post(anna, `/api/games/${id}/end`, { winner: 'anna' })).status).toBe(409)
+
+    const root = await register('root')
+    const outsider = await repo.findPlayerByUsername('root')
+    if (outsider === undefined) throw new Error('no account')
+    await repo.updatePlayer(outsider.id, { role: 'admin' })
+    expect((await post(root, `/api/games/${id}/delete`)).status).toBe(204)
+  })
+
   it('ends with the proposed winner when everybody agrees', async () => {
     const { id, anna, bo } = await startedGame()
     const asked = await (await post(anna, `/api/games/${id}/end-vote`, { winner: 'bo' })).json<View>()

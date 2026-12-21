@@ -146,6 +146,15 @@ describe('cancellation', () => {
     expect(done.rng).toBe(current.rng)
   })
 
+  it('keeps the votes of a live game as they are now, not as they were in the rewound state (#473)', () => {
+    const { baseline, cityId, twainId } = cityScene()
+    const answered = { proposedBy: A, winner: null, agreedPlayerIds: [A] }
+    const current = { ...devote(baseline, cityId), live: true, endVote: null }
+    const done = unwrap(cancel(current, { ...baseline, live: true, endVote: answered }, twainId))
+    expect(done.endVote).toBeNull()
+    expect(done.readyCheck).toBeNull()
+  })
+
   it('rewinds cross-phase and interleaved work while preserving notes, order text, versions and superseded history', () => {
     const { baseline, cityId, twainId } = cityScene()
     let current = devote(baseline, cityId)

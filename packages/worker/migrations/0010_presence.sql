@@ -6,3 +6,6 @@ CREATE TABLE presence (
 );
 
 CREATE INDEX presence_seen ON presence (seen_at_ms);
+
+-- The front page asks for the live games often: the index answers without reading the state of every active game.
+CREATE INDEX game_live ON game (active, json_extract(state, '$.live'));
