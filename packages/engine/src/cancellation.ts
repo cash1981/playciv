@@ -343,6 +343,7 @@ function rewind(current: GameState, baseline: GameState, rollbackTurn: number, c
           readyCheck: current.readyCheck ?? null,
           endVote: current.endVote ?? null,
           kick: current.kick ?? null,
+          calledOffKick: current.calledOffKick ?? null,
           ...(current.clock === undefined ? {} : { clock: current.clock }),
         }
       : {}),

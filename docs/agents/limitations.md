@@ -144,7 +144,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 - No pause, reputation, sound or notification yet (#473), and no continuing after a kick.
 - The clock follows the turn holder and the battle turn, which players move by hand: moving the start player marker or a
-  forgotten battle turn can put the wrong clock on. Kicking is a player's choice for that reason. Work after a battle
+  forgotten battle turn can put the wrong clock on. Kicking is a player's choice for that reason: a player can be made to wait (by a cancellation's question, or a moved
+  marker) and then be kicked if their time is already used up. Work after a battle
   (loot) runs on the turn holder's clock.
 - A player who disappears while the game is not waiting for them cannot be kicked until it is.
 - A kick countdown that runs out with every client closed is completed by the next visitor of the live lobby.

@@ -6,7 +6,7 @@
 
 import { pendingAnswerOf } from './cancellation.js'
 import { appendInfoLog } from './log.js'
-import type { GameState } from './state.js'
+import type { CalledOffKick, GameState, PendingKick } from './state.js'
 import { findPlayer } from './state.js'
 import { gameHasStarted, TURN_PHASES, turnHolderStage, turnStatus } from './turn.js'
 
@@ -32,6 +32,8 @@ export const MAX_BANK_SECONDS = 36_000
 export const MAX_INCREMENT_SECONDS = 600
 /** How long the late player has once a kick has been started. */
 export const KICK_SECONDS = 30
+/** How long after a kick was called off the late player's own take-back still brings it back. */
+export const KICK_MEMORY_SECONDS = 120
 
 const wholeWithin = (value: unknown, min: number, max: number): boolean =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
@@ -91,10 +93,52 @@ export function timeLeftMs(clock: GameClock, playerId: string, at: string): numb
 }
 
 /**
- * Charges the time that has passed, adds the increments for newly completed phases, moves the clock to whoever is waited
- * for now, and calls off a kick whose target has done what was waited for. A game without a clock is returned unchanged.
+ * The kick after a change: called off once the game stops waiting for what it waited for when the countdown began. When
+ * the late player takes that back themselves (reopens the phase, hands the battle turn back) while still out of time, the
+ * same countdown goes on where it stopped, so it cannot be shaken off that way.
  */
-export function tickClock(state: GameState, at: string): GameState {
+function followKick(state: GameState, waiting: Waiting | null, at: string, actorId: string | undefined): GameState {
+  const remembered = state.calledOffKick ?? null
+  let next = state
+
+  const kick = next.kick ?? null
+  if (kick !== null && (waiting === null || waiting.key !== kick.waitingKey)) {
+    const remainingMs = Math.max(0, Date.parse(kick.deadline) - Date.parse(at))
+    next = { ...next, kick: null, calledOffKick: { ...kick, remainingMs, calledOffAt: at } }
+    const target = findPlayer(next, kick.targetId)
+    if (next.active && target !== undefined) next = appendInfoLog(next, `The kick against ${target.username} was called off`)
+  }
+
+  if (next.kick != null || !takenBack(next, remembered, waiting, at, actorId)) return next
+  const { remainingMs, calledOffAt: _calledOffAt, ...resumed } = remembered
+  void _calledOffAt
+  const again: PendingKick = { ...resumed, deadline: new Date(Date.parse(at) + remainingMs).toISOString() }
+  const target = findPlayer(next, again.targetId)
+  return appendInfoLog(
+    { ...next, kick: again, calledOffKick: null },
+    `The kick against ${target?.username ?? 'the late player'} goes on: they took back what had called it off`,
+  )
+}
+
+function takenBack(
+  state: GameState,
+  remembered: CalledOffKick | null,
+  waiting: Waiting | null,
+  at: string,
+  actorId: string | undefined,
+): remembered is CalledOffKick {
+  return remembered !== null && waiting !== null && waiting.key === remembered.waitingKey &&
+    actorId === remembered.targetId &&
+    Date.parse(at) - Date.parse(remembered.calledOffAt) <= KICK_MEMORY_SECONDS * 1000 &&
+    state.clock !== undefined && timeLeftMs(state.clock, remembered.targetId, at) <= 0
+}
+
+/**
+ * Charges the time that has passed, adds the increments for newly completed phases, moves the clock to whoever is waited
+ * for now, and follows a kick (`followKick`). `actorId` is who made the change. A game without a clock is returned
+ * unchanged.
+ */
+export function tickClock(state: GameState, at: string, actorId?: string): GameState {
   const clock = state.clock
   if (state.live !== true || clock === undefined) return state
 
@@ -125,11 +169,5 @@ export function tickClock(state: GameState, at: string): GameState {
     },
   }
 
-  const kick = next.kick
-  if (kick == null || (waiting !== null && waiting.key === kick.waitingKey)) return next
-  const called = { ...next, kick: null }
-  const target = findPlayer(state, kick.targetId)
-  return state.active && target !== undefined
-    ? appendInfoLog(called, `The kick against ${target.username} was called off`)
-    : called
+  return followKick(next, waiting, at, actorId)
 }

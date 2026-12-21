@@ -356,8 +356,10 @@ export async function applyToGame(
   // Private notes do not create replay checkpoints, but they still advance the
   // optimistic-concurrency token. Otherwise a note and a shared transition
   // could both commit from the same base revision and one would be lost.
-  // The clock of a live game is charged here, the one place every change passes through
-  const stamped = stampLog({ ...tickClock(reconciled, now), rev: game.rev + 1 }, now)
+  // The clock of a live game is charged here, the one place every change passes through. A private note changes nobody's
+  // turn, so it is left to the next change and the note stays a note-only save
+  const timed = options.record === false ? reconciled : tickClock(reconciled, now, currentPlayer(c).id)
+  const stamped = stampLog({ ...timed, rev: game.rev + 1 }, now)
 
   if (options.record === false) {
     // A note leaves the chain of revisions alone; anything else this path saves

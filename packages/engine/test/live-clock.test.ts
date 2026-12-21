@@ -16,6 +16,7 @@ import {
   startKick,
   tickClock,
   timeLeftMs,
+  unmarkPhaseDone,
   toPlayerView,
   unwrap,
   unwrapErr,
@@ -140,6 +141,29 @@ describe('a kick', () => {
     const next = done(kickAt(state, 70), waited(state), at(80))
     expect(next.kick).toBeNull()
     expect(next.log.at(-1)?.publicLog).toMatch(/kick against .* was called off/)
+  })
+
+  const reopened = (state: GameState, playerId: string, when: string, by: string): GameState =>
+    tickClock(unwrap(unmarkPhaseDone(state, { playerId, turnNumber: 1, phase: 'SOT' })), when, by)
+
+  it('goes on where it stopped when the late player takes the phase back', () => {
+    // No increment, so the late player is still out of time after the phase
+    const state = started({ bankSeconds: 60, incrementSeconds: 0 })
+    const late = waited(state)
+    const ended = done(kickAt(state, 70), late, at(95))
+    expect(ended.kick).toBeNull()
+    // 5 seconds were left of the countdown, and that is what is left now
+    const back = reopened(ended, late, at(97), late)
+    expect(back.kick).toMatchObject({ targetId: late, deadline: at(102) })
+    expect(back.log.at(-1)?.publicLog).toMatch(/goes on/)
+  })
+
+  it('is not brought back by somebody else, or long afterwards', () => {
+    const state = started({ bankSeconds: 60, incrementSeconds: 0 })
+    const late = waited(state)
+    const ended = done(kickAt(state, 70), late, at(95))
+    expect(reopened(ended, late, at(97), other(state)).kick).toBeNull()
+    expect(reopened(ended, late, at(95 + 121), late).kick).toBeNull()
   })
 
   it('goes on while others do something', () => {

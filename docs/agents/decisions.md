@@ -1679,7 +1679,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   about a cancelled action, else the side to act in a battle (the barbarians' controller for them), else the turn holder.
   It lives in `GameState` so it is saved with the action under the same `rev` guard, and `applyToGame` charges it.
 - **Kick:** nothing happens at 0:00. Another player may then start a 30-second countdown, called off when the game stops
-  waiting for that same thing (the late player ends the phase or battle turn). There is no timer: the countdown is
+  waiting for that same thing (the late player ends the phase or battle turn). If they take that back themselves within two
+  minutes while still out of time, the same countdown goes on where it stopped. There is no timer: the countdown is
   completed by a player's client or by the next request that would change the game, which is then refused.
 - **A lost game** (human 2026-12-21): a completed kick, or leaving a started live game, ends it at once. That player loses
   and all the others win: each gets a highscore win, and in the rating they share first place with the loser behind them.

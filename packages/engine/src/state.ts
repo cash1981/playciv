@@ -1874,6 +1874,12 @@ export interface PendingKick {
   readonly waitingKey: string
 }
 
+/** A kick that was called off, remembered so that taking it back resumes the countdown. */
+export interface CalledOffKick extends PendingKick {
+  readonly remainingMs: number
+  readonly calledOffAt: string
+}
+
 /** How a live game was lost: the player who ran out of time or left. Everybody else won. */
 export interface Forfeit {
   readonly reason: 'kick' | 'left'
@@ -1912,6 +1918,7 @@ export interface GameState {
   /** Absent on a turn-based game, and on a live game made before clocks. */
   readonly clock?: GameClock
   readonly kick?: PendingKick | null
+  readonly calledOffKick?: CalledOffKick | null
   /** The usernames that won, when a live game ended by a kick or by leaving. `winner` is then their names joined. */
   readonly winners?: readonly string[]
   readonly forfeit?: Forfeit
