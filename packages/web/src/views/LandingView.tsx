@@ -1,4 +1,7 @@
-/** The public lobby: games, highscore and the read-only lobby chat. */
+/**
+ * The lobby of one kind of play (issue #473): its games, a form for a new one and the lobby chat. Live and turn-based
+ * games are never mixed in one list.
+ */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -22,9 +25,15 @@ interface Props {
   readonly player: PlayerDto | null
   readonly onOpenGame: (gameId: string) => void
   readonly onSignIn: () => void
+  readonly mode?: 'live' | 'turn'
 }
 
-export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.Element {
+/** How often the live lobby looks for new tables and seats. */
+export const LIVE_LOBBY_REFRESH_MS = 5_000
+
+export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Props): React.JSX.Element {
+  const live = mode === 'live'
+
   const [games, setGames] = useState<readonly PublicGameSummary[]>([])
   const [chat, setChat] = useState<readonly ChatMessageDto[]>([])
   const [name, setName] = useState('')
@@ -66,6 +75,28 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
     setGames([])
     void reload()
   }, [reload, viewerId])
+
+  // Only the running live games are fetched again, so watching the lobby does not load every game each time
+  useEffect(() => {
+    if (!live) return undefined
+    const refresh = async (): Promise<void> => {
+      if (document.visibilityState === 'hidden') return
+      const askedAs = viewerRef.current
+      try {
+        const status = await api.status()
+        if (viewerRef.current !== askedAs) return
+        setGames((current) => [...status.liveGames, ...current.filter((game) => game.live === true && !game.active)])
+        // A table whose ready check ran out with nobody watching it is opened again
+        const stale = viewerId === null ? [] : status.liveGames.filter((game) =>
+          game.readyDeadline != null && Date.parse(game.readyDeadline) < Date.parse(status.serverNow))
+        for (const game of stale) await api.expireReady(game.id)
+      } catch {
+        // The next round tries again; the page keeps what it has
+      }
+    }
+    const timer = setInterval(() => { void refresh() }, LIVE_LOBBY_REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [live, viewerId])
 
   const run = useCallback(
     async (action: () => Promise<unknown>): Promise<void> => {
@@ -110,11 +141,11 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
   return (
     <>
       <section className="landing-intro">
-        <h1>
-          Play Civilization <span className="beta-badge">Beta</span>
-        </h1>
+        <h1>{live ? 'Live games' : 'Turn-based games'}</h1>
         <p className="muted">
-          Browse active and finished games, compare the highscore and follow the lobby chat.
+          {live
+            ? 'Everybody plays in one sitting. A game starts when the table is full and everybody is ready, and ends when everybody agrees. There are no clocks yet.'
+            : 'Play your turn when it suits you. Browse active and finished games, compare the highscore and follow the lobby chat.'}
         </p>
         {player === null && (
           <button className="primary" onClick={onSignIn}>
@@ -130,7 +161,7 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
       <section className="panel">
         <h2>Active and finished games</h2>
         <GameList
-          games={games}
+          games={games.filter((game) => (game.live === true) === live)}
           player={player}
           busy={busy}
           onOpenGame={onOpenGame}
@@ -151,7 +182,9 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
                 const invitedArg = isPrivate ? invited : undefined
                 const rulesArg = hasRules ? toHouseRuleInputs(houseRules) : undefined
                 const created =
-                  pace !== null
+                  live
+                    ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, null, true)
+                    : pace !== null
                     ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, pace)
                     : hasRules
                       ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg)
@@ -210,7 +243,7 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
               </div>
             </div>
             <div className="row">
-              <span className="pace-control">
+              {!live && <span className="pace-control">
                 <label className="inline-label pace-select-label">
                   Expected pace
                   <select
@@ -245,7 +278,7 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
                     </li>
                   </ul>
                 </HelpHint>
-              </span>
+              </span>}
               <button
                 ref={rulesButtonRef}
                 type="button"
@@ -279,7 +312,7 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
         </section>
       )}
 
-      <HighscoreView />
+      {!live && <HighscoreView />}
 
       <section className="panel">
         <h2>Lobby chat</h2>

@@ -12,6 +12,8 @@ import { ApiError, api, storeToken, storedToken } from './lib/api.js'
 import type { PlayerDto } from './lib/api.js'
 import { GameView } from './views/GameView.js'
 import { HighscoreView } from './views/HighscoreView.js'
+import { HomeView } from './views/HomeView.js'
+import { usePresence } from './lib/presence.js'
 import { LandingView } from './views/LandingView.js'
 import { LoginView } from './views/LoginView.js'
 import { AdminView } from './views/AdminView.js'
@@ -25,6 +27,8 @@ import { confirmNavigation } from './lib/navigationGuard.js'
 
 type Screen =
   | { readonly name: 'lobby' }
+  | { readonly name: 'live' }
+  | { readonly name: 'turn' }
   | { readonly name: 'admin' }
   | { readonly name: 'highscore' }
   | { readonly name: 'faq' }
@@ -36,6 +40,8 @@ function screenFromPath(pathname: string): Screen {
   if (/^\/highscore\/?$/.test(pathname)) return { name: 'highscore' }
   if (/^\/faq\/?$/.test(pathname)) return { name: 'faq' }
   if (/^\/about\/?$/.test(pathname)) return { name: 'about' }
+  if (/^\/live\/?$/.test(pathname)) return { name: 'live' }
+  if (/^\/turn-based\/?$/.test(pathname)) return { name: 'turn' }
   const match = /^\/game\/([^/]+)\/?$/.exec(pathname)
   if (match === null) return { name: 'lobby' }
 
@@ -56,6 +62,7 @@ export function App(): React.JSX.Element {
   const [theme, setTheme] = useState<Theme>(() => storedTheme())
   const [gameActions, setGameActions] = useState<GameMenuActions | null>(null)
   const lastPathRef = useRef(window.location.pathname)
+  usePresence(player?.id ?? null, screen.name === 'live')
 
   useEffect(() => {
     applyTheme(theme)
@@ -164,7 +171,7 @@ export function App(): React.JSX.Element {
       if (!confirmNavigation()) return
       window.history.pushState(null, '', path)
       lastPathRef.current = window.location.pathname
-      setScreen({ name: 'lobby' })
+      setScreen(screenFromPath(window.location.pathname))
     }
   }, [backToGames, openAdmin, openHighscore])
 
@@ -252,11 +259,19 @@ export function App(): React.JSX.Element {
     )
   }
 
+  const frontPage = (signIn: () => void): React.JSX.Element =>
+    screen.name === 'live' || screen.name === 'turn' ? (
+      // The key starts the page afresh when going between the two
+      <LandingView key={screen.name} mode={screen.name} player={player} onOpenGame={openGame} onSignIn={signIn} />
+    ) : (
+      <HomeView player={player} onOpenGame={openGame} onNavigate={navigate} onSignIn={signIn} />
+    )
+
   if (player === null) {
     return (
       <div className="app">
         <Navigation player={null} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
-        <LandingView player={null} onOpenGame={openGame} onSignIn={openSignIn} />
+        {frontPage(openSignIn)}
         <Footer />
         {loginDialog}
       </div>
@@ -270,7 +285,7 @@ export function App(): React.JSX.Element {
       {screen.name === 'admin' && player.role === 'admin' ? (
         <AdminView player={player} onUnauthorized={signOut} onBack={backToGames} />
       ) : (
-        <LandingView player={player} onOpenGame={openGame} onSignIn={signOut} />
+        frontPage(signOut)
       )}
       <Footer />
     </div>

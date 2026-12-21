@@ -66,11 +66,13 @@ export interface GameMenuActions {
   /** Usernames offered as winner, from the projected view. */
   readonly endPlayers: readonly string[]
   readonly onEnd: (winner: string | undefined) => void
+  /** A started live game is ended by a vote, which `onEnd` then opens (issue #473). */
+  readonly endByVote?: boolean
 }
 
 interface NavigationProps {
   readonly player: PlayerDto | null
-  readonly screen: 'lobby' | 'admin' | 'highscore' | 'faq' | 'about' | 'game'
+  readonly screen: 'lobby' | 'live' | 'turn' | 'admin' | 'highscore' | 'faq' | 'about' | 'game'
   readonly theme: Theme
   readonly onNavigate: (path: string) => void
   readonly onSignIn: () => void
@@ -198,6 +200,12 @@ export function Navigation({
             </div>
             <div className="nav-sheet-body" onClick={closeMenuAfterAction}>
               <nav className="site-navigation" aria-label="Main navigation">
+                <a className="nav-row" href="/live" onClick={(event) => navigate(event, '/live', onNavigate)}>
+                  Live games
+                </a>
+                <a className="nav-row" href="/turn-based" onClick={(event) => navigate(event, '/turn-based', onNavigate)}>
+                  Turn-based games
+                </a>
                 <a className="nav-row" href="/faq">FAQ</a>
                 <a className="nav-row" href="/about">About</a>
                 <a className="nav-row" href="/highscore" onClick={(event) => navigate(event, '/highscore', onNavigate)}>
@@ -359,6 +367,7 @@ export function Navigation({
       {showEndGame && game !== null && game.canEnd && (
         <EndGameDialog
           players={game.endPlayers}
+          vote={game.endByVote === true}
           busy={game.endDisabled}
           returnFocusTo={menuButtonRef}
           onClose={() => setShowEndGame(false)}

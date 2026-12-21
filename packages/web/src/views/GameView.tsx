@@ -16,6 +16,8 @@ import { confirmationText } from '../lib/confirmation.js'
 import { clearToasts, showToast } from '../lib/toasts.js'
 import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
+import { useInLiveLobby } from '../lib/presence.js'
+import { LivePanel } from './LivePanel.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
 
 import { AssistedActionButton, hasActionsPanel } from './AssistedActions.js'
@@ -144,6 +146,8 @@ interface Props {
  * 10 s specifically; the toggle was introduced at 30 s (issue #63).
  */
 export const AUTO_REFRESH_MS = 10_000
+/** A live game is followed closely whatever the switch says (issue #473). */
+export const LIVE_REFRESH_MS = 3_000
 
 /** What can be drawn. Techs are chosen, so they are not listed here. */
 const DRAWABLE: readonly { readonly sheet: SheetName; readonly label: string }[] = [
@@ -239,6 +243,8 @@ export interface GameMenuGate {
   readonly deleteDisabled: boolean
   readonly canEnd: boolean
   readonly endDisabled: boolean
+  /** A started live game: ending it asks the other players first (issue #473). */
+  readonly endByVote?: boolean
 }
 
 /**
@@ -256,19 +262,23 @@ export interface GameMenuGate {
  * checks it again), but is only offered while the game is still active.
  */
 export function gameMenuGate(
-  currentView: Pick<PlayerView, 'you' | 'active'> | null,
+  currentView: (Pick<PlayerView, 'you' | 'active'> & Partial<Pick<PlayerView, 'live' | 'activeTurn'>>) | null,
   isAdmin: boolean,
   busyNow: boolean,
 ): GameMenuGate | null {
   if (currentView === null || (currentView.you === null && !isAdmin)) return null
   const currentYou = currentView.you
+  // Once a live game has started nobody leaves, deletes or ends it alone: any player may ask for a vote (issue #473)
+  const liveStarted = currentView.live === true && currentView.activeTurn != null
+  const startedLive = currentView.live === true && (currentView.activeTurn != null || !currentView.active)
   return {
-    canWithdraw: currentYou !== null,
+    canWithdraw: currentYou !== null && !(liveStarted && currentView.active),
     withdrawDisabled: busyNow || !currentView.active,
-    canDelete: currentYou?.gameCreator === true || isAdmin,
+    canDelete: isAdmin || (currentYou?.gameCreator === true && !startedLive),
     deleteDisabled: busyNow,
-    canEnd: (currentYou?.gameCreator === true || isAdmin) && currentView.active,
+    canEnd: (liveStarted ? currentYou !== null || isAdmin : currentYou?.gameCreator === true || isAdmin) && currentView.active,
     endDisabled: busyNow,
+    ...(liveStarted && currentYou !== null ? { endByVote: true } : {}),
   }
 }
 
@@ -410,9 +420,13 @@ export function GameView({
     setError(null)
   }, [gameId, viewerId])
 
+  // A live game is watched without the switch: players wait on each other in real time
+  const livePolling = view?.live === true && view.active
+  useInLiveLobby(livePolling && view.activeTurn === null)
+
   useEffect(() => {
     try { localStorage.setItem('civ.autoRefresh', String(autoRefresh)) } catch {}
-    if (!autoRefresh) return
+    if (!autoRefresh && !livePolling) return
     const poll = async () => {
       if (pollPendingRef.current) return
       pollPendingRef.current = true
@@ -431,9 +445,9 @@ export function GameView({
         pollPendingRef.current = false
       }
     }
-    const id = setInterval(() => { void poll() }, AUTO_REFRESH_MS)
+    const id = setInterval(() => { void poll() }, livePolling ? LIVE_REFRESH_MS : AUTO_REFRESH_MS)
     return () => clearInterval(id)
-  }, [autoRefresh, gameId, onUnauthorized, player, reload, sessionKey])
+  }, [autoRefresh, livePolling, gameId, onUnauthorized, player, reload, sessionKey])
 
   useEffect(() => {
     void reload()
@@ -484,6 +498,15 @@ export function GameView({
     [gameId, reload, onUnauthorized, player, sessionKey],
   )
 
+  const onLiveReady = useCallback(() => { void run(() => api.readyUp(gameId), { playsOn: false }) }, [run, gameId])
+  const onLiveExpired = useCallback(() => {
+    void api.expireReady(gameId).then(() => reload(true)).catch(() => undefined)
+  }, [reload, gameId])
+  const onLiveAnswer = useCallback(
+    (agree: boolean) => { void run(() => api.answerEnd(gameId, agree), { playsOn: false }) },
+    [run, gameId],
+  )
+
   // Exposes Withdraw/Delete/End game to the site menu's "Game" section (issue #177).
   // Recomputed from `view`/`historical` directly, rather than the
   // `displayedView`/`you` consts below, which only exist after the loading
@@ -529,12 +552,22 @@ export function GameView({
           onDeleted()
         })
       },
-      endPlayers: currentView === null ? [] : winnerCandidatesOf(currentView),
+      // A live table that has not started is only called off: there is no winner to name
+      endPlayers: currentView === null || (currentView.live === true && currentView.activeTurn === null)
+        ? []
+        : winnerCandidatesOf(currentView),
       onEnd: (winner) => {
         void (async () => {
           setBusy(true)
           setError(null)
           try {
+            if (gate.endByVote === true) {
+              await api.proposeEnd(gameId, winner)
+              if (activeSessionRef.current !== sessionKey) return
+              // The game goes on until the others have answered
+              await reload()
+              return
+            }
             await (winner === undefined ? api.endGame(gameId) : api.endGame(gameId, winner))
             if (activeSessionRef.current !== sessionKey) return
             // Reload first: if leaving is vetoed by an unsaved private log, the
@@ -694,6 +727,7 @@ export function GameView({
         <EndGameDialog
           players={menuActions.endPlayers}
           busy={menuActions.endDisabled}
+          vote={menuActions.endByVote === true}
           onClose={() => setShowEndGame(false)}
           onConfirm={(winner) => {
             setShowEndGame(false)
@@ -730,11 +764,13 @@ export function GameView({
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
           {ended && displayedView.winner !== null && <span className="tag">ended</span>}
           <span style={{ flex: 1 }} />
-          <AutoRefreshSwitch
-            on={autoRefresh}
-            seconds={AUTO_REFRESH_MS / 1000}
-            onToggle={() => setAutoRefresh((v) => !v)}
-          />
+          {displayedView.live === true ? <span className="tag">Live</span> : (
+            <AutoRefreshSwitch
+              on={autoRefresh}
+              seconds={AUTO_REFRESH_MS / 1000}
+              onToggle={() => setAutoRefresh((v) => !v)}
+            />
+          )}
           {joinable && player !== null && (
             <button
               ref={joinButtonRef}
@@ -792,6 +828,17 @@ export function GameView({
 
         <PageShortcuts actions={hasActionsPanel(displayedView)} />
       </div>
+
+      {!replaying && (
+        <LivePanel
+          view={view}
+          signedIn={player !== null}
+          busy={busy}
+          onReady={onLiveReady}
+          onExpired={onLiveExpired}
+          onAnswer={onLiveAnswer}
+        />
+      )}
 
       <GlobalReplayBar
         revisions={revisions}
@@ -882,7 +929,7 @@ export function GameView({
             replaying={replaying}
             run={run}
             reloadCount={reloadCount}
-            autoRefresh={autoRefresh}
+            autoRefresh={autoRefresh || livePolling}
             isAdmin={player?.role === 'admin'}
             authors={chatAuthors}
           />

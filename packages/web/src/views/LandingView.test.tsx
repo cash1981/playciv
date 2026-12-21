@@ -298,3 +298,23 @@ describe('LandingView', () => {
     await waitFor(() => expect(busy.result.current).toBe(false))
   })
 })
+
+describe('LandingView live mode (issue #473)', () => {
+  it('lists only live games and creates a live one without a pace', async () => {
+    apiMocks.publicGames.mockResolvedValueOnce([{ id: 'slow' }, { id: 'fast', live: true }] as never)
+    render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Live games' })).toBeTruthy()
+    await waitFor(() => expect(gameListProps.games).toEqual([{ id: 'fast', live: true }]))
+    expect(screen.queryByLabelText('Expected pace')).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Evening' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith('Evening', 4, 'Green', undefined, undefined, null, true))
+  })
+
+  it('keeps live games out of the turn-based list', async () => {
+    apiMocks.publicGames.mockResolvedValueOnce([{ id: 'slow' }, { id: 'fast', live: true }] as never)
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    await waitFor(() => expect(gameListProps.games).toEqual([{ id: 'slow' }]))
+  })
+})

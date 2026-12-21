@@ -19,8 +19,8 @@ vi.mock('./lib/api.js', () => ({
   storedToken: vi.fn(() => null),
 }))
 
-vi.mock('./views/LandingView.js', () => ({
-  LandingView: ({ player, onSignIn }: { readonly player: PlayerDto | null; readonly onSignIn: () => void }) => (
+vi.mock('./views/HomeView.js', () => ({
+  HomeView: ({ player, onSignIn }: { readonly player: PlayerDto | null; readonly onSignIn: () => void }) => (
     <div>
       <span>{player === null ? 'Lobby screen' : `Lobby screen for ${player.username}`}</span>
       {player === null && (
@@ -30,6 +30,10 @@ vi.mock('./views/LandingView.js', () => ({
       )}
     </div>
   ),
+}))
+
+vi.mock('./views/LandingView.js', () => ({
+  LandingView: ({ mode }: { readonly mode?: string }) => <div>{mode === 'live' ? 'Live lobby screen' : 'Turn-based screen'}</div>,
 }))
 
 vi.mock('./views/HighscoreView.js', () => ({
@@ -306,5 +310,14 @@ describe('App sign-out keeps current page', () => {
     } finally {
       window.removeEventListener('civ:navigation-attempt', veto)
     }
+  })
+})
+
+describe('the two lobbies (issue #473)', () => {
+  it.each([['/live', 'Live lobby screen'], ['/turn-based', 'Turn-based screen']])('shows %s signed out', (path, text) => {
+    window.history.replaceState(null, '', path)
+    render(<App />)
+    expect(screen.getByText(text)).toBeTruthy()
+    window.history.replaceState(null, '', '/')
   })
 })

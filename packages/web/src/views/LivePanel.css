@@ -1,0 +1,14 @@
+.live-panel {
+  border-color: var(--accent);
+}
+
+.live-ready-list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+
+.live-big-button {
+  min-height: 2.75rem;
+  padding-inline: 1.5rem;
+}

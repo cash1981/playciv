@@ -348,6 +348,10 @@ export interface GameSummary {
   readonly pace?: GamePace | null
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
+  /** The three below are set only for a live game (issue #473). */
+  readonly live?: boolean
+  readonly started?: boolean
+  readonly readyDeadline?: string | null
 }
 
 export interface PublicGameSummary {
@@ -373,6 +377,22 @@ export interface PublicGameSummary {
   readonly pace?: GamePace | null
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
+  /** The three below are set only for a live game (issue #473). */
+  readonly live?: boolean
+  readonly started?: boolean
+  readonly readyDeadline?: string | null
+}
+
+export type PresencePlace = 'live' | 'site'
+
+/** What the front page shows about the site right now (issue #473). The counts are `null` when unknown. */
+export interface SiteStatusDto {
+  readonly serverNow: string
+  readonly online: number | null
+  readonly inLiveLobby: number | null
+  readonly turnBasedGames: number
+  /** Live games still on, newest first. */
+  readonly liveGames: readonly PublicGameSummary[]
 }
 
 export interface LogEntryDto {
@@ -716,6 +736,7 @@ export const api = {
     invitedUsernames?: readonly string[],
     houseRules?: readonly HouseRuleInput[],
     pace?: GamePace | null,
+    live?: boolean,
   ) =>
     post<GameSummary>('/api/games', {
       name,
@@ -724,7 +745,17 @@ export const api = {
       ...(invitedUsernames === undefined ? {} : { invitedUsernames }),
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
       ...(pace === undefined || pace === null ? {} : { pace }),
+      ...(live === true ? { live } : {}),
     }),
+  status: () => get<SiteStatusDto>('/api/public/status'),
+  /** Not through `post`: a heartbeat must not show the global spinner. */
+  presence: (place: PresencePlace) => send<void>('POST', '/api/presence', { place }),
+  readyUp: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready`),
+  expireReady: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready/expire`),
+  proposeEnd: (gameId: string, winner?: string) =>
+    post<PlayerView>(`/api/games/${gameId}/end-vote`, winner === undefined ? {} : { winner }),
+  answerEnd: (gameId: string, agree: boolean) =>
+    post<PlayerView>(`/api/games/${gameId}/end-vote/answer`, { agree }),
   houseRuleCatalog: () => get<HouseRuleCatalogDto[]>('/api/house-rules/catalog'),
   /**
    * `background` marks an auto-refresh poll: the server must not count it as the

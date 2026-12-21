@@ -2860,3 +2860,28 @@ describe('GameView in-game join button (issue #430)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Join' })).toBeNull())
   })
 })
+
+describe('gameMenuGate for a live game (issue #473)', () => {
+  const started = { live: true, active: true, activeTurn: {} as never }
+  const you = (gameCreator: boolean) => ({ gameCreator }) as never
+
+  it('leaves no way out alone once it has started: any player asks for a vote', () => {
+    for (const creator of [true, false]) {
+      expect(gameMenuGate({ ...started, you: you(creator) }, false, false)).toMatchObject({
+        canWithdraw: false, canDelete: false, canEnd: true, endByVote: true,
+      })
+    }
+  })
+
+  it('lets the creator call off a table that has not started', () => {
+    const gate = gameMenuGate({ live: true, active: true, activeTurn: null, you: you(true) }, false, false)
+    expect(gate).toMatchObject({ canWithdraw: true, canDelete: true, canEnd: true })
+    expect(gate?.endByVote).toBeUndefined()
+  })
+
+  it('lets an admin who is not playing end and delete it directly', () => {
+    const gate = gameMenuGate({ ...started, you: null }, true, false)
+    expect(gate).toMatchObject({ canDelete: true, canEnd: true })
+    expect(gate?.endByVote).toBeUndefined()
+  })
+})

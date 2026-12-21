@@ -1,0 +1,89 @@
+/* The front page: two large choices, then what is going on. One column on a phone. */
+
+.home-online {
+  min-height: 1.5em;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.online-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--good);
+  flex: none;
+}
+
+.home-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+button.home-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  min-height: 10rem;
+  padding: 1.25rem;
+  text-align: left;
+  white-space: normal;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+button.home-choice:hover,
+button.home-choice:focus-visible {
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+
+.home-choice-title {
+  font-family: var(--display);
+  font-size: 1.5rem;
+  color: var(--accent);
+}
+
+.home-choice-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin-top: auto;
+  font-size: 0.95rem;
+}
+
+.home-live-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.home-live-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.home-live-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .home-live-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .home-live-list button {
+    min-height: 2.75rem;
+  }
+}
