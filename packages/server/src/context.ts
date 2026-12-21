@@ -426,8 +426,11 @@ export const settleBlockades = (state: GameState): GameState =>
  * The player's view for a live game response: `toPlayerView` with a bounded `log`. The state is already reconciled when it comes
  * from an action; the GET routes settle it first (`settleBlockades`).
  */
-export const liveView = (state: GameState, viewerId: string): PlayerView =>
-  toPlayerView(state, viewerId, { logLimit: LIVE_LOG_LINES })
+export const liveView = (state: GameState, viewerId: string): PlayerView & { readonly serverNow?: string } => {
+  const view = toPlayerView(state, viewerId, { logLimit: LIVE_LOG_LINES })
+  // A live game counts down to a deadline, so the client needs the server's clock, not the device's (issue #473)
+  return state.live === true ? { ...view, serverNow: new Date().toISOString() } : view
+}
 
 export type { PlayerView }
 

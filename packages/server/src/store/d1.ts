@@ -62,6 +62,7 @@ import type {
   StoredBroadcastRecipient,
   StoredChatRow,
   StoredPlayer,
+  PresencePlace,
 } from './types.js'
 
 export interface D1Result<T = unknown> {
@@ -794,6 +795,38 @@ export class D1Repository implements Repository {
   async findGameRevisionCounter(id: string): Promise<number | undefined> {
     const row = await this.db.prepare(`SELECT rev FROM game WHERE id = ?`).bind(id).first<{ rev: number }>()
     return row?.rev
+  }
+
+  async activeLiveGames(): Promise<readonly GameState[]> {
+    const rows = await this.db
+      .prepare(`SELECT state FROM game WHERE active = 1 AND json_extract(state, '$.live') = 1`)
+      .all<GameStateRow>()
+    return rows.results.map((row) => parseGame(row.state))
+  }
+
+  async countActiveTurnBasedGames(): Promise<number> {
+    const row = await this.db
+      .prepare(`SELECT COUNT(*) AS games FROM game WHERE active = 1 AND json_extract(state, '$.live') IS NULL`)
+      .first<{ games: number }>()
+    return row?.games ?? 0
+  }
+
+  async recordPresence(playerId: string, place: PresencePlace, at: Date): Promise<void> {
+    await this.db
+      .prepare(`INSERT INTO presence (player_id, seen_at_ms, place) VALUES (?, ?, ?)
+        ON CONFLICT(player_id) DO UPDATE SET seen_at_ms = excluded.seen_at_ms, place = excluded.place`)
+      .bind(playerId, at.getTime(), place)
+      .run()
+  }
+
+  async countPresence(since: Date): Promise<{ online: number; inLiveLobby: number }> {
+    const row = await this.db
+      .prepare(`SELECT COUNT(*) AS online, COALESCE(SUM(p.place = 'live'), 0) AS lobby
+        FROM presence p JOIN player u ON u.id = p.player_id
+        WHERE p.seen_at_ms >= ? AND u.disabled = 0`)
+      .bind(since.getTime())
+      .first<{ online: number; lobby: number }>()
+    return { online: row?.online ?? 0, inLiveLobby: row?.lobby ?? 0 }
   }
 
   async allGames(): Promise<readonly GameState[]> {

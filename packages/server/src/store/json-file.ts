@@ -72,6 +72,7 @@ import type {
   StoredChatRow,
   StoredPlayer,
   UserRole,
+  PresencePlace,
 } from './types.js'
 
 type SnapshotPlayer = Omit<StoredPlayer, 'role' | 'disabled'> & {
@@ -162,6 +163,8 @@ export class JsonFileRepository implements Repository {
   private readonly gameMail = new Map<string, GameMailStamps>()
   private readonly broadcasts = new Map<string, StoredBroadcast>()
   private readonly broadcastRecipients = new Map<string, StoredBroadcastRecipient>()
+  /** Not written to the file: nobody is online across a restart. */
+  private readonly presence = new Map<string, { readonly seenAt: number; readonly place: PresencePlace }>()
   private mailSettings: MailSettings = DEFAULT_MAIL_SETTINGS
   /** UTC day to the mails sent that day, per provider. */
   private readonly mailUsage = new Map<string, Record<MailProvider, number>>()
@@ -578,6 +581,24 @@ export class JsonFileRepository implements Repository {
 
   async findGameRevisionCounter(id: string): Promise<number | undefined> {
     return this.games.get(id)?.rev
+  }
+
+  async activeLiveGames(): Promise<readonly GameState[]> {
+    return (await this.allGames()).filter((game) => game.active && game.live === true)
+  }
+
+  async countActiveTurnBasedGames(): Promise<number> {
+    return (await this.allGames()).filter((game) => game.active && game.live !== true).length
+  }
+
+  async recordPresence(playerId: string, place: PresencePlace, at: Date): Promise<void> {
+    this.presence.set(playerId, { seenAt: at.getTime(), place })
+  }
+
+  async countPresence(since: Date): Promise<{ online: number; inLiveLobby: number }> {
+    const here = [...this.presence].filter(([id, entry]) =>
+      entry.seenAt >= since.getTime() && this.players.get(id) !== undefined && this.players.get(id)?.disabled !== true)
+    return { online: here.length, inLiveLobby: here.filter(([, entry]) => entry.place === 'live').length }
   }
 
   async allGames(): Promise<readonly GameState[]> {

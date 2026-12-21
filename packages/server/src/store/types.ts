@@ -266,7 +266,17 @@ export interface TurnReminderCandidate {
   readonly activityAt: number
 }
 
+/** Where a player is on the site: waiting in the live lobby, or anywhere else. */
+export type PresencePlace = 'live' | 'site'
+
 export interface Repository {
+  /** One row per player, overwritten: who has the site open (issue #473). */
+  recordPresence(playerId: string, place: PresencePlace, at: Date): Promise<void>
+  /** Enabled accounts heard from at or after `since`, and how many of them are in the live lobby. */
+  countPresence(since: Date): Promise<{ online: number; inLiveLobby: number }>
+  /** The live games still on, without loading the turn-based ones. */
+  activeLiveGames(): Promise<readonly GameState[]>
+  countActiveTurnBasedGames(): Promise<number>
   /** Releases only a definite rejected attempt, and never a newer state claim. */
   releaseTurnReminder(candidate: TurnReminderCandidate): Promise<void>
   /** Bounded, fair scan; legacy games begin their idle clock on first observation. */

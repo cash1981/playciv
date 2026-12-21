@@ -20,6 +20,7 @@ import { registerGameRoutes } from './routes/games.js'
 import { registerNotificationRoutes } from './routes/notifications.js'
 import { registerPlayRoutes } from './routes/play.js'
 import { registerPublicRoutes } from './routes/public.js'
+import { registerLiveRoutes } from './routes/live.js'
 import { JsonFileRepository } from './store/json-file.js'
 import type { MailProvider, Repository } from './store/types.js'
 
@@ -115,6 +116,7 @@ export function createApp(options: CreateAppOptions): App {
   registerArenaRoutes(app, context)
   registerBoardRoutes(app, context)
   registerPublicRoutes(app, context)
+  registerLiveRoutes(app, context)
   registerNotificationRoutes(app, context)
 
   return app
