@@ -1669,9 +1669,9 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   holding nothing is dropped, one holding cards waits for a successor like any withdrawn seat.
 - **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
   winner). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
-  player agrees, and one vote against closes the proposal. Withdrawing is refused, also after the end, and deleting is for an
-  admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Before the start the creator may
-  call the table off, without a winner. Turn-based games are unchanged.
+  player agrees, and one vote against closes the proposal. Withdrawing is refused, also after the end, and deleting is for
+  an admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Before the
+  start the creator may call the table off, without a winner. Turn-based games are unchanged.
 - **Votes are not gameplay.** A cancellation rewind keeps the current ready check and end vote.
 - **Presence** is one row per player, written by a heartbeat once a minute while the page is visible; a player counts as
   online for 150 seconds. "In the lobby" means on `/live` or at a live table that has not started. Signed-out visitors are

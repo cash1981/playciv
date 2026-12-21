@@ -141,10 +141,6 @@ interface Props {
   readonly onGameActions?: (actions: GameMenuActions | null) => void
 }
 
-/**
- * How often the live game checks for changes while auto-refresh is on. The human asked for
- * 10 s specifically; the toggle was introduced at 30 s (issue #63).
- */
 /** Everybody presses Ready at once, so losing a write race is normal there: the same request is sent once more. */
 async function retryOnConflict<T>(action: () => Promise<T>): Promise<T> {
   try {
@@ -155,6 +151,10 @@ async function retryOnConflict<T>(action: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * How often the live game checks for changes while auto-refresh is on. The human asked for
+ * 10 s specifically; the toggle was introduced at 30 s (issue #63).
+ */
 export const AUTO_REFRESH_MS = 10_000
 /** A live game is followed closely whatever the switch says (issue #473). */
 export const LIVE_REFRESH_MS = 3_000
