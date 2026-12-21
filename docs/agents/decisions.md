@@ -1264,8 +1264,10 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 - **Research cost and limit** (#461, rulebook p. 20-21; human): a tech chosen in an open Research phase needs 6, 11, 16,
   21 or 26 trade (level V was 27, from the old client's tooltips; 26 is the rulebook's), less the discounts. One tech per
   Research phase; Notre-Dame's second is the exception. Trade is checked, not spent: it still drops to coins when the next
-  turn starts. A free tech usable now needs no trade and is not the phase's research; one grant covers one hidden tech. The narrowest free tech is spent first, in
-  every phase.
+  turn starts. A free tech usable now needs no trade and is not the phase's research; one grant covers one hidden tech, matched one to one so
+  that the order of choosing or revealing does not lose or add a free tech. A reveal spends the grant that leaves the most
+  other hidden free techs covered; on a tie the narrowest, and one of a single level before one of any level. A tech
+  researched with trade takes no grant they need.
   Outside Research nothing is checked. Correction: remove the tech, or edit the trade by hand.
 - **Aztecs:** winning a battle as a player (not as the barbarians' controller) gives 3 trade and 1 culture per unit killed
   on either side, the trade capped at the track. The End battle undo is refused once the reward is no longer all there,

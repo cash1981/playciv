@@ -144,26 +144,71 @@ export function openResearchTurnOf(state: GameState, player: Playerhand): number
   return ahead?.turnNumber ?? null
 }
 
-/** The order free techs are used in: the narrowest first, so a broad one is left for the tech only it covers. */
-const narrowestFirst = (grants: Playerhand['techGrants']): Playerhand['techGrants'] =>
-  [...grants].sort((a, b) => (a.allowedTechNames?.length ?? Infinity) - (b.allowedTechNames?.length ?? Infinity))
+type Grant = Playerhand['techGrants'][number]
 
-/** Whether a free tech the player can use now covers `tech`, and no other hidden tech is already waiting on it. */
-function hasFreeTechFor(state: GameState, player: Playerhand, tech: TechItem): boolean {
+const grantCovers = (grant: Grant, tech: TechItem): boolean =>
+  (grant.level === null || grant.level === tech.level) &&
+  (grant.allowedTechNames === undefined || grant.allowedTechNames.includes(tech.name))
+
+/** The free techs the player can use now, the narrowest first, so a broad one is left for the tech only it covers. */
+function usableGrants(state: GameState, player: Playerhand): readonly Grant[] {
   const open = openPhaseOf(state, player.playerId)
   const turnNumber = turnStatus(state).currentTurn
-  const waiting = player.techsChosen.filter((chosen) => chosen.hidden && player.researchTurns[chosen.name] === undefined)
-  const taken = new Set<string>()
-  return narrowestFirst(player.techGrants).some((grant) => {
-    const covers = (candidate: TechItem): boolean =>
-      (grant.level === null || grant.level === candidate.level) &&
-      (grant.allowedTechNames === undefined || grant.allowedTechNames.includes(candidate.name))
-    if (!grantUsableIn(grant, open) || grant.usedFor !== undefined || grant.turnNumber !== turnNumber) return false
-    const claim = waiting.find((candidate) => !taken.has(candidate.name) && covers(candidate))
-    if (claim === undefined) return covers(tech)
-    taken.add(claim.name)
-    return false
-  })
+  return player.techGrants
+    .filter((grant) => grantUsableIn(grant, open) && grant.usedFor === undefined && grant.turnNumber === turnNumber)
+    .sort(
+      (a, b) =>
+        (a.allowedTechNames?.length ?? Number.MAX_SAFE_INTEGER) - (b.allowedTechNames?.length ?? Number.MAX_SAFE_INTEGER) ||
+        Number(a.level === null) - Number(b.level === null),
+    )
+}
+
+/** The hidden techs that were not researched with trade, so each still waits for a free tech to be spent on it. */
+const waitingForFreeTech = (player: Playerhand): readonly TechItem[] =>
+  player.techsChosen.filter((chosen) => chosen.hidden && player.researchTurns[chosen.name] === undefined)
+
+/** How many of `techs` can have a free tech of their own: one to one, moving an earlier one to another grant if it helps. */
+function coveredCount(grants: readonly Grant[], techs: readonly TechItem[]): number {
+  const holder = new Map<Grant, TechItem>()
+  const place = (tech: TechItem, tried: Set<Grant>): boolean =>
+    grants.some((grant) => {
+      if (tried.has(grant) || !grantCovers(grant, tech)) return false
+      tried.add(grant)
+      const held = holder.get(grant)
+      if (held !== undefined && !place(held, tried)) return false
+      holder.set(grant, tech)
+      return true
+    })
+  return techs.filter((tech) => place(tech, new Set())).length
+}
+
+/** Whether there is a free tech for `tech` on top of those the other hidden techs are waiting for. */
+function hasFreeTechFor(state: GameState, player: Playerhand, tech: TechItem): boolean {
+  const grants = usableGrants(state, player)
+  const waiting = waitingForFreeTech(player)
+  return coveredCount(grants, [...waiting, tech]) > coveredCount(grants, waiting)
+}
+
+/**
+ * The free tech that revealing `tech` spends: the one that leaves the most of the other waiting techs with one of their
+ * own. A tech researched with trade takes none that another tech is waiting for.
+ */
+function grantSpentOnReveal(state: GameState, player: Playerhand, tech: TechItem): Grant | undefined {
+  const grants = usableGrants(state, player)
+  const others = waitingForFreeTech(player).filter((waiting) => waiting.name !== tech.name)
+  const coveredWithout = (spent: Grant): number =>
+    coveredCount(
+      grants.filter((grant) => grant !== spent),
+      others,
+    )
+  let best: { readonly grant: Grant; readonly covered: number } | undefined
+  for (const grant of grants.filter((candidate) => grantCovers(candidate, tech))) {
+    const covered = coveredWithout(grant)
+    if (best === undefined || covered > best.covered) best = { grant, covered }
+  }
+  if (best === undefined) return undefined
+  if (player.researchTurns[tech.name] !== undefined && best.covered < coveredCount(grants, others)) return undefined
+  return best.grant
 }
 
 /** Why `tech` cannot be researched in the Research phase of `researchTurn`, or `undefined`. */
@@ -299,19 +344,8 @@ export function revealTech(
   // change during the next Start of Turn) and spends a free tech the player was
   // owed in this Start of Turn (Rationalism, a hut, an investment).
   const turnNumber = endingTurn ?? turnStatus(state).currentTurn
-  const openPhase = openPhaseOf(state, player.playerId)
-  const grant =
-    endingTurn === undefined && tech.hidden
-      ? narrowestFirst(player.techGrants).find(
-          (candidate) =>
-            // A grant is spent in the Start of Turn, or in the phase it says (Education: City Management; Russia: Movement)
-            grantUsableIn(candidate, openPhase) &&
-            candidate.usedFor === undefined &&
-            candidate.turnNumber === turnNumber &&
-            (candidate.level === null || candidate.level === tech.level) &&
-            (candidate.allowedTechNames === undefined || candidate.allowedTechNames.includes(tech.name)),
-        )
-      : undefined
+  // A grant is spent in the Start of Turn, or in the phase it says (Education: City Management; Russia: Movement)
+  const grant = endingTurn === undefined && tech.hidden ? grantSpentOnReveal(state, player, tech) : undefined
   const next = withPlayer(state, {
     ...player,
     ...(tech.hidden

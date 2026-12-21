@@ -26,14 +26,19 @@ const research = (trade: number): GameState =>
 const choose = (state: GameState, techName: string) => chooseTech(state, { playerId: CASH1981, techName })
 const refusal = (state: GameState, techName: string): string => describeError(unwrapErr(choose(state, techName)))
 
-const withGrant = (state: GameState, grant: Partial<TechGrant>): GameState => ({
+const withGrants = (state: GameState, grants: readonly Partial<TechGrant>[]): GameState => ({
   ...state,
   players: state.players.map((player) =>
     player.playerId === CASH1981
-      ? { ...player, techGrants: [{ id: 'g', source: 'Loot', level: null, turnNumber: 1, phase: 'ANY' as const, ...grant }] }
+      ? {
+          ...player,
+          techGrants: grants.map((grant) => ({ id: 'g', source: 'Loot', level: null, turnNumber: 1, phase: 'ANY' as const, ...grant })),
+        }
       : player,
   ),
 })
+
+const withGrant = (state: GameState, grant: Partial<TechGrant>): GameState => withGrants(state, [grant])
 
 describe('Research needs trade (#461)', () => {
   it.each([
@@ -89,15 +94,10 @@ describe('Research needs trade (#461)', () => {
   })
 
   it('leaves the broader free tech for the tech only it covers', () => {
-    const base = withGrant(research(0), { allowedTechNames: ['Banking', 'Pottery'] })
-    const state = {
-      ...base,
-      players: base.players.map((player) =>
-        player.playerId === CASH1981
-          ? { ...player, techGrants: [...player.techGrants, { id: 'n', source: 'Loot', level: null, turnNumber: 1, phase: 'ANY' as const, allowedTechNames: ['Banking'] }] }
-          : player,
-      ),
-    }
+    const state = withGrants(research(0), [
+      { id: 'g', allowedTechNames: ['Banking', 'Pottery'] },
+      { id: 'n', allowedTechNames: ['Banking'] },
+    ])
     const free = unwrap(choose(state, 'Banking'))
     const both = unwrap(choose(free, 'Pottery'))
     expect(me(both).researchTurns).toEqual({})
@@ -111,5 +111,47 @@ describe('Research needs trade (#461)', () => {
     expect(choose(withGrant(research(0), { phase: 'CM' }), 'Pottery').ok).toBe(false)
     expect(choose(withGrant(research(0), { turnNumber: 0 }), 'Pottery').ok).toBe(false)
     expect(choose(withGrant(research(0), { usedFor: 'Writing' }), 'Pottery').ok).toBe(false)
+  })
+
+  const overlapping = (): GameState =>
+    withGrants(research(0), [
+      { id: 'g', allowedTechNames: ['Pottery', 'Banking'] },
+      { id: 'n', allowedTechNames: ['Banking', 'Civil Service', 'Writing'] },
+    ])
+
+  it.each([
+    ['Pottery', 'Banking'],
+    ['Banking', 'Pottery'],
+  ])('matches overlapping free techs whatever is chosen or revealed first (%s, then %s)', (first, second) => {
+    const both = unwrap(choose(unwrap(choose(overlapping(), first)), second))
+    expect(me(both).researchTurns).toEqual({})
+    for (const order of [
+      [first, second],
+      [second, first],
+    ]) {
+      const shown = order.reduce((next, techName) => unwrap(revealTech(next, { playerId: CASH1981, techName })), both)
+      expect(me(shown).techGrants.map((grant) => [grant.id, grant.usedFor])).toEqual([['g', 'Pottery'], ['n', 'Banking']])
+      expect(choose(shown, 'Civil Service').ok).toBe(false)
+    }
+  })
+
+  it('gives no third free tech while another waits to be revealed', () => {
+    const both = unwrap(choose(unwrap(choose(overlapping(), 'Pottery')), 'Banking'))
+    const shown = unwrap(revealTech(both, { playerId: CASH1981, techName: 'Banking' }))
+    expect(choose(shown, 'Civil Service').ok).toBe(false)
+  })
+
+  it('does not spend a free tech another is waiting for on a tech researched with trade', () => {
+    const free = unwrap(choose(withGrants(research(6), [{ id: 'g', allowedTechNames: ['Banking', 'Pottery'] }]), 'Banking'))
+    const both = unwrap(choose(free, 'Pottery'))
+    expect(me(both).researchTurns).toEqual({ Pottery: 1 })
+    const shown = unwrap(revealTech(both, { playerId: CASH1981, techName: 'Pottery' }))
+    expect(me(shown).techGrants[0]?.usedFor).toBeUndefined()
+  })
+
+  it('spends the free tech of one level before one of any level', () => {
+    const state = withGrants(research(0), [{ id: 'any' }, { id: 'one', level: 1 }])
+    const shown = unwrap(revealTech(unwrap(choose(state, 'Pottery')), { playerId: CASH1981, techName: 'Pottery' }))
+    expect(me(shown).techGrants.map((grant) => [grant.id, grant.usedFor])).toEqual([['any', undefined], ['one', 'Pottery']])
   })
 })
