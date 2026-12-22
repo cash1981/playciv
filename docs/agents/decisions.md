@@ -297,7 +297,23 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
 
 Cancellation (#301, #336; human) takes effect at once, as an event that rewinds the game. There is no dispute, response
 window, pass or pause: players are trusted to wait for each other (human), and gameplay, chat, notes and orders are never
-blocked. Printed texts are in `gamedata-faf-waw.json`.
+blocked. The one question asked before something happens is the Great Person kill below, and it does not block play either.
+Printed texts are in `gamedata-faf-waw.json`.
+
+- **Great Person kill** (#470; human 2026-12-22): a killed Great Person card is discarded faceup, which makes it public, so a
+  Defection, Mass Defection or Wholesale Defection that strikes a Great Person first asks those who might cancel it. Judged
+  by the kind of card held, never its name: any culture card for the struck player (Bread and Circuses is level I and only
+  stops what is aimed at its holder), a level II or III card for anyone else, an "Artist or Thinker" card (Mark Twain), or a
+  revealed Civil Service with a hut, village or culture card to pay a Spy with. With nobody to ask, or a revealed Mass Media
+  on the attacker, the kill happens at once. Each answers "No" or cancels as from the log. The marker stays and the card
+  stays hidden until all have said no. Who is asked and who has said no are public (human). Play goes on meanwhile. A cancel
+  takes the card play back and the question with it; a countered cancel restores the saved game, so those who had not said
+  no are asked again. So does a full rewind of a later card, to before answers given after it was played. A marker that
+  waits for its kill cannot be struck again. The kill is carried out in the System's name, so it never counts as the
+  attacker playing on.
+- **The killed card** (F&F p. 12): the owner discards a card of that type only if they then hold more of them than they have
+  markers (map and player area), at random, faceup to the bottom of the Great Person deck. Undo gives back marker and card,
+  and is refused once the discarded card has left the deck again or the owner has left.
 
 - **Cards:** Twain targets another player's city action or culture event; Jousting Tourney and Primetime TV target culture
   events; Bread and Circuses needs actual targeting of its holder or a recorded moved figure of theirs (targeting a
@@ -869,6 +885,15 @@ A Great Person kept after use is used once: while it is faceup and in effect the
 refused; undoing the play brings Use back. Valmiki, Adam Smith, Susan B. Anthony, Louis Pasteur and Archimedes get a Use
 button that reveals the card, and the effect lasts while faceup. Unimplemented passive cards get no button. Discarding a
 Great Person from the hand asks first: it does not use the card, and a killed Great Person is discarded unused (human).
+
+**Figures stay in front** (human 2026-12-22): a building, wonder or Great Person marker that is placed or moved where it
+would cover a figure goes under that figure in the stack. "Send to back" and "Bring to front" still do what they say, and
+pieces already on a saved board keep their order.
+
+**Marker placement** (#474): every way of gaining a Great Person puts its marker in the player's area, the Draw button
+included (undoing that draw takes the marker back). A page that sees a new marker appear in its player's own area
+highlights the outskirts squares it may go on and moves it to the picked one; "Keep in player area" leaves it. A marker the
+player put there by hand, or one returned from the map, is not offered.
 
 - **Archimedes:** after every player finished Research, 3 culture per tech researched that turn that no other player has
   revealed. Hidden research is ignored so the public total cannot reveal it.

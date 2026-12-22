@@ -286,6 +286,11 @@ export function vote(state: GameState, input: VoteInput): ActionResult {
     // The token comes back only with the card: a card drawn again since goes to the deck instead
     return holds(undone.value) ? ok(markFollowsCard(undone.value, placeBack(undone.value, player, tokenPiece, null))) : undone
   }
+  // Undoing a Great Person draw puts the card back in the deck, and the marker it brought goes with it
+  if (item.kind === 'greatperson' && entry.logType === 'ITEM') {
+    const removed = holds(next) && !holds(undone.value) ? removePieceAsSystem(undone.value, tokenPiece.id) : undefined
+    return removed === undefined ? undone : ok(removed)
+  }
   // Undoing a give sends the card from the receiver's hand to the deck, and a token of its kind goes with it
   if (!holds(next) || holds(undone.value) || (item.kind !== 'hut' && item.kind !== 'village')) return undone
   const token = collectedTokenOf(undone.value, ownerId, item.kind, tokenPiece.id)

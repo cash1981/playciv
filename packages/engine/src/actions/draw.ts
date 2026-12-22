@@ -9,6 +9,7 @@
 import {
   areaSlotRegion,
   firstFreeSlot,
+  AREA_LABEL_HEIGHT,
   playerAreas,
   tileAssetIdForNumber,
   wonderAssetId,
@@ -84,6 +85,8 @@ export interface DrawInput {
   readonly confirmedOutOfTurn?: boolean
   /** The player was warned that the culture hand is over its size and chose to draw a culture card anyway. */
   readonly confirmedOverLimit?: boolean
+  /** ISO timestamp for the marker a Great Person draw puts on the board. The engine itself stays pure. */
+  readonly at?: string
   /**
    * A hut or village: the piece on the board the draw is from. It gives what lies under the piece (a token nobody has
    * looked under gives the top card) and the piece stays where it is. Without it the draw never gives an item under a
@@ -143,7 +146,7 @@ function drawFromDeck(state: GameState, input: DrawInput): DrawResult {
   // A Great Person card whose marker type is exhausted is discarded faceup and
   // another card is drawn. The manual Draw button follows the same rule as the
   // assisted culture gain.
-  if (input.sheetName === 'GREAT_PERSON') return drawGreatPerson(state, player)
+  if (input.sheetName === 'GREAT_PERSON') return drawGreatPerson(state, player, input.at)
 
   const index = state.items.findIndex((item) => item.sheetName === input.sheetName)
   if (index >= 0) {
@@ -171,7 +174,7 @@ function drawFromDeck(state: GameState, input: DrawInput): DrawResult {
  * is found. With no marker of any type left nothing is drawn. One reshuffle of
  * the Great Person discards is allowed, as for any other draw.
  */
-function drawGreatPerson(state: GameState, player: Playerhand): DrawResult {
+function drawGreatPerson(state: GameState, player: Playerhand, at: string | undefined): DrawResult {
   if (!anyGreatPersonMarkerLeft(state)) {
     return err({ kind: 'NO_MORE_ITEMS', what: 'Great Person cards with a marker left' })
   }
@@ -196,7 +199,7 @@ function drawGreatPerson(state: GameState, player: Playerhand): DrawResult {
       const withRejected = putRejectedGreatPersons(current, player, rejected)
       const validIndex = withRejected.items.findIndex((candidate) => candidate.id === item.id)
       if (validIndex < 0) break
-      return ok(takeFromDeck(withRejected, player, validIndex))
+      return ok(withDrawnMarker(takeFromDeck(withRejected, player, validIndex), player.playerId, item, at))
     }
 
     const assetId = greatPersonMarkerAssetId(item)
@@ -225,6 +228,35 @@ function drawGreatPerson(state: GameState, player: Playerhand): DrawResult {
       'found no Great Person card with a marker left to draw',
     ),
   )
+}
+
+/**
+ * A drawn Great Person brings the marker of its type, into the player's own area (issue #474), as every other way of
+ * gaining one does. It is kept on the draw's log line, so undoing the draw takes it off again. With no player area on
+ * the board there is nowhere to put it.
+ */
+function withDrawnMarker(state: GameState, playerId: string, card: Item, at: string | undefined): GameState {
+  const assetId = greatPersonMarkerAssetId(card)
+  const area = playerAreas(state.board, state.players).find((candidate) => candidate.playerId === playerId)
+  if (assetId === undefined || area === undefined) return state
+  const placed = placeUnchecked(state, {
+    playerId,
+    assetId,
+    x: area.x + 20,
+    y: area.y + AREA_LABEL_HEIGHT + 10,
+    ...(at === undefined ? {} : { at }),
+  })
+  const entry = placed?.board.history.at(-1)
+  if (placed === undefined || entry?.change.kind !== 'place') return state
+  const { piece } = entry.change
+  return {
+    ...placed,
+    log: placed.log.map((line, index) => (index === placed.log.length - 1 ? { ...line, tokenPiece: piece } : line)),
+    board: {
+      ...placed.board,
+      history: placed.board.history.map((change) => (change.id === entry.id ? { ...change, logLength: placed.log.length } : change)),
+    },
+  }
 }
 
 /** Puts the rejected cards on the public discard pile, hidden as every discard is. */

@@ -90,6 +90,8 @@ export { MAX_CITIES, MAX_CITIES_WITH_IRRIGATION, cityLimitOf, foundCityCheck } f
 export { livePendingRewards } from './assisted-culture.js'
 export * from './card-timing.js'
 export type { DefectionChoice, DefectionFigure, DefectionSquare } from './culture-defection.js'
+export { passKillCancel } from './great-person-kill.js'
+export type { PassKillInput, PendingKillView } from './great-person-kill.js'
 export type { HordeChoice, HordeSquare, HordeTarget } from './culture-horde.js'
 export type { PolicySwitch } from './culture-policy-switch.js'
 export type { SabotageBuilding, SabotageChoice, SabotageSquare } from './culture-sabotage.js'

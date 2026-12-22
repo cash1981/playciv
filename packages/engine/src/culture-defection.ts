@@ -20,6 +20,8 @@ import { squareLabel } from './build-options.js'
 import { putBackOnBoard, takeOffBoard } from './card-removal.js'
 import type { RemovedPiece } from './card-removal.js'
 import { distanceFromOrigins, inReach, reachOrigins } from './card-reach.js'
+import { discardKilledCard, killCancellersOf, markersAwaitingKill } from './great-person-kill.js'
+import type { Item } from './item.js'
 import { figureBelongsTo } from './movement.js'
 import { err, ok } from './result.js'
 import type { Result } from './result.js'
@@ -75,6 +77,9 @@ export interface DefectionEffect {
   readonly square: { readonly column: number; readonly row: number; readonly label: string }
   /** The figures taken off the board, with their place in the stack and the board entry that did it, for the undo. */
   readonly removed: readonly RemovedPiece[]
+  readonly waiting?: { readonly players: readonly string[]; readonly assetId: string }
+  readonly card?: Item
+  readonly resultLogId?: string
 }
 
 const keyOf = (cell: Cell): string => `${cell.column},${cell.row}`
@@ -101,7 +106,9 @@ function candidateSquares(state: GameState, player: Playerhand, rule: DefectionR
   // One index of the board for every Great Person asked about
   const ownerColorOf = pieceOwnerColorLookup(state)
   const bySquare = new Map<string, { cell: Cell; figures: DefectionFigure[] }>()
+  const doomed = markersAwaitingKill(state)
   for (const piece of state.board.pieces) {
+    if (doomed.has(piece.id)) continue
     const owner = strikableOwner(state, player, piece, rule, ownerColorOf)
     const cell = owner === undefined ? null : mapCellOf(state.board, piece)
     if (owner === undefined || cell === null) continue
@@ -168,14 +175,29 @@ export function applyDefection(
     return err(`Name ${struck[0]?.ownerName ?? 'the owner'}, whose ${struck[0]?.kind === 'greatperson' ? 'Great Person' : 'figure'} is struck, and nobody else.`)
   }
 
+  const effect = { ownerId: owner ?? '', pieceIds: struck.map((figure) => figure.id), square: { column: square.column, row: square.row, label } }
+  const person = greatPeople.length === 0 ? undefined : state.board.pieces.find((piece) => piece.id === greatPeople[0]?.id)
+  // A killed Great Person costs a card, which shows it to everyone: that waits until nobody cancels (issue #470)
+  const asked = person === undefined ? [] : killCancellersOf(state, player, effect.ownerId)
+  if (person !== undefined && asked.length > 0) {
+    return ok({
+      state,
+      effect: { ...effect, removed: [], waiting: { players: asked, assetId: person.assetId } },
+      said: `, striking ${struck[0]?.ownerName ?? 'the owner'}'s ${person.label} on ${label}; those who could cancel it are asked first`,
+    })
+  }
+
   const taken = takeOffBoard(state, player.playerId, struck.map((figure) => figure.id), at, 'figures')
   if (!taken.ok) return err(taken.error)
   const { state: working, removed } = taken.value
   const labels = removed.map((entry) => entry.piece.label).join(', ')
+  const lost = person === undefined ? null : discardKilledCard(working, effect.ownerId, person.assetId)
   return ok({
-    state: working,
-    effect: { ownerId: owner ?? '', pieceIds: struck.map((figure) => figure.id), square: { column: square.column, row: square.row, label }, removed },
-    said: `, striking ${struck[0]?.ownerName ?? 'the owner'}'s ${labels} on ${label} and taking ${removed.length === 1 ? 'it' : 'them'} off the board`,
+    state: lost?.state ?? working,
+    effect: { ...effect, removed, ...(lost === null ? {} : { card: lost.card }) },
+    said:
+      `, striking ${struck[0]?.ownerName ?? 'the owner'}'s ${labels} on ${label} and taking ${removed.length === 1 ? 'it' : 'them'} off the board` +
+      (lost === null ? '' : `; ${lost.said}`),
   })
 }
 

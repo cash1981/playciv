@@ -28,6 +28,7 @@ import type {
   Rotation,
 } from '../board.js'
 import {
+  indexUnderFigures,
   applyChange,
   areaAt,
   boardUndoBlocked,
@@ -457,7 +458,7 @@ export function placeUnchecked(
 
   // Map tiles go under everything else, or they would cover the pieces on them
   const onTop = asset.category !== 'tile' && asset.category !== 'civtile'
-  const slot = input.index
+  const slot = input.index ?? indexUnderFigures(state.board.pieces, piece)
   const pieces =
     slot !== undefined
       ? [...state.board.pieces.slice(0, slot), piece, ...state.board.pieces.slice(slot)]
@@ -578,10 +579,14 @@ export function movePieceUnchecked(
   const [x, y] = clampToBoard(state.board, wanted.x, wanted.y, piece.width, piece.height)
   const moved: BoardPiece = { ...piece, x, y }
   // Map tiles must remain beneath cities, buildings and other pieces even
-  // after they are moved. Ordinary pieces come to the top when picked up.
+  // after they are moved. Ordinary pieces come to the top when picked up,
+  // but a building, wonder or Great Person never on top of a figure.
+  const toIndex = indexUnderFigures(others, moved)
   const pieces = piece.category === 'tile' || piece.category === 'civtile'
     ? [moved, ...others]
-    : [...others, moved]
+    : toIndex === undefined
+      ? [...others, moved]
+      : [...others.slice(0, toIndex), moved, ...others.slice(toIndex)]
 
   const from = locationOf(state.board, areas, piece)
   const to = locationOf(state.board, areas, moved)
@@ -602,6 +607,7 @@ export function movePieceUnchecked(
       from: { x: piece.x, y: piece.y },
       to: { x, y },
       fromIndex,
+      ...(toIndex === undefined ? {} : { toIndex }),
       ...(carried.length === 0 ? {} : { tokens: carried }),
     },
     description:
@@ -1285,13 +1291,17 @@ export function removePieceKeepingSheet(
   return historyId === undefined ? undefined : { state: removed, index, historyId }
 }
 
-/** Puts a piece that `removePieceKeepingSheet` took off back, the same piece at its old place in the stack and on its old square, again without touching the Sheet. */
+/**
+ * Puts a piece that `removePieceKeepingSheet` took off back, the same piece at its old place in the stack and on its old
+ * square, again without touching the Sheet. A figure that has come onto the square since stays in front.
+ */
 export function putPieceBackKeepingSheet(
   state: GameState,
   input: { readonly playerId: string; readonly piece: BoardPiece; readonly index: number; readonly at?: string },
 ): GameState {
   if (state.board.pieces.some((other) => other.id === input.piece.id)) return state
-  const slot = Math.min(Math.max(input.index, 0), state.board.pieces.length)
+  const under = indexUnderFigures(state.board.pieces, input.piece) ?? state.board.pieces.length
+  const slot = Math.min(Math.max(input.index, 0), under)
   return record(input, {
     state,
     pieces: [...state.board.pieces.slice(0, slot), input.piece, ...state.board.pieces.slice(slot)],

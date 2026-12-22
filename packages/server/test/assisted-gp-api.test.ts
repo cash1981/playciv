@@ -439,7 +439,7 @@ describe('undo over HTTP', () => {
 })
 
 describe('the manual paths over HTTP', () => {
-  it('the Draw button for a Great Person draws a card and takes no marker', async () => {
+  it('the Draw button for a Great Person draws a card and takes its marker', async () => {
     const table = await gpTable('Draw', { top: [SCIENTIST, GENERAL] })
     const before = await stored(table)
     const [card] = before.items.filter((item) => item.sheetName === 'GREAT_PERSON')
@@ -447,7 +447,7 @@ describe('the manual paths over HTTP', () => {
     expect(response.status).toBe(200)
     const after = await stored(table)
     expect(after.players.find((player) => player.playerId === table.starterId)?.items.map((item) => item.id)).toEqual([card?.id])
-    expect(after.board.pieces).toEqual(before.board.pieces)
+    expect(ownMarkers(after, table.starterId)).toHaveLength(ownMarkers(before, table.starterId).length + 1)
     expect(after.assistedActions).toEqual([])
   })
 
@@ -466,7 +466,7 @@ describe('the manual paths over HTTP', () => {
     const holder = after.players.find((player) => player.playerId === table.starterId)
     expect(holder?.items.map((item) => item.id)).toEqual([valid?.id])
     expect(after.discardedItems.map((item) => item.id)).toContain(rejected?.id)
-    expect(after.board.pieces).toEqual(before.board.pieces)
+    expect(ownMarkers(after, table.starterId)).toHaveLength(ownMarkers(before, table.starterId).length + 1)
     expect(after.assistedActions).toEqual([])
     expect(after.log.at(-2)?.publicLog).toContain('no scientist marker is left, so it was discarded faceup')
   })
