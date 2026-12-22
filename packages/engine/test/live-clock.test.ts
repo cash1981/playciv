@@ -190,6 +190,7 @@ describe('a kick', () => {
     expect(over.forfeit).toMatchObject({ reason: 'kick', username: loser })
     expect(over.players).toHaveLength(3)
     expect(over.log.map((entry) => entry.publicLog)).toContain(`System: ${winners.join(', ')} won the game! Congratulations!`)
+    expect(over.log.at(-1)?.publicLog).toBe('System: The kick Ended this game')
     expect(tickClock(over, at(100)).clock).toMatchObject({ running: null, since: null })
   })
 })

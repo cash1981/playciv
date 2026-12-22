@@ -18,7 +18,7 @@ import { clearToasts, showToast } from '../lib/toasts.js'
 import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { useInLiveLobby } from '../lib/presence.js'
-import { followLiveGame, isUrgent, whenVisible } from '../lib/polling.js'
+import { followLiveGame, isUrgent, LIVE_CONNECTED_MS, whenVisible } from '../lib/polling.js'
 import { useLiveAlerts } from '../lib/liveAlerts.js'
 import { LivePanel } from './LivePanel.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
@@ -351,6 +351,9 @@ export function GameView({
   const liveRevisionRef = useRef(-1)
   // The live game's socket: whether it is open, how to ask at once, and whether a change was announced mid-poll
   const socketUpRef = useRef(false)
+  // The chat timeline is not part of the game's revision: it hears of its own news
+  const [socketUp, setSocketUp] = useState(false)
+  const [chatNews, setChatNews] = useState(0)
   const askNowRef = useRef<() => void>(() => undefined)
   const pollAgainRef = useRef(false)
   // The newest revision announced, a failed poll, and this page's own actions still on their way
@@ -473,8 +476,11 @@ export function GameView({
         // While this page's own action is out, its reload is about to fetch the change
         if (ownActionsRef.current === 0 && rev > liveRevisionRef.current) askNowRef.current()
       },
+      chat: () => setChatNews((count) => count + 1),
       connected: (up) => {
         socketUpRef.current = up
+        setSocketUp(up)
+        if (up) setChatNews((count) => count + 1)
         // What happened while there was no socket is asked for, and the pace follows
         askNowRef.current()
       },
@@ -482,6 +488,7 @@ export function GameView({
     return () => {
       stop()
       socketUpRef.current = false
+      setSocketUp(false)
     }
   }, [gameId, livePolling])
 
@@ -958,6 +965,7 @@ export function GameView({
       {!replaying && (
         <LivePanel
           view={view}
+          skewMs={serverSkewRef.current}
           signedIn={player !== null}
           busy={busy}
           onReady={onLiveReady}
@@ -1071,6 +1079,8 @@ export function GameView({
             run={run}
             reloadCount={reloadCount}
             autoRefresh={autoRefresh || livePolling}
+            announced={chatNews}
+            {...(livePolling && socketUp ? { refreshMs: LIVE_CONNECTED_MS } : {})}
             isAdmin={player?.role === 'admin'}
             authors={chatAuthors}
           />

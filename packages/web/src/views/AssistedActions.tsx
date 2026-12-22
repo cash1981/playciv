@@ -12,7 +12,7 @@
  * only a press does.
  */
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import {
@@ -719,6 +719,12 @@ export function AssistedActionButton({
   const state = view.you?.availableActions?.find((candidate) => candidate.action === action)
   const mapPicker = useMapPicker()
   const [hint, setHint] = useState<string | null>(null)
+  const hintRef = useRef<HTMLSpanElement>(null)
+  // Bumped to bring the hint into view, once it is on the page
+  const [showHint, setShowHint] = useState(0)
+  useEffect(() => {
+    if (showHint > 0) hintRef.current?.scrollIntoView?.({ block: 'center' })
+  }, [showHint])
   // The tech abilities that ask something first (`ASSISTED_TECH_PICKERS`): what the player has picked so far, or `null` while the picker is closed
   const [pick, setPick] = useState<TechPick | null>(null)
   const [paymentPick, setPaymentPick] = useState<readonly ResourcePaymentChoice[]>([])
@@ -878,12 +884,14 @@ export function AssistedActionButton({
     setHint(null)
     onBeforePress?.()
     let title = 'the side your capital grows on'
+    // A side whose figures have nowhere to go is not offered again
+    let open = legal
     let direction: (typeof legal)[number]['direction']
     let figureTarget: { readonly column: number; readonly row: number } | undefined
     for (;;) {
       const picked = await mapPicker.begin({
         title,
-        cells: legal.map((growth) => ({ ...growth.cell, label: growth.square })),
+        cells: open.map((growth) => ({ ...growth.cell, label: growth.square })),
         describeCell: (cell) => {
           const growth = legal.find((candidate) => candidate.cell.column === cell.column && candidate.cell.row === cell.row)
           return `Grow your capital ${growth?.direction ?? ''} onto ${cell.label}` +
@@ -893,7 +901,7 @@ export function AssistedActionButton({
         },
       })
       if (picked === null) return
-      const growth = legal.find((candidate) => candidate.cell.column === picked.column && candidate.cell.row === picked.row)
+      const growth = open.find((candidate) => candidate.cell.column === picked.column && candidate.cell.row === picked.row)
       if (growth === undefined) return
       const displaced = figuresAt(view.board, you, growth.cell)
       const hasFigures = displaced.length > 0
@@ -901,6 +909,12 @@ export function AssistedActionButton({
         const targets = metropolisFigureTargets({ board: view.board, players: [you, ...view.opponents] }, you, capital, growth.cell, brandenburgForbiddenCells(view.brandenburgZones, you.playerId))
         if (targets.length === 0) {
           setHint('No neighbouring outskirts square can hold all the displaced figures. Relocate them by hand first.')
+          open = open.filter((side) => side !== growth)
+          if (open.length === 0) {
+            // Nothing left to ask, so the page goes back to the hint
+            setShowHint((count) => count + 1)
+            return
+          }
           // The hint is beside the button, which a phone has scrolled away from: the bar says it too, and asks again
           title = `another side. No square can take the figures on ${growth.square}, so move them by hand first`
           continue
@@ -1183,7 +1197,7 @@ export function AssistedActionButton({
         </span>
       )}
       {hint !== null && (
-        <span role="status" className="assisted-warning">
+        <span ref={hintRef} role="status" className="assisted-warning">
           {hint}
         </span>
       )}

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { App } from '../src/app.js'
 import { createTestApp } from '../src/app.js'
-import { GAME_GONE_REV, MAX_WATCHERS, changedMessage, liveSocketGameId } from '../src/live-changes.js'
+import { CHAT_MESSAGE, GAME_GONE_REV, MAX_WATCHERS, changedMessage, liveSocketGameId } from '../src/live-changes.js'
 import { createNodeLiveHub } from '../src/live-node.js'
 import { D1Repository } from '../src/store/d1.js'
 import type { JsonFileRepository } from '../src/store/json-file.js'
@@ -20,11 +20,14 @@ import { readMigrations } from './migrations.js'
 let app: App
 let repo: JsonFileRepository
 let announced: [string, number][]
+/** Each announced chat, with how many rows the timeline had by then. */
+let chats: [string, number][]
 let failing = false
 let hanging = false
 
 beforeEach(async () => {
   announced = []
+  chats = []
   failing = false
   hanging = false
   const created = await createTestApp({
@@ -34,6 +37,9 @@ beforeEach(async () => {
         if (hanging) return new Promise<void>(() => undefined)
         announced.push([gameId, rev])
         return undefined
+      },
+      chatted: async (gameId) => {
+        chats.push([gameId, (await repo.chatFor(gameId)).length])
       },
     },
   })
@@ -63,6 +69,34 @@ async function table(live: boolean): Promise<{ id: string; anna: string; bo: str
 }
 
 describe('announcing a change', () => {
+  it('announces a chat line and a done row of a live game once they are stored', async () => {
+    const { id, anna, bo } = await table(true)
+    await post(anna, `/api/games/${id}/ready`)
+    await post(bo, `/api/games/${id}/ready`)
+    expect((await post(anna, `/api/games/${id}/chat`, { message: 'hi' })).status).toBe(201)
+    expect(chats).toEqual([[id, 1]])
+
+    chats = []
+    const holder = (await repo.findGame(id))?.players.find((player) => player.yourTurn)?.username
+    expect((await post(holder === 'anna' ? anna : bo, `/api/games/${id}/turns/done`, { turnNumber: 1, phase: 'SOT' })).status).toBe(200)
+    expect(chats).toEqual([[id, 2]])
+
+    chats = []
+    const token = holder === 'anna' ? anna : bo
+    expect((await post(token, `/api/games/${id}/turns/undone`, { turnNumber: 1, phase: 'SOT' })).status).toBe(200)
+    expect(chats).toEqual([[id, 3]])
+
+    chats = []
+    expect((await post(token, `/api/games/${id}/turns/order`, { turnNumber: 1, phase: 'SOT', markdown: 'hold' })).status).toBe(200)
+    expect(chats).toEqual([[id, 4]])
+  })
+
+  it('announces no chat of a turn-based game', async () => {
+    const { id, anna } = await table(false)
+    expect((await post(anna, `/api/games/${id}/chat`, { message: 'hi' })).status).toBe(201)
+    expect(chats).toEqual([])
+  })
+
   it('announces every change to a live game with its revision, and nothing else', async () => {
     const { id, anna } = await table(true)
     expect(announced).toEqual([[id, await repo.findGameRevisionCounter(id)]])
@@ -186,6 +220,9 @@ describe('the local server’s sockets', () => {
     hub.changed('g1', 7)
     expect(await first.next()).toBe(changedMessage(7))
     expect(await second.next()).toBe(changedMessage(7))
+    hub.chatted('g1')
+    expect(await first.next()).toBe(CHAT_MESSAGE)
+    expect(await second.next()).toBe(CHAT_MESSAGE)
 
     // The first thing the other game's watcher hears is its own pong
     other.socket.send('ping')

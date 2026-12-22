@@ -34,7 +34,7 @@ const setHidden = (hidden: boolean): void => {
   document.dispatchEvent(new Event('visibilitychange'))
 }
 
-const listener = () => ({ changed: vi.fn(), connected: vi.fn() })
+const listener = () => ({ changed: vi.fn(), chat: vi.fn(), connected: vi.fn() })
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -58,6 +58,10 @@ describe('followLiveSocket', () => {
 
     for (const data of ['pong', 'nonsense', '{"type":"other","rev":1}', 'null', '{"type":"changed","rev":4}']) latest().hears(data)
     expect(heard.changed.mock.calls).toEqual([[4]])
+    expect(heard.chat).not.toHaveBeenCalled()
+    latest().hears('{"type":"chat"}')
+    expect(heard.chat).toHaveBeenCalledTimes(1)
+    expect(heard.changed).toHaveBeenCalledTimes(1)
     stop()
   })
 

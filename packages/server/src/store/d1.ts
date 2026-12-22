@@ -380,7 +380,7 @@ export class D1Repository implements Repository {
     const rows = await this.db.prepare(`UPDATE game SET reminder_checked_at_ms = ? WHERE id IN
       (SELECT id FROM game WHERE active = 1 AND activity_at_ms < ?
        AND (reminder_version IS NULL OR reminder_version <> activity_version)
-       AND (${started}) ORDER BY reminder_checked_at_ms ASC, id ASC LIMIT ?)
+       AND json_extract(state, '$.live') IS NOT 1 AND (${started}) ORDER BY reminder_checked_at_ms ASC, id ASC LIMIT ?)
       RETURNING id, activity_version, activity_at_ms`)
       .bind(now.getTime(), now.getTime() - waitMs, limit).all<{
         id: string; activity_version: number; activity_at_ms: number

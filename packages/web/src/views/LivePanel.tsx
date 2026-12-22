@@ -3,7 +3,7 @@
  * vote to end.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import type { PlayerView } from '@civ/engine'
 
@@ -18,7 +18,12 @@ const TICK_MS = 500
 const EXPIRE_RETRY_MS = 3_000
 
 interface Props {
-  readonly view: PlayerView & { readonly serverNow?: string }
+  readonly view: PlayerView
+  /**
+   * The server's time minus the device's, measured when the view arrived. Not worked out here: the panel is taken down
+   * during a replay, and the view it comes back to may be old.
+   */
+  readonly skewMs: number
   readonly signedIn: boolean
   readonly busy: boolean
   readonly onReady: () => void
@@ -29,9 +34,7 @@ interface Props {
 }
 
 /** The server's time, ticking, so a device clock that is off does not matter. */
-function useServerTime(serverNow: string | undefined, ticking: boolean): number {
-  // Measured when the server's time arrives
-  const skew = useMemo(() => (serverNow === undefined ? 0 : Date.parse(serverNow) - Date.now()), [serverNow])
+function useServerTime(skewMs: number, ticking: boolean): number {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -41,7 +44,7 @@ function useServerTime(serverNow: string | undefined, ticking: boolean): number 
     return () => clearInterval(timer)
   }, [ticking])
 
-  return now + skew
+  return now + skewMs
 }
 
 /** Calls `ask` while `overdue`: one lost request must not leave the table stuck. */
@@ -58,13 +61,13 @@ const secondsTo = (deadline: string, now: number): number =>
   Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000))
 
 export function LivePanel({
-  view, signedIn, busy, onReady, onExpired, onAnswer, onKick, onKickExpired,
+  view, skewMs, signedIn, busy, onReady, onExpired, onAnswer, onKick, onKickExpired,
 }: Props): React.JSX.Element | null {
   const check = view.readyCheck ?? null
   const kick = view.kick ?? null
   const clock = view.clock ?? null
   const running = view.live === true && view.active && view.started === true
-  const now = useServerTime(view.serverNow, running || check !== null)
+  const now = useServerTime(skewMs, running || check !== null)
   const readyLeft = check?.deadline == null ? null : secondsTo(check.deadline, now)
   const kickLeft = kick === null ? null : secondsTo(kick.deadline, now)
 

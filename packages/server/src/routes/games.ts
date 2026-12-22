@@ -38,6 +38,7 @@ import { newId } from '../auth.js'
 import type { AppContext } from '../context.js'
 import {
   announceChange,
+  announceChat,
   applyToGame,
   asRecord,
   authenticateOptionallyWith,
@@ -1057,6 +1058,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       phase: null,
     }
     await context.repo.appendChat(entry)
+    if (game.live === true) await announceChat(context, gameId)
     await context.notifications.chatPosted(game, me.id, me.username, message)
     return c.json(entry, 201)
   })

@@ -18,6 +18,8 @@ export const SLOWER_AFTER_MS = 30_000
 export const IDLE_AFTER_MS = 120_000
 /** The player whose own clock has this little left is followed closely, so a kick is seen in time. */
 export const LOW_CLOCK_MS = 60_000
+/** How long past its end a clock is still followed closely: a table everybody left must not be polled hard for ever. */
+export const LATE_URGENT_MS = 300_000
 
 export function liveDelayMs(quietMs: number, hidden: boolean, urgent: boolean, connected = false): number {
   if (connected) return urgent ? LIVE_CONNECTED_URGENT_MS : LIVE_CONNECTED_MS
@@ -39,14 +41,14 @@ interface UrgencyView {
   } | null
 }
 
-/** A countdown is running, or the viewer's own clock is nearly or wholly used up. `serverNow` is the server's time. */
+/** A countdown is running, or the viewer's own clock is nearly used up or has just run out. `serverNow` is the server's time. */
 export function isUrgent(view: UrgencyView, serverNow: number): boolean {
   if (view.readyCheck != null || view.kick != null) return true
   const clock = view.clock
   const me = view.you?.username
   if (clock == null || me === undefined || clock.running !== me || clock.since === null) return false
   const left = (clock.leftMs[me] ?? clock.bankSeconds * 1000) - (serverNow - Date.parse(clock.since))
-  return left <= LOW_CLOCK_MS
+  return left <= LOW_CLOCK_MS && left > -LATE_URGENT_MS
 }
 
 const isHidden = (): boolean => document.visibilityState === 'hidden'

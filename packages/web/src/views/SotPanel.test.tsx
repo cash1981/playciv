@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 
 import { createBoard, mapTop } from '@civ/engine'
 
@@ -882,6 +882,27 @@ describe('growing a capital into a metropolis (Agriculture)', () => {
     expect(send.mock.calls[0]?.[4]).toEqual({ direction: 'east', figureTarget: { column: 5, row: 2 } })
   })
 
+  it('stops asking when no side is left that the figures could make room for', async () => {
+    // As below, with an enemy on C4 too: E4 is then the only side
+    const around = [[3, 2], [4, 2], [5, 2], [5, 3], [3, 4], [4, 4], [5, 4], [2, 3]] as const
+    const view = ready([
+      piece('scout', 'figures/redscout', 'figure', 4, 3),
+      ...around.map(([column, row], index) => piece(`foe-${index}`, 'figures/bluearmy', 'figure', column, row)),
+    ])
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue(view)
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    onTestFinished(() => { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') })
+    const begin = withPicker(view, (cells) => cells[0] ?? null)
+    fireEvent.click(screen.getByRole('button', { name: 'Grow your capital into a metropolis' }))
+    await waitFor(() => expect(screen.getByText(/No neighbouring outskirts square can hold/)).toBeTruthy())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect((begin.mock.calls[0]?.[0] as unknown as { cells: readonly { label: string }[] }).cells.map((cell) => cell.label)).toEqual(['E4'])
+    expect(begin).toHaveBeenCalledTimes(1)
+    expect(send).not.toHaveBeenCalled()
+    expect(scrolled).toHaveBeenCalledWith({ block: 'center' })
+  })
+
   it('says so in the pick bar, and asks for a side again, when the figures have nowhere to go', async () => {
     const around = [[3, 2], [4, 2], [5, 2], [5, 3], [3, 4], [4, 4], [5, 4]] as const
     const view = ready([
@@ -894,6 +915,8 @@ describe('growing a capital into a metropolis (Agriculture)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Grow your capital into a metropolis' }))
     await waitFor(() => expect(begin).toHaveBeenCalledTimes(2))
     expect((begin.mock.calls[1]?.[0] as unknown as { title: string }).title).toBe('another side. No square can take the figures on E4, so move them by hand first')
+    // The side that did not work is not offered again
+    expect((begin.mock.calls[1]?.[0] as unknown as { cells: readonly { label: string }[] }).cells.map((cell) => cell.label)).not.toContain('E4')
     expect(send).not.toHaveBeenCalled()
   })
 

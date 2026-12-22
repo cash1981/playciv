@@ -69,9 +69,14 @@ vi.mock('./BoardView.js', () => ({
   ),
 }))
 // Only the panel is replaced; the helpers GameView uses stay real
+const chatProps = vi.hoisted(() => ({ announced: 0, refreshMs: undefined as number | undefined }))
 vi.mock('./ChatOrdersPanel.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ChatOrdersPanel.js')>()),
-  ChatOrdersPanel: () => <section><h2>Chat</h2></section>,
+  ChatOrdersPanel: (props: { announced?: number; refreshMs?: number }) => {
+    chatProps.announced = props.announced ?? 0
+    chatProps.refreshMs = props.refreshMs
+    return <section><h2>Chat</h2></section>
+  },
 }))
 vi.mock('./LogPanel.js', () => ({ LogPanel: () => <section><h2>Log</h2></section> }))
 vi.mock('./OpponentHandPanel.js', () => ({ OpponentHandPanel: () => <section><h2>Other players' hands</h2></section> }))
@@ -252,6 +257,26 @@ describe('game auto-refresh', () => {
     }
   })
 
+  it('counts the live clocks by the server’s time, whatever the device says', async () => {
+    // The device is an hour ahead of the server
+    const serverNow = new Date(Date.now() - 3_600_000).toISOString()
+    const clock = { bankSeconds: 3600, incrementSeconds: 60, leftMs: { viewer: 600_000 }, running: 'viewer', since: serverNow }
+    vi.spyOn(api, 'game').mockResolvedValue(Object.assign(orderView({ live: true, started: true, clock }), { serverNow }))
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    render(
+      <GameView
+        gameId="game-1"
+        player={{ username: 'viewer' } as unknown as PlayerDto}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    // Without the difference the hour would be taken from the ten minutes left
+    expect((await screen.findByLabelText('Clocks')).textContent).toMatch(/viewer(New)?(10:00|9:5)/)
+  })
+
   it('asks at once when the socket announces a change, and hardly otherwise', async () => {
     localStorage.setItem('civ.autoRefresh', 'false')
     vi.useFakeTimers()
@@ -296,6 +321,12 @@ describe('game auto-refresh', () => {
       // Opening asks once, for what happened before there was a socket
       expect(await after(0, () => sockets[0]?.dispatchEvent(new Event('open')))).toBe(1)
       expect(await after(59_000)).toBe(0)
+
+      // A chat line is not a change of the game: the timeline alone is told, and it asks rarely by itself
+      const heardChat = chatProps.announced
+      expect(await after(0, () => sockets[0]?.dispatchEvent(new MessageEvent('message', { data: '{"type":"chat"}' })))).toBe(0)
+      expect(chatProps.announced).toBe(heardChat + 1)
+      expect(chatProps.refreshMs).toBe(60_000)
 
       const hears = (value: number) => () => {
         sockets[0]?.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'changed', rev: value }) }))

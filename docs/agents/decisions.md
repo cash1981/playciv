@@ -1698,7 +1698,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - **Kick:** nothing happens at 0:00. Another player may then start a 30-second countdown, called off when the game stops
   waiting for that same thing (the late player ends the phase or battle turn). If they take that back themselves within two
   minutes while still out of time, the same countdown goes on where it stopped. There is no timer: the countdown is
-  completed by a player's client or by the next request that would change the game, which is then refused.
+  completed by a player's client or by the next request that would change the game, which is then refused. A private note
+  changes no game, so it is still saved after the deadline and leaves the countdown to whatever comes next.
 - **A lost game** (human 2026-12-21): a completed kick, or leaving a started live game, ends it at once. That player loses
   and all the others win: each gets a highscore win, and in the rating they share first place with the loser behind them.
   `winners` and `forfeit` record it; `winner` holds the names joined for display. Continuing to play is a later step.
@@ -1707,20 +1708,26 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   not counted, and only the two totals are public, never names.
 - **Refresh** (kept low for the Workers Free plan): a live game is polled regardless of the auto-refresh switch, every
   3 seconds, every 5 after 30 quiet seconds, every 10 after 2 quiet minutes and every 15 while the page is hidden. It
-  stays at 3 during a ready check or kick countdown, and for the player whose running clock has a minute or less. A change,
+  stays at 3 during a ready check or kick countdown, and for the player whose running clock has a minute or less, until it
+  has been out for five minutes. A change,
   or showing the page again, makes it fast again. The live lobby is refreshed every 10 seconds and the front page every 20.
-  A hidden turn-based game is not polled; it is checked when shown again. The server sends its own time with a live view,
-  so the countdown ignores the device clock.
+  A hidden turn-based game is not polled; it is checked when shown again. The chat timeline is not polled on a hidden page
+  either, and a line announced to a hidden page is fetched when it is shown. The server sends its own time with a live view, and the page measures the difference when the view arrives, so
+  the countdown ignores the device clock. The live lobby fetches the whole list when a running table drops out of it.
 - **Sockets** (human 2026-12-22): a live game page keeps a WebSocket to `/api/games/:id/socket`. Every saved change to
-  a live game (not a private note) sends `{ "type": "changed", "rev": n }` and nothing else, and the page then asks for
-  its own view as before, so no hidden information travels this way and no sign-in is needed. While the socket is open
+  a live game (not a private note) sends `{ "type": "changed", "rev": n }`, and every new chat, order or done row of its
+  timeline sends `{ "type": "chat" }`. Nothing else travels: the page then asks as before, so no hidden information goes
+  this way and no sign-in is needed. While the socket is open the chat timeline too is asked for only every 60 seconds
+  (every 10 without one, or after a failed load), and
   the page checks only every 60 seconds (10 when urgent); without one it polls as above. A socket layer that fails never
-  fails the action, and an action waits at most 1 second for the announcement. A change that fails to load is asked for
+  fails the action, and an action waits at most 1 second for each announcement. A change that fails to load is asked for
   again at the pace used without a socket; one announced while the page's own action is out waits for that action's reload. Only a live game
   that is on has sockets, and one that says anything but a ping is closed. On Cloudflare each game has a Durable Object (`GameRoom`, SQLite class, hibernating sockets, so it
   stays on the Free plan); the Node server does the same with `ws`. At most 100 sockets a game. Turn-based games and the
   lobby still poll. The first deploy creates the Durable Object class (migration `v1` in `wrangler.jsonc`).
   `live-socket`, `liveSocket`, `polling` and `GameView` tests.
+- **No game mail at the table:** a live game sends no "your turn", battle turn or chat mail, and no daily reminder. Invitations, joins and the
+  end of the game are mailed as for any game.
 - **Alerts:** a seated player is told by a short tone and a mark in the tab title when the ready check waits for them,
   when the game waits for them (the running clock) and when they are being kicked. The ready check and the kick are
   repeated until answered. What is already so when the page opens makes no sound at once.

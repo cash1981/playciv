@@ -252,11 +252,20 @@ export interface ApplyToGameOptions {
 export const ANNOUNCE_WAIT_MS = 1_000
 
 /** Says that a live game changed. The change is saved, so a socket layer that fails or hangs costs only speed. */
-export async function announceChange(context: AppContext, gameId: string, rev: number): Promise<void> {
+export function announceChange(context: AppContext, gameId: string, rev: number): Promise<void> {
+  return announce(() => context.liveChanges.changed(gameId, rev))
+}
+
+/** Says that the timeline of a live game has a new line, under the same terms. */
+export function announceChat(context: AppContext, gameId: string): Promise<void> {
+  return announce(() => context.liveChanges.chatted(gameId))
+}
+
+async function announce(send: () => void | Promise<void>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, ANNOUNCE_WAIT_MS) })
   try {
-    await Promise.race([context.liveChanges.changed(gameId, rev), late])
+    await Promise.race([send(), late])
   } catch (error) {
     console.error('Live pages could not be told of a change', error)
   } finally {
@@ -307,8 +316,9 @@ export async function applyToGame(
 
   if (isLockedForViewer(game, currentPlayer(c))) return gameEndedResponse(c)
 
-  // An action that arrives after the countdown ran out is too late: the game ends instead
-  if (options.completesKick !== true && kickIsOverdue(game, new Date().toISOString())) {
+  // An action that arrives after the countdown ran out is too late: the game ends instead. A write that leaves no record
+  // (a private note) is not an action: it is saved, and the kick is completed by whatever comes next
+  if (options.completesKick !== true && options.record !== false && kickIsOverdue(game, new Date().toISOString())) {
     const ended = await completeOverdueKick(context, c, gameId)
     return ended.ok
       ? sendError(c, 409, 'LIVE_REFUSED', 'The kick countdown had run out, so the game has ended.')

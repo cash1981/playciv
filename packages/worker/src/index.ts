@@ -19,6 +19,7 @@ import {
   D1Repository,
   createApp,
   buildMail,
+  CHAT_MESSAGE,
   changedMessage,
   createNotifications,
   liveSocketGameId,
@@ -58,6 +59,12 @@ const apps = new WeakMap<D1Database, App>()
 
 const room = (rooms: DurableObjectNamespace, gameId: string): DurableObjectStub => rooms.get(rooms.idFromName(gameId))
 
+/** Passes a message to the pages watching a game. */
+async function tell(env: Env, gameId: string, message: string): Promise<void> {
+  if (env.GAME_ROOMS === undefined) return
+  await room(env.GAME_ROOMS, gameId).fetch(ROOM_CHANGED_URL, { method: 'POST', body: message })
+}
+
 /** A page asking to watch a game. Only a live game that is on has a room. */
 async function watchGame(request: Request, env: Env, gameId: string): Promise<Response> {
   if (env.GAME_ROOMS === undefined) return new Response('No live sockets here', { status: 404 })
@@ -80,10 +87,8 @@ function buildApp(env: Env): App {
     mailer: mail.mailer,
     mailProviders: mail.providers,
     liveChanges: {
-      changed: async (gameId, rev) => {
-        if (env.GAME_ROOMS === undefined) return
-        await room(env.GAME_ROOMS, gameId).fetch(ROOM_CHANGED_URL, { method: 'POST', body: changedMessage(rev) })
-      },
+      changed: (gameId, rev) => tell(env, gameId, changedMessage(rev)),
+      chatted: (gameId) => tell(env, gameId, CHAT_MESSAGE),
     },
     ...(env.APP_ORIGIN !== undefined ? { appOrigin: env.APP_ORIGIN } : {}),
   })

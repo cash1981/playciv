@@ -12,6 +12,8 @@ export const RECONNECT_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const
 export interface LiveSocketListener {
   /** The game is now at `rev`, or gone. */
   readonly changed: (rev: number) => void
+  /** The timeline has a new line. */
+  readonly chat: () => void
   /** The socket opened, or an open one was lost. */
   readonly connected: (up: boolean) => void
 }
@@ -19,10 +21,12 @@ export interface LiveSocketListener {
 const socketUrl = (gameId: string): string =>
   `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/games/${encodeURIComponent(gameId)}/socket`
 
-function revOf(data: unknown): number | null {
+/** The revision the game is at, `'chat'` for a new timeline line, or `null` for anything else. */
+function announced(data: unknown): number | 'chat' | null {
   if (typeof data !== 'string') return null
   try {
     const message = JSON.parse(data) as { type?: unknown; rev?: unknown } | null
+    if (message?.type === 'chat') return 'chat'
     return message?.type === 'changed' && typeof message.rev === 'number' ? message.rev : null
   } catch {
     return null
@@ -87,8 +91,9 @@ export function followLiveSocket(gameId: string, listener: LiveSocketListener): 
       silence = undefined
       // Only a socket that has carried something has worked; one that is closed again at once keeps backing off
       failures = 0
-      const rev = revOf(event.data)
-      if (rev !== null) listener.changed(rev)
+      const news = announced(event.data)
+      if (news === 'chat') listener.chat()
+      else if (news !== null) listener.changed(news)
     })
     opened.addEventListener('close', () => lose(opened))
     opened.addEventListener('error', () => lose(opened))

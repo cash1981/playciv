@@ -10,7 +10,7 @@ import { WebSocketServer } from 'ws'
 import type { WebSocket } from 'ws'
 
 import type { LiveChanges } from './live-changes.js'
-import { MAX_WATCHERS, PING, PONG, changedMessage, liveSocketGameId } from './live-changes.js'
+import { CHAT_MESSAGE, MAX_WATCHERS, PING, PONG, changedMessage, liveSocketGameId } from './live-changes.js'
 
 export interface UpgradingServer {
   on(event: 'upgrade', listener: (request: IncomingMessage, socket: Duplex, head: Buffer) => void): unknown
@@ -46,6 +46,10 @@ export function createNodeLiveHub(): NodeLiveHub {
     })
   }
 
+  const tell = (gameId: string, message: string): void => {
+    for (const socket of rooms.get(gameId) ?? []) socket.send(message, () => undefined)
+  }
+
   return {
     attach(server, isWatchable) {
       server.on('upgrade', (request, socket, head) => {
@@ -63,9 +67,8 @@ export function createNodeLiveHub(): NodeLiveHub {
         )
       })
     },
-    changed(gameId, rev) {
-      for (const socket of rooms.get(gameId) ?? []) socket.send(changedMessage(rev), () => undefined)
-    },
+    changed: (gameId, rev) => tell(gameId, changedMessage(rev)),
+    chatted: (gameId) => tell(gameId, CHAT_MESSAGE),
     close() {
       for (const room of rooms.values()) for (const socket of room) socket.terminate()
       rooms.clear()

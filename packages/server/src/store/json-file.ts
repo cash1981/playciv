@@ -363,7 +363,8 @@ export class JsonFileRepository implements Repository {
   async idleTurnCandidates(now: Date, waitMs: number, limit: number): Promise<readonly TurnReminderCandidate[]> {
     const eligible: TurnReminderCandidate[] = []
     for (const game of this.games.values()) {
-      if (!game.active || !gameHasStarted(game)) continue
+      // A live game is played at the table: no reminder is mailed about it
+      if (!game.active || game.live === true || !gameHasStarted(game)) continue
       let activity = this.activity.get(game.id)
       if (activity === undefined) {
         activity = { version: 0, activityAt: now.getTime() }

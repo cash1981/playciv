@@ -43,7 +43,10 @@ describe('isUrgent', () => {
   it('follows the viewer whose own clock is running out, not somebody else’s', () => {
     expect(isUrgent(view('ann'), at(0))).toBe(false)
     expect(isUrgent(view('ann'), at(30))).toBe(true)
-    expect(isUrgent(view('ann'), at(900))).toBe(true)
+    // Ann had 90 seconds: run out, and still followed closely for a while
+    expect(isUrgent(view('ann'), at(200))).toBe(true)
+    // A table everybody left is not polled hard for ever
+    expect(isUrgent(view('ann'), at(900))).toBe(false)
     expect(isUrgent(view('bob'), at(900))).toBe(false)
   })
 })

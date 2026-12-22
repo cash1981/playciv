@@ -94,6 +94,7 @@ import type { App } from '../app.js'
 import { newId } from '../auth.js'
 import type { AppContext, Variables } from '../context.js'
 import {
+  announceChat,
   applyToGame,
   asRecord,
   authenticateOptionallyWith,
@@ -516,6 +517,15 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
     })
   }
 
+  const appendSystemRows = async (...row: Parameters<typeof appendSystemRow>): Promise<void> => {
+    const [gameId, , , , , after] = row
+    try {
+      await appendSystemRow(...row)
+    } finally {
+      if (after.live === true) await announceChat(context, gameId)
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Drawing
   // -------------------------------------------------------------------------
@@ -933,6 +943,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
               turnNumber,
               phase,
             })
+            if (after.live === true) await announceChat(context, gameId)
           } finally {
             // Same mail as a chat message, held the same way (#217). The order is
             // public, so its text may be in the body.
@@ -979,7 +990,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
         after: async ({ before, after }) => {
           // The timeline row must not stop the mail to the new holder
           try {
-            await appendSystemRow(gameId, actor.username, turnNumber, phase, before, after)
+            await appendSystemRows(gameId, actor.username, turnNumber, phase, before, after)
           } catch (error) {
             console.error('Writing the done row to the timeline failed', error)
           }
@@ -1019,7 +1030,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
       clientRev,
       {
         after: ({ before, after }) =>
-          appendSystemRow(gameId, actor.username, turnNumber, phase, before, after),
+          appendSystemRows(gameId, actor.username, turnNumber, phase, before, after),
       },
     )
   })

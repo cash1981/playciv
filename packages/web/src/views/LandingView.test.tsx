@@ -362,6 +362,27 @@ describe('LandingView live mode (issue #473)', () => {
     }
   })
 
+  it('keeps a live game that finishes while the lobby is open, by fetching the whole list', async () => {
+    const running = { id: 'g1', live: true, active: true }
+    apiMocks.publicGames
+      .mockReset()
+      .mockResolvedValue([])
+      .mockResolvedValueOnce([running] as never)
+      .mockResolvedValueOnce([{ ...running, active: false }] as never)
+    vi.useFakeTimers()
+    try {
+      render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+      // The list is on the page before the first look for news
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(gameListProps.games).toEqual([running])
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      expect(gameListProps.games).toEqual([{ ...running, active: false }])
+      expect(apiMocks.publicGames).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it.each(['live', 'turn'] as const)('creates an unrated %s game when chosen', async (mode) => {
     apiMocks.publicGames.mockResolvedValueOnce([])
     render(<LandingView mode={mode} player={player} onOpenGame={() => {}} onSignIn={() => {}} />)

@@ -154,7 +154,11 @@ function forfeit(state: GameState, loser: Playerhand, reason: 'kick' | 'left', a
     reason === 'kick' ? `${loser.username} was kicked: the time ran out` : `${loser.username} left the game`,
   )
   return ok({
-    ...appendInfoLog(lost, `${winner} won the game! Congratulations!`),
+    // The line that ends every finished game: the finish time is read from it
+    ...appendInfoLog(
+      appendInfoLog(lost, `${winner} won the game! Congratulations!`),
+      `${reason === 'kick' ? 'The kick' : 'Leaving'} Ended this game`,
+    ),
     active: false,
     winner,
     winners,

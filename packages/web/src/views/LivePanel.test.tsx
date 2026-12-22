@@ -15,7 +15,7 @@ const view = (over: Record<string, unknown>): PlayerView & { serverNow?: string 
     you: { username: 'anna' }, opponents: [{ username: 'bo' }], ...over,
   }) as unknown as PlayerView & { serverNow?: string }
 
-const handlers = () => ({ onReady: vi.fn(), onExpired: vi.fn(), onAnswer: vi.fn(), onKick: vi.fn(), onKickExpired: vi.fn() })
+const handlers = () => ({ skewMs: 0, onReady: vi.fn(), onExpired: vi.fn(), onAnswer: vi.fn(), onKick: vi.fn(), onKickExpired: vi.fn() })
 
 afterEach(() => {
   cleanup()
@@ -34,7 +34,7 @@ describe('LivePanel (issue #473)', () => {
     vi.setSystemTime(new Date('2026-12-21T13:00:00.000Z'))
     const calls = handlers()
     const readyCheck = { deadline: '2026-12-21T12:01:00.000Z', ready: ['bo'] }
-    render(<LivePanel view={view({ readyCheck })} signedIn busy={false} {...calls} />)
+    render(<LivePanel view={view({ readyCheck })} signedIn busy={false} {...calls} skewMs={-3_600_000} />)
     expect(screen.getByRole('timer').textContent).toContain('60 seconds left')
     fireEvent.click(screen.getByRole('button', { name: 'I am ready' }))
     expect(calls.onReady).toHaveBeenCalledTimes(1)
@@ -43,6 +43,15 @@ describe('LivePanel (issue #473)', () => {
     expect(screen.queryByRole('button', { name: 'I am ready' })).toBeNull()
     act(() => { vi.advanceTimersByTime(5_000) })
     expect(calls.onExpired.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('counts from the measured difference in clocks, however old the view is when it is shown', () => {
+    // Back from a replay three minutes after the last change: the view still says when it was sent
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-21T12:03:00.000Z'))
+    const running = { bankSeconds: 3600, incrementSeconds: 60, leftMs: { anna: 600_000, bo: 600_000 }, running: 'bo', since: NOW }
+    render(<LivePanel view={view({ started: true, clock: running })} signedIn busy={false} {...handlers()} />)
+    expect(screen.getByLabelText('Clocks').textContent).toContain('bo7:00')
   })
 
   it('asks a player who has not agreed, and lets one who has call it off', () => {

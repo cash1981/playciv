@@ -2,8 +2,12 @@
 
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import type { GameState } from '@civ/engine'
+
 import type { App } from '../src/app.js'
 import { createTestApp } from '../src/app.js'
+import { createNotifications } from '../src/notifications.js'
+import { finishedAtOf } from '../src/routes/games.js'
 import { D1Repository } from '../src/store/d1.js'
 import type { JsonFileRepository } from '../src/store/json-file.js'
 import { createD1Adapter } from './d1-sqlite-adapter.js'
@@ -256,5 +260,70 @@ describe('the clock, the kick and leaving', () => {
     const rows = await repo.finishedGamesForHighscore()
     expect(rows[0]?.winners).toEqual(['bo'])
     expect((await post(anna, `/api/games/${id}/leave`)).status).toBe(409)
+  })
+
+  it('keeps a private note that arrives after the countdown, leaving the kick to the next request', async () => {
+    const { id, slow, other } = await lateGame()
+    await elapse(id, 3601)
+    await post(other, `/api/games/${id}/kick`)
+    await elapse(id, 31)
+    expect((await post(slow, `/api/games/${id}/note`, { note: 'next time' })).status).toBe(200)
+    expect((await repo.findGame(id))?.active).toBe(true)
+    await post(other, `/api/games/${id}/kick/complete`)
+    const over = await repo.findGame(id)
+    expect(over?.active).toBe(false)
+    expect(over?.players.map((player) => player.gamenote)).toContain('next time')
+  })
+
+  it('finishes a game that was left at the line that ended it, whatever is written later', async () => {
+    const { id, anna } = await startedGame()
+    await post(anna, `/api/games/${id}/leave`)
+    const game = await repo.findGame(id)
+    if (game === undefined) throw new Error('game missing')
+    const ending = game.log.find((entry) => entry.publicLog === 'System: Leaving Ended this game')
+    expect(ending?.createdAt).toEqual(expect.any(String))
+    const later = { ...game.log.at(-1)!, id: 'later', publicLog: 'System: corrected', createdAt: '2099-01-01T00:00:00.000Z' }
+    expect(finishedAtOf({ ...game, log: [...game.log, later] })).toBe(ending?.createdAt)
+  })
+
+  it('mails nobody about a turn, a battle or the chat of a live game, whose players are at the table', async () => {
+    const { id, anna, bo } = await startedGame()
+    const before = await repo.findGame(id)
+    if (before === undefined) throw new Error('game missing')
+    const holder = before.players.find((player) => player.yourTurn)?.username
+    expect((await post(holder === 'anna' ? anna : bo, `/api/games/${id}/turns/done`, { turnNumber: 1, phase: 'SOT' })).status).toBe(200)
+    const after = await repo.findGame(id)
+    if (after === undefined) throw new Error('game missing')
+
+    // A day and more between the mails, so that the one-mail hold never stands in for the rule
+    let day = 0
+    const sent: string[] = []
+    const notifications = createNotifications({
+      repo,
+      mailer: { send: async (mail) => { sent.push(mail.subject) } },
+      appOrigin: 'https://playciv.app',
+      now: () => new Date(Date.UTC(2027, 0, 1 + 2 * ++day)),
+    })
+    const first = after.players.find((player) => player.username === holder)!
+    const second = after.players.find((player) => player.username !== holder)!
+    const side = { playerId: second.playerId }
+    const battle = { turn: 'attacker', attacker: side, defender: side } as unknown as NonNullable<GameState['battle']>
+    const mails = async (live: boolean): Promise<string[][]> => {
+      const each: (() => Promise<void>)[] = [
+        () => notifications.turnHolderChanged({ ...before, live }, { ...after, live }),
+        () => notifications.battleTurnChanged({ ...after, live, battle }, first.playerId),
+        () => notifications.chatPosted({ ...after, live }, first.playerId, first.username, 'hi'),
+      ]
+      const subjects: string[][] = []
+      for (const announce of each) {
+        sent.length = 0
+        await announce()
+        subjects.push([...sent])
+      }
+      return subjects
+    }
+    expect(await mails(true)).toEqual([[], [], []])
+    // The same three of a turn-based game do mail
+    expect(await mails(false)).toEqual([['It is your turn'], ['Your battle turn'], ['New Chat']])
   })
 })

@@ -74,6 +74,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
   const viewerId = player?.id ?? null
   const viewerRef = useRef(viewerId)
   viewerRef.current = viewerId
+  const gamesRef = useRef(games)
+  gamesRef.current = games
 
   const reload = useCallback(async () => {
     const askedAs = viewerRef.current
@@ -104,7 +106,10 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
       try {
         const status = await api.status()
         if (viewerRef.current !== askedAs) return
-        setGames((current) => [...status.liveGames, ...current.filter((game) => game.live === true && !game.active)])
+        const running = new Set(status.liveGames.map((game) => game.id))
+        // A table no longer running has finished or been called off: only the whole list says which, and how it went
+        if (gamesRef.current.some((game) => game.live === true && game.active && !running.has(game.id))) await reload()
+        else setGames((current) => [...status.liveGames, ...current.filter((game) => game.live === true && !game.active)])
         // A table whose ready check ran out with nobody watching it is opened again
         const stale = viewerId === null ? [] : status.liveGames.filter((game) =>
           game.readyDeadline != null && Date.parse(game.readyDeadline) < Date.parse(status.serverNow))
@@ -123,7 +128,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
       clearInterval(timer)
       unsubscribe()
     }
-  }, [live, viewerId])
+  }, [live, viewerId, reload])
 
   const run = useCallback(
     async (action: () => Promise<unknown>): Promise<void> => {

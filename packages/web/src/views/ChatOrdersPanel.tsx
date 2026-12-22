@@ -14,6 +14,7 @@ import { TURN_PHASE_LABEL } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
 import { api } from '../lib/api.js'
+import { whenVisible } from '../lib/polling.js'
 import type { ActiveTurnStatus, PlayerView, TimelineMessageDto } from '../lib/api.js'
 import {
   DISPLAY_SETTINGS_EVENT,
@@ -360,6 +361,10 @@ interface Props {
   readonly run: (action: () => Promise<PlayerView | unknown>) => Promise<void>
   readonly reloadCount: number
   readonly autoRefresh: boolean
+  /** How often it refreshes by itself; a live game with a socket is told of new lines and asks rarely. */
+  readonly refreshMs?: number
+  /** Changes when a new line has been announced. */
+  readonly announced?: number
   /** An admin may post chat in any game, seated or not. */
   readonly isAdmin?: boolean
   readonly authors?: ReadonlyMap<string, ChatAuthor>
@@ -375,6 +380,8 @@ export function ChatOrdersPanel({
   run,
   reloadCount,
   autoRefresh,
+  refreshMs = TIMELINE_REFRESH_MS,
+  announced = 0,
   isAdmin = false,
   authors,
   editorComponent: EditorComponent = MarkdownEditor,
@@ -464,11 +471,29 @@ export function ChatOrdersPanel({
     void load()
   }, [load, reloadCount])
 
+  // A hidden page leaves an announced line for when it is shown again, which the refresh below sees to
+  const heard = useRef(announced)
+  useEffect(() => {
+    if (announced === heard.current) return
+    heard.current = announced
+    if (document.visibilityState !== 'hidden') void load()
+  }, [announced, load])
+
+  // A load that failed is soon tried again, also where the panel otherwise asks rarely
+  const every = loadError === null ? refreshMs : TIMELINE_REFRESH_MS
   useEffect(() => {
     if (!autoRefresh) return
-    const id = setInterval(() => { void load() }, TIMELINE_REFRESH_MS)
-    return () => clearInterval(id)
-  }, [autoRefresh, load])
+    // A hidden page is not asked about, and catches up when it is shown again
+    const tick = (): void => {
+      if (document.visibilityState !== 'hidden') void load()
+    }
+    const id = setInterval(tick, every)
+    const unsubscribe = whenVisible(tick)
+    return () => {
+      clearInterval(id)
+      unsubscribe()
+    }
+  }, [autoRefresh, load, every])
 
   const loadMore = async (): Promise<void> => {
     const oldest = messages[0]
