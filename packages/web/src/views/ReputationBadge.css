@@ -1,0 +1,45 @@
+/* The details open under the badge, inside the cell or the line it sits in, so nothing hangs off a phone's screen. */
+.reputation {
+  display: inline-block;
+  margin-left: 0.4em;
+  vertical-align: baseline;
+  font-size: 0.85em;
+}
+
+.reputation summary {
+  display: inline-block;
+  padding: 0.1em 0.45em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  cursor: pointer;
+  list-style: none;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.reputation summary::-webkit-details-marker {
+  display: none;
+}
+
+.reputation-good summary {
+  color: var(--good);
+}
+
+.reputation-fair summary {
+  color: var(--warn);
+}
+
+.reputation-poor summary {
+  color: var(--bad);
+}
+
+.reputation-new summary {
+  color: var(--muted);
+}
+
+.reputation-details {
+  display: block;
+  max-width: 14rem;
+  margin-top: 0.2em;
+  white-space: normal;
+}

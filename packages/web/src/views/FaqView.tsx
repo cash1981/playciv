@@ -239,6 +239,79 @@ export function FaqView(): React.JSX.Element {
             area.
           </p>
         </CollapsiblePanel>
+
+        <CollapsiblePanel id="faq-reputation" title="What is reputation?" defaultOpen={false}>
+          <p className="faq-answer">
+            A percentage that shows how reliably a player sits through live games. <strong>100%</strong> is perfect.
+            You see it next to names in the live lobby and at a live table, and everybody sees the same number. Tap it to see
+            what it is made of: games finished, games left, kicks, missed ready checks and games finished over time.
+          </p>
+        </CollapsiblePanel>
+
+        <CollapsiblePanel id="faq-reputation-points" title="How do reputation points work?" defaultOpen={false}>
+          <p className="faq-answer">
+            Everybody starts at <strong>75%</strong>. After that:
+          </p>
+          <ul className="faq-answer">
+            <li><strong>+1</strong> for finishing a live game, whether it ends with a winner agreed by all or with somebody else leaving or being kicked.</li>
+            <li><strong>0</strong> for finishing a game in which your clock had run out.</li>
+            <li><strong>&minus;4</strong> for not answering the ready check in time.</li>
+            <li><strong>&minus;10</strong> for leaving a running game, or being kicked. The first time ever is only a warning.</li>
+            <li><strong>&minus;20</strong> instead if the previous time was less than 30 days ago.</li>
+          </ul>
+          <p className="faq-answer">
+            Agreeing to stop a game without a winner changes nothing for anybody.
+          </p>
+        </CollapsiblePanel>
+
+        <CollapsiblePanel id="faq-reputation-old" title="Do old penalties stay forever?" defaultOpen={false}>
+          <p className="faq-answer">
+            No. A penalty counts in full for six months, half for the next six, and not at all after a year. Finished games keep counting.
+          </p>
+        </CollapsiblePanel>
+
+        <CollapsiblePanel id="faq-reputation-levels" title="What are the reputation levels?" defaultOpen={false}>
+          <ul className="faq-answer">
+            <li>100%: Perfect</li>
+            <li>90% or more: Excellent</li>
+            <li>80% or more: Very good</li>
+            <li>75% or more: Good</li>
+            <li>65% or more: Average</li>
+            <li>50% or more: Not good</li>
+            <li>25% or more: Bad</li>
+            <li>Below 25%: Very bad</li>
+          </ul>
+        </CollapsiblePanel>
+
+        <CollapsiblePanel id="faq-reputation-new" title="What does &ldquo;New&rdquo; mean?" defaultOpen={false}>
+          <p className="faq-answer">
+            The player has no finished, left or missed live game yet, so there is nothing to judge. A new player counts as 75% where a table asks for a minimum.
+          </p>
+        </CollapsiblePanel>
+
+        <CollapsiblePanel id="faq-reputation-minimum" title="Can I play with reliable players only?" defaultOpen={false}>
+          <p className="faq-answer">
+            Yes. When you create a live game you can ask for a minimum of 50, 65, 75, 80 or 90%. A player below it cannot join. Without a minimum, reputation keeps nobody out.
+          </p>
+        </CollapsiblePanel>
+
+        <CollapsiblePanel id="faq-reputation-counts" title="Which games count?" defaultOpen={false}>
+          <p className="faq-answer">
+            Only live games. Turn-based games and unrated games never change anybody&rsquo;s reputation, so an unrated game is the place to try things out.
+          </p>
+        </CollapsiblePanel>
+
+        <CollapsiblePanel id="faq-reputation-mistake" title="Something went wrong. Can it be corrected?" defaultOpen={false}>
+          <p className="faq-answer">
+            Yes. The site keeps what happened, not just the number, so an admin can remove an entry that should not be there and the percentage is worked out again.
+          </p>
+        </CollapsiblePanel>
+
+        <CollapsiblePanel id="faq-reputation-thumbs" title="Can I give other players thumbs up or down?" defaultOpen={false}>
+          <p className="faq-answer">
+            No. Reputation only reflects what happened in games, never what somebody thinks of you.
+          </p>
+        </CollapsiblePanel>
       </div>
     </main>
   )

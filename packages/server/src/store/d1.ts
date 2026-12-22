@@ -62,6 +62,7 @@ import type {
   StoredBroadcastRecipient,
   StoredChatRow,
   StoredPlayer,
+  StoredReputationEvent,
   PresencePlace,
 } from './types.js'
 
@@ -321,7 +322,39 @@ export class D1Repository implements Repository {
     return this.findPlayerById(id)
   }
 
+  async addReputationEvents(events: readonly StoredReputationEvent[]): Promise<void> {
+    if (events.length === 0) return
+    await this.db.batch(events.map((event) => this.db
+      .prepare(`INSERT OR IGNORE INTO reputation_event (id, player_id, game_id, game_name, kind, at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(event.id, event.playerId, event.gameId, event.gameName, event.kind, event.at)))
+  }
+
+  async reputationEventsFor(
+    usernames: readonly string[],
+  ): Promise<readonly (StoredReputationEvent & { readonly username: string })[]> {
+    if (usernames.length === 0) return []
+    const rows = await this.db
+      .prepare(`SELECT e.id, e.player_id AS playerId, e.game_id AS gameId, e.game_name AS gameName, e.kind, e.at, p.username
+        FROM player p JOIN reputation_event e ON e.player_id = p.id
+        WHERE p.username_lower IN (${usernames.map(() => '?').join(', ')}) ORDER BY e.at`)
+      // The indexed column, so the public lookup does not read every player
+      .bind(...usernames.map((name) => name.toLowerCase()))
+      .all<StoredReputationEvent & { username: string }>()
+    return rows.results
+  }
+
+  async deleteReputationEvent(id: string): Promise<boolean> {
+    const result = await this.db.prepare(`DELETE FROM reputation_event WHERE id = ?`).bind(id).run()
+    return changes(result) > 0
+  }
+
   async deletePlayer(id: string): Promise<boolean> {
+    try {
+      await this.db.prepare(`DELETE FROM reputation_event WHERE player_id = ?`).bind(id).run()
+    } catch (error) {
+      // Before migration 0011 there is no table, and nothing to remove
+      console.error('Reputation events could not be removed', error)
+    }
     const result = await this.db.prepare(`DELETE FROM player WHERE id = ?`).bind(id).run()
     return changes(result) > 0
   }

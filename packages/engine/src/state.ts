@@ -1928,6 +1928,8 @@ export interface GameState {
   readonly pace: GamePace | null
   /** Chosen at creation and never changed: the game counts nowhere in the highscore. Absent on a rated game. */
   readonly unrated?: boolean
+  /** The reputation a player needs to join this live game (issue #473). Absent when anybody may. */
+  readonly minReputation?: number
   readonly active: boolean
   readonly winner: string | null
   /** The deck. Java: `PBF.items`. */
@@ -2737,6 +2739,8 @@ export interface PlayerView {
   readonly pace: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** Set only for a live game that asks for a reputation to join. */
+  readonly minReputation?: number
   /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
   readonly live?: boolean
   readonly started?: boolean
@@ -3069,6 +3073,7 @@ export function toPlayerView(
     houseRules: state.houseRules,
     pace: state.pace ?? null,
     ...(state.unrated === true ? { unrated: true } : {}),
+    ...(state.minReputation === undefined ? {} : { minReputation: state.minReputation }),
     ...liveViewOf(state),
     numberOfItemsInDeck: state.items.length,
     numberOfDiscardedItems: state.discardedItems.length,

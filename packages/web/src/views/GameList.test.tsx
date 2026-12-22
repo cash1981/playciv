@@ -9,6 +9,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { api } from '../lib/api.js'
 import type { PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { GameList } from './GameList.js'
 
@@ -750,5 +751,26 @@ describe('GameList unrated games', () => {
     const row = screen.getByRole('link', { name: 'Trial' }).closest('tr')!
     fireEvent.click(within(row).getByRole('button', { name: /Join/ }))
     expect(screen.getByRole('dialog').textContent).toContain('does not count in the highscore or the rating')
+  })
+})
+
+describe('a live table that asks for a reputation (issue #473)', () => {
+  const counts = { finished: 0, overtime: 0, missedReady: 0, left: 0, kicked: 0 }
+
+  it('shows everybody’s reputation and offers no seat below the minimum', async () => {
+    const asked = vi.spyOn(api, 'reputation').mockResolvedValue({
+      anna: { score: 92, counts }, cash1981: { score: null, counts },
+    })
+    const games = [game({
+      id: 'g', name: 'Evening', live: true, minReputation: 80, players: [{ username: 'anna', color: 'Red' }],
+    })]
+    render(<GameList games={games} player={player} busy={false} onOpenGame={noop} onJoin={noop} live />)
+
+    // A player nothing is known about counts as 75
+    expect(await screen.findByText('Needs 80% reputation (yours: 75%)')).toBeDefined()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Join' }).disabled).toBe(true)
+    expect(screen.getByLabelText('Reputation of anna: 92%, Excellent')).toBeDefined()
+    expect(asked).toHaveBeenCalledWith(['anna', 'cash1981'])
+    asked.mockRestore()
   })
 })

@@ -1726,10 +1726,17 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   repeated until answered. What is already so when the page opens makes no sound at once.
   The turn tone also sounds when the player's own action hands them the turn. Sound is on unless switched
   off, per browser, and the switch says when the browser has not allowed it yet.
+- **Reputation** (human 2026-12-22, "inspired by Board Game Arena", their news article 304): a percentage, 100 is
+  "Perfect", only from live rated games. Events are stored and the score worked out from them. Start 75; finished +1;
+  finished after the clock had ever run out 0; missed ready check -4; left or kicked -10, the first ever 0, -20 within 30
+  days of the previous one. A vote to end without a winner records nothing. Unlike BGA, penalties count in full for 180
+  days, half until 365, then not at all (#473), and there are no thumbs. "New" until the first event. A host may ask for
+  50, 65, 75, 80 or 90 to join; a new player counts as 75; the host is not held to it. An admin can remove an event.
+  Recording never fails a game action. The FAQ tells players the same. `reputation` and `ReputationBadge` tests.
 - **House rule, not FFG:** none of this changes a game rule.
 
 Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
-`views/HomeView.tsx`, `lib/presence.ts`, `lib/polling.ts`, `lib/liveSocket.ts`, `server/src/live-changes.ts`, `live-node.ts`, `worker/src/game-room.ts`, `lib/alertSound.ts`, `lib/liveAlerts.ts`; tests named `polling`, `liveAlerts`, `AlertSoundSwitch`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
+`views/HomeView.tsx`, `lib/presence.ts`, `lib/reputation.ts`, `views/ReputationBadge.tsx`, `engine/src/reputation.ts`, `server/src/reputation.ts`, `lib/polling.ts`, `lib/liveSocket.ts`, `server/src/live-changes.ts`, `live-node.ts`, `worker/src/game-room.ts`, `lib/alertSound.ts`, `lib/liveAlerts.ts`; tests named `polling`, `liveAlerts`, `AlertSoundSwitch`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
 
 ## Unrated games
 

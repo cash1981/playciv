@@ -7,6 +7,8 @@ import { useEffect, useMemo, useState } from 'react'
 
 import type { PlayerView } from '@civ/engine'
 
+import { useReputations } from '../lib/reputation.js'
+import { ReputationBadge } from './ReputationBadge.js'
 import { formatClock, timeControlLabel } from './timeControl.js'
 import './LivePanel.css'
 
@@ -69,6 +71,12 @@ export function LivePanel({
   useRetryWhile(signedIn && readyLeft === 0, onExpired)
   useRetryWhile(signedIn && running && kickLeft === 0, onKickExpired)
 
+  // Who sits at a table that is still on, with their reputation
+  const seated = view.live === true && view.active
+    ? [...(view.you === null ? [] : [view.you.username]), ...view.opponents.map((other) => other.username)]
+    : []
+  const reputations = useReputations(seated)
+
   if (view.live !== true) return null
 
   if (!view.active) {
@@ -95,6 +103,7 @@ export function LivePanel({
           {names.map((name) => (
             <li key={name}>
               <span aria-hidden="true">{check.ready.includes(name) ? '✓' : '…'}</span> {name}
+              <ReputationBadge name={name} reputation={reputations[name]} />
               <span className="muted">{check.ready.includes(name) ? ' is ready' : ' has not answered'}</span>
             </li>
           ))}
@@ -122,6 +131,17 @@ export function LivePanel({
           {names.length} of {view.numOfPlayers} seats are taken. When the table is full, everybody is asked to confirm
           within a minute, so keep this page open.
         </p>
+        <ul className="live-ready-list">
+          {names.map((name) => (
+            <li key={name}>
+              {name}
+              <ReputationBadge name={name} reputation={reputations[name]} />
+            </li>
+          ))}
+        </ul>
+        {view.minReputation !== undefined && (
+          <p className="muted">This table asks for a reputation of {view.minReputation}% or more.</p>
+        )}
         {clock !== null && <p className="muted">Time per player: {timeControlLabel(clock)}.</p>}
       </section>
     )
@@ -147,7 +167,10 @@ export function LivePanel({
                 className={[clock.running === name ? 'running' : '', leftOf(name) <= 0 ? 'out' : ''].join(' ').trim()}
                 aria-current={clock.running === name}
               >
-                <span className="live-clock-name">{name}</span>
+                <span className="live-clock-name">
+                  {name}
+                  <ReputationBadge name={name} reputation={reputations[name]} />
+                </span>
                 <span className="live-clock-time">{formatClock(leftOf(name))}</span>
               </li>
             ))}

@@ -8,6 +8,7 @@
 
 export * from './result.js'
 export * from './errors.js'
+export * from './reputation.js'
 export * from './random.js'
 export * from './sheet-name.js'
 export * from './item.js'

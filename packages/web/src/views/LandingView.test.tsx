@@ -301,6 +301,15 @@ describe('LandingView', () => {
 })
 
 describe('LandingView live mode (issue #473)', () => {
+  it('asks for a reputation when the host chooses one', async () => {
+    apiMocks.createGame.mockClear()
+    render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Reputation needed'), { target: { value: '80' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      '', 4, 'Green', undefined, undefined, null, true, expect.anything(), false, 80))
+  })
+
   it('lists only live games and creates a live one without a pace', async () => {
     apiMocks.publicGames.mockResolvedValueOnce([{ id: 'slow' }, { id: 'fast', live: true }] as never)
     render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)

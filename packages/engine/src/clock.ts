@@ -23,6 +23,8 @@ export interface GameClock extends TimeControl {
   readonly since: string | null
   /** The phases that have given their increment, so reopening one never gives it twice. */
   readonly credited: readonly string[]
+  /** Who has ever used up their time, even if increments have since given them some back. */
+  readonly ranOut?: readonly string[]
 }
 
 /** 60 minutes and one minute per phase: "Express 60+1" from #433. */
@@ -143,7 +145,12 @@ export function tickClock(state: GameState, at: string, actorId?: string): GameS
   if (state.live !== true || clock === undefined) return state
 
   const leftMs: Record<string, number> = { ...clock.leftMs }
-  if (clock.running !== null) leftMs[clock.running] = timeLeftMs(clock, clock.running, at)
+  let ranOut = clock.ranOut
+  if (clock.running !== null) {
+    const left = timeLeftMs(clock, clock.running, at)
+    leftMs[clock.running] = left
+    if (left <= 0 && ranOut?.includes(clock.running) !== true) ranOut = [...(ranOut ?? []), clock.running]
+  }
 
   const credited = new Set(clock.credited)
   for (const player of state.players) {
@@ -166,6 +173,7 @@ export function tickClock(state: GameState, at: string, actorId?: string): GameS
       running: waiting?.playerId ?? null,
       since: waiting === null ? null : at,
       credited: [...credited],
+      ...(ranOut === undefined ? {} : { ranOut }),
     },
   }
 

@@ -10,6 +10,7 @@ import type {
   TimeControl,
 } from '@civ/engine'
 import {
+  REPUTATION_MINIMUMS,
   availablePlayerColors,
   canInitiateUndo,
   counterTradeOffer,
@@ -62,6 +63,7 @@ import {
   checkedRuleText,
   normalizedRuleKey,
 } from '../store/house-rules.js'
+import { recordReputation, reputationRefusal } from '../reputation.js'
 import { resultFromGame } from '../store/rating.js'
 import type { ChatMessage, GameRevision, GameRevisionMetadata } from '../store/types.js'
 
@@ -151,6 +153,8 @@ export interface GameSummary {
   readonly pace: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it; absent when anybody may. */
+  readonly minReputation?: number
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
   /** The five below are set only for a live game (issue #473). */
@@ -186,6 +190,8 @@ export interface PublicGameSummary {
   readonly pace: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it; absent when anybody may. */
+  readonly minReputation?: number
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
   /** The five below are set only for a live game (issue #473). */
@@ -262,6 +268,7 @@ function toSummary(game: GameState, viewerId: string): GameSummary {
     houseRules: game.houseRules,
     pace: game.pace ?? null,
     ...(game.unrated === true ? { unrated: true } : {}),
+    ...(game.minReputation === undefined ? {} : { minReputation: game.minReputation }),
     finishedAt: finishedAtOf(game),
     ...liveSummaryOf(game),
   }
@@ -289,6 +296,7 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
     houseRules: game.houseRules,
     pace: game.pace ?? null,
     ...(game.unrated === true ? { unrated: true } : {}),
+    ...(game.minReputation === undefined ? {} : { minReputation: game.minReputation }),
     finishedAt: finishedAtOf(game),
     ...liveSummaryOf(game),
   }
@@ -519,6 +527,12 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (typeof live !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'live must be true or false')
     // A live table needs no name of its own (issue #473)
     if (name === undefined && !live) return sendError(c, 400, 'BAD_REQUEST', 'name is required')
+    const minReputation = body['minReputation'] ?? undefined
+    if (minReputation !== undefined && !live) return sendError(c, 400, 'BAD_REQUEST', 'minReputation is for live games')
+    if (minReputation !== undefined && !REPUTATION_MINIMUMS.some((minimum) => minimum === minReputation)) {
+      return sendError(c, 400, 'BAD_REQUEST', `minReputation must be one of ${REPUTATION_MINIMUMS.join(', ')}`)
+    }
+
     const timeControl = body['timeControl']
     if (timeControl !== undefined && !isTimeControl(timeControl)) {
       return sendError(c, 400, 'BAD_REQUEST',
@@ -576,6 +590,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       pace,
       unrated,
       live,
+      ...(typeof minReputation === 'number' ? { minReputation } : {}),
       ...(timeControl !== undefined ? { timeControl } : {}),
     })
     const empty = invitedPlayerIds === undefined ? created : { ...created, invitedPlayerIds }
@@ -725,6 +740,16 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     const color = optionalString(asRecord(await c.req.json().catch(() => ({}))), 'color')
     const me = currentPlayer(c)
 
+    // A table's minimum never changes, so it is asked about before the seat is taken. A seat whose ready check has run
+    // out is as good as lost: taking it again is joining
+    const table = await context.repo.findGame(gameId)
+    const lapsed = table?.readyCheck?.deadline != null && !table.readyCheck.readyPlayerIds.includes(me.id) &&
+      Date.parse(table.readyCheck.deadline) <= Date.now()
+    if (table?.minReputation !== undefined && (lapsed || !table.players.some((player) => player.playerId === me.id))) {
+      const refusal = await reputationRefusal(context.repo, me.username, table.minReputation, context.now().toISOString(), lapsed)
+      if (refusal !== null) return sendError(c, 403, 'REPUTATION_TOO_LOW', refusal)
+    }
+
     return applyToGame(
       context,
       c,
@@ -803,6 +828,8 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (!deleted) {
       return sendError(c, 404, 'GAME_NOT_FOUND', `No game with id ${gameId}`)
     }
+    // Calling a table off does not undo a ready check somebody had already let run out
+    await recordReputation(context.repo, game, { ...game, readyCheck: null }, context.now().toISOString())
     await context.notifications.gameDeleted(game)
     // Its open pages ask again, and find it gone
     if (game.live === true) await announceChange(context, gameId, GAME_GONE_REV)

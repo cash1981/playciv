@@ -55,6 +55,7 @@ runs against the JSON file only.
 | `src/routes/play.ts` | Draws, battle, techs, social policy, reveals, trade, turns, undo. |
 | `src/routes/board.ts` | Place, move, rotate, stack, remove, undo, history. |
 | `src/errors.ts` | `EngineError` to HTTP status. The only place that mapping exists. |
+| `src/reputation.ts`, `routes/reputation.ts` | What live games record about players, and who may join. The rules are the engine's `reputation.ts`. |
 | `src/live-changes.ts`, `live-node.ts` | A live game's "something changed" signal, and the local server's WebSockets. |
 | `src/store/` | `Repository` interface, `D1Repository` (production) and `JsonFileRepository` (local dev). |
 | `src/migrate/` | Legacy rating backfill from the old mongodump (`migrate:rating`). The one-off Mongo→D1 import was removed after it ran. |

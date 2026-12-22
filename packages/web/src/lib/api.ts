@@ -63,6 +63,8 @@ import type {
   WaitingFor,
   WinnerEntry,
   TimeControl,
+  Reputation,
+  ReputationKind,
 } from '@civ/engine'
 
 import { beginActivity } from './activity.js'
@@ -349,6 +351,8 @@ export interface GameSummary {
   readonly pace?: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it. */
+  readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
   /** The five below are set only for a live game (issue #473). */
@@ -382,6 +386,8 @@ export interface PublicGameSummary {
   readonly pace?: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it. */
+  readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
   /** The five below are set only for a live game (issue #473). */
@@ -646,6 +652,14 @@ export interface AuthResponse {
   readonly player: PlayerDto
 }
 
+export interface ReputationEventDto {
+  readonly id: string
+  readonly gameId: string
+  readonly gameName: string
+  readonly kind: ReputationKind
+  readonly at: string
+}
+
 export const api = {
   register: (username: string, password: string, email: string, securityAnswer: string) =>
     post<AuthResponse>('/api/auth/register', { username, password, email, securityAnswer }),
@@ -748,6 +762,7 @@ export const api = {
     live?: boolean,
     timeControl?: TimeControl,
     unrated?: boolean,
+    minReputation?: number,
   ) =>
     post<GameSummary>('/api/games', {
       // Left out for a live game, which the server names itself
@@ -760,7 +775,15 @@ export const api = {
       ...(live === true ? { live } : {}),
       ...(timeControl === undefined ? {} : { timeControl }),
       ...(unrated === true ? { unrated } : {}),
+      ...(minReputation === undefined ? {} : { minReputation }),
     }),
+  /** Public. A name with nothing known about it is "New". */
+  reputation: (usernames: readonly string[]) =>
+    get<Readonly<Record<string, Reputation>>>(
+      `/api/reputation?${usernames.map((name) => `player=${encodeURIComponent(name)}`).join('&')}`),
+  adminReputation: (username: string) =>
+    get<ReputationEventDto[]>(`/api/admin/reputation?player=${encodeURIComponent(username)}`),
+  adminRemoveReputation: (eventId: string) => del<void>(`/api/admin/reputation/${encodeURIComponent(eventId)}`),
   status: () => get<SiteStatusDto>('/api/public/status'),
   /** Not through `post`: a heartbeat must not show the global spinner. */
   presence: (place: PresencePlace) => send<void>('POST', '/api/presence', { place }),

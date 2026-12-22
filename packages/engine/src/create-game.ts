@@ -126,6 +126,8 @@ export interface CreateGameOptions {
   readonly timeControl?: TimeControl
   /** A game that counts nowhere in the highscore. Rated when left out. */
   readonly unrated?: boolean
+  /** The reputation needed to join; only a live game keeps it. */
+  readonly minReputation?: number
 }
 
 export function emptyPlayerhand(player: NewPlayer, playernumber: number): Playerhand {
@@ -227,6 +229,7 @@ export function createGame(options: CreateGameOptions): GameState {
     ...(options.live === true
       ? { live: true, clock: newClock(options.timeControl ?? DEFAULT_TIME_CONTROL) }
       : {}),
+    ...(options.live === true && options.minReputation !== undefined ? { minReputation: options.minReputation } : {}),
     active: true,
     winner: null,
     items: numberedItems.map((item) =>

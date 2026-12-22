@@ -12,6 +12,7 @@ import type { ResetTokenSigner, TokenSigner } from './auth.js'
 import { newId } from './auth.js'
 import { sendEngineError, sendError } from './errors.js'
 import type { LiveChanges } from './live-changes.js'
+import { recordReputation } from './reputation.js'
 import type { Notifications } from './notifications.js'
 import { sameJson } from './revision-delta.js'
 import type { GameRevision, MailProvider, Repository, StoredPlayer } from './store/types.js'
@@ -432,6 +433,8 @@ export async function applyToGame(
       )
     }
   }
+
+  if (options.record !== false) await recordReputation(context.repo, game, stamped, now)
 
   // A private note concerns nobody else: it is announced to nobody
   if (stamped.live === true && !(options.record === false && differOnlyInNotes(game, stamped))) {

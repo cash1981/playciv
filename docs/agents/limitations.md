@@ -142,7 +142,12 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 ## Live games
 
-- No reputation, system notification or web push yet (#473), and no continuing after a kick.
+- No system notification or web push yet (#473), and no continuing after a kick.
+- Apply migration `0011_reputation.sql` with the deploy. Until then nothing is recorded and no reputation is shown.
+- Reputation is looked up by name, and a game keeps the name a player joined with: after an admin renames an account, the
+  tables it already sits at show New (or the score of whoever takes the old name). Joining is checked correctly.
+- A reputation event lost to a database error is not retried. Two accounts can raise each other by ending games at once;
+  a finished game is worth one point. An admin ending a game and naming a winner counts as finished.
 - Alerts work only while the game page is open. A locked phone or a discarded tab gets none, a silenced phone may play no
   sound, and after a reload the browser allows no sound until the page has been clicked.
 - The clock follows the turn holder and the battle turn, which players move by hand: moving the start player marker or a

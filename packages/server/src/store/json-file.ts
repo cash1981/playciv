@@ -71,6 +71,7 @@ import type {
   StoredBroadcastRecipient,
   StoredChatRow,
   StoredPlayer,
+  StoredReputationEvent,
   UserRole,
   PresencePlace,
 } from './types.js'
@@ -105,6 +106,7 @@ interface Snapshot {
   /** House rules (issue #402). A file from before them has neither; the catalog then starts from the seed. */
   readonly houseRuleCatalog?: readonly HouseRuleCatalogEntry[]
   readonly houseRuleUse?: readonly HouseRuleUseRow[]
+  readonly reputation?: readonly StoredReputationEvent[]
 }
 
 /** Days of mail counts kept in the file; only today's matters, a few more help when debugging. */
@@ -172,6 +174,7 @@ export class JsonFileRepository implements Repository {
     SEED_HOUSE_RULE_CATALOG.map((entry) => [entry.id, entry]),
   )
   private houseRuleUse: HouseRuleUseRow[] = []
+  private readonly reputation = new Map<string, StoredReputationEvent>()
   private chat: ChatMessage[] = []
   private highscoreCache: HighscoreResult | undefined
   private highscoreGeneration = 0
@@ -203,6 +206,7 @@ export class JsonFileRepository implements Repository {
     }
 
     const snapshot = JSON.parse(raw) as Snapshot
+    for (const event of snapshot.reputation ?? []) this.reputation.set(event.id, event)
     for (const [id, activity] of Object.entries(snapshot.activity ?? {})) this.activity.set(id, activity)
     let normalizedPlayers = false
     for (const player of snapshot.players) {
@@ -309,7 +313,30 @@ export class JsonFileRepository implements Repository {
     return updated
   }
 
+  async addReputationEvents(events: readonly StoredReputationEvent[]): Promise<void> {
+    for (const event of events) if (!this.reputation.has(event.id)) this.reputation.set(event.id, event)
+    if (events.length > 0) this.scheduleWrite()
+  }
+
+  async reputationEventsFor(
+    usernames: readonly string[],
+  ): Promise<readonly (StoredReputationEvent & { readonly username: string })[]> {
+    return [...this.reputation.values()]
+      .flatMap((event) => {
+        const username = this.players.get(event.playerId)?.username
+        return username !== undefined && usernames.includes(username) ? [{ ...event, username }] : []
+      })
+      .sort((left, right) => left.at.localeCompare(right.at))
+  }
+
+  async deleteReputationEvent(id: string): Promise<boolean> {
+    const deleted = this.reputation.delete(id)
+    if (deleted) this.scheduleWrite()
+    return deleted
+  }
+
   async deletePlayer(id: string): Promise<boolean> {
+    for (const event of this.reputation.values()) if (event.playerId === id) this.reputation.delete(event.id)
     const deleted = this.players.delete(id)
     if (deleted) { this.invalidateHighscore(); this.scheduleWrite() }
     return deleted
@@ -1112,6 +1139,7 @@ export class JsonFileRepository implements Repository {
       mailUsage: Object.fromEntries(this.mailUsage),
       houseRuleCatalog: [...this.houseRuleCatalog.values()],
       houseRuleUse: this.houseRuleUse,
+      reputation: [...this.reputation.values()],
       ...(this.highscoreCache === undefined ? {} : { highscore: this.highscoreCache }),
     }
 

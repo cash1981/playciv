@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { errorMessage, isUnauthorized } from '../App.js'
 import { api } from '../lib/api.js'
 import type {
+  ReputationEventDto,
   AdminUserDto,
   BroadcastQueueDto,
   BroadcastResultDto,
@@ -12,6 +13,7 @@ import type {
   MailSettingsDto,
   PlayerDto,
 } from '../lib/api.js'
+import { ChatTimestamp } from './ChatTimestamp.js'
 import { HouseRulesAdminPanel } from './HouseRulesAdmin.js'
 import { MarkdownEditor } from './MarkdownEditor.js'
 import type { MarkdownEditorComponent } from './MarkdownEditor.js'
@@ -450,12 +452,92 @@ export function AdminView({
         onQueued={() => setEmailBody('')}
       />
 
+      <ReputationAdminPanel usernames={users.map((user) => user.username)} onUnauthorized={onUnauthorized} />
+
       <HouseRulesAdminPanel onUnauthorized={onUnauthorized} />
 
       <MailProviderPanel onUnauthorized={onUnauthorized} />
 
       <FinishedGameCleanupPanel onUnauthorized={onUnauthorized} />
     </>
+  )
+}
+
+const REPUTATION_WORDS: Readonly<Record<ReputationEventDto['kind'], string>> = {
+  finished: 'Finished',
+  overtime: 'Finished over time',
+  missedReady: 'Missed the ready check',
+  left: 'Left the game',
+  kicked: 'Was kicked',
+}
+
+/** What a player's reputation is made of, so a mistake can be taken out (issue #473). */
+function ReputationAdminPanel({ usernames, onUnauthorized }: {
+  readonly usernames: readonly string[]
+  readonly onUnauthorized: () => void
+}): React.JSX.Element {
+  const [username, setUsername] = useState('')
+  const [events, setEvents] = useState<readonly ReputationEventDto[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // A slow answer for the player chosen before must not be shown as the next one's
+  const chosen = useRef('')
+
+  const load = async (name: string): Promise<void> => {
+    chosen.current = name
+    setEvents(null)
+    setError(null)
+    if (name === '') return
+    try {
+      const found = await api.adminReputation(name)
+      if (chosen.current === name) setEvents(found)
+    } catch (caught) {
+      if (isUnauthorized(caught)) return onUnauthorized()
+      if (chosen.current === name) setError(errorMessage(caught))
+    }
+  }
+
+  const remove = async (event: ReputationEventDto): Promise<void> => {
+    if (!window.confirm(`Remove "${REPUTATION_WORDS[event.kind]}" in ${event.gameName} from ${username}?`)) return
+    try {
+      await api.adminRemoveReputation(event.id)
+      await load(username)
+    } catch (caught) {
+      if (isUnauthorized(caught)) return onUnauthorized()
+      setError(errorMessage(caught))
+    }
+  }
+
+  return (
+    <section className="panel">
+      <h2>Reputation</h2>
+      <p className="muted">Removing an entry works the player&rsquo;s percentage out again.</p>
+      <label className="inline-label">
+        Player
+        <select
+          aria-label="Reputation of player"
+          value={username}
+          onChange={(event) => {
+            setUsername(event.target.value)
+            void load(event.target.value)
+          }}
+        >
+          <option value="">Choose a player</option>
+          {usernames.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+      </label>
+      {error !== null && <div className="error">{error}</div>}
+      {events !== null && events.length === 0 && <p className="muted">Nothing recorded.</p>}
+      {events !== null && events.length > 0 && (
+        <ul>
+          {[...events].reverse().map((event) => (
+            <li key={event.id}>
+              {REPUTATION_WORDS[event.kind]} · {event.gameName} · <ChatTimestamp createdAt={event.at} />{' '}
+              <button type="button" className="small danger" onClick={() => void remove(event)}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

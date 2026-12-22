@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isGamePace } from '@civ/engine'
+import { REPUTATION_MINIMUMS, GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isGamePace } from '@civ/engine'
 import type { GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useActivity } from '../lib/activity.js'
@@ -60,6 +60,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
     ? { bankSeconds: Number(bankMinutes) * 60, incrementSeconds: Number(extraSeconds) }
     : TIME_PRESETS[Number(timeChoice)]
   const badTime = live && !isWholeTimeControl(timeControl)
+  // The reputation a live table asks of who joins it; anybody may join without one
+  const [minReputation, setMinReputation] = useState<number | undefined>(undefined)
   const [rulesOpen, setRulesOpen] = useState(false)
   const rulesButtonRef = useRef<HTMLButtonElement | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -210,8 +212,11 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                 const invitedArg = isPrivate ? invited : undefined
                 const rulesArg = hasRules ? toHouseRuleInputs(houseRules) : undefined
                 const created =
-                  // An unrated game passes every argument; the others are requested exactly as before
-                  unrated
+                  // A table with a minimum, or an unrated game, passes every argument; the others are requested as before
+                  live && minReputation !== undefined
+                    ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, null, true, timeControl,
+                      unrated, minReputation)
+                    : unrated
                     ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, live ? null : pace, live,
                       live ? timeControl : undefined, true)
                     : live
@@ -228,6 +233,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                 setHouseRules(NO_HOUSE_RULES)
                 setPace(null)
                 setUnrated(false)
+                setMinReputation(undefined)
                 onOpenGame(created.id)
               }).catch(() => undefined)
             }}
@@ -298,6 +304,20 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                         <option key={preset.bankSeconds} value={String(index)}>{timeControlLabel(preset)}</option>
                       ))}
                       <option value="custom">Custom</option>
+                    </select>
+                  </label>
+                  <label className="inline-label">
+                    Reputation needed
+                    <select
+                      aria-label="Reputation needed"
+                      value={minReputation ?? ''}
+                      onChange={(event) =>
+                        setMinReputation(event.target.value === '' ? undefined : Number(event.target.value))}
+                    >
+                      <option value="">Anyone</option>
+                      {REPUTATION_MINIMUMS.map((minimum) => (
+                        <option key={minimum} value={minimum}>{minimum}% or more</option>
+                      ))}
                     </select>
                   </label>
                   {timeChoice === 'custom' && (

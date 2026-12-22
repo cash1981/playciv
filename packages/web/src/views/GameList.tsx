@@ -45,6 +45,11 @@ import type { SortableColumn } from './SortableTable.js'
 import { HouseRulesReadDialog } from './HouseRulesView.js'
 import { Tabs } from './Tabs.js'
 import './HouseRules.css'
+import { REPUTATION_START } from '@civ/engine'
+import type { Reputation } from '@civ/engine'
+
+import { useReputations } from '../lib/reputation.js'
+import { ReputationBadge } from './ReputationBadge.js'
 import { timeControlLabel } from './timeControl.js'
 
 /** The width at which the table's Rules column gives way to a chip under the name (the site's phone breakpoint). */
@@ -166,6 +171,7 @@ function matchesQuery(game: PublicGameSummary, query: string): boolean {
 
 function actionCell(
   game: PublicGameSummary,
+  myScore: number | null,
   player: PlayerDto | null,
   busy: boolean,
   onOpenGame: (gameId: string) => void,
@@ -210,7 +216,8 @@ function actionCell(
         <button
           type="button"
           className="small success"
-          disabled={busy || game.availableColors.length === 0}
+          disabled={busy || game.availableColors.length === 0 ||
+            (game.minReputation !== undefined && myScore !== null && myScore < game.minReputation)}
           onClick={(event) => onRequestJoin(game, event.currentTarget)}
         >
           Join
@@ -244,6 +251,10 @@ interface ColumnOptions {
   readonly numbers: ReadonlyMap<string, number>
   /** A phone has no room for the Rules column: the chip goes under the name. */
   readonly narrow: boolean
+  /** By username; empty outside the live lobby. */
+  readonly reputations: Readonly<Record<string, Reputation>>
+  /** The viewer's score where a table asks for one; `null` while it is not known. */
+  readonly myScore: number | null
 }
 
 /**
@@ -261,6 +272,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
       header: 'Action',
       render: (game) => actionCell(
         game,
+        options.myScore,
         options.player,
         options.busy,
         options.onOpenGame,
@@ -328,6 +340,12 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
           </a>
           {game.timeControl != null && <div className="muted list-time-control">{timeControlLabel(game.timeControl)}</div>}
           {game.unrated === true && <div className="muted">Unrated</div>}
+          {game.active && game.minReputation !== undefined && (
+            <div className="muted">
+              Needs {game.minReputation}% reputation
+              {options.myScore !== null && options.myScore < game.minReputation && !game.youAreIn && ` (yours: ${options.myScore}%)`}
+            </div>
+          )}
           {options.narrow && (rules.length > 0 || pace !== null) && (
             <div className="rules-under-name">
               {rules.length > 0 && (
@@ -394,6 +412,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
           <span key={entry.username}>
             {index > 0 && <br />}
             {entry.username}
+            {game.active && <ReputationBadge name={entry.username} reputation={options.reputations[entry.username]} />}
           </span>
         )),
     },
@@ -430,6 +449,13 @@ export function GameList({ games, player, busy, onOpenGame, onJoin, live = false
   const [viewingRulesGameId, setViewingRulesGameId] = useState<string | null>(null)
   const viewRulesButtonRef = useRef<HTMLElement | null>(null)
   const narrow = useNarrowScreen()
+  // The viewer's own is asked for too: a table may want more than they have
+  const reputations = useReputations(live
+    ? [...(player === null ? [] : [player.username]),
+        ...games.filter((game) => game.active).flatMap((game) => game.players.map((seat) => seat.username))]
+    : [])
+  const mine = player === null ? undefined : reputations[player.username]
+  const myScore = mine === undefined ? null : mine.score ?? REPUTATION_START
   const numbers = useMemo(() => gameNumbers(games), [games])
   const viewingRulesGame = viewingRulesGameId === null
     ? null
@@ -506,8 +532,10 @@ export function GameList({ games, player, busy, onOpenGame, onJoin, live = false
       onViewRules: viewRules,
       numbers,
       narrow,
+      reputations,
+      myScore,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow, reputations, myScore],
   )
   const finishedColumns = useMemo(
     () => columnsFor({
@@ -519,8 +547,10 @@ export function GameList({ games, player, busy, onOpenGame, onJoin, live = false
       onViewRules: viewRules,
       numbers,
       narrow,
+      reputations,
+      myScore,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow, reputations, myScore],
   )
 
   return (
