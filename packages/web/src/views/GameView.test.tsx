@@ -370,6 +370,14 @@ describe('game auto-refresh', () => {
     expect(document.title).toBe('Civilization')
   })
 
+  it('says in the header that a game is unrated, and nothing on a rated one', async () => {
+    const view = await renderOrder(orderView({ unrated: true }))
+    expect(screen.getByText('Unrated')).toBeTruthy()
+    view.unmount()
+    await renderOrder(orderView())
+    expect(screen.queryByText('Unrated')).toBeNull()
+  })
+
   it('does not poll a turn-based game while the page is hidden, and checks when it is shown', async () => {
     localStorage.setItem('civ.autoRefresh', 'true')
     vi.useFakeTimers()

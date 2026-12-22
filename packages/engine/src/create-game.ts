@@ -124,6 +124,8 @@ export interface CreateGameOptions {
   readonly live?: boolean
   /** The clock of a live game; 60 minutes plus one per phase when left out. */
   readonly timeControl?: TimeControl
+  /** A game that counts nowhere in the highscore. Rated when left out. */
+  readonly unrated?: boolean
 }
 
 export function emptyPlayerhand(player: NewPlayer, playernumber: number): Playerhand {
@@ -221,6 +223,7 @@ export function createGame(options: CreateGameOptions): GameState {
     numOfPlayers: options.numOfPlayers,
     houseRules: options.houseRules ?? [],
     pace: options.pace ?? null,
+    ...(options.unrated === true ? { unrated: true } : {}),
     ...(options.live === true
       ? { live: true, clock: newClock(options.timeControl ?? DEFAULT_TIME_CONTROL) }
       : {}),

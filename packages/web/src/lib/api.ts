@@ -347,6 +347,8 @@ export interface GameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace?: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
   /** The five below are set only for a live game (issue #473). */
@@ -378,6 +380,8 @@ export interface PublicGameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace?: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
   /** The five below are set only for a live game (issue #473). */
@@ -743,6 +747,7 @@ export const api = {
     pace?: GamePace | null,
     live?: boolean,
     timeControl?: TimeControl,
+    unrated?: boolean,
   ) =>
     post<GameSummary>('/api/games', {
       name,
@@ -753,6 +758,7 @@ export const api = {
       ...(pace === undefined || pace === null ? {} : { pace }),
       ...(live === true ? { live } : {}),
       ...(timeControl === undefined ? {} : { timeControl }),
+      ...(unrated === true ? { unrated } : {}),
     }),
   status: () => get<SiteStatusDto>('/api/public/status'),
   /** Not through `post`: a heartbeat must not show the global spinner. */

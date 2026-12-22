@@ -56,6 +56,7 @@ deployment reports do not establish present health.
 - House rules (#402): an admin catalog plus the creator's own text, fixed at creation, shown in the table, Join dialog and game.
 - Live games (#473, first part): a front page with Live and Turn-based choices, who is online, a live lobby, a 60-second
   ready check, a vote to end, clocks, kick and leaving (all others win). Sound and tab alerts; no reputation yet. Needs migration `0010_presence.sql`.
+- Unrated games: chosen at creation, counted nowhere in the highscore.
 - Expected pace (#448): optional creation-time play pace (Relaxed, Moderate, Fast, or unset), shown as unit-ring icons in the lobby Rules column, Join dialog, and game header.
 - Trade: free-text trade offers (#265); trade resets to coins at turn start for
   a player who researched, and city trade is collected once when Trade starts.

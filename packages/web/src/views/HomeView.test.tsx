@@ -48,6 +48,11 @@ describe('HomeView (issue #473)', () => {
     expect(onNavigate.mock.calls).toEqual([['/live'], ['/turn-based']])
   })
 
+  it('says which live games are unrated', async () => {
+    show(status({ liveGames: [table({ unrated: true }), table({ id: 'g2', name: 'Match' })] }))
+    expect((await screen.findByText(/Unrated/)).closest('li')?.textContent).toContain('Evening')
+  })
+
   it('lists the running live games with the step each one allows', async () => {
     const { onOpenGame } = show(status({
       liveGames: [table({}), table({ id: 'g2', name: 'Late', started: true }), table({ id: 'g3', name: 'Mine', youAreIn: true })],

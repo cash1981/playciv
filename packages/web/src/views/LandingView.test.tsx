@@ -354,6 +354,35 @@ describe('LandingView live mode (issue #473)', () => {
     }
   })
 
+  it.each(['live', 'turn'] as const)('creates an unrated %s game when chosen', async (mode) => {
+    apiMocks.publicGames.mockResolvedValueOnce([])
+    render(<LandingView mode={mode} player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Trial' } })
+    fireEvent.click(screen.getByLabelText('Unrated game'))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      'Trial', 4, 'Green', undefined, undefined, null, mode === 'live',
+      mode === 'live' ? { bankSeconds: 3600, incrementSeconds: 60 } : undefined, true))
+  })
+
+  it('keeps the invitees, house rules and pace of an unrated private game', async () => {
+    apiMocks.publicGames.mockResolvedValueOnce([])
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Trial' } })
+    fireEvent.change(screen.getByLabelText('Number of players'), { target: { value: '2' } })
+    fireEvent.click(screen.getByLabelText('Unrated game'))
+    fireEvent.click(screen.getByLabelText('Private game'))
+    fireEvent.change(screen.getByLabelText('Invite player'), { target: { value: 'bo' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'bob' }))
+    fireEvent.change(screen.getByLabelText('Expected pace'), { target: { value: 'fast' } })
+    fireEvent.click(screen.getByRole('button', { name: /^House rules:/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      'Trial', 2, 'Green', ['bob'], [{ catalogId: 'c1' }], 'fast', false, undefined, true))
+  })
+
   it('keeps live games out of the turn-based list', async () => {
     apiMocks.publicGames.mockResolvedValueOnce([{ id: 'slow' }, { id: 'fast', live: true }] as never)
     render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)

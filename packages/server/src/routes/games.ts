@@ -147,6 +147,8 @@ export interface GameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
   /** The five below are set only for a live game (issue #473). */
@@ -180,6 +182,8 @@ export interface PublicGameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
   /** The five below are set only for a live game (issue #473). */
@@ -248,6 +252,7 @@ function toSummary(game: GameState, viewerId: string): GameSummary {
     placements: placementsOf(game),
     houseRules: game.houseRules,
     pace: game.pace ?? null,
+    ...(game.unrated === true ? { unrated: true } : {}),
     finishedAt: finishedAtOf(game),
     ...liveSummaryOf(game),
   }
@@ -274,6 +279,7 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
     placements: placementsOf(game),
     houseRules: game.houseRules,
     pace: game.pace ?? null,
+    ...(game.unrated === true ? { unrated: true } : {}),
     finishedAt: finishedAtOf(game),
     ...liveSummaryOf(game),
   }
@@ -500,6 +506,9 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     const pace = readPace(body)
     if (pace !== null && typeof pace !== 'string') return sendError(c, 400, 'BAD_REQUEST', pace.error)
 
+    const unrated = body['unrated'] ?? false
+    if (typeof unrated !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'unrated must be true or false')
+
     const live = body['live'] ?? false
     if (typeof live !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'live must be true or false')
     const timeControl = body['timeControl']
@@ -555,6 +564,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       createdAt: new Date().toISOString(),
       houseRules,
       pace,
+      unrated,
       live,
       ...(timeControl !== undefined ? { timeControl } : {}),
     })

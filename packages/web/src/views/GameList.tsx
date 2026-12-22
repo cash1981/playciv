@@ -325,6 +325,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
             {game.name}
           </a>
           {game.timeControl != null && <div className="muted list-time-control">{timeControlLabel(game.timeControl)}</div>}
+          {game.unrated === true && <div className="muted">Unrated</div>}
           {options.narrow && (rules.length > 0 || pace !== null) && (
             <div className="rules-under-name">
               {rules.length > 0 && (
@@ -570,6 +571,7 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
           gameName={joiningGame.name}
           houseRules={rulesOf(joiningGame)}
           pace={paceOf(joiningGame)}
+          unrated={joiningGame.unrated === true}
           availableColors={joiningGame.availableColors}
           selectedColor={selectedJoiningColor}
           busy={busy}

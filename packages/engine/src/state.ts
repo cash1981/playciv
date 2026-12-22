@@ -1926,6 +1926,8 @@ export interface GameState {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
   readonly pace: GamePace | null
+  /** Chosen at creation and never changed: the game counts nowhere in the highscore. Absent on a rated game. */
+  readonly unrated?: boolean
   readonly active: boolean
   readonly winner: string | null
   /** The deck. Java: `PBF.items`. */
@@ -2733,6 +2735,8 @@ export interface PlayerView {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448), public to every viewer; `null` when unspecified. */
   readonly pace: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
   /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
   readonly live?: boolean
   readonly started?: boolean
@@ -3064,6 +3068,7 @@ export function toPlayerView(
     winner: state.winner,
     houseRules: state.houseRules,
     pace: state.pace ?? null,
+    ...(state.unrated === true ? { unrated: true } : {}),
     ...liveViewOf(state),
     numberOfItemsInDeck: state.items.length,
     numberOfDiscardedItems: state.discardedItems.length,

@@ -793,6 +793,7 @@ export function GameView({
           gameName={view.name}
           houseRules={view.houseRules ?? []}
           pace={isGamePace(view.pace) ? view.pace : null}
+          unrated={view.unrated === true}
           availableColors={availableJoinColors}
           selectedColor={selectedJoinColor}
           busy={busy}
@@ -815,6 +816,7 @@ export function GameView({
           </h1>
           <span className="muted" style={{ fontSize: '0.9rem' }}>{displayedView.name}</span>
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
+          {displayedView.unrated === true && <span className="tag">Unrated</span>}
           {ended && displayedView.winner !== null && <span className="tag">ended</span>}
           <span style={{ flex: 1 }} />
           {view?.live === true && view.active && view.you !== null && <AlertSoundSwitch />}

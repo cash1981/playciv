@@ -127,6 +127,7 @@ export function HomeView({ player, onOpenGame, onNavigate, onSignIn }: Props): R
                 <span className="muted">
                   {game.players.length}/{game.numOfPlayers} · {game.players.map((seat) => seat.username).join(', ')}
                   {game.timeControl != null && <> · {timeControlLabel(game.timeControl)}</>}
+                  {game.unrated === true && ' · Unrated'}
                 </span>
                 <span className="tag">{liveStatusLabel(game)}</span>
                 <button type="button" className="small info" aria-label={`${action(game)} ${game.name}`} onClick={() => onOpenGame(game.id)}>

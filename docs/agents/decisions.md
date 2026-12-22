@@ -1705,3 +1705,13 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
 `views/HomeView.tsx`, `lib/presence.ts`, `lib/polling.ts`, `lib/alertSound.ts`, `lib/liveAlerts.ts`; tests named `polling`, `liveAlerts`, `AlertSoundSwitch`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
 
+## Unrated games
+
+- Asked for by the human 2026-12-22, for trying things out. Chosen when a game is created, live or turn-based, and never
+  changed afterwards, so a result cannot be taken out of the highscore once it is known. Rated unless chosen.
+- An unrated game counts nowhere in the highscore: no wins, games played, civilization wins or rating. Everything else is
+  as in a rated game, including the winner's name in the title and the list, and the end-of-game mail.
+- `GameState.unrated` is set only on such a game, so existing saves and views are unchanged and no migration is needed.
+- The lobby list, the front page, the Join dialog and the game header say "Unrated". House rule, not FFG.
+
+Source: `packages/engine/src/create-game.ts`, `packages/server/src/store/{json-file,d1}.ts`; tests named `unrated-games`.

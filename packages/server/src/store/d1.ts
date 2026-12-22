@@ -1540,6 +1540,7 @@ export class D1Repository implements Repository {
     }
     for (const row of newGames.results) {
       const game = parseGame(row.state)
+      if (game.unrated === true) continue
       summaries.push({
         numOfPlayers: game.numOfPlayers,
         winner: row.winner,
@@ -1575,7 +1576,8 @@ export class D1Repository implements Repository {
         participants: JSON.parse(row.participants) as RatedGame['participants'],
       }))
       for (const row of live.results) {
-        const result = resultFromGame(parseGame(row.state))
+        const game = parseGame(row.state)
+        const result = game.unrated === true ? null : resultFromGame(game)
         if (result !== null) results.push(result)
       }
       const response = ratedHighscore(games, players, results)

@@ -716,3 +716,21 @@ describe('GameList expected pace (issue #448)', () => {
   })
 })
 
+
+describe('GameList unrated games', () => {
+  it('says which games are unrated, in the list and before joining', () => {
+    render(
+      <GameList
+        games={[game({ id: 'a', name: 'Trial', unrated: true, mayJoin: true }), game({ id: 'b', name: 'Match' })]}
+        player={{ ...player, username: 'newcomer' }}
+        busy={false}
+        onOpenGame={noop}
+        onJoin={noop}
+      />,
+    )
+    expect(screen.getAllByText('Unrated')).toHaveLength(1)
+    const row = screen.getByRole('link', { name: 'Trial' }).closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: /Join/ }))
+    expect(screen.getByRole('dialog').textContent).toContain('does not count in the highscore or the rating')
+  })
+})

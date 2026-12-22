@@ -51,6 +51,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
   const [invited, setInvited] = useState<readonly string[]>([])
   const [houseRules, setHouseRules] = useState<HouseRulesSelection>(NO_HOUSE_RULES)
   const [pace, setPace] = useState<GamePace | null>(null)
+  const [unrated, setUnrated] = useState(false)
   // A live game's clock: one of the presets, or the two numbers typed for a custom one
   const [timeChoice, setTimeChoice] = useState('0')
   const [bankMinutes, setBankMinutes] = useState('60')
@@ -206,7 +207,11 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                 const invitedArg = isPrivate ? invited : undefined
                 const rulesArg = hasRules ? toHouseRuleInputs(houseRules) : undefined
                 const created =
-                  live
+                  // An unrated game passes every argument; the others are requested exactly as before
+                  unrated
+                    ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, live ? null : pace, live,
+                      live ? timeControl : undefined, true)
+                    : live
                     ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, null, true, timeControl)
                     : pace !== null
                     ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, pace)
@@ -219,6 +224,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                 setInvited([])
                 setHouseRules(NO_HOUSE_RULES)
                 setPace(null)
+                setUnrated(false)
                 onOpenGame(created.id)
               }).catch(() => undefined)
             }}
@@ -252,6 +258,13 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
               >
                 {[2, 3, 4, 5].map((count) => <option key={count} value={count}>{count} players</option>)}
               </select>
+              <label
+                className="inline-label private-game-label"
+                title="The game counts nowhere in the highscore or the rating. Good for trying things out."
+              >
+                Unrated game
+                <input type="checkbox" checked={unrated} onChange={(event) => setUnrated(event.target.checked)} />
+              </label>
               <label className="inline-label private-game-label">
                 Private game
                 <input

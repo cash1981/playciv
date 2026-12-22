@@ -828,7 +828,7 @@ export class JsonFileRepository implements Repository {
   async finishedGamesForHighscore(): Promise<readonly FinishedGame[]> {
     const summaries: FinishedGame[] = []
     for (const game of this.games.values()) {
-      if (game.active || game.winner === null || game.winner === '') continue
+      if (game.unrated === true || game.active || game.winner === null || game.winner === '') continue
       summaries.push({
         numOfPlayers: game.numOfPlayers,
         winner: game.winner,
@@ -848,7 +848,10 @@ export class JsonFileRepository implements Repository {
       const generation = this.highscoreGeneration
       const games = await this.finishedGamesForHighscore()
       const players = await this.allPlayers()
-      const results = [...this.games.values()].map(resultFromGame).filter((result) => result !== null)
+      const results = [...this.games.values()]
+        .filter((game) => game.unrated !== true)
+        .map(resultFromGame)
+        .filter((result) => result !== null)
       const response = ratedHighscore(games, players, results)
       if (generation !== this.highscoreGeneration) continue
       this.highscoreCache = response
