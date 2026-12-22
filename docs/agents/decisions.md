@@ -1678,6 +1678,7 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   done for the first time; default 60 min + 1 min. Only the player the game waits for spends time: whoever has to answer
   about a cancelled action, else the side to act in a battle (the barbarians' controller for them), else the turn holder.
   It lives in `GameState` so it is saved with the action under the same `rev` guard, and `applyToGame` charges it.
+- **No pause** (human 2026-12-22): the clocks of a live game cannot be stopped, not even when everybody agrees.
 - **Kick:** nothing happens at 0:00. Another player may then start a 30-second countdown, called off when the game stops
   waiting for that same thing (the late player ends the phase or battle turn). If they take that back themselves within two
   minutes while still out of time, the same countdown goes on where it stopped. There is no timer: the countdown is
