@@ -14,6 +14,9 @@ Dates of rulings, older logs, briefs and reversed decisions are retrievable thro
 
 - Engine reducers are pure and return errors as values. Hono runs on Node with JSON storage locally and on a Cloudflare
   Worker with D1 in production; Render/Mongo hosting is retired.
+- **Failed requests** (#479): the server's `{ error, message }` is shown as it is. Without it, an HTML body is never
+  printed; 502–504 and Cloudflare's 52x read as a temporarily unavailable server, and a write asks the player to check
+  whether it went through before repeating it.
 
 Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/src/store/`, `packages/worker/src/`.
 
