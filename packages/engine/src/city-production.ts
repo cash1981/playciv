@@ -389,8 +389,7 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
   if (player.socialPolicies.some((policy) => policy.name === 'Urban Development' && !policy.hidden)) {
     playerNotes.push('Urban Development is revealed. Its extra production is not counted.')
   }
-  // The Great Lighthouse helps only the city whose outskirts it stands in (Wonders sheet), and only
-  // while it stands on the map, is the player's own and is not blockaded.
+  // The Wonders sheet says “the outskirts of your cities”. Check placement once for the owner.
   const lighthousePieces = board.pieces.filter(
     (piece) => piece.assetId === GREAT_LIGHTHOUSE_ASSET_ID && piece.ownerId === player.playerId,
   )
@@ -401,11 +400,11 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
   })
   const lighthouseOnMap = lighthouseCells.length > 0
   const lighthouseBlockaded = ownsLighthouse && isOwnWonderBlockaded(state, player, GREAT_LIGHTHOUSE_ASSET_ID)
-  const lighthouseActive = lighthouseOnMap && !lighthouseBlockaded
-  // A wonder placed by hand may stand outside every city's outskirts
-  const lighthouseInACity = footprints.some((other) =>
-    lighthouseCells.some((wonder) => other.outskirts.some((cell) => sameCell(cell, wonder))),
-  )
+  // A wonder placed by hand may stand outside every city's outskirts.
+  const lighthouseActive =
+    lighthouseOnMap &&
+    !lighthouseBlockaded &&
+    footprints.some((city) => lighthouseCells.some((wonder) => city.outskirts.some((cell) => sameCell(cell, wonder))))
   if (ownsLighthouse) {
     playerNotes.push('The Great Lighthouse affects trade only. See the trade breakdown for its bonus.')
   }
@@ -445,8 +444,6 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
     let unknownBuilding = false
 
     const otherOwn = footprints.filter((other) => other.piece.id !== piece.id)
-    const lighthouseHere =
-      lighthouseActive && lighthouseCells.some((wonder) => outskirts.some((cell) => sameCell(cell, wonder)))
     // Rule 216 (unofficial rulings): a square a scout gathers counts as empty although the scout
     // stands on it. Any other piece, an army or an enemy figure too, still keeps the bonus away.
     const lighthouseSquare = (cell: Cell): boolean =>
@@ -523,7 +520,7 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
 
       const bare = bareSquareTrade(board, cell)
       const terrain = terrainOfCell(board, cell)
-      if (lighthouseHere && lighthouseWater(cell)) {
+      if (lighthouseActive && lighthouseWater(cell)) {
         addTrade(square, lighthouseSource(bare), bare.amount + 1, blockaded)
       } else {
         addTrade(square, bare.source, bare.amount, blockaded)
@@ -555,7 +552,7 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
       if (!scoutTradeSquares.has(scoutSquare)) {
         scoutTradeSquares.add(scoutSquare)
         const trade = scoutSquareTrade(board, assignment)
-        const bonus = lighthouseHere && lighthouseWater(assignment) ? 1 : 0
+        const bonus = lighthouseActive && lighthouseWater(assignment) ? 1 : 0
         if (trade.amount + bonus > 0) {
           tradeDetail.push({
             square: squareLabel(assignment),
@@ -631,11 +628,9 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
           ? 'The Great Lighthouse is not on the map and adds no trade.'
           : lighthouseBlockaded
             ? 'The Great Lighthouse is blockaded and adds no trade.'
-            : lighthouseHere
-              ? 'The Great Lighthouse adds 1 trade to each empty water square in the outskirts of this city, and to a water square a scout sends here.'
-              : lighthouseInACity
-                ? 'The Great Lighthouse adds trade only to the city it stands in.'
-                : 'The Great Lighthouse is not in the outskirts of any of your cities and adds no trade.',
+            : lighthouseActive
+              ? 'The Great Lighthouse adds 1 trade per empty water square in the outskirts of all your cities. Water gathered by a scout counts once for the receiving city.'
+              : 'The Great Lighthouse is not in the outskirts of any of your cities and adds no trade.',
       )
     }
     if (tradeUnknownSquares.length > 0) {

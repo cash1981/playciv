@@ -1367,10 +1367,11 @@ records an agreement only, and players settle with the existing trade controls.
 
 **Trade around cities** uses the production walk of the outskirts: printed trade icons, read by eye, or a building's or
 Great Person marker's trade in their place; nothing for a blockaded or wonder square. A scout's sent square counts for the
-receiving city (#292), never twice. **The Great Lighthouse** (Wonders sheet) adds 1 trade per empty water square in the
-outskirts of the city it stands in (not of the owner's other cities), only while it is on the map and not blockaded; a wonder still in the player's area
-adds nothing. "Empty" is the shared empty-square rule (unofficial rulings 61 to 63): a friendly figure, a building,
-a Harbor or a Shipyard fills a square (ruling 215). A water square a scout gathers counts as empty and as part of the city it
+receiving city (#292), never twice. **The Great Lighthouse** adds 1 trade per empty water square in the outskirts of
+every city the player owns (Wonders sheet, “the outskirts of your cities”). It must stand in the outskirts of one of those
+cities and be free of blockade. A wonder in the player's area or outside all owned outskirts adds nothing.
+"Empty" is the shared empty-square rule (unofficial rulings 61 to 63): a friendly figure, a building, a Harbor or a
+Shipyard fills a square (ruling 215). A water square a scout gathers counts as empty and as part of the city it
 is sent to, although the scout stands on it (ruling 216, which also names the English army). The bonus is part of normal
 Trade collection and of Egypt's starting trade once the wonder is placed. Governments, techs, policies, other wonders and
 card abilities are not counted here.
