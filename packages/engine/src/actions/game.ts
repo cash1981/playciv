@@ -62,6 +62,9 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
   if (state.players.some((player) => player.playerId === input.playerId)) {
     return err({ kind: 'ALREADY_JOINED', playerId: input.playerId })
   }
+  if (state.refusedPlayerIds?.includes(input.playerId) === true) {
+    return err({ kind: 'LIVE_REFUSED', reason: 'The host of this table has refused you a seat.' })
+  }
   // A private game (issue #348) seats only the people the creator invited.
   if (state.invitedPlayerIds !== undefined && !state.invitedPlayerIds.includes(input.playerId)) {
     return err({ kind: 'NOT_INVITED', playerId: input.playerId })
@@ -277,7 +280,12 @@ const ORDINAL_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'] a
  * If the one withdrawing is the game creator, the role passes to a random
  * other player. If there is nobody else, the game has to be ended instead.
  */
-export function withdrawFromGame(state: GameState, playerId: string): ActionResult {
+export function withdrawFromGame(
+  state: GameState,
+  playerId: string,
+  /** What the log says the player did; a host taking the seat back is not the player withdrawing. */
+  note = 'withdrew from game',
+): ActionResult {
   if (!hasUserAccess(state, playerId)) return err({ kind: 'NO_ACCESS', playerId })
   // Leaving would drop the player from the standings, so it waits for a rule that records it as a loss (issue #473)
   // Refused for a finished one too: leaving it would take the result out of the standings
@@ -324,7 +332,7 @@ export function withdrawFromGame(state: GameState, playerId: string): ActionResu
   if (next.readyCheck != null) next = { ...next, readyCheck: null }
 
   // The player may have been the one holding the turn back; the turn then rolls over
-  return ok(startMissingTurns(appendPublicLog(next, player.username, playerId, 'withdrew from game'), undefined, undefined))
+  return ok(startMissingTurns(appendPublicLog(next, player.username, playerId, note), undefined, undefined))
 }
 
 export interface EndGameInput {

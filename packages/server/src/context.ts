@@ -223,6 +223,8 @@ export interface ApplyToGameInfo {
 export interface ApplyToGameOptions {
   readonly record?: boolean
   readonly description?: string
+  /** Who the history says did it, when naming the player who asked would tell what is not for everybody. */
+  readonly actor?: Pick<StoredPlayer, 'id' | 'username'>
   /**
    * The public text of the revision when it should not be every new public log
    * line joined (the end of a game names only the winner). `undefined` keeps the
@@ -424,7 +426,7 @@ export async function applyToGame(
       createGameRevision(
         game,
         stamped,
-        actor,
+        options.actor ?? actor,
         now,
         options.description ?? 'Game state updated',
         options.publicDescription?.({ before: game, after: stamped }),

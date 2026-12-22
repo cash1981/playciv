@@ -1,0 +1,26 @@
+diff --git a/lib/cjs/feature/top-bar/index.js b/lib/cjs/feature/top-bar/index.js
+index 9f9623b7a7338976203d38aca92163d2eb0d4b89..e499de1c020b843ea58d9445c23b7bfe85074a33 100644
+--- a/lib/cjs/feature/top-bar/index.js
++++ b/lib/cjs/feature/top-bar/index.js
+@@ -688,6 +688,8 @@ const TopBar = vue.defineComponent({
+       );
+     }
+     return () => {
++      // Read before any early return, or a bar once rendered empty never redraws
++      subscribeState();
+       const view = isReady() ? ctx.get(core.editorViewCtx) : null;
+       const isReadonly = view ? !view.editable : false;
+       if (isReadonly) return null;
+diff --git a/lib/esm/feature/top-bar/index.js b/lib/esm/feature/top-bar/index.js
+index 82fd0fd68e17dec4394169ffb0d26d03366b3d56..c3d68a0f043467e6b9ff6c81f1bf718b05fce2b5 100644
+--- a/lib/esm/feature/top-bar/index.js
++++ b/lib/esm/feature/top-bar/index.js
+@@ -686,6 +686,8 @@ const TopBar = defineComponent({
+       );
+     }
+     return () => {
++      // Read before any early return, or a bar once rendered empty never redraws
++      subscribeState();
+       const view = isReady() ? ctx.get(editorViewCtx) : null;
+       const isReadonly = view ? !view.editable : false;
+       if (isReadonly) return null;

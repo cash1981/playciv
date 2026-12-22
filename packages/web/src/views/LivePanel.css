@@ -8,6 +8,14 @@
   padding: 0;
 }
 
+.live-ready-list li {
+  margin-bottom: 0.5rem;
+}
+
+.live-refuse {
+  margin-left: 0.5rem;
+}
+
 .live-big-button {
   min-height: 2.75rem;
   padding-inline: 1.5rem;
@@ -57,12 +65,4 @@
 .live-kick {
   color: var(--bad);
   font-weight: 600;
-}
-
-/* A clock is too narrow for a name and a filled reputation side by side, so the badge has its own line. */
-.live-clock-name button.reputation {
-  display: block;
-  width: max-content;
-  max-width: 100%;
-  margin-left: 0;
 }

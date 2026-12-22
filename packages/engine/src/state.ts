@@ -1913,6 +1913,8 @@ export interface GameState {
   readonly live?: boolean
   /** The ready check of a full live game that has not started yet; `null` or absent when none is running. */
   readonly readyCheck?: ReadyCheck | null
+  /** Account ids the host of a live table has refused a seat: they cannot take one here again. Absent when none. */
+  readonly refusedPlayerIds?: readonly string[]
   /** The open proposal to end a started live game; `null` or absent when none is open. */
   readonly endVote?: EndVote | null
   /** Absent on a turn-based game, and on a live game made before clocks. */
@@ -2746,6 +2748,8 @@ export interface PlayerView {
   readonly started?: boolean
   /** Usernames that have confirmed, and the deadline; `null` when no ready check is running. Public. */
   readonly readyCheck?: { readonly deadline: string | null; readonly ready: readonly string[] } | null
+  /** Set only for a viewer the host of this live table has refused a seat. Nobody else is told who was refused. */
+  readonly refusedYou?: true
   /** The open proposal to end the game, by username; `null` when none is open. Public. */
   readonly endVote?: { readonly proposedBy: string; readonly winner: string | null; readonly agreed: readonly string[] } | null
   readonly clock?: ClockView | null
@@ -2888,9 +2892,10 @@ function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'started' | 're
 
 /**
  * Whether `viewerId` is allowed to take a seat: any viewer in a public game,
- * only an invited player in a private one (issue #348).
+ * only an invited player in a private one (issue #348). Never a viewer the host of a live table has refused.
  */
 export function mayJoinGame(state: GameState, viewerId: string | undefined): boolean {
+  if (viewerId !== undefined && state.refusedPlayerIds?.includes(viewerId) === true) return false
   if (state.invitedPlayerIds === undefined) return true
   return viewerId !== undefined && viewerId !== '' && state.invitedPlayerIds.includes(viewerId)
 }
@@ -3075,6 +3080,7 @@ export function toPlayerView(
     ...(state.unrated === true ? { unrated: true } : {}),
     ...(state.minReputation === undefined ? {} : { minReputation: state.minReputation }),
     ...liveViewOf(state),
+    ...(state.refusedPlayerIds?.includes(viewerId) === true ? { refusedYou: true as const } : {}),
     numberOfItemsInDeck: state.items.length,
     numberOfDiscardedItems: state.discardedItems.length,
     drawTokens: drawTokensOf(state),

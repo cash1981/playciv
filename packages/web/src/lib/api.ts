@@ -341,7 +341,7 @@ export interface GameSummary {
   readonly youAreIn: boolean
   /** A private game (issue #348): only invited players can join. */
   readonly private?: boolean
-  /** False for a private game the viewer is not invited to. Absent means they may. */
+  /** False for a private game the viewer is not invited to, and a live table that refused them. Absent means they may. */
   readonly mayJoin?: boolean
   readonly availableColors: readonly string[]
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
@@ -376,7 +376,7 @@ export interface PublicGameSummary {
   readonly youAreIn: boolean
   /** A private game (issue #348): only invited players can join. */
   readonly private?: boolean
-  /** False for a private game the viewer is not invited to. Absent means they may. */
+  /** False for a private game the viewer is not invited to, and a live table that refused them. Absent means they may. */
   readonly mayJoin?: boolean
   readonly availableColors: readonly string[]
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
@@ -789,6 +789,7 @@ export const api = {
   presence: (place: PresencePlace) => send<void>('POST', '/api/presence', { place }),
   readyUp: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready`),
   expireReady: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready/expire`),
+  refusePlayer: (gameId: string, username: string) => post<PlayerView>(`/api/games/${gameId}/refuse`, { username }),
   startKick: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/kick`),
   completeKick: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/kick/complete`),
   leaveGame: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/leave`),

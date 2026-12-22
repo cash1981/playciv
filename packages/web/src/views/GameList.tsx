@@ -198,8 +198,8 @@ function actionCell(
       </span>
     )
   const full = game.players.length >= game.numOfPlayers
-  // A private game (issue #348) is listed for everyone, but only the invited can join it, so others get no Join.
-  const closed = game.private === true && game.mayJoin === false
+  // A private game (issue #348) takes only the invited, and a live table not those its host has refused: no Join.
+  const closed = game.mayJoin === false
 
   if (player !== null) {
     if (game.youAreIn) {
@@ -209,7 +209,7 @@ function actionCell(
         </button>
       )
     }
-    // Listed, but nothing to press: only the invited can join a private game.
+    // Listed, but nothing to press: this viewer may not take a seat.
     if (game.active && !full && closed) return null
     if (game.active && !full) {
       return withView(

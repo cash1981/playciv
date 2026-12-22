@@ -1683,6 +1683,12 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   deadline the silent players lose their seats and the table is open again (the creator keeps it when nobody answered).
   Nothing runs on a timer: any signed-in client may ask to expire a check, and a join expires a stale one first. A seat
   holding nothing is dropped, one holding cards waits for a successor like any withdrawn seat.
+- **The host may refuse a player** (human 2026-12-22, for bad reputation) until the game starts, in the ready check or
+  before the table is full. The seat is freed as after a missed ready check, but costs no reputation. That account cannot
+  take a seat at that table again: its view says so (`refusedYou`, `mayJoin: false`), and nobody else is told who was
+  refused: the public line only says that the player is no longer at the table, and the history records it as "System", not
+  under the host's name. There is no separate accept: the game cannot start until the host presses ready. The host keeps the usual 60
+  seconds to do either. `live-games` and `LivePanel` tests.
 - **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
   winner). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
   player agrees, and one vote against closes the proposal. Withdrawing is refused (leaving is its own action), also after the end, and deleting is for
@@ -1740,6 +1746,14 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   days, half until 365, then not at all (#473), and there are no thumbs. "New" until the first event. A host may ask for
   50, 65, 75, 80 or 90 to join; a new player counts as 75; the host is not held to it. An admin can remove an event.
   Recording never fails a game action. The FAQ tells players the same. `reputation` and `ReputationBadge` tests.
+  It is shown where one chooses whom to play with (lobby, waiting table, ready check), not on the clocks during play
+  (human 2026-12-22).
+- **Small things on the game page:** the chips that say what each player has done are left out while the game waits for
+  players (they all read "Done"), and the replay bar says "Live" once, with the button only while looking at the past.
+  `GameView` tests.
+- **Editor formatting bar:** Crepe's top bar never redrew after rendering once while read-only, which every action causes.
+  `patches/@milkdown__crepe@7.22.1.patch` fixes it; keep it when upgrading Crepe unless `MarkdownEditor.topbar` passes
+  without it.
 - **House rule, not FFG:** none of this changes a game rule.
 
 Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,

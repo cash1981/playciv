@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { PlayerView } from '@civ/engine'
 
+import { api } from '../lib/api.js'
 import { LivePanel } from './LivePanel.js'
 
 const NOW = '2026-12-21T12:00:00.000Z'
@@ -15,7 +16,7 @@ const view = (over: Record<string, unknown>): PlayerView & { serverNow?: string 
     you: { username: 'anna' }, opponents: [{ username: 'bo' }], ...over,
   }) as unknown as PlayerView & { serverNow?: string }
 
-const handlers = () => ({ skewMs: 0, onReady: vi.fn(), onExpired: vi.fn(), onAnswer: vi.fn(), onKick: vi.fn(), onKickExpired: vi.fn() })
+const handlers = () => ({ skewMs: 0, onReady: vi.fn(), onRefuse: vi.fn(), onExpired: vi.fn(), onAnswer: vi.fn(), onKick: vi.fn(), onKickExpired: vi.fn() })
 
 afterEach(() => {
   cleanup()
@@ -100,5 +101,40 @@ describe('LivePanel (issue #473)', () => {
     const forfeit = { reason: 'left', username: 'bo' }
     render(<LivePanel view={view({ active: false, started: true, forfeit })} signedIn busy={false} {...handlers()} />)
     expect(screen.getByLabelText('How the game ended').textContent).toBe('bo left the game. Everybody else won.')
+  })
+
+  it('shows reputation until the game starts, and not on the clocks', async () => {
+    const reputation = vi.spyOn(api, 'reputation').mockResolvedValue({
+      bo: { score: 61, counts: { finished: 0, overtime: 0, missedReady: 0, kicked: 0, left: 1 } },
+    } as unknown as Awaited<ReturnType<typeof api.reputation>>)
+    const { rerender } = render(<LivePanel view={view({})} signedIn busy={false} {...handlers()} />)
+    expect((await screen.findByRole('button', { name: /61%/ })).textContent).toContain('61%')
+    rerender(<LivePanel view={view({ started: true, clock: clock({ anna: 90_000, bo: 90_000 }, 'bo') })} signedIn busy={false} {...handlers()} />)
+    expect(screen.getByLabelText('Clocks').textContent).not.toContain('%')
+    reputation.mockRestore()
+  })
+
+  it('lets the host, and only the host, refuse a player before the start', () => {
+    const calls = handlers()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+    const host = { username: 'anna', gameCreator: true }
+    const readyCheck = { deadline: null, ready: [] }
+    const { rerender } = render(<LivePanel view={view({ you: host, readyCheck })} signedIn busy={false} {...calls} />)
+    expect(screen.queryByRole('button', { name: 'Refuse anna' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Refuse bo' }))
+    expect(calls.onRefuse).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Refuse bo' }))
+    expect(calls.onRefuse.mock.calls).toEqual([['bo']])
+    // A table that is not full yet
+    rerender(<LivePanel view={view({ you: host })} signedIn busy={false} {...calls} />)
+    expect(screen.getByRole('button', { name: 'Refuse bo' })).toBeTruthy()
+    rerender(<LivePanel view={view({ readyCheck })} signedIn busy={false} {...calls} />)
+    expect(screen.queryByRole('button', { name: /^Refuse/ })).toBeNull()
+    confirm.mockRestore()
+  })
+
+  it('tells a refused player', () => {
+    render(<LivePanel view={view({ you: null, opponents: [{ username: 'anna' }], refusedYou: true })} signedIn busy={false} {...handlers()} />)
+    expect(screen.getByRole('alert').textContent).toBe('The host refused you a seat at this table.')
   })
 })

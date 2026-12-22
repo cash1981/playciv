@@ -76,13 +76,54 @@ export function expireReadyCheck(state: GameState, input: { readonly at: string 
 
   let next: GameState = { ...state, readyCheck: null }
   for (const player of removed) {
-    const left = withdrawFromGame(next, player.playerId)
+    const left = unseat(next, player)
     if (!left.ok) return left
-    next = untouched(state, player)
-      ? { ...left.value, withdrawnPlayers: left.value.withdrawnPlayers.filter((gone) => gone.playerId !== player.playerId) }
-      : left.value
+    next = left.value
   }
   return ok(appendInfoLog(next, 'The ready check ran out'))
+}
+
+/**
+ * Takes a seat back before the game starts. A hand somebody has used stays for whoever sits down next; one nobody has
+ * touched goes with its player.
+ */
+function unseat(state: GameState, player: Playerhand, note?: string): LiveResult {
+  const left = withdrawFromGame(state, player.playerId, note)
+  if (!left.ok || !untouched(state, player)) return left
+  return ok({ ...left.value, withdrawnPlayers: left.value.withdrawnPlayers.filter((gone) => gone.playerId !== player.playerId) })
+}
+
+export interface RefusePlayerInput {
+  readonly playerId: string
+  /** The seated player the host does not want to play with. */
+  readonly username: string
+  readonly at: string
+}
+
+/**
+ * The host takes a seat back from a player, before the game starts, and that player cannot take one at this table again.
+ * The ready check, if one was running, is off with the table no longer full. Pressing ready is how a host accepts.
+ */
+export function refusePlayer(state: GameState, input: RefusePlayerInput): LiveResult {
+  // A ready check that has run out is settled first. It may take the seat by itself; the player is still refused
+  const settled = expireReadyCheck(state, { at: input.at })
+  if (!settled.ok) return settled
+  const table = settled.value
+  const member = liveMember(table, input.playerId)
+  if (!member.ok) return member
+  if (!member.value.gameCreator) return refuse('Only the host can refuse a player.')
+  if (gameHasStarted(table)) return refuse('The game has started.')
+  // Looked for where they sat when the host pressed
+  const target = findPlayerByUsername(state, input.username)
+  if (target === undefined) return err({ kind: 'PLAYER_NOT_FOUND', playerId: input.username })
+  if (target.playerId === input.playerId) return refuse('You cannot refuse yourself.')
+
+  // The line everybody reads does not say that it was the host's doing: who was refused stays with the two of them
+  const unseated = findPlayer(table, target.playerId) === undefined
+    ? ok(table)
+    : unseat(table, target, 'is no longer at the table')
+  if (!unseated.ok) return unseated
+  return ok({ ...unseated.value, refusedPlayerIds: [...(table.refusedPlayerIds ?? []), target.playerId] })
 }
 
 /** Ends the game once every player in it has agreed; until then the state is returned as it is. */

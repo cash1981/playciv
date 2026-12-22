@@ -16,6 +16,7 @@ import type { GameMenuActions } from './Navigation.js'
 import { BOARD_PANEL_ID } from './PhaseSummary.js'
 import type { PickSquares } from './BoardView.js'
 import {
+  GlobalReplayBar,
   AUTO_REFRESH_MS,
   ArenaUnitCard,
   BattlePanel,
@@ -1964,6 +1965,30 @@ describe('the game page (issue #215)', () => {
       expect(screen.queryByRole('heading', { name: 'Chat' })).toBeNull()
       expect(screen.getByRole('heading', { name: 'Log' })).toBeTruthy()
       expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Turn 4')
+    })
+
+    it('calls nobody done while the game waits for players', async () => {
+      await renderGame({ ...chatView('Bob'), activeTurn: null } as unknown as PlayerView)
+
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Waiting for players')
+      expect(screen.queryByRole('list', { name: 'Turn progress' })).toBeNull()
+    })
+
+    it('says Live once in the replay bar, and offers the way back only from the past', () => {
+      const actor = { id: 'p1', username: 'Alice' }
+      const revisions = [0, 1].map((revision) =>
+        ({ revision, publicDescription: 'moved', actor, createdAt: '2026-12-22T12:00:00.000Z', logIds: [] }) as unknown as GameRevisionSummary)
+      const onLive = vi.fn()
+      const bar = (selected: number | null) => (
+        <GlobalReplayBar revisions={revisions} selectedRevision={selected} busy={false} onRevision={vi.fn()} onLive={onLive} />
+      )
+      const view = render(bar(null))
+      expect(screen.getAllByText('Live')).toHaveLength(1)
+      expect(screen.queryByRole('button', { name: 'Live' })).toBeNull()
+      view.rerender(bar(0))
+      expect(screen.getByText('Revision 0')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Live' }))
+      expect(onLive).toHaveBeenCalledTimes(1)
     })
 
     describe('an ended game', () => {

@@ -27,6 +27,8 @@ interface Props {
   readonly signedIn: boolean
   readonly busy: boolean
   readonly onReady: () => void
+  /** The host takes a seat back from this player, before the game starts. */
+  readonly onRefuse: (username: string) => void
   readonly onExpired: () => void
   readonly onAnswer: (agree: boolean) => void
   readonly onKick: () => void
@@ -61,7 +63,7 @@ const secondsTo = (deadline: string, now: number): number =>
   Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000))
 
 export function LivePanel({
-  view, skewMs, signedIn, busy, onReady, onExpired, onAnswer, onKick, onKickExpired,
+  view, skewMs, signedIn, busy, onReady, onRefuse, onExpired, onAnswer, onKick, onKickExpired,
 }: Props): React.JSX.Element | null {
   const check = view.readyCheck ?? null
   const kick = view.kick ?? null
@@ -74,8 +76,8 @@ export function LivePanel({
   useRetryWhile(signedIn && readyLeft === 0, onExpired)
   useRetryWhile(signedIn && running && kickLeft === 0, onKickExpired)
 
-  // Who sits at a table that is still on, with their reputation
-  const seated = view.live === true && view.active
+  // Reputation helps decide whom to play with, so it is shown until the game starts and not during play
+  const seated = view.live === true && view.active && view.started !== true
     ? [...(view.you === null ? [] : [view.you.username]), ...view.opponents.map((other) => other.username)]
     : []
   const reputations = useReputations(seated)
@@ -98,16 +100,37 @@ export function LivePanel({
   const me = view.you?.username ?? null
   const names = [...(view.you === null ? [] : [view.you.username]), ...view.opponents.map((other) => other.username)]
 
+  // The host may turn a player away until the game starts; pressing ready is how they accept
+  const hosting = view.you?.gameCreator === true
+  const refuseButton = (name: string): React.JSX.Element | null =>
+    hosting && name !== me ? (
+      <button
+        type="button"
+        className="small danger live-refuse"
+        disabled={busy}
+        onClick={() => {
+          if (window.confirm(`Refuse ${name} a seat? They cannot join this table again.`)) onRefuse(name)
+        }}
+      >
+        Refuse {name}
+      </button>
+    ) : null
+  const refused = view.refusedYou === true && view.started !== true
+    ? <p className="live-kick" role="alert">The host refused you a seat at this table.</p>
+    : null
+
   if (check !== null) {
     return (
       <section className="panel live-panel" aria-label="Ready check">
         <h2>Everybody is here. Ready?</h2>
+        {refused}
         <ul className="live-ready-list">
           {names.map((name) => (
             <li key={name}>
               <span aria-hidden="true">{check.ready.includes(name) ? '✓' : '…'}</span> {name}
               <span className="muted">{check.ready.includes(name) ? ' is ready' : ' has not answered'}</span>
               <ReputationBadge name={name} reputation={reputations[name]} />
+              {refuseButton(name)}
             </li>
           ))}
         </ul>
@@ -130,6 +153,7 @@ export function LivePanel({
     return (
       <section className="panel live-panel" aria-label="Waiting for players">
         <h2>Waiting for players</h2>
+        {refused}
         <p>
           {names.length} of {view.numOfPlayers} seats are taken. When the table is full, everybody is asked to confirm
           within a minute, so keep this page open.
@@ -139,6 +163,7 @@ export function LivePanel({
             <li key={name}>
               {name}
               <ReputationBadge name={name} reputation={reputations[name]} />
+              {refuseButton(name)}
             </li>
           ))}
         </ul>
@@ -170,10 +195,7 @@ export function LivePanel({
                 className={[clock.running === name ? 'running' : '', leftOf(name) <= 0 ? 'out' : ''].join(' ').trim()}
                 aria-current={clock.running === name}
               >
-                <span className="live-clock-name">
-                  {name}
-                  <ReputationBadge name={name} reputation={reputations[name]} />
-                </span>
+                <span className="live-clock-name">{name}</span>
                 <span className="live-clock-time">{formatClock(leftOf(name))}</span>
               </li>
             ))}

@@ -9,6 +9,8 @@ import {
   joinGame,
   markReady,
   proposeEndGame,
+  refusePlayer,
+  reputationEventsFrom,
   toPlayerView,
   unwrap,
   unwrapErr,
@@ -162,5 +164,53 @@ describe('ending a live game', () => {
     expect(unwrapErr(proposeEndGame(asked, { playerId: 'id-bo' })).kind).toBe('LIVE_REFUSED')
     expect(unwrapErr(proposeEndGame(state, { playerId: 'id-anna', winner: 'zed' })).kind).toBe('PLAYER_NOT_FOUND')
     expect(unwrapErr(answerEndGame(state, { playerId: 'id-bo', agree: true })).kind).toBe('LIVE_REFUSED')
+  })
+})
+
+describe('a host refusing a player', () => {
+  const refused = (state = table()): GameState => unwrap(refusePlayer(state, { playerId: 'id-anna', username: 'bo', at: LATER }))
+
+  it('takes the seat back, calls the ready check off and costs no reputation', () => {
+    const before = ready(table(), 'bo')
+    const after = refused(before)
+    expect(after.players.map((player) => player.username)).toEqual(['anna', 'cleo'])
+    expect(after.withdrawnPlayers).toEqual([])
+    expect(after.readyCheck).toBeNull()
+    expect(after.log.at(-1)?.publicLog).toBe('bo is no longer at the table')
+    expect(reputationEventsFrom(before, after, LATER)).toEqual([])
+  })
+
+  it('keeps that player out, while anybody else may take the seat', () => {
+    const state = refused()
+    const again = unwrapErr(joinGame(state, { playerId: 'id-bo', username: 'bo', at: LATER }))
+    expect(again).toMatchObject({ kind: 'LIVE_REFUSED' })
+    expect(join(state, 'dina').players).toHaveLength(3)
+  })
+
+  it('tells only the refused player, and offers them no seat', () => {
+    const state = refused()
+    expect(toPlayerView(state, 'id-bo')).toMatchObject({ refusedYou: true, mayJoin: false, you: null })
+    for (const viewer of ['id-anna', 'id-cleo', 'id-dina', '']) {
+      const view = toPlayerView(state, viewer)
+      expect(view).not.toHaveProperty('refusedYou')
+      expect(view).not.toHaveProperty('refusedPlayerIds')
+      expect(JSON.stringify(view.log)).not.toContain('refused')
+    }
+  })
+
+  it('still keeps a player out when the ready check took the seat first', () => {
+    const state = unwrap(refusePlayer(ready(table(), 'anna'), { playerId: 'id-anna', username: 'bo', at: TOO_LATE }))
+    expect(state.players.map((player) => player.username)).toEqual(['anna'])
+    expect(state.refusedPlayerIds).toEqual(['id-bo'])
+  })
+
+  it('is for the host only, before the game starts, and never of themselves', () => {
+    const by = (state: GameState, host: string, username: string) =>
+      unwrapErr(refusePlayer(state, { playerId: `id-${host}`, username, at: LATER }))
+    expect(by(table(), 'bo', 'cleo')).toMatchObject({ kind: 'LIVE_REFUSED', reason: 'Only the host can refuse a player.' })
+    expect(by(table(), 'anna', 'anna')).toMatchObject({ kind: 'LIVE_REFUSED' })
+    expect(by(table(), 'anna', 'zed')).toMatchObject({ kind: 'PLAYER_NOT_FOUND' })
+    expect(by(started(), 'anna', 'bo')).toMatchObject({ kind: 'LIVE_REFUSED', reason: 'The game has started.' })
+    expect(by(table(3, false), 'anna', 'bo')).toMatchObject({ kind: 'LIVE_REFUSED' })
   })
 })

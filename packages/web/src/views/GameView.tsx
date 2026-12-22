@@ -612,6 +612,9 @@ export function GameView({
   const onLiveReady = useCallback(() => {
     void run(() => retryOnConflict(() => api.readyUp(gameId)), { playsOn: false })
   }, [run, gameId])
+  const onLiveRefuse = useCallback((username: string) => {
+    void run(() => api.refusePlayer(gameId, username), { playsOn: false })
+  }, [run, gameId])
   const onLiveExpired = useCallback(() => {
     void api.expireReady(gameId).then(() => reload(true)).catch(() => undefined)
   }, [reload, gameId])
@@ -942,7 +945,8 @@ export function GameView({
         </div>
 
         {!ended && <PhaseSummary view={displayedView} />}
-        {!ended && <TurnStatusStrip view={displayedView} />}
+        {/* Before the first turn nobody has anything to have done */}
+        {!ended && displayedView.activeTurn !== null && <TurnStatusStrip view={displayedView} />}
         <MilitaryVictoryBanner view={displayedView} />
         {(() => {
           const waiting = (displayedView.you?.lootClaims ?? []).filter((claim) => claim.open)
@@ -969,6 +973,7 @@ export function GameView({
           signedIn={player !== null}
           busy={busy}
           onReady={onLiveReady}
+          onRefuse={onLiveRefuse}
           onExpired={onLiveExpired}
           onAnswer={onLiveAnswer}
           onKick={onLiveKick}
@@ -1201,12 +1206,17 @@ export function GlobalReplayBar({
       >
         Forward ▶
       </button>
-      <button className="small primary" disabled={busy || selectedRevision === null} onClick={onLive}>
-        Live
-      </button>
-      <span className={selectedRevision === null ? 'tag turn' : 'tag'}>
-        {selectedRevision === null ? 'Live' : `Revision ${selectedRevision}`}
-      </span>
+      {/* At the present there is nowhere to go back to, so the word is there once, as where you are */}
+      {selectedRevision === null
+        ? <span className="tag turn">Live</span>
+        : (
+          <>
+            <button className="small primary" disabled={busy} onClick={onLive}>
+              Live
+            </button>
+            <span className="tag">{`Revision ${selectedRevision}`}</span>
+          </>
+        )}
       {hasNewer && <span className="tag revealed">Newer revisions available</span>}
       <span className="muted replay-what">
         {winnerLine ?? current?.publicDescription ?? ''}

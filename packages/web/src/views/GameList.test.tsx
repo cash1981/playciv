@@ -128,6 +128,8 @@ describe('GameList', () => {
       game({ id: 'open', name: 'Open table' }),
       game({ id: 'closed', name: 'Closed table', private: true, mayJoin: false }),
       game({ id: 'invited', name: 'Invited table', private: true, mayJoin: true }),
+      // A live table that anybody may join, except somebody its host has refused
+      game({ id: 'refused', name: 'Refused table', mayJoin: false }),
     ]
     const joinFor = (name: string): HTMLElement | null => {
       const row = screen.getByRole('link', { name }).closest('tr')
@@ -135,14 +137,15 @@ describe('GameList', () => {
     }
 
     render(<GameList games={games} player={player} busy={false} onOpenGame={noop} onJoin={noop} />)
-    expect(names()).toEqual(['Closed table', 'Invited table', 'Open table'])
+    expect(names()).toEqual(['Closed table', 'Invited table', 'Open table', 'Refused table'])
     expect(joinFor('Open table')).not.toBeNull()
     expect(joinFor('Invited table')).not.toBeNull()
     expect(joinFor('Closed table')).toBeNull()
+    expect(joinFor('Refused table')).toBeNull()
 
     cleanup()
     render(<GameList games={games} player={null} busy={false} onOpenGame={noop} onJoin={noop} />)
-    expect(names()).toEqual(['Closed table', 'Invited table', 'Open table'])
+    expect(names()).toEqual(['Closed table', 'Invited table', 'Open table', 'Refused table'])
     const closedRow = screen.getByRole('link', { name: 'Closed table' }).closest('tr')
     expect(closedRow?.textContent).not.toContain('Sign in to join')
   })

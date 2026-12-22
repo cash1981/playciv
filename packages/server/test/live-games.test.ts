@@ -178,6 +178,46 @@ describe('live games', () => {
   })
 })
 
+describe('a host refusing a player', () => {
+  it('frees the seat, keeps that player out and counts nothing against them', async () => {
+    const { id, anna, bo } = await fullTable()
+    expect((await post(bo, `/api/games/${id}/refuse`, { username: 'anna' })).status).not.toBe(200)
+    expect((await post(anna, `/api/games/${id}/refuse`)).status).toBe(400)
+
+    const refused = await post(anna, `/api/games/${id}/refuse`, { username: 'bo' })
+    expect(refused.status).toBe(200)
+    expect(await refused.json<View>()).toMatchObject({ readyCheck: null })
+    expect((await viewOf(anna, id))).not.toHaveProperty('refusedYou')
+
+    const asBo = await (await inject(app, { url: `/api/games/${id}`, headers: bearer(bo) })).json<{ refusedYou?: boolean; mayJoin: boolean }>()
+    expect(asBo).toMatchObject({ refusedYou: true, mayJoin: false })
+    expect((await post(bo, `/api/games/${id}/join`)).status).not.toBe(200)
+    expect((await repo.findGame(id))?.players.map((player) => player.username)).toEqual(['anna'])
+    expect(await repo.reputationEventsFor(['bo'])).toEqual([])
+    // Anybody can read the public log and the history: neither says that somebody was refused
+    for (const url of [`/api/games/${id}/log/public`, `/api/games/${id}/revisions`]) {
+      const response = await inject(app, { url, headers: bearer(anna) })
+      expect(response.status).toBe(200)
+      const text = await response.text()
+      expect(text).toContain('is no longer at the table')
+      expect(text).not.toContain('refused')
+    }
+    const history = await (await inject(app, { url: `/api/games/${id}/revisions`, headers: bearer(anna) }))
+      .json<{ actor: { username: string } }[]>()
+    expect(history.at(-1)?.actor.username).toBe('System')
+    // The seat is open to somebody else
+    const cleo = await register('cleo')
+    expect((await post(cleo, `/api/games/${id}/join`)).status).toBe(200)
+  })
+
+  it('is over once the game has started', async () => {
+    const { id, anna } = await startedGame()
+    const refused = await post(anna, `/api/games/${id}/refuse`, { username: 'bo' })
+    expect(refused.status).not.toBe(200)
+    expect((await repo.findGame(id))?.players).toHaveLength(2)
+  })
+})
+
 describe('the clock, the kick and leaving', () => {
   /** Moves the running clock's start and any countdown into the past, as if `seconds` had gone by. */
   async function elapse(gameId: string, seconds: number): Promise<void> {

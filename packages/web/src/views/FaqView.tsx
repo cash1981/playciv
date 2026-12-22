@@ -243,7 +243,7 @@ export function FaqView(): React.JSX.Element {
         <CollapsiblePanel id="faq-reputation" title="What is reputation?" defaultOpen={false}>
           <p className="faq-answer">
             A percentage that shows how reliably a player sits through live games. <strong>100%</strong> is perfect.
-            You see it next to names in the live lobby and at a live table, and everybody sees the same number. Tap it to see
+            You see it next to names in the live lobby and at a live table until the game starts, and everybody sees the same number. Tap it to see
             what it is made of: games finished, games left, kicks, missed ready checks and games finished over time.
           </p>
         </CollapsiblePanel>
@@ -291,7 +291,7 @@ export function FaqView(): React.JSX.Element {
 
         <CollapsiblePanel id="faq-reputation-minimum" title="Can I play with reliable players only?" defaultOpen={false}>
           <p className="faq-answer">
-            Yes. When you create a live game you can ask for a minimum of 50, 65, 75, 80 or 90%. A player below it cannot join. Without a minimum, reputation keeps nobody out.
+            Yes. When you create a live game you can ask for a minimum of 50, 65, 75, 80 or 90%. A player below it cannot join. Without a minimum, reputation keeps nobody out. The host can also refuse anybody seated at the table before the game starts; that player cannot take a seat there again, and loses no reputation.
           </p>
         </CollapsiblePanel>
 

@@ -3,7 +3,7 @@
  * shows.
  */
 
-import { answerEndGame, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, startKick } from '@civ/engine'
+import { answerEndGame, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, refusePlayer, startKick } from '@civ/engine'
 import type { EngineError, GameState } from '@civ/engine'
 import type { Context } from 'hono'
 
@@ -37,6 +37,17 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
     applyToGame(context, c, c.req.param('gameId'),
       (state) => expireReadyCheck(state, { at: new Date().toISOString() }),
       undefined, { skipSaveWhenUnchanged: true }))
+
+  // The host takes a seat back before the game starts
+  app.post('/api/games/:gameId/refuse', auth, async (c) => {
+    const username = optionalString(asRecord(await c.req.json().catch(() => ({}))), 'username')
+    if (username === undefined || username === '') return sendError(c, 400, 'BAD_REQUEST', 'username is required')
+    const playerId = currentPlayer(c).id
+    // The history everybody reads must not name the host: a seat freed by its holder stands in their own name
+    return applyToGame(context, c, c.req.param('gameId'),
+      (state) => refusePlayer(state, { playerId, username, at: new Date().toISOString() }),
+      undefined, { actor: { id: '', username: 'System' } })
+  })
 
   const vote = (c: Context<{ Variables: Variables }>, gameId: string, action: Action): Promise<Response> =>
     applyToGame(context, c, gameId, action, undefined, {
