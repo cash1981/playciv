@@ -744,10 +744,14 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     // A table's minimum never changes, so it is asked about before the seat is taken. A seat whose ready check has run
     // out is as good as lost: taking it again is joining
     const table = await context.repo.findGame(gameId)
-    const lapsed = table?.readyCheck?.deadline != null && !table.readyCheck.readyPlayerIds.includes(me.id) &&
-      Date.parse(table.readyCheck.deadline) <= Date.now()
-    if (table?.minReputation !== undefined && (lapsed || !table.players.some((player) => player.playerId === me.id))) {
-      const refusal = await reputationRefusal(context.repo, me.username, table.minReputation, context.now().toISOString(), lapsed)
+    const seated = table?.players.some((player) => player.playerId === me.id) === true
+    const deadline = table?.readyCheck?.deadline
+    const missedAt = seated && deadline != null && !table?.readyCheck?.readyPlayerIds.includes(me.id) &&
+      Date.parse(deadline) <= Date.now() ? deadline : null
+    if (table?.minReputation !== undefined && (!seated || missedAt !== null)) {
+      // An unrated table records nothing, so there is nothing to count ahead of time
+      const refusal = await reputationRefusal(context.repo, me.username, table.minReputation, context.now().toISOString(),
+        table.unrated === true ? null : missedAt)
       if (refusal !== null) return sendError(c, 403, 'REPUTATION_TOO_LOW', refusal)
     }
 
@@ -790,9 +794,9 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       (state) =>
         endGame(state, {
           playerId: me.id,
-          // The engine still carries Java's username-shaped admin escape hatch;
-          // authorization is decided here from the persisted role.
+          // The log has always said "admin" for an admin; the rights come from the persisted role, never from a name
           username: me.role === 'admin' ? 'admin' : me.username,
+          admin: me.role === 'admin',
           ...(winner !== undefined ? { winner } : {}),
         }),
       undefined,
@@ -825,8 +829,13 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       return sendError(c, 409, 'LIVE_REFUSED', 'A live game that has started cannot be deleted')
     }
 
-    const deleted = await context.repo.deleteGame(gameId)
+    // A live table may start between the check above and the delete, so it is deleted only as it was checked
+    const asChecked = game.live === true && !outsideAdmin ? game.rev : undefined
+    const deleted = await context.repo.deleteGame(gameId, asChecked)
     if (!deleted) {
+      if (asChecked !== undefined && (await context.repo.findGame(gameId)) !== undefined) {
+        return sendError(c, 409, 'CONFLICT', 'The game changed before it was deleted. Reload and retry.')
+      }
       return sendError(c, 404, 'GAME_NOT_FOUND', `No game with id ${gameId}`)
     }
     // Calling a table off does not undo a ready check somebody had already let run out

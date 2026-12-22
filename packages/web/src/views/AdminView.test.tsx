@@ -39,6 +39,8 @@ vi.mock('../lib/api.js', async (importOriginal) => ({
     cleanFinishedGames: vi.fn(),
     mailSettings: vi.fn(),
     saveMailSettings: vi.fn(),
+    adminReputation: vi.fn(),
+    adminRemoveReputation: vi.fn(),
   },
 }))
 
@@ -112,6 +114,32 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+})
+
+describe('admin reputation panel (issue #473)', () => {
+  it('keeps the player chosen since a removal was asked for', async () => {
+    const account = (id: string, username: string) =>
+      ({ id, username, email: null, role: 'user', disabled: false }) as unknown as AdminUserDto
+    vi.mocked(api.adminUsers).mockResolvedValue([account('1', 'anna'), account('2', 'bo')])
+    vi.mocked(api.adminReputation).mockImplementation(async (name: string) =>
+      [{ id: `${name}-1`, kind: 'left', gameName: `${name}'s game`, at: '2026-12-22T12:00:00.000Z' }] as never)
+    let removed = (): void => {}
+    vi.mocked(api.adminRemoveReputation).mockImplementation(() => new Promise<void>((resolve) => { removed = () => resolve() }) as never)
+
+    renderView()
+    const chooser = screen.getByLabelText('Reputation of player')
+    await waitFor(() => expect(within(chooser).getByRole('option', { name: 'bo' })).toBeTruthy())
+    fireEvent.change(chooser, { target: { value: 'anna' } })
+    const panel = chooser.closest('section') as HTMLElement
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Remove' }))
+    fireEvent.change(chooser, { target: { value: 'bo' } })
+    await within(panel).findByText(/bo's game/)
+    removed()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(within(panel).queryByText(/anna's game/)).toBeNull()
+    expect(within(panel).getByText(/bo's game/)).toBeTruthy()
+    expect(api.adminReputation).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('admin revision tools', () => {

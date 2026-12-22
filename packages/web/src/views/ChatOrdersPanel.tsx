@@ -467,32 +467,43 @@ export function ChatOrdersPanel({
     }
   }, [gameId])
 
+  // What a hidden page was told of and has not fetched: it is asked for when the page is shown
+  const owed = useRef(false)
+  const loadedWith = useRef<typeof load | null>(null)
   useEffect(() => {
+    // Another game loads at once. A change to the board under a hidden page can wait
+    if (loadedWith.current === load && document.visibilityState === 'hidden') {
+      owed.current = true
+      return
+    }
+    loadedWith.current = load
     void load()
   }, [load, reloadCount])
 
-  // A hidden page leaves an announced line for when it is shown again, which the refresh below sees to
   const heard = useRef(announced)
   useEffect(() => {
     if (announced === heard.current) return
     heard.current = announced
-    if (document.visibilityState !== 'hidden') void load()
+    if (document.visibilityState === 'hidden') owed.current = true
+    else void load()
   }, [announced, load])
+
+  // Shown again: once, whether it is the refresh that catches up or something that waited (also after the game ended)
+  useEffect(() => whenVisible(() => {
+    if (!autoRefresh && !owed.current) return
+    owed.current = false
+    void load()
+  }), [autoRefresh, load])
 
   // A load that failed is soon tried again, also where the panel otherwise asks rarely
   const every = loadError === null ? refreshMs : TIMELINE_REFRESH_MS
   useEffect(() => {
     if (!autoRefresh) return
-    // A hidden page is not asked about, and catches up when it is shown again
-    const tick = (): void => {
+    // A hidden page is not asked about
+    const id = setInterval(() => {
       if (document.visibilityState !== 'hidden') void load()
-    }
-    const id = setInterval(tick, every)
-    const unsubscribe = whenVisible(tick)
-    return () => {
-      clearInterval(id)
-      unsubscribe()
-    }
+    }, every)
+    return () => clearInterval(id)
   }, [autoRefresh, load, every])
 
   const loadMore = async (): Promise<void> => {

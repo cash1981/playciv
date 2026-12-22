@@ -1692,7 +1692,9 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
   winner). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
   player agrees, and one vote against closes the proposal. Withdrawing is refused (leaving is its own action), also after the end, and deleting is for
-  an admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Before the
+  an admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Admin
+  means the account's role, never its name. An answer to an end proposal names the winner it saw, so it cannot land on
+  a proposal that replaced it. Deleting a live table that has not started is refused if it changed since it was read. Before the
   start the creator may call the table off, without a winner. Turn-based games are unchanged.
 - **Votes, clocks and kicks are not gameplay.** A cancellation rewind keeps the current ready check, end vote, clock and
   kick, so time is never given back.
@@ -1701,16 +1703,19 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   about a cancelled action, else the side to act in a battle (the barbarians' controller for them), else the turn holder.
   It lives in `GameState` so it is saved with the action under the same `rev` guard, and `applyToGame` charges it.
 - **No pause** (human 2026-12-22): the clocks of a live game cannot be stopped, not even when everybody agrees.
+- **A phase marked ahead** of the table gives its time when the table reaches that turn, not before.
 - **Kick:** nothing happens at 0:00. Another player may then start a 30-second countdown, called off when the game stops
   waiting for that same thing (the late player ends the phase or battle turn). If they take that back themselves within two
   minutes while still out of time, the same countdown goes on where it stopped. There is no timer: the countdown is
   completed by a player's client or by the next request that would change the game, which is then refused. A private note
   changes no game, so it is still saved after the deadline and leaves the countdown to whatever comes next.
+- **In a battle** the sides are waited for in turn, so the same wait comes round again. When the other side's move
+  brings it back, the called-off kick is forgotten; only the late player's own take-back resumes it.
 - **A lost game** (human 2026-12-21): a completed kick, or leaving a started live game, ends it at once. That player loses
   and all the others win: each gets a highscore win, and in the rating they share first place with the loser behind them.
   `winners` and `forfeit` record it; `winner` holds the names joined for display. Continuing to play is a later step.
-- **Presence** is one row per player, written by a heartbeat once a minute while the page is visible; a player counts as
-  online for 150 seconds. "In the lobby" means on `/live` or at a live table that has not started. Signed-out visitors are
+- **Presence** is one row per player, written by a heartbeat every two minutes while the page is visible (each is a
+  database write, and the Free plan counts them); a player counts as online for 300 seconds. "In the lobby" means on `/live` or at a live table that has not started. Signed-out visitors are
   not counted, and only the two totals are public, never names.
 - **Refresh** (kept low for the Workers Free plan): a live game is polled regardless of the auto-refresh switch, every
   3 seconds, every 5 after 30 quiet seconds, every 10 after 2 quiet minutes and every 15 while the page is hidden. It
@@ -1744,7 +1749,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   finished after the clock had ever run out 0; missed ready check -4; left or kicked -10, the first ever 0, -20 within 30
   days of the previous one. A vote to end without a winner records nothing. Unlike BGA, penalties count in full for 180
   days, half until 365, then not at all (#473), and there are no thumbs. "New" until the first event. A host may ask for
-  50, 65, 75, 80 or 90 to join; a new player counts as 75; the host is not held to it. An admin can remove an event.
+  50, 65, 75, 80 or 90 to join; a new player counts as 75; a missed ready check is dated at its deadline, however late
+  somebody sees it; the host is not held to it. An admin can remove an event.
   Recording never fails a game action. The FAQ tells players the same. `reputation` and `ReputationBadge` tests.
   It is shown where one chooses whom to play with (lobby, waiting table, ready check), not on the clocks during play
   (human 2026-12-22).

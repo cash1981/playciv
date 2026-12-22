@@ -44,6 +44,7 @@ import type { AssistedActionKind, Item, CombustionTarget, PendingRewardView, Res
 
 import { ApiError, api } from '../lib/api.js'
 import { startCancelPick } from '../lib/cancelPick.js'
+import { showToast } from '../lib/toasts.js'
 import { revealPanel } from '../lib/reveal.js'
 import type { PlayerView } from '../lib/api.js'
 import type { BuildFlow } from './buildFlow.js'
@@ -719,6 +720,17 @@ export function AssistedActionButton({
   const state = view.you?.availableActions?.find((candidate) => candidate.action === action)
   const mapPicker = useMapPicker()
   const [hint, setHint] = useState<string | null>(null)
+  // The tech dialog closes when its button starts a map pick, and takes this button with it
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
+  /** Says why a map pick came to nothing: beside the button, or in a toast when the button is gone. */
+  const explain = (message: string): void => {
+    setHint(message)
+    if (!here.current) showToast('error', message)
+  }
   const hintRef = useRef<HTMLSpanElement>(null)
   // Bumped to bring the hint into view, once it is on the page
   const [showHint, setShowHint] = useState(0)
@@ -830,7 +842,7 @@ export function AssistedActionButton({
     const destinations = steamPowerDestinations(view.board, viewer, viewer.stackingLimit, figures, from, forbidden)
     const occupancy = occupancyOf(view.board, viewer)
     if (destinations.length === 0) {
-      setHint('There is no water square these figures may be moved to.')
+      explain('There is no water square these figures may be moved to.')
       return
     }
     const to = await mapPicker.begin({
@@ -908,7 +920,8 @@ export function AssistedActionButton({
       if (hasFigures && capital !== undefined) {
         const targets = metropolisFigureTargets({ board: view.board, players: [you, ...view.opponents] }, you, capital, growth.cell, brandenburgForbiddenCells(view.brandenburgZones, you.playerId))
         if (targets.length === 0) {
-          setHint('No neighbouring outskirts square can hold all the displaced figures. Relocate them by hand first.')
+          if (open.length === 1) explain('No neighbouring outskirts square can hold all the displaced figures. Relocate them by hand first.')
+          else setHint('No neighbouring outskirts square can hold all the displaced figures. Relocate them by hand first.')
           open = open.filter((side) => side !== growth)
           if (open.length === 0) {
             // Nothing left to ask, so the page goes back to the hint

@@ -1,6 +1,6 @@
 /**
  * The heartbeat behind "players online" (issue #473): while somebody signed in has the page visible, the server hears
- * from them once a minute, with whether they are waiting in the live lobby.
+ * from them every two minutes, with whether they are waiting in the live lobby.
  */
 
 import { useEffect, useSyncExternalStore } from 'react'
@@ -8,7 +8,8 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { api } from './api.js'
 import type { PresencePlace } from './api.js'
 
-export const HEARTBEAT_MS = 60_000
+// Every heartbeat is a database write, and the free plan counts them
+export const HEARTBEAT_MS = 120_000
 
 /** Views that count as the live lobby whatever the address says, such as a live table waiting to start. */
 let waiting = 0

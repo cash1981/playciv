@@ -875,11 +875,16 @@ export class D1Repository implements Repository {
     return rows.results.map((row) => parseGame(row.state))
   }
 
-  async deleteGame(id: string): Promise<boolean> {
+  async deleteGame(id: string, expectedRevision?: number): Promise<boolean> {
+    // One transaction, the game row last: the history and the mail stamps go only when the game does
+    const bound = expectedRevision === undefined ? [] : [id, expectedRevision]
+    const still = expectedRevision === undefined ? '' : ' AND EXISTS (SELECT 1 FROM game WHERE id = ? AND rev = ?)'
     const results = await this.db.batch([
-      this.db.prepare(`DELETE FROM game_revision WHERE game_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM game_mail WHERE game_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM game WHERE id = ?`).bind(id),
+      this.db.prepare(`DELETE FROM game_revision WHERE game_id = ?${still}`).bind(id, ...bound),
+      this.db.prepare(`DELETE FROM game_mail WHERE game_id = ?${still}`).bind(id, ...bound),
+      expectedRevision === undefined
+        ? this.db.prepare(`DELETE FROM game WHERE id = ?`).bind(id)
+        : this.db.prepare(`DELETE FROM game WHERE id = ? AND rev = ?`).bind(id, expectedRevision),
     ])
     const game = results[2]
     return game !== undefined && changes(game) > 0

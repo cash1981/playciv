@@ -638,7 +638,8 @@ export class JsonFileRepository implements Repository {
     return [...this.games.values()]
   }
 
-  async deleteGame(id: string): Promise<boolean> {
+  async deleteGame(id: string, expectedRevision?: number): Promise<boolean> {
+    if (expectedRevision !== undefined && this.games.get(id)?.rev !== expectedRevision) return false
     this.activity.delete(id)
     const deleted = this.games.delete(id)
     // Like D1, drop the mail stamps whether or not the game row existed.

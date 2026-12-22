@@ -52,8 +52,8 @@ export function HomeView({ player, onOpenGame, onNavigate, onSignIn }: Props): R
       await api.sendLobbyChat(text)
       await reload()
     } catch (caught) {
-      if (isUnauthorized(caught)) return onSignIn()
-      setError(errorMessage(caught))
+      if (isUnauthorized(caught)) onSignIn()
+      else setError(errorMessage(caught))
       // The chat box keeps the text when sending failed
       throw caught
     } finally {

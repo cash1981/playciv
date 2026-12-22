@@ -19,7 +19,8 @@ export async function recordReputation(repo: Repository, before: GameState, afte
       gameId: after.id,
       gameName: after.name,
       kind,
-      at,
+      // A missed ready check counts from its deadline, however much later somebody came by and saw it
+      at: check ?? at,
     })))
   } catch (error) {
     // Before migration 0011 is applied there is no table
@@ -40,19 +41,19 @@ export async function reputationsOf(
 
 /**
  * Why `username` may not join a table that asks for `minimum`, or `null`. A new player counts as the starting score.
- * `missingNow`: they are letting a ready check run out in this very request, which already counts.
+ * `missedAt`: the deadline of a ready check they are letting run out in this very request, which already counts.
  */
 export async function reputationRefusal(
   repo: Repository,
   username: string,
   minimum: number,
   now: string,
-  missingNow: boolean,
+  missedAt: string | null,
 ): Promise<string | null> {
   let score: number
   try {
     const known = (await repo.reputationEventsFor([username])).filter((event) => event.username === username)
-    score = reputationScore(missingNow ? [...known, { kind: 'missedReady', at: now }] : known, now)
+    score = reputationScore(missedAt === null ? known : [...known, { kind: 'missedReady', at: missedAt }], now)
   } catch (error) {
     console.error('Reputation could not be read', error)
     return null

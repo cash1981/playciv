@@ -76,7 +76,7 @@ const kinds = (earned: readonly EarnedReputation[]): string[] =>
   earned.map(({ playerId, kind }) => `${playerId}:${kind}`).sort()
 const agreed = (state: GameState, winner?: string): GameState => unwrap(answerEndGame(
   unwrap(proposeEndGame(state, { playerId: 'anna', ...(winner === undefined ? {} : { winner }) })),
-  { playerId: 'bo', agree: true }))
+  { playerId: 'bo', agree: true, winner: winner ?? null }))
 
 describe('reputationEventsFrom', () => {
   it('gives everybody a finished game when a winner is agreed, and nothing without one', () => {

@@ -62,7 +62,8 @@ describe('LivePanel (issue #473)', () => {
     expect(screen.getByText('bo is named as the winner.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Agree to end' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keep playing' }))
-    expect(calls.onAnswer.mock.calls).toEqual([[true], [false]])
+    // Each answer names the proposal it answers
+    expect(calls.onAnswer.mock.calls).toEqual([[true, 'bo'], [false, 'bo']])
     rerender(<LivePanel view={view({ started: true, endVote: { ...endVote, agreed: ['bo', 'anna'] } })} signedIn busy={false} {...calls} />)
     expect(screen.queryByRole('button', { name: 'Agree to end' })).toBeNull()
   })
@@ -92,6 +93,9 @@ describe('LivePanel (issue #473)', () => {
     const kick = { target: 'anna', by: 'bo', deadline: '2026-12-21T12:00:30.000Z' }
     render(<LivePanel view={view({ started: true, kick, clock: clock({ anna: -1_000, bo: 9_000 }, 'anna') })} signedIn busy={false} {...calls} />)
     expect(screen.getByRole('alert').textContent).toContain('bo is kicking you')
+    // The alert is not rewritten every second: the countdown is beside it
+    expect(screen.getByRole('alert').textContent).not.toMatch(/\d/)
+    expect(screen.getByRole('timer').textContent).toBe('30 seconds left.')
     expect(screen.queryByRole('button', { name: /^Kick / })).toBeNull()
     act(() => { vi.advanceTimersByTime(31_000) })
     expect(calls.onKickExpired).toHaveBeenCalled()

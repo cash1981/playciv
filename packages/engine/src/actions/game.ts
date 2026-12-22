@@ -340,16 +340,18 @@ export interface EndGameInput {
   readonly username: string
   /** The winner's username. Left out when the game ends without one. */
   readonly winner?: string
+  /** Set by the caller from the account's role. A name, "admin" included, gives no rights. */
+  readonly admin?: boolean
 }
 
 /**
  * Java: `GameAction.endGame`.
  *
- * Only the game creator, or the user "admin", can end a game.
+ * Only the game creator, or an admin, can end a game.
  * Java's last log line asking for donations to playciv.com is not ported.
  */
 export function endGame(state: GameState, input: EndGameInput): ActionResult {
-  if (input.username !== 'admin') {
+  if (input.admin !== true) {
     const player = findPlayer(state, input.playerId)
     if (player === undefined) {
       return err({ kind: 'PLAYER_NOT_FOUND', playerId: input.playerId })
@@ -361,7 +363,7 @@ export function endGame(state: GameState, input: EndGameInput): ActionResult {
 
   // Nobody ends a started live game alone, the creator included; only an admin who is not playing may (issue #473)
   if (state.live === true) {
-    const outsideAdmin = input.username === 'admin' && findPlayer(state, input.playerId) === undefined
+    const outsideAdmin = input.admin === true && findPlayer(state, input.playerId) === undefined
     if (gameHasStarted(state) && !outsideAdmin) {
       return err({ kind: 'LIVE_REFUSED', reason: 'A live game that has started ends when every player agrees to it.' })
     }

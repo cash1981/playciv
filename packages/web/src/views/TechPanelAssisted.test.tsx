@@ -10,7 +10,10 @@ import { api } from '../lib/api.js'
 import { getCancelPick, stopCancelPick } from '../lib/cancelPick.js'
 import type { PlayerView } from '../lib/api.js'
 import { resetPendingRequestIds } from './AssistedActions.js'
+import { MapPickerContext } from './mapPick.js'
+import type { MapPicker } from './mapPick.js'
 import { TechPanel } from './TechPanel.js'
+import { ToastRegion } from './ToastRegion.js'
 
 beforeEach(() => {
   resetPendingRequestIds()
@@ -1205,5 +1208,40 @@ describe('Gunpowder obsolete or destroy in the tech dialog (issue #327)', () => 
     ok()
     expect(send).toHaveBeenCalledTimes(1)
     expect(send.mock.calls[0]?.[5]).toBe(true)
+  })
+})
+
+describe('a map pick started from the tech dialog that comes to nothing (issue #473)', () => {
+  it('says why in a toast, since the dialog and its button are gone', async () => {
+    const base = viewOf([tech('Steam Power', 3)])
+    const board = createBoard()
+    // A figure on a map without any water square
+    const army = {
+      id: 'army', assetId: 'figures/redarmy', category: 'figure', label: 'Army', width: 80, height: 80, rotation: 0,
+      x: 3 * board.squareSize + 7, y: mapTop(board) + 3 * board.squareSize + 7,
+    }
+    const view = {
+      ...base,
+      board: { ...board, pieces: [army] },
+      boardAreas: [],
+      communismLocks: [],
+      brandenburgZones: [],
+      you: { ...base.you!, stackingLimit: 2, cities: [], items: [], availableActions: [action('steamPower', 'Steam Power', 'ready', 'Ready to use.')] },
+    } as unknown as PlayerView
+    const picker: MapPicker = {
+      begin: (async (request: { cells: readonly unknown[] }) => request.cells[0]) as unknown as MapPicker['begin'],
+      cancel: vi.fn(),
+    }
+    vi.spyOn(api, 'availableTechs').mockResolvedValue([])
+    render(<ToastRegion />)
+    render(
+      <MapPickerContext.Provider value={picker}>
+        <TechPanel gameId="game-1" busy={false} run={run} view={view} reloadCount={0} />
+      </MapPickerContext.Provider>,
+    )
+    fireEvent.click(await screen.findByText('Steam Power'))
+    fireEvent.click(screen.getByRole('button', { name: /^Use Steam Power/ }))
+    expect(await screen.findByText('There is no water square these figures may be moved to.')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

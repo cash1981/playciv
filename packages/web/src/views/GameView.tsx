@@ -15,6 +15,7 @@ import { errorMessage, isUnauthorized } from '../App.js'
 import { confirmationText } from '../lib/confirmation.js'
 import { followLiveSocket } from '../lib/liveSocket.js'
 import { clearToasts, showToast } from '../lib/toasts.js'
+import { retryOnConflict } from '../lib/retryOnConflict.js'
 import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { useInLiveLobby } from '../lib/presence.js'
@@ -144,16 +145,6 @@ interface Props {
    * here would re-run the effect every render.
    */
   readonly onGameActions?: (actions: GameMenuActions | null) => void
-}
-
-/** Everybody presses Ready at once, so losing a write race is normal there: the same request is sent once more. */
-async function retryOnConflict<T>(action: () => Promise<T>): Promise<T> {
-  try {
-    return await action()
-  } catch (caught) {
-    if (caught instanceof ApiError && caught.code === 'CONFLICT') return action()
-    throw caught
-  }
 }
 
 /**
@@ -625,7 +616,7 @@ export function GameView({
     void api.completeKick(gameId).then(() => reload(true)).catch(() => undefined)
   }, [reload, gameId])
   const onLiveAnswer = useCallback(
-    (agree: boolean) => { void run(() => retryOnConflict(() => api.answerEnd(gameId, agree)), { playsOn: false }) },
+    (agree: boolean, winner: string | null) => { void run(() => retryOnConflict(() => api.answerEnd(gameId, agree, winner)), { playsOn: false }) },
     [run, gameId],
   )
 

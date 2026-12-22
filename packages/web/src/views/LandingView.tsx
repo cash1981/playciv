@@ -97,15 +97,17 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
     void reload()
   }, [reload, viewerId])
 
-  // Only the running live games are fetched again, so watching the lobby does not load every game each time
+  // Only the running live games and the chat are fetched again, so watching the lobby does not load every game each time
   useEffect(() => {
     if (!live) return undefined
     const refresh = async (): Promise<void> => {
       if (document.visibilityState === 'hidden') return
       const askedAs = viewerRef.current
       try {
-        const status = await api.status()
+        // The chat goes with it, so those waiting see each other. It failing does not hold the tables back
+        const [status, nextChat] = await Promise.all([api.status(), api.lobbyChat().catch(() => null)])
         if (viewerRef.current !== askedAs) return
+        if (nextChat !== null) setChat(nextChat)
         const running = new Set(status.liveGames.map((game) => game.id))
         // A table no longer running has finished or been called off: only the whole list says which, and how it went
         if (gamesRef.current.some((game) => game.live === true && game.active && !running.has(game.id))) await reload()
@@ -138,8 +140,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
         await action()
         await reload()
       } catch (caught) {
-        if (isUnauthorized(caught)) return onSignIn()
-        setError(errorMessage(caught))
+        if (isUnauthorized(caught)) onSignIn()
+        else setError(errorMessage(caught))
         // Re-throw so a caller that owns its own input (the chat box) knows the
         // action failed and can keep the text instead of clearing it.
         throw caught

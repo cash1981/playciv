@@ -111,6 +111,14 @@ function followKick(state: GameState, waiting: Waiting | null, at: string, actor
     if (next.active && target !== undefined) next = appendInfoLog(next, `The kick against ${target.username} was called off`)
   }
 
+  // The sides of a battle take turns, so the same thing is waited for again and again. When somebody else's move brings
+  // it back round, the late player took nothing back, and the old countdown is over with
+  if (next.kick == null && remembered !== null && next.calledOffKick === remembered &&
+    remembered.waitingKey.startsWith('battle:') && waiting?.key === remembered.waitingKey &&
+    actorId !== remembered.targetId) {
+    return { ...next, calledOffKick: null }
+  }
+
   if (next.kick != null || !takenBack(next, remembered, waiting, at, actorId)) return next
   const { remainingMs, calledOffAt: _calledOffAt, ...resumed } = remembered
   void _calledOffAt
@@ -153,8 +161,11 @@ export function tickClock(state: GameState, at: string, actorId?: string): GameS
   }
 
   const credited = new Set(clock.credited)
+  // A phase can be marked done ahead of the table. It gives its time when the table gets there, not before
+  const reached = turnStatus(state).currentTurn
   for (const player of state.players) {
     for (const turn of player.playerTurns) {
+      if (turn.turnNumber > reached) continue
       for (const phase of TURN_PHASES) {
         const key = `${player.playerId}:${turn.turnNumber}:${phase}`
         if (turn.done?.[phase] !== true || credited.has(key)) continue

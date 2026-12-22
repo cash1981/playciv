@@ -119,14 +119,14 @@ describe('ending a live game', () => {
   })
 
   it('keeps its players after it has ended, so no result is taken back', () => {
-    const over = unwrap(endGame(started(), { playerId: 'id-root', username: 'admin' }))
+    const over = unwrap(endGame(started(), { playerId: 'id-root', username: 'admin', admin: true }))
     expect(unwrapErr(withdrawFromGame(over, 'id-bo')).kind).toBe('LIVE_REFUSED')
   })
 
   it('holds an admin who is playing to the vote, but not one who is not', () => {
     const state = started()
-    expect(unwrapErr(endGame(state, { playerId: 'id-anna', username: 'admin' })).kind).toBe('LIVE_REFUSED')
-    expect(unwrap(endGame(state, { playerId: 'id-root', username: 'admin' })).active).toBe(false)
+    expect(unwrapErr(endGame(state, { playerId: 'id-anna', username: 'admin', admin: true })).kind).toBe('LIVE_REFUSED')
+    expect(unwrap(endGame(state, { playerId: 'id-root', username: 'admin', admin: true })).active).toBe(false)
   })
 
   it('can be called off by the creator before it starts, without a winner', () => {
@@ -141,9 +141,9 @@ describe('ending a live game', () => {
     const asked = unwrap(proposeEndGame(started(), { playerId: 'id-anna', winner: 'bo' }))
     expect(asked.active).toBe(true)
     expect(toPlayerView(asked, 'id-bo').endVote).toEqual({ proposedBy: 'anna', winner: 'bo', agreed: ['anna'] })
-    const two = unwrap(answerEndGame(asked, { playerId: 'id-bo', agree: true }))
+    const two = unwrap(answerEndGame(asked, { playerId: 'id-bo', agree: true, winner: 'bo' }))
     expect(two.active).toBe(true)
-    const ended = unwrap(answerEndGame(two, { playerId: 'id-cleo', agree: true }))
+    const ended = unwrap(answerEndGame(two, { playerId: 'id-cleo', agree: true, winner: 'bo' }))
     expect(ended.active).toBe(false)
     expect(ended.winner).toBe('bo')
     expect(ended.endVote).toBeNull()
@@ -152,10 +152,26 @@ describe('ending a live game', () => {
 
   it('is stopped by one vote against', () => {
     const asked = unwrap(proposeEndGame(started(), { playerId: 'id-anna', winner: 'anna' }))
-    const refused = unwrap(answerEndGame(asked, { playerId: 'id-cleo', agree: false }))
+    const refused = unwrap(answerEndGame(asked, { playerId: 'id-cleo', agree: false, winner: 'anna' }))
     expect(refused.active).toBe(true)
     expect(refused.endVote).toBeNull()
     expect(refused.winner).toBeNull()
+  })
+
+  it('refuses an answer to a proposal that has been replaced', () => {
+    // Anna proposes bo, takes it back and proposes herself before bo's yes arrives
+    const first = unwrap(proposeEndGame(started(), { playerId: 'id-anna', winner: 'bo' }))
+    const withdrawn = unwrap(answerEndGame(first, { playerId: 'id-anna', agree: false, winner: 'bo' }))
+    const second = unwrap(proposeEndGame(withdrawn, { playerId: 'id-anna', winner: 'anna' }))
+    for (const agree of [true, false]) {
+      expect(unwrapErr(answerEndGame(second, { playerId: 'id-bo', agree, winner: 'bo' })).kind).toBe('LIVE_REFUSED')
+    }
+  })
+
+  it('gives a player no rights for being called admin', () => {
+    const input = { playerId: 'id-root', username: 'admin' }
+    expect(unwrapErr(endGame(started(), input)).kind).toBe('PLAYER_NOT_FOUND')
+    expect(unwrap(endGame(started(), { ...input, admin: true })).active).toBe(false)
   })
 
   it('refuses a second proposal, an unknown winner and a vote nobody opened', () => {
@@ -163,7 +179,7 @@ describe('ending a live game', () => {
     const asked = unwrap(proposeEndGame(state, { playerId: 'id-anna' }))
     expect(unwrapErr(proposeEndGame(asked, { playerId: 'id-bo' })).kind).toBe('LIVE_REFUSED')
     expect(unwrapErr(proposeEndGame(state, { playerId: 'id-anna', winner: 'zed' })).kind).toBe('PLAYER_NOT_FOUND')
-    expect(unwrapErr(answerEndGame(state, { playerId: 'id-bo', agree: true })).kind).toBe('LIVE_REFUSED')
+    expect(unwrapErr(answerEndGame(state, { playerId: 'id-bo', agree: true, winner: null })).kind).toBe('LIVE_REFUSED')
   })
 })
 

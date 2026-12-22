@@ -71,7 +71,7 @@ describe('reputation', () => {
     expect(await scores()).toEqual([null, null])
 
     await post(anna, `/api/games/${id}/end-vote`, { winner: 'anna' })
-    await post(bo, `/api/games/${id}/end-vote/answer`, { agree: true })
+    await post(bo, `/api/games/${id}/end-vote/answer`, { agree: true, winner: 'anna' })
     expect(await scores()).toEqual([76, 76])
     expect((await seen('anna'))['anna']?.counts['finished']).toBe(1)
   })
@@ -79,7 +79,7 @@ describe('reputation', () => {
   it('records nothing when all agree to stop without a winner, or in an unrated game', async () => {
     const stopped = await playing()
     await post(stopped.anna, `/api/games/${stopped.id}/end-vote`)
-    await post(stopped.bo, `/api/games/${stopped.id}/end-vote/answer`, { agree: true })
+    await post(stopped.bo, `/api/games/${stopped.id}/end-vote/answer`, { agree: true, winner: null })
     expect(await scores()).toEqual([null, null])
 
     const created = await post(stopped.anna, '/api/games', { numOfPlayers: 2, live: true, unrated: true })
@@ -156,6 +156,33 @@ describe('reputation', () => {
     const refused = await post(bo, `/api/games/${id}/join`)
     expect(refused.status).toBe(403)
     expect((await refused.json<{ message: string }>()).message).toContain('Yours is 71%')
+  })
+
+  it('counts a missed check from its deadline, however late somebody sees it', async () => {
+    const { id, anna, bo } = await table()
+    await post(bo, `/api/games/${id}/join`)
+    await post(anna, `/api/games/${id}/ready`)
+    const deadline = (await repo.findGame(id))?.readyCheck?.deadline
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'))
+    await post(anna, `/api/games/${id}/ready/expire`)
+    expect((await repo.reputationEventsFor(['bo'])).map((event) => event.at)).toEqual([deadline])
+  })
+
+  it('holds a newcomer to their own reputation, not to a seat somebody else let run out', async () => {
+    const { id, anna, bo } = await table({ minReputation: 75 })
+    await post(bo, `/api/games/${id}/join`)
+    await post(anna, `/api/games/${id}/ready`)
+    vi.setSystemTime(new Date('2026-12-22T12:02:00.000Z'))
+    const carl = await register('carl')
+    expect((await post(carl, `/api/games/${id}/join`)).status).toBe(200)
+  })
+
+  it('counts no miss ahead of time at an unrated table, which records nothing', async () => {
+    const { id, anna, bo } = await table({ unrated: true, minReputation: 75 })
+    await post(bo, `/api/games/${id}/join`)
+    await post(anna, `/api/games/${id}/ready`)
+    vi.setSystemTime(new Date('2026-12-22T12:02:00.000Z'))
+    expect((await post(bo, `/api/games/${id}/join`)).status).toBe(200)
   })
 
   it('refuses a minimum for a turn-based game', async () => {

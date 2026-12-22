@@ -500,10 +500,11 @@ function ReputationAdminPanel({ usernames, onUnauthorized }: {
     if (!window.confirm(`Remove "${REPUTATION_WORDS[event.kind]}" in ${event.gameName} from ${username}?`)) return
     try {
       await api.adminRemoveReputation(event.id)
-      await load(username)
+      // Another player may have been chosen while this was out: their list stays as it is
+      if (chosen.current === username) await load(username)
     } catch (caught) {
       if (isUnauthorized(caught)) return onUnauthorized()
-      setError(errorMessage(caught))
+      if (chosen.current === username) setError(errorMessage(caught))
     }
   }
 

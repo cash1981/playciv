@@ -1,6 +1,6 @@
 /** Live games (issue #473): creation, the ready check, the vote to end and the front page numbers. */
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { GameState } from '@civ/engine'
 
@@ -137,9 +137,60 @@ describe('live games', () => {
     expect(asked.active).toBe(true)
     expect(asked.endVote?.agreed).toEqual(['anna'])
     expect((await post(bo, `/api/games/${id}/end-vote/answer`, { agree: 'yes' })).status).toBe(400)
-    const ended = await (await post(bo, `/api/games/${id}/end-vote/answer`, { agree: true })).json<View>()
+    const ended = await (await post(bo, `/api/games/${id}/end-vote/answer`, { agree: true, winner: 'bo' })).json<View>()
     expect(ended.active).toBe(false)
     expect(ended.winner).toBe('bo')
+  })
+
+  it('takes an answer only for the proposal that is open', async () => {
+    const { id, anna, bo } = await startedGame()
+    await post(anna, `/api/games/${id}/end-vote`, { winner: 'anna' })
+    expect((await post(bo, `/api/games/${id}/end-vote/answer`, { agree: true })).status).toBe(400)
+    expect((await post(bo, `/api/games/${id}/end-vote/answer`, { agree: true, winner: 'bo' })).status).toBe(409)
+    expect((await viewOf(anna, id)).active).toBe(true)
+  })
+
+  it('gives an account called admin no rights without the role', async () => {
+    const { id, anna } = await startedGame()
+    const impostor = await register('admin')
+    expect((await post(impostor, `/api/games/${id}/end`, { winner: 'anna' })).status).toBeGreaterThanOrEqual(400)
+    expect((await viewOf(anna, id)).active).toBe(true)
+  })
+
+  it('does not delete a table that started while it was being called off', async () => {
+    const { id, anna, bo } = await fullTable()
+    await post(anna, `/api/games/${id}/ready`)
+    const waiting = await repo.findGame(id)
+    await post(bo, `/api/games/${id}/ready`)
+    // The delete read the table just before the last ready landed
+    vi.spyOn(repo, 'findGame').mockResolvedValueOnce(waiting)
+    expect((await post(anna, `/api/games/${id}/delete`)).status).toBe(409)
+    expect((await viewOf(anna, id)).active).toBe(true)
+  })
+
+  it('deletes only the revision it was asked to, history and all, in D1', async () => {
+    const adapter = await createD1Adapter(readMigrations())
+    const d1 = new D1Repository(adapter.db)
+    const { id } = await fullTable()
+    const game = await repo.findGame(id)
+    if (game === undefined) throw new Error('no game')
+    await d1.saveGame(game)
+    const revision = (await repo.listGameRevisions(id)).at(-1)
+    if (revision === undefined) throw new Error('no revision')
+    expect(await d1.ensureGameRevision({ ...revision, revision: game.rev }, game.rev)).toBe(true)
+    await adapter.db.prepare('INSERT INTO game_mail (game_id, player_id, opened_at) VALUES (?, ?, ?)').bind(id, 'p', 'now').run()
+    const kept = async (): Promise<number[]> => [
+      (await d1.listGameRevisions(id)).length,
+      (await adapter.db.prepare('SELECT player_id FROM game_mail WHERE game_id = ?').bind(id).all()).results.length,
+    ]
+
+    expect(await d1.deleteGame(id, game.rev - 1)).toBe(false)
+    expect(await d1.findGame(id)).toBeDefined()
+    expect(await kept()).toEqual([1, 1])
+    expect(await d1.deleteGame(id, game.rev)).toBe(true)
+    expect(await d1.findGame(id)).toBeUndefined()
+    expect(await kept()).toEqual([0, 0])
+    adapter.close()
   })
 
   it('shows who is online and the running live games, apart from the turn-based ones', async () => {

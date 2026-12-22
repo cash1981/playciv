@@ -66,3 +66,7 @@
   color: var(--bad);
   font-weight: 600;
 }
+
+div.live-kick p {
+  margin: 0.5rem 0 0;
+}

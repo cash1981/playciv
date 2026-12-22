@@ -30,7 +30,8 @@ interface Props {
   /** The host takes a seat back from this player, before the game starts. */
   readonly onRefuse: (username: string) => void
   readonly onExpired: () => void
-  readonly onAnswer: (agree: boolean) => void
+  /** `winner` is the one the answered proposal names, so an answer cannot land on a proposal that replaced it. */
+  readonly onAnswer: (agree: boolean, winner: string | null) => void
   readonly onKick: () => void
   readonly onKickExpired: () => void
 }
@@ -202,11 +203,15 @@ export function LivePanel({
           </ul>
           <p className="muted live-clock-note">{timeControlLabel(clock)}</p>
           {kick !== null && kickLeft !== null && (
-            <p className="live-kick" role="alert">
-              {kick.target === me
-                ? `${kick.by} is kicking you. Finish your phase or battle turn within ${kickLeft} seconds, or you lose.`
-                : `${kick.by} is kicking ${kick.target}: ${kickLeft} seconds left.`}
-            </p>
+            // Only the first line is an alert: one whose text changed every second would be read out over and over
+            <div className="live-kick">
+              <p role="alert">
+                {kick.target === me
+                  ? `${kick.by} is kicking you. Finish your phase or battle turn before the time is up, or you lose.`
+                  : `${kick.by} is kicking ${kick.target}.`}
+              </p>
+              <p role="timer">{kickLeft} seconds left.</p>
+            </div>
           )}
           {mayKick && (
             <button
@@ -234,11 +239,11 @@ export function LivePanel({
           {me !== null && (
             <div className="row">
               {!vote.agreed.includes(me) && (
-                <button type="button" className="danger live-big-button" disabled={busy} onClick={() => onAnswer(true)}>
+                <button type="button" className="danger live-big-button" disabled={busy} onClick={() => onAnswer(true, vote.winner)}>
                   Agree to end
                 </button>
               )}
-              <button type="button" className="live-big-button" disabled={busy} onClick={() => onAnswer(false)}>
+              <button type="button" className="live-big-button" disabled={busy} onClick={() => onAnswer(false, vote.winner)}>
                 Keep playing
               </button>
             </div>

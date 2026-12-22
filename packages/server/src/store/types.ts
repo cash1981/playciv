@@ -369,7 +369,8 @@ export interface Repository {
   findGameRevisionCounter(gameId: string): Promise<number | undefined>
   findGame(id: string): Promise<GameState | undefined>
   allGames(): Promise<readonly GameState[]>
-  deleteGame(id: string): Promise<boolean>
+  /** With `expectedRevision`, deletes only a game still at it. False when nothing was deleted. */
+  deleteGame(id: string, expectedRevision?: number): Promise<boolean>
   /**
    * Every finished game (`active = 0`) with how many revisions it holds and how
    * much the cleanup would free, largest first. `gameId` narrows it to one

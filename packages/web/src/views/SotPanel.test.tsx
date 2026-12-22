@@ -12,6 +12,7 @@ import type { Run } from './GameView.js'
 import { MapPickerContext } from './mapPick.js'
 import type { MapPicker } from './mapPick.js'
 import { PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
+import { ToastRegion } from './ToastRegion.js'
 
 beforeEach(() => {
   resetPendingRequestIds()
@@ -901,6 +902,30 @@ describe('growing a capital into a metropolis (Agriculture)', () => {
     expect(begin).toHaveBeenCalledTimes(1)
     expect(send).not.toHaveBeenCalled()
     expect(scrolled).toHaveBeenCalledWith({ block: 'center' })
+  })
+
+  it('says why in a toast when the button that asked is gone, as from the tech dialog', async () => {
+    const around = [[3, 2], [4, 2], [5, 2], [5, 3], [3, 4], [4, 4], [5, 4], [2, 3]] as const
+    const view = ready([
+      piece('scout', 'figures/redscout', 'figure', 4, 3),
+      ...around.map(([column, row], index) => piece(`foe-${index}`, 'figures/bluearmy', 'figure', column, row)),
+    ])
+    render(<ToastRegion />)
+    let close = (): void => {}
+    const begin = vi.fn(async (request: { cells: readonly unknown[] }) => {
+      // The dialog the button stood in closes as the map pick starts
+      close()
+      return request.cells[0]
+    })
+    const picker: MapPicker = { begin: begin as unknown as MapPicker['begin'], cancel: vi.fn() }
+    const { unmount } = render(
+      <MapPickerContext.Provider value={picker}>
+        <StartOfTurnChoices gameId="g1" view={view} busy={false} readOnly={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+    close = () => unmount()
+    fireEvent.click(screen.getByRole('button', { name: 'Grow your capital into a metropolis' }))
+    await waitFor(() => expect(screen.getByText(/No neighbouring outskirts square can hold/)).toBeTruthy())
   })
 
   it('says so in the pick bar, and asks for a side again, when the figures have nowhere to go', async () => {

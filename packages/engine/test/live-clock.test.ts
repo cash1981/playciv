@@ -117,6 +117,19 @@ describe('the clock', () => {
     expect(waited({ ...state, battle })).toBe(b)
   })
 
+  it('gives the time for a phase marked ahead only when the table gets there', () => {
+    let state = started()
+    const early = waited(state)
+    state = tickClock(unwrap(markPhasesDone(state, { playerId: early, turnNumber: 2, upToPhase: 'RESEARCH' })), at(5))
+    expect(left(state, early, at(5))).toBe(55)
+    expect(state.clock?.credited).toEqual([])
+    // Everybody finishes turn 1: the five phases of turn 2 count now, with the five of turn 1
+    for (const name of NAMES) {
+      state = tickClock(unwrap(markPhasesDone(state, { playerId: `id-${name}`, turnNumber: 1, upToPhase: 'RESEARCH' })), at(5))
+    }
+    expect(state.clock?.credited.filter((key) => key.startsWith(`${early}:2:`))).toHaveLength(5)
+  })
+
   it('accepts only sensible time controls', () => {
     expect(isTimeControl(DEFAULT_TIME_CONTROL)).toBe(true)
     expect(isTimeControl({ bankSeconds: 59, incrementSeconds: 0 })).toBe(false)
@@ -172,6 +185,41 @@ describe('a kick', () => {
     expect(next.kick).not.toBeNull()
   })
 
+  it('is over with when the other side of a battle hands the turn back', () => {
+    const state = started({ bankSeconds: 60, incrementSeconds: 0 })
+    const [a, b] = [waited(state), other(state)]
+    const battle = (turn: 'attacker' | 'defender') => ({
+      id: 'b1', turn, attacker: { kind: 'player', playerId: a }, defender: { kind: 'player', playerId: b },
+    } as unknown as GameState['battle'])
+    const kicked = kickAt(tickClock({ ...state, battle: battle('attacker') }, at(0)), 70)
+    const answered = tickClock({ ...kicked, battle: battle('defender') }, at(95), a)
+    expect(answered.calledOffKick).toMatchObject({ targetId: a })
+    // Taking the turn back themselves resumes it
+    expect(tickClock({ ...answered, battle: battle('attacker') }, at(100), a).kick).toMatchObject({ targetId: a })
+    // The other side handing it back does not, whatever the late player does next
+    const back = tickClock({ ...answered, battle: battle('attacker') }, at(100), b)
+    expect(back.calledOffKick).toBeNull()
+    expect(tickClock(back, at(105), a).kick).toBeNull()
+  })
+
+  it('keeps the other side\'s countdown when the older one is dropped', () => {
+    const state = started({ bankSeconds: 60, incrementSeconds: 0 })
+    const [a, b] = [waited(state), other(state)]
+    const battle = (turn: 'attacker' | 'defender') => ({
+      id: 'b1', turn, attacker: { kind: 'player', playerId: a }, defender: { kind: 'player', playerId: b },
+    } as unknown as GameState['battle'])
+    const move = (from: GameState, turn: 'attacker' | 'defender', seconds: number, by: string): GameState =>
+      tickClock({ ...from, battle: battle(turn) }, at(seconds), by)
+    // Both sides run out of time: a is kicked and plays, then b is kicked and plays
+    let next = move(kickAt(move(state, 'attacker', 0, a), 70), 'defender', 75, a)
+    next = tickClock(next, at(140))
+    next = tickClock(unwrap(startKick(next, { playerId: a, at: at(140) })), at(140), a)
+    next = move(next, 'attacker', 145, b)
+    expect(next.calledOffKick).toMatchObject({ targetId: b })
+    // b takes that move back, so the countdown against b goes on
+    expect(move(next, 'defender', 150, b).kick).toMatchObject({ targetId: b })
+  })
+
   it('does nothing before the deadline', () => {
     const kicking = kickAt(started(), 70)
     expect(kickIsOverdue(kicking, at(99))).toBe(false)
@@ -213,7 +261,7 @@ describe('leaving a live game', () => {
   it('is replaced as an outcome when an admin names another winner', () => {
     const state = started()
     const over = unwrap(leaveLiveGame(state, { playerId: 'id-anna', at: at(5) }))
-    const renamed = unwrap(endGame(over, { playerId: 'id-root', username: 'admin', winner: 'anna' }))
+    const renamed = unwrap(endGame(over, { playerId: 'id-root', username: 'admin', admin: true, winner: 'anna' }))
     expect(renamed.winner).toBe('anna')
     expect(renamed).not.toHaveProperty('winners')
     expect(renamed).not.toHaveProperty('forfeit')

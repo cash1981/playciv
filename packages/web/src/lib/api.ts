@@ -788,15 +788,16 @@ export const api = {
   /** Not through `post`: a heartbeat must not show the global spinner. */
   presence: (place: PresencePlace) => send<void>('POST', '/api/presence', { place }),
   readyUp: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready`),
-  expireReady: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready/expire`),
+  // Asked by a timer, not by the player, so neither brings up the "Working…" overlay
+  expireReady: (gameId: string) => send<PlayerView>('POST', `/api/games/${gameId}/ready/expire`, {}),
   refusePlayer: (gameId: string, username: string) => post<PlayerView>(`/api/games/${gameId}/refuse`, { username }),
   startKick: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/kick`),
-  completeKick: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/kick/complete`),
+  completeKick: (gameId: string) => send<PlayerView>('POST', `/api/games/${gameId}/kick/complete`, {}),
   leaveGame: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/leave`),
   proposeEnd: (gameId: string, winner?: string) =>
     post<PlayerView>(`/api/games/${gameId}/end-vote`, winner === undefined ? {} : { winner }),
-  answerEnd: (gameId: string, agree: boolean) =>
-    post<PlayerView>(`/api/games/${gameId}/end-vote/answer`, { agree }),
+  answerEnd: (gameId: string, agree: boolean, winner: string | null) =>
+    post<PlayerView>(`/api/games/${gameId}/end-vote/answer`, { agree, winner }),
   houseRuleCatalog: () => get<HouseRuleCatalogDto[]>('/api/house-rules/catalog'),
   /**
    * `background` marks an auto-refresh poll: the server must not count it as the

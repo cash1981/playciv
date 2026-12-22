@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { useIsBusy } from '../lib/activity.js'
+import { ApiError } from '../lib/api.js'
 import type { PlayerDto } from '../lib/api.js'
 import { LandingView } from './LandingView.js'
 
@@ -11,6 +12,7 @@ const apiMocks = vi.hoisted(() => ({
   publicGames: vi.fn(async () => []),
   status: vi.fn(async () => ({ liveGames: [], serverNow: '2026-12-22T12:00:00.000Z' })),
   lobbyChat: vi.fn(async () => []),
+  sendLobbyChat: vi.fn(),
   highscore: vi.fn(async () => ({ players: [] })),
   createGame: vi.fn(async () => ({ id: 'created' })),
   houseRuleCatalog: vi.fn(async () => [
@@ -21,7 +23,7 @@ const apiMocks = vi.hoisted(() => ({
     ['anna', 'annika', 'bob'].filter((name) => name.includes(query)).map((username) => ({ username }))),
 }))
 
-vi.mock('../lib/api.js', () => ({ api: apiMocks }))
+vi.mock('../lib/api.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/api.js')>()), api: apiMocks }))
 const gameListProps = vi.hoisted(() => ({ games: [] as unknown[] }))
 vi.mock('./GameList.js', () => ({
   GameList: (props: { games: unknown[] }) => {
@@ -30,7 +32,17 @@ vi.mock('./GameList.js', () => ({
   },
 }))
 vi.mock('./HighscoreView.js', () => ({ HighscoreView: () => null }))
-vi.mock('./LobbyChat.js', () => ({ LobbyChat: () => null }))
+const chat = vi.hoisted(() => ({
+  messages: [] as readonly { message: string }[],
+  send: (_text: string): Promise<void> => Promise.resolve(),
+}))
+vi.mock('./LobbyChat.js', () => ({
+  LobbyChat: (props: { messages: readonly { message: string }[]; onSend: (text: string) => Promise<void> }) => {
+    chat.messages = props.messages
+    chat.send = props.onSend
+    return null
+  },
+}))
 
 const player: PlayerDto = {
   id: 'creator', username: 'Creator', email: null, role: 'user', disabled: false,
@@ -39,6 +51,33 @@ const player: PlayerDto = {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+describe('the live lobby chat (issue #473)', () => {
+  it('keeps the draft when the session has run out: sending fails, and sign-in is asked for', async () => {
+    apiMocks.sendLobbyChat.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'Sign in'))
+    const onSignIn = vi.fn()
+    render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={onSignIn} />)
+    // The chat box clears its text only when this resolves
+    await act(async () => { await expect(chat.send('hello')).rejects.toThrow('Sign in') })
+    expect(onSignIn).toHaveBeenCalledTimes(1)
+  })
+
+  it('is fetched with the tables, so those waiting see each other', async () => {
+    vi.useFakeTimers()
+    try {
+      apiMocks.lobbyChat.mockResolvedValueOnce([])
+      apiMocks.lobbyChat.mockResolvedValue([{ id: 'c1', username: 'bo', message: 'anyone?', createdAt: null }] as never)
+      render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(chat.messages).toHaveLength(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      expect(chat.messages.map((entry) => entry.message)).toEqual(['anyone?'])
+    } finally {
+      vi.useRealTimers()
+      apiMocks.lobbyChat.mockImplementation(async () => [])
+    }
+  })
 })
 
 describe('LandingView house rules (issue #402)', () => {

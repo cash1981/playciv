@@ -3,12 +3,19 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '../lib/api.js'
 import type { PlayerDto, PublicGameSummary, SiteStatusDto } from '../lib/api.js'
 import { HomeView } from './HomeView.js'
 
 const apiMocks = vi.hoisted(() => ({ status: vi.fn(), lobbyChat: vi.fn(async () => []), sendLobbyChat: vi.fn() }))
-vi.mock('../lib/api.js', () => ({ api: apiMocks }))
-vi.mock('./LobbyChat.js', () => ({ LobbyChat: () => null }))
+vi.mock('../lib/api.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/api.js')>()), api: apiMocks }))
+const chat = vi.hoisted(() => ({ send: (_text: string): Promise<void> => Promise.resolve() }))
+vi.mock('./LobbyChat.js', () => ({
+  LobbyChat: (props: { onSend: (text: string) => Promise<void> }) => {
+    chat.send = props.onSend
+    return null
+  },
+}))
 
 const player: PlayerDto = { id: 'p1', username: 'anna', email: null, role: 'user', disabled: false }
 
@@ -36,6 +43,16 @@ const show = (value: SiteStatusDto, viewer: PlayerDto | null = player) => {
 }
 
 describe('HomeView (issue #473)', () => {
+  it('keeps the chat draft when the session has run out: sending fails, and sign-in is asked for', async () => {
+    apiMocks.status.mockResolvedValue(status({}))
+    apiMocks.sendLobbyChat.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'Sign in'))
+    const onSignIn = vi.fn()
+    render(<HomeView player={player} onOpenGame={() => {}} onNavigate={() => {}} onSignIn={onSignIn} />)
+    // The chat box clears its text only when this resolves
+    await expect(chat.send('hello')).rejects.toThrow('Sign in')
+    expect(onSignIn).toHaveBeenCalledTimes(1)
+  })
+
   it('offers the two ways to play, with who is around', async () => {
     const { onNavigate } = show(status({ liveGames: [table({}), table({ id: 'g2', name: 'Late', started: true })] }))
     expect(await screen.findByText('3 players online now')).toBeTruthy()

@@ -167,6 +167,8 @@ export function proposeEndGame(state: GameState, input: ProposeEndInput): LiveRe
 export interface AnswerEndInput {
   readonly playerId: string
   readonly agree: boolean
+  /** The winner named by the proposal the player saw, or `null`: an answer to a replaced proposal is refused. */
+  readonly winner: string | null
 }
 
 /** One answer against closes the vote; the last answer for ends the game. */
@@ -175,6 +177,7 @@ export function answerEndGame(state: GameState, input: AnswerEndInput): LiveResu
   if (!member.ok) return member
   const vote = state.endVote
   if (vote == null) return refuse('There is no vote on ending the game.')
+  if (vote.winner !== input.winner) return refuse('The proposal has changed. Read it again before you answer.')
 
   if (!input.agree) {
     const refused = appendPublicLog(state, member.value.username, input.playerId, 'voted against ending the game')

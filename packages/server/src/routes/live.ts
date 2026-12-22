@@ -16,8 +16,8 @@ import { sendError } from '../errors.js'
 import type { PresencePlace } from '../store/types.js'
 import { toPublicSummary, winnerDescription } from './games.js'
 
-/** The client sends a heartbeat every minute; two missed ones and the player no longer counts as online. */
-export const PRESENCE_WINDOW_MS = 150_000
+/** The client sends a heartbeat every two minutes; two missed ones and the player no longer counts as online. */
+export const PRESENCE_WINDOW_MS = 300_000
 
 type Action = (state: GameState) => { ok: true; value: GameState } | { ok: false; error: EngineError }
 
@@ -67,10 +67,13 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
   })
 
   app.post('/api/games/:gameId/end-vote/answer', auth, async (c) => {
-    const agree = asRecord(await c.req.json().catch(() => ({})))['agree']
+    const { agree, winner } = asRecord(await c.req.json().catch(() => ({})))
     if (typeof agree !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'agree must be true or false')
+    if (winner !== null && typeof winner !== 'string') {
+      return sendError(c, 400, 'BAD_REQUEST', 'winner must be the one the proposal names, or null')
+    }
     const playerId = currentPlayer(c).id
-    return vote(c, c.req.param('gameId'), (state) => answerEndGame(state, { playerId, agree }))
+    return vote(c, c.req.param('gameId'), (state) => answerEndGame(state, { playerId, agree, winner }))
   })
 
   app.post('/api/games/:gameId/kick', auth, async (c) => {
