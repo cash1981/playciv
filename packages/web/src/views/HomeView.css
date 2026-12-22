@@ -87,7 +87,14 @@ button.home-choice:focus-visible {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
+  /* A row each, else the details take the width and the name is one letter wide */
+  .home-live-name,
+  .home-live-details {
+    grid-column: 1 / -1;
+  }
+
   .home-live-list button {
     min-height: 2.75rem;
+    min-width: 6rem;
   }
 }

@@ -717,6 +717,24 @@ describe('GameList expected pace (issue #448)', () => {
 })
 
 
+describe('GameList live tables', () => {
+  // The phone layout is CSS, which a test DOM does not apply: this pins what the styles hang on
+  it('marks a live list and names its cells, so a phone can show cards', () => {
+    const { container } = render(
+      <GameList live games={[game({ id: 'a', name: 'Table' })]} player={player} busy={false} onOpenGame={noop} onJoin={noop} />,
+    )
+    expect(container.querySelector('.game-list.live-tables td[data-column="name"]')?.textContent).toContain('Table')
+    expect(container.querySelector('td[data-column="action"]')).not.toBeNull()
+  })
+
+  it('leaves the turn-based list a table', () => {
+    const { container } = render(
+      <GameList games={[game({ id: 'a', name: 'Table' })]} player={player} busy={false} onOpenGame={noop} onJoin={noop} />,
+    )
+    expect(container.querySelector('.live-tables')).toBeNull()
+  })
+})
+
 describe('GameList unrated games', () => {
   it('says which games are unrated, in the list and before joining', () => {
     render(

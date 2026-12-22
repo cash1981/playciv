@@ -149,6 +149,8 @@ interface Props {
   readonly busy: boolean
   readonly onOpenGame: (gameId: string) => void
   readonly onJoin: (gameId: string, color: string) => void
+  /** Live tables: shown as cards on a phone (issue #473). */
+  readonly live?: boolean
 }
 
 /** Case-insensitive substring over the name, the titles of the house rules and every player. */
@@ -417,7 +419,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
   return columns
 }
 
-export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): React.JSX.Element {
+export function GameList({ games, player, busy, onOpenGame, onJoin, live = false }: Props): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('active')
   const [query, setQuery] = useState('')
   const [onlyMine, setOnlyMine] = useState(false)
@@ -522,7 +524,7 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
   )
 
   return (
-    <div className="game-list">
+    <div className={live ? 'game-list live-tables' : 'game-list'}>
       <div className="games-filter">
         <input
           type="search"

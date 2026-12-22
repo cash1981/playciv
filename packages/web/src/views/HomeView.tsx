@@ -124,7 +124,7 @@ export function HomeView({ player, onOpenGame, onNavigate, onSignIn }: Props): R
             {liveGames.map((game) => (
               <li key={game.id}>
                 <span className="home-live-name">{game.name}</span>
-                <span className="muted">
+                <span className="muted home-live-details">
                   {game.players.length}/{game.numOfPlayers} · {game.players.map((seat) => seat.username).join(', ')}
                   {game.timeControl != null && <> · {timeControlLabel(game.timeControl)}</>}
                   {game.unrated === true && ' · Unrated'}

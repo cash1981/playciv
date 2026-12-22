@@ -90,6 +90,20 @@ describe('live games', () => {
     expect(started.activeTurn).not.toBeNull()
   })
 
+  it('needs no name: the table is named after the host, with a number when that is taken', async () => {
+    const anna = await register('anna')
+    const create = async (live: boolean) => post(anna, '/api/games', { numOfPlayers: 2, live })
+    const names = []
+    for (let i = 0; i < 3; i += 1) names.push((await (await create(true)).json<{ name: string }>()).name)
+    expect(names).toEqual(["anna's game", "anna's game 2", "anna's game 3"])
+    // A turn-based game still has to be named
+    expect((await create(false)).status).toBe(400)
+    // A name somebody typed for another game is taken too, whatever its case
+    const bo = await register('bo')
+    await post(anna, '/api/games', { numOfPlayers: 2, name: "BO'S GAME" })
+    expect((await (await post(bo, '/api/games', { numOfPlayers: 2, live: true })).json<{ name: string }>()).name).toBe("bo's game 2")
+  })
+
   it('cannot be ended, left or deleted by one player once started', async () => {
     const { id, anna } = await startedGame()
     expect((await post(anna, `/api/games/${id}/end`, { winner: 'anna' })).status).toBe(409)

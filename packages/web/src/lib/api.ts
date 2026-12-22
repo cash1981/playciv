@@ -750,7 +750,8 @@ export const api = {
     unrated?: boolean,
   ) =>
     post<GameSummary>('/api/games', {
-      name,
+      // Left out for a live game, which the server names itself
+      ...(name === '' ? {} : { name }),
       numOfPlayers,
       ...(color === undefined ? {} : { color }),
       ...(invitedUsernames === undefined ? {} : { invitedUsernames }),

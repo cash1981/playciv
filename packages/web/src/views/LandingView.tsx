@@ -169,7 +169,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
         <h1>{live ? 'Live games' : 'Turn-based games'}</h1>
         <p className="muted">
           {live
-            ? 'Everybody plays in one sitting. A game starts when the table is full and everybody is ready, and ends when everybody agrees. There are no clocks yet.'
+            ? 'Everybody plays in one sitting, each with a clock. A game starts when the table is full and everybody is ready. It ends when everybody agrees, or when somebody leaves or is kicked.'
             : 'Play your turn when it suits you. Browse active and finished games, compare the highscore and follow the lobby chat.'}
         </p>
         {player === null && (
@@ -191,6 +191,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
           busy={busy}
           onOpenGame={onOpenGame}
           onJoin={joinGame}
+          live={live}
         />
       </section>
 
@@ -202,6 +203,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
             onSubmit={(event) => {
               event.preventDefault()
               void run(async () => {
+                // A live table has no name of its own: the server names it after the host
+                const gameName = live ? '' : name
                 // The rules and pace are the last arguments, so a game without them is requested exactly as before
                 const hasRules = houseRuleCount(houseRules) > 0
                 const invitedArg = isPrivate ? invited : undefined
@@ -209,17 +212,17 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                 const created =
                   // An unrated game passes every argument; the others are requested exactly as before
                   unrated
-                    ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, live ? null : pace, live,
+                    ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, live ? null : pace, live,
                       live ? timeControl : undefined, true)
                     : live
-                    ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, null, true, timeControl)
+                    ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, null, true, timeControl)
                     : pace !== null
-                    ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, pace)
+                    ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, pace)
                     : hasRules
-                      ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg)
+                      ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg)
                       : isPrivate
-                        ? await api.createGame(name, numOfPlayers, color, invited)
-                        : await api.createGame(name, numOfPlayers, color)
+                        ? await api.createGame(gameName, numOfPlayers, color, invited)
+                        : await api.createGame(gameName, numOfPlayers, color)
                 setName('')
                 setInvited([])
                 setHouseRules(NO_HOUSE_RULES)
@@ -230,13 +233,15 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
             }}
           >
             <div className="row">
-              <input
-                aria-label="Game name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Game name"
-                required
-              />
+              {!live && (
+                <input
+                  aria-label="Game name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Game name"
+                  required
+                />
+              )}
               <select
                 aria-label="Player color"
                 value={color}
@@ -360,7 +365,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
               <button
                 className="primary"
                 type="submit"
-                disabled={busy || name.trim() === '' || badTime || (isPrivate && invited.length !== numOfPlayers - 1)}
+                disabled={busy || (!live && name.trim() === '') || badTime || (isPrivate && invited.length !== numOfPlayers - 1)}
               >
                 Create
               </button>

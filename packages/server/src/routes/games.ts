@@ -194,6 +194,13 @@ export interface PublicGameSummary {
   readonly timeControl?: TimeControl | null
 }
 
+/** `base`, or `base 2`, `base 3` …: the first that no game has. */
+function unusedName(base: string, taken: ReadonlySet<string>): string {
+  let name = base
+  for (let number = 2; taken.has(name.toLowerCase()); number += 1) name = `${base} ${number}`
+  return name
+}
+
 /** Ranks come from the same evidence the rating system uses, so the list and the ratings agree. */
 function placementsOf(game: GameState): GameSummary['placements'] {
   return resultFromGame(game)?.participants ?? []
@@ -489,9 +496,6 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     const color = optionalString(body, 'color')
     const invitedNames = optionalStringList(body, 'invitedUsernames')
 
-    if (name === undefined) {
-      return sendError(c, 400, 'BAD_REQUEST', 'name is required')
-    }
     // Fail closed: a malformed list must not quietly make a requested private game public.
     if (invitedNames === null) {
       return sendError(c, 400, 'BAD_REQUEST', 'invitedUsernames must be a list of usernames')
@@ -511,6 +515,8 @@ export function registerGameRoutes(app: App, context: AppContext): void {
 
     const live = body['live'] ?? false
     if (typeof live !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'live must be true or false')
+    // A live table needs no name of its own (issue #473)
+    if (name === undefined && !live) return sendError(c, 400, 'BAD_REQUEST', 'name is required')
     const timeControl = body['timeControl']
     if (timeControl !== undefined && !isTimeControl(timeControl)) {
       return sendError(c, 400, 'BAD_REQUEST',
@@ -547,17 +553,19 @@ export function registerGameRoutes(app: App, context: AppContext): void {
 
     const existing = await context.repo.allGames()
     // Java had a unique index on pbf.name
-    if (existing.some((game) => game.name.toLowerCase() === name.toLowerCase())) {
+    const taken = new Set(existing.map((game) => game.name.toLowerCase()))
+    if (name !== undefined && taken.has(name.toLowerCase())) {
       return sendError(c, 409, 'GAME_EXISTS', `A game named ${name} already exists`)
     }
+    const gameName = name ?? unusedName(`${me.username.trim()}'s game`, taken)
 
     // Java: @Min(2) @Max(5) on CreateNewGameDTO.numOfPlayers
     const created = createGame({
-      name,
+      name: gameName,
       numOfPlayers,
       // The seed decides the shuffle and the itemNumbers. A random id per game
       // keeps two games with the same name from getting the same deck.
-      seed: `${name}:${newId()}`,
+      seed: `${gameName}:${newId()}`,
       // Keys the numbers in the public log for hidden techs. Random, and never sent out.
       secret: newId(),
       players: [],

@@ -1663,6 +1663,10 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - **A separate kind of game.** `GameState.live` is fixed at creation and absent on a turn-based game, whose state and views
   carry no live field at all. Live and turn-based games are listed on separate pages (`/live`, `/turn-based`); `/` is a
   front page with the two choices, who is online and the running live games.
+- **No name** (human 2026-12-22, as on Board Game Arena): the form asks for none. The server names a live table
+  "<host>'s game", with a number when that is taken. Turn-based games are still named by their creator.
+- **Phone layout** (human 2026-12-22, mobile first): up to 600 px a live table in the lobby is a card with its
+  buttons last and no header row, so there is no sorting there. The turn-based lobby keeps its table.
 - **Ready check.** A live game does not start when the last seat is taken. Everybody has 60 seconds to confirm; after the
   deadline the silent players lose their seats and the table is open again (the creator keeps it when nobody answered).
   Nothing runs on a timer: any signed-in client may ask to expire a check, and a join expires a stale one first. A seat

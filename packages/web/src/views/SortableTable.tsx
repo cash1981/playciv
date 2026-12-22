@@ -145,6 +145,7 @@ export function SortableTable<T>({
                     {columns.map((column) => (
                       <td
                         key={column.key}
+                        data-column={column.key}
                         className={column.key === 'action' ? 'action-cell' : undefined}
                       >
                         {column.render(row, index)}

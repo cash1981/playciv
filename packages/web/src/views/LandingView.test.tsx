@@ -307,18 +307,17 @@ describe('LandingView live mode (issue #473)', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Live games' })).toBeTruthy()
     await waitFor(() => expect(gameListProps.games).toEqual([{ id: 'fast', live: true }]))
     expect(screen.queryByLabelText('Expected pace')).toBeNull()
+    expect(screen.queryByLabelText('Game name')).toBeNull()
 
-    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Evening' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
-      'Evening', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 3600, incrementSeconds: 60 }))
+      '', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 3600, incrementSeconds: 60 }))
   })
 
   it('takes a custom time per player and will not create with a silly one (issue #473)', async () => {
     apiMocks.publicGames.mockResolvedValueOnce([])
     apiMocks.createGame.mockClear()
     render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
-    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Evening' } })
     fireEvent.change(screen.getByLabelText('Time per player'), { target: { value: 'custom' } })
     fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '0' } })
     expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(true)
@@ -326,7 +325,7 @@ describe('LandingView live mode (issue #473)', () => {
     fireEvent.change(screen.getByLabelText('Extra seconds per phase'), { target: { value: '5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
-      'Evening', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 600, incrementSeconds: 5 }))
+      '', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 600, incrementSeconds: 5 }))
   })
 
   it('looks for new tables every 10 seconds, not while hidden, and at once when shown', async () => {
@@ -357,11 +356,11 @@ describe('LandingView live mode (issue #473)', () => {
   it.each(['live', 'turn'] as const)('creates an unrated %s game when chosen', async (mode) => {
     apiMocks.publicGames.mockResolvedValueOnce([])
     render(<LandingView mode={mode} player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
-    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Trial' } })
+    if (mode === 'turn') fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Trial' } })
     fireEvent.click(screen.getByLabelText('Unrated game'))
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
-      'Trial', 4, 'Green', undefined, undefined, null, mode === 'live',
+      mode === 'live' ? '' : 'Trial', 4, 'Green', undefined, undefined, null, mode === 'live',
       mode === 'live' ? { bankSeconds: 3600, incrementSeconds: 60 } : undefined, true))
   })
 
