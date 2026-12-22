@@ -292,6 +292,84 @@ describe('game auto-refresh', () => {
     }
   })
 
+  it('marks the browser tab when a poll finds that it is the viewer’s turn', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    document.title = 'Civilization'
+    vi.useFakeTimers()
+    try {
+      let rev = 1
+      vi.spyOn(api, 'game').mockImplementation(async () => orderView({
+        rev,
+        live: true,
+        started: true,
+        you: { ...you(), username: 'viewer' } as PlayerView['you'],
+        clock: {
+          bankSeconds: 600,
+          incrementSeconds: 0,
+          leftMs: {},
+          running: rev === 1 ? 'someone-else' : 'viewer',
+          since: null,
+        },
+      }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      vi.spyOn(api, 'gameRev').mockImplementation(async () => ({ rev }))
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(document.title).toBe('Civilization')
+      rev = 2
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+      expect(document.title).toBe('● Your turn · Civilization')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks nothing of the viewer for a turn found in the history', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    document.title = 'Civilization'
+    const withClock = (rev: number, running: string): PlayerView => orderView({
+      rev,
+      live: true,
+      started: true,
+      you: { ...you(), username: 'viewer' } as PlayerView['you'],
+      clock: { bankSeconds: 600, incrementSeconds: 0, leftMs: {}, running, since: null },
+    })
+    vi.spyOn(api, 'game').mockResolvedValue(withClock(2, 'someone-else'))
+    vi.spyOn(api, 'revisions').mockResolvedValue([
+      { revision: 1, actor: { username: 'alice' }, publicDescription: 'Game created' },
+      { revision: 2, actor: { username: 'bob' }, publicDescription: 'bob joined' },
+    ] as unknown as GameRevisionSummary[])
+    const revision = vi.spyOn(api, 'revision').mockResolvedValue(
+      { revision: 1, view: withClock(1, 'viewer'), publicLog: [], privateLog: [] } as unknown as GameRevisionView,
+    )
+
+    render(
+      <GameView
+        gameId="game-1"
+        player={{ username: 'viewer' } as unknown as PlayerDto}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '◀ Back' }))
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Forward ▶' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(revision).toHaveBeenCalled()
+    expect(document.title).toBe('Civilization')
+  })
+
   it('does not poll a turn-based game while the page is hidden, and checks when it is shown', async () => {
     localStorage.setItem('civ.autoRefresh', 'true')
     vi.useFakeTimers()

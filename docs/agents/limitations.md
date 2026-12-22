@@ -142,7 +142,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 ## Live games
 
-- No reputation, sound or notification yet (#473), and no continuing after a kick.
+- No reputation, system notification or web push yet (#473), and no continuing after a kick.
+- Alerts work only while the game page is open. A locked phone or a discarded tab gets none, a silenced phone may play no
+  sound, and after a reload the browser allows no sound until the page has been clicked.
 - The clock follows the turn holder and the battle turn, which players move by hand: moving the start player marker or a
   forgotten battle turn can put the wrong clock on. Kicking is a player's choice for that reason: a player can be made to
   wait (by a cancellation's question, or a moved marker) and then be kicked if their time is already used up. Work after a
@@ -154,8 +156,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - Apply migration `0010_presence.sql` with the deploy. Until then the site works, without the online and lobby counts.
 - A quiet live game can be 10 seconds behind (15 while hidden), so a kick may be seen that late. Browsers may slow a
   long-hidden page's timers further.
-- Polling, not push: several live games at once use a noticeable share of the Workers free plan's daily requests. There is
-  no sound or browser notification for "ready?" or "your turn", and a phone that sleeps can miss the ready check.
+- Polling, not push: several live games at once use a noticeable share of the Workers free plan's daily requests. A
+  phone that sleeps can miss the ready check.
 - The front page and the live lobby parse the full state of each running live game on every refresh, and index every active
   game to count the turn-based ones.
 

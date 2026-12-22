@@ -1695,8 +1695,13 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   or showing the page again, makes it fast again. The live lobby is refreshed every 10 seconds and the front page every 20.
   A hidden turn-based game is not polled; it is checked when shown again. The server sends its own time with a live view,
   so the countdown ignores the device clock.
+- **Alerts:** a seated player is told by a short tone and a mark in the tab title when the ready check waits for them,
+  when the game waits for them (the running clock) and when they are being kicked. The ready check and the kick are
+  repeated until answered. What is already so when the page opens makes no sound at once.
+  The turn tone also sounds when the player's own action hands them the turn. Sound is on unless switched
+  off, per browser, and the switch says when the browser has not allowed it yet.
 - **House rule, not FFG:** none of this changes a game rule.
 
 Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
-`views/HomeView.tsx`, `lib/presence.ts`, `lib/polling.ts`; tests named `polling`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
+`views/HomeView.tsx`, `lib/presence.ts`, `lib/polling.ts`, `lib/alertSound.ts`, `lib/liveAlerts.ts`; tests named `polling`, `liveAlerts`, `AlertSoundSwitch`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
 

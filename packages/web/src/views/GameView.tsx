@@ -18,6 +18,7 @@ import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { useInLiveLobby } from '../lib/presence.js'
 import { followLiveGame, isUrgent, whenVisible } from '../lib/polling.js'
+import { useLiveAlerts } from '../lib/liveAlerts.js'
 import { LivePanel } from './LivePanel.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
 
@@ -51,6 +52,7 @@ import { WondersPanel } from './WondersPanel.js'
 import { TechPanel } from './TechPanel.js'
 import { focusPlayer } from './turnFocus.js'
 import { AutoRefreshSwitch } from './AutoRefresh.js'
+import { AlertSoundSwitch } from './AlertSoundSwitch.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
@@ -446,6 +448,7 @@ export function GameView({
   const viewRef = useRef<PlayerView | null>(view)
   viewRef.current = view
   useInLiveLobby(livePolling && view.started !== true)
+  useLiveAlerts(view)
 
   useEffect(() => {
     try { localStorage.setItem('civ.autoRefresh', String(autoRefresh)) } catch {}
@@ -814,6 +817,7 @@ export function GameView({
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
           {ended && displayedView.winner !== null && <span className="tag">ended</span>}
           <span style={{ flex: 1 }} />
+          {view?.live === true && view.active && view.you !== null && <AlertSoundSwitch />}
           {displayedView.live === true ? <span className="tag">Live game</span> : (
             <AutoRefreshSwitch
               on={autoRefresh}
