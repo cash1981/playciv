@@ -10,6 +10,7 @@
 import { massMediaShield } from './assisted-core.js'
 import { GREAT_PERSON_CARD_TYPES, mapCellOf, pieceOwnerColorLookup } from './blockade.js'
 import { areaAt, boardAreas, findBoardAsset } from './board.js'
+import { deckWith } from './item-number.js'
 import { BOARD_SYSTEM_ACTOR } from './actions/board.js'
 import { takeOffBoard } from './card-removal.js'
 import type { EngineError } from './errors.js'
@@ -91,7 +92,8 @@ export function discardKilledCard(state: GameState, ownerId: string, assetId: st
       rng,
       players: state.players.map((player) =>
         player.playerId === ownerId ? { ...player, items: player.items.filter((item) => item.id !== card.id) } : player),
-      discardedItems: [...state.discardedItems, { ...card, hidden: true }],
+      // Faceup to the bottom of the deck; the new number keeps it from being followed there
+      ...deckWith(state, [card]),
     },
     card,
     said: `${owner.username} discarded the Great Person card ${numberedItemName(state.logSecret, owner.username, card)}`,

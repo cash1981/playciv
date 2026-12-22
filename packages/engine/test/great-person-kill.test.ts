@@ -6,8 +6,9 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { placePiece } from '../src/actions/board.js'
+import { movePiece, placePiece, undoLastBoardChange } from '../src/actions/board.js'
 import { draw } from '../src/actions/draw.js'
+import { discardItem } from '../src/actions/player.js'
 import { withdrawFromGame, revealedFeed } from '../src/actions/game.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
@@ -15,9 +16,11 @@ import { performAssistedAction } from '../src/assisted.js'
 import { defectionSquaresOf } from '../src/culture-defection.js'
 import { findBoardAsset, mapTop, slotOrigin, SQUARE_SIZE } from '../src/board.js'
 import { applyCancellation } from '../src/cancellation.js'
-import { passKillCancel } from '../src/great-person-kill.js'
+import { greatPersonMarkerAssetId } from '../src/great-person-effects.js'
+import { discardKilledCard, passKillCancel } from '../src/great-person-kill.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import { toPlayerView, toPublicLog } from '../src/state.js'
+import type { GreatPersonItem } from '../src/item.js'
 import type { GameState, Playerhand } from '../src/state.js'
 
 import { withCardInHand } from './assisted-fixture.js'
@@ -88,7 +91,7 @@ const passAll = (state: GameState, players = asked(state)): GameState =>
   players.reduce((s, playerId) => unwrap(passKillCancel(s, { recordId: 'strike', playerId, at: AT })), state)
 
 const nameOfCard = (state: GameState, itemId: string): string => {
-  const item = [...state.players.flatMap((p) => p.items), ...state.discardedItems].find((i) => i.id === itemId)
+  const item = [...state.players.flatMap((p) => p.items), ...state.items].find((i) => i.id === itemId)
   return item !== undefined && 'name' in item ? String(item.name) : ''
 }
 
@@ -98,7 +101,9 @@ describe('when nobody could cancel', () => {
     const played = strike(at)
     expect(onBoard(played, at.gp)).toBe(0)
     expect(holds(played, RED, at.card)).toBe(false)
-    expect(played.discardedItems.map((i) => i.id)).toContain(at.card)
+    // F&F "Killing Great People": faceup to the bottom of the great person deck, not to a discard pile
+    expect(played.items.at(-1)?.id).toBe(at.card)
+    expect(played.discardedItems.map((i) => i.id)).not.toContain(at.card)
     expect(played.log.at(-1)?.publicLog).toContain('cash1981 discarded the Great Person card Albert Einstein')
     expect(toPlayerView(played, BLUE).pendingKills).toEqual([])
     expect(revealedFeed(played).find((row) => row.item.id === at.card)).toMatchObject({ discarded: true })
@@ -273,7 +278,7 @@ describe('when an opponent could cancel', () => {
     for (const playerId of [RED, ITCHI, CHUL]) state = unwrap(vote(state, { logId, playerId, vote: true }))
     expect(onBoard(state, at.gp)).toBe(1)
     expect(holds(state, RED, at.card)).toBe(true)
-    expect(state.discardedItems.map((i) => i.id)).not.toContain(at.card)
+    expect(state.items.map((i) => i.id)).not.toContain(at.card)
   })
 
   it('works the same for Wholesale Defection', () => {
@@ -281,6 +286,14 @@ describe('when an opponent could cancel', () => {
     expect(onBoard(passAll(strike(at)), at.gp)).toBe(0)
   })
 })
+
+/** A record of a Defection that made a player lose `card`, as `lostToKill` reads it. */
+const strikeRecord = (state: GameState, card: GreatPersonItem): GameState => {
+  const at = scene()
+  const record = passAll(strike(at)).assistedActions.at(-1)!
+  if (record.effect.kind !== 'playCard' || record.effect.defection === undefined) throw new Error('no defection')
+  return { ...state, assistedActions: [{ ...record, effect: { ...record.effect, defection: { ...record.effect.defection, card } } }] }
+}
 
 describe('a Great Person drawn by hand (issue #474)', () => {
   const drawn = () => {
@@ -297,6 +310,52 @@ describe('a Great Person drawn by hand (issue #474)', () => {
     let state = unwrap(initiateUndo(after, { logId, playerId: RED }))
     for (const playerId of [BLUE, ITCHI, CHUL]) state = unwrap(vote(state, { logId, playerId, vote: true }))
     expect(state.board.pieces.map((p) => p.id)).toEqual(before.board.pieces.map((p) => p.id))
+  })
+
+  const withoutTiles = (state: GameState) => state.board.pieces.filter((piece) => piece.category !== 'tile')
+  const undoDraw = (state: GameState): GameState => {
+    const logId = state.log.find((entry) => entry.logType === 'ITEM' && entry.item?.kind === 'greatperson')?.id ?? ''
+    let next = unwrap(initiateUndo(state, { logId, playerId: RED }))
+    for (const playerId of [BLUE, ITCHI, CHUL]) next = unwrap(vote(next, { logId, playerId, vote: true }))
+    return next
+  }
+  const cardOf = (state: GameState): GreatPersonItem => hand(state, RED).items.find((i): i is GreatPersonItem => i.kind === 'greatperson')!
+
+  it('does not let the board Undo take the marker away from the card, though it takes back its later moves', () => {
+    const before = place(game(), 'figures/redarmy', 4, 4, RED)
+    const after = unwrap(draw(before, { playerId: RED, sheetName: 'GREAT_PERSON', confirmedOutOfTurn: true, at: AT }))
+    const marker = after.board.pieces.at(-1)!
+    // The Undo steps past the marker to what was done before it
+    const undone = unwrap(undoLastBoardChange(after, RED))
+    expect(withoutTiles(undone).map((p) => p.id)).toEqual([marker.id])
+    const moved = unwrap(movePiece(after, { playerId: RED, pieceId: marker.id, x: 205, y: mapTop(after.board) + 205 }))
+    expect(unwrap(undoLastBoardChange(moved, RED)).board.pieces).toEqual(after.board.pieces)
+  })
+
+  it('takes the marker off also when the drawn card was discarded before the draw was undone', () => {
+    const { before, after } = drawn()
+    const discarded = unwrap(discardItem(after, { playerId: RED, sheetName: 'GREAT_PERSON', name: cardOf(after).name }))
+    const state = undoDraw(discarded)
+    expect(state.items.map((i) => i.id)).toContain(cardOf(after).id)
+    expect(state.board.pieces.map((p) => p.id)).toEqual(before.board.pieces.map((p) => p.id))
+  })
+
+  it('leaves an earlier board move open to Undo after a draw was undone by vote', () => {
+    const before = place(game(), 'figures/redarmy', 4, 4, RED)
+    const after = unwrap(draw(before, { playerId: RED, sheetName: 'GREAT_PERSON', confirmedOutOfTurn: true, at: AT }))
+    const later = place(after, 'figures/bluearmy', 2, 2, BLUE)
+    const state = undoDraw(later)
+    expect(withoutTiles(unwrap(undoLastBoardChange(state, BLUE))).map((p) => p.assetId)).toEqual(['figures/redarmy'])
+  })
+
+  it('does not hand a killed card back when its draw is undone', () => {
+    const { after } = drawn()
+    const card = cardOf(after)
+    const lost = discardKilledCard({ ...after, board: { ...after.board, pieces: [] } }, RED, greatPersonMarkerAssetId(card)!)!
+    const killed = strikeRecord(lost.state, card)
+    const state = undoDraw(killed)
+    expect(holds(state, RED, card.id)).toBe(false)
+    expect(state.items.filter((i) => i.id === card.id)).toHaveLength(1)
   })
 
   it('offers the outskirts of the player\'s own cities, in their own view only', () => {

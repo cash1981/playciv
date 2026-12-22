@@ -106,7 +106,7 @@ describe('a Great Person kill over HTTP', () => {
 
     const after = (await repo.findGame(gameId)) as GameState
     expect(after.board.pieces.some((piece) => piece.id === marker.id)).toBe(false)
-    expect(after.discardedItems.map((item) => item.id)).toContain(twain.id)
+    expect(after.items.at(-1)?.id).toBe(twain.id)
     expect((await view(gameId, attackerToken)).pendingKills).toEqual([])
   })
 })

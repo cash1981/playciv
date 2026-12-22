@@ -232,8 +232,9 @@ function drawGreatPerson(state: GameState, player: Playerhand, at: string | unde
 
 /**
  * A drawn Great Person brings the marker of its type, into the player's own area (issue #474), as every other way of
- * gaining one does. It is kept on the draw's log line, so undoing the draw takes it off again. With no player area on
- * the board there is nowhere to put it.
+ * gaining one does. It is kept on the draw's log line, so undoing the draw takes it off again: the board Undo steps past
+ * the placement (it follows the card), though not past a later move of the marker. With no player area on the board there
+ * is nowhere to put it.
  */
 function withDrawnMarker(state: GameState, playerId: string, card: Item, at: string | undefined): GameState {
   const assetId = greatPersonMarkerAssetId(card)
@@ -254,7 +255,7 @@ function withDrawnMarker(state: GameState, playerId: string, card: Item, at: str
     log: placed.log.map((line, index) => (index === placed.log.length - 1 ? { ...line, tokenPiece: piece } : line)),
     board: {
       ...placed.board,
-      history: placed.board.history.map((change) => (change.id === entry.id ? { ...change, logLength: placed.log.length } : change)),
+      history: placed.board.history.map((change) => (change.id === entry.id ? { ...change, logLength: placed.log.length, followsCard: true as const } : change)),
     },
   }
 }
