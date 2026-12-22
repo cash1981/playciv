@@ -103,8 +103,8 @@ export function LivePanel({
           {names.map((name) => (
             <li key={name}>
               <span aria-hidden="true">{check.ready.includes(name) ? '✓' : '…'}</span> {name}
-              <ReputationBadge name={name} reputation={reputations[name]} />
               <span className="muted">{check.ready.includes(name) ? ' is ready' : ' has not answered'}</span>
+              <ReputationBadge name={name} reputation={reputations[name]} />
             </li>
           ))}
         </ul>

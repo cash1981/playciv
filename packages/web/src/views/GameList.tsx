@@ -406,15 +406,23 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
       key: 'players',
       header: 'Players',
       // No trailing `<br />`: the separator goes between a username and the
-      // next one, so the cell has no blank last line.
+      // next one, so the cell has no blank last line. A live table's players are
+      // blocks instead: an opened reputation is a block of its own, and a
+      // `<br />` after it would leave a blank line.
       render: (game) =>
-        game.players.map((entry, index) => (
-          <span key={entry.username}>
-            {index > 0 && <br />}
-            {entry.username}
-            {game.active && <ReputationBadge name={entry.username} reputation={options.reputations[entry.username]} />}
-          </span>
-        )),
+        game.players.map((entry, index) =>
+          game.live === true && game.active ? (
+            <div key={entry.username}>
+              {entry.username}
+              <ReputationBadge name={entry.username} reputation={options.reputations[entry.username]} />
+            </div>
+          ) : (
+            <span key={entry.username}>
+              {index > 0 && <br />}
+              {entry.username}
+            </span>
+          ),
+        ),
     },
   )
 

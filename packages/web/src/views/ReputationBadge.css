@@ -1,45 +1,55 @@
-/* The details open under the badge, inside the cell or the line it sits in, so nothing hangs off a phone's screen. */
-.reputation {
+/* A filled badge in the level's colour. The panel colour as its text reads on all four in both themes. */
+button.reputation {
   display: inline-block;
   margin-left: 0.4em;
-  vertical-align: baseline;
+  padding: 0.1em 0.55em;
+  border: 1px solid transparent;
+  border-radius: var(--pill);
+  color: var(--panel);
   font-size: 0.85em;
-}
-
-.reputation summary {
-  display: inline-block;
-  padding: 0.1em 0.45em;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  cursor: pointer;
-  list-style: none;
-  line-height: 1.3;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  vertical-align: baseline;
+  white-space: nowrap;
 }
 
-.reputation summary::-webkit-details-marker {
-  display: none;
+button.reputation-good {
+  background: var(--good);
 }
 
-.reputation-good summary {
-  color: var(--good);
+button.reputation-fair {
+  background: var(--warn);
 }
 
-.reputation-fair summary {
-  color: var(--warn);
+button.reputation-poor {
+  background: var(--bad);
 }
 
-.reputation-poor summary {
-  color: var(--bad);
+button.reputation-new {
+  background: var(--muted);
 }
 
-.reputation-new summary {
-  color: var(--muted);
-}
-
+/* A line of its own under the badge's line, so nothing moves sideways or hangs off a phone's screen. */
 .reputation-details {
   display: block;
-  max-width: 14rem;
-  margin-top: 0.2em;
+  font-size: 0.85em;
   white-space: normal;
+}
+
+/* A bigger target for a thumb, and air between badges stacked line under line. */
+@media (max-width: 900px) {
+  button.reputation {
+    margin-block: 0.15em;
+    padding: 0.35em 0.7em;
+  }
+}
+
+/* In the lobby's table (above the card layout) the column is too narrow for both side by side, so always below. */
+@media (min-width: 601px) {
+  .live-tables td button.reputation {
+    display: block;
+    width: max-content;
+    margin: 0.15em auto 0.4em;
+  }
 }
