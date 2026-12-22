@@ -154,10 +154,12 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - A player who disappears while the game is not waiting for them cannot be kicked until it is.
 - A kick countdown that runs out with every client closed is completed by the next visitor of the live lobby.
 - Apply migration `0010_presence.sql` with the deploy. Until then the site works, without the online and lobby counts.
-- A quiet live game can be 10 seconds behind (15 while hidden), so a kick may be seen that late. Browsers may slow a
-  long-hidden page's timers further.
-- Polling, not push: several live games at once use a noticeable share of the Workers free plan's daily requests. A
-  phone that sleeps can miss the ready check.
+- Where a socket cannot be had, a quiet live game can be 10 seconds behind (15 while hidden), so a kick may be seen that
+  late. Browsers may slow a long-hidden page's timers further, and a phone that sleeps can miss the ready check.
+- The live lobby, the front page and turn-based games still poll. The Durable Object side has only been run locally
+  (`wrangler dev`) until the first deploy.
+- A socket that still answers pings while announcements fail (a used-up Durable Object quota, perhaps) leaves a page on
+  the 60 second safety poll. Anybody can open the 100 sockets of a game, which puts its players back on polling.
 - The front page and the live lobby parse the full state of each running live game on every refresh, and index every active
   game to count the turn-based ones.
 

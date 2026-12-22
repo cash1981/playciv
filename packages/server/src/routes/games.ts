@@ -36,6 +36,7 @@ import type { App } from '../app.js'
 import { newId } from '../auth.js'
 import type { AppContext } from '../context.js'
 import {
+  announceChange,
   applyToGame,
   asRecord,
   authenticateOptionallyWith,
@@ -54,6 +55,7 @@ import {
   stampLog,
 } from '../context.js'
 import { sendEngineError, sendError } from '../errors.js'
+import { GAME_GONE_REV } from '../live-changes.js'
 import {
   HOUSE_RULE_DESCRIPTION_MAX,
   HOUSE_RULE_TITLE_MAX,
@@ -802,6 +804,8 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       return sendError(c, 404, 'GAME_NOT_FOUND', `No game with id ${gameId}`)
     }
     await context.notifications.gameDeleted(game)
+    // Its open pages ask again, and find it gone
+    if (game.live === true) await announceChange(context, gameId, GAME_GONE_REV)
     return c.body(null, 204)
   })
 

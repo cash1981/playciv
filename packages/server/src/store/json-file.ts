@@ -587,6 +587,11 @@ export class JsonFileRepository implements Repository {
     return (await this.allGames()).filter((game) => game.active && game.live === true)
   }
 
+  async isActiveLiveGame(id: string): Promise<boolean> {
+    const game = this.games.get(id)
+    return game?.active === true && game.live === true
+  }
+
   async countActiveTurnBasedGames(): Promise<number> {
     return (await this.allGames()).filter((game) => game.active && game.live !== true).length
   }

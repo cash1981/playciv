@@ -13,6 +13,7 @@ import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, Las
 
 import { errorMessage, isUnauthorized } from '../App.js'
 import { confirmationText } from '../lib/confirmation.js'
+import { followLiveSocket } from '../lib/liveSocket.js'
 import { clearToasts, showToast } from '../lib/toasts.js'
 import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
@@ -348,6 +349,14 @@ export function GameView({
     try { return localStorage.getItem('civ.autoRefresh') === 'true' } catch { return false }
   })
   const liveRevisionRef = useRef(-1)
+  // The live game's socket: whether it is open, how to ask at once, and whether a change was announced mid-poll
+  const socketUpRef = useRef(false)
+  const askNowRef = useRef<() => void>(() => undefined)
+  const pollAgainRef = useRef(false)
+  // The newest revision announced, a failed poll, and this page's own actions still on their way
+  const announcedRevRef = useRef(-1)
+  const pollFailedRef = useRef(false)
+  const ownActionsRef = useRef(0)
   const latestStoredRevisionRef = useRef(-1)
   // Whether the viewer has an open question about what was played after their cancelled action (`LaterUndoPrompt`)
   const laterUndoOpenRef = useRef(false)
@@ -433,6 +442,8 @@ export function GameView({
     revisionRequestEpochRef.current += 1
     liveRevisionRef.current = -1
     latestStoredRevisionRef.current = -1
+    announcedRevRef.current = -1
+    pollFailedRef.current = false
     setView(null)
     setRevisions([])
     setSelectedRevision(null)
@@ -451,19 +462,53 @@ export function GameView({
   useInLiveLobby(livePolling && view.started !== true)
   useLiveAlerts(view)
 
+  // Opened once for the game, not for each change: the polling below restarts with every revision
+  useEffect(() => {
+    if (!livePolling) return
+    const stop = followLiveSocket(gameId, {
+      changed: (rev) => {
+        // The game is gone: ask, and find that out
+        if (rev < 0) return askNowRef.current()
+        announcedRevRef.current = Math.max(announcedRevRef.current, rev)
+        // While this page's own action is out, its reload is about to fetch the change
+        if (ownActionsRef.current === 0 && rev > liveRevisionRef.current) askNowRef.current()
+      },
+      connected: (up) => {
+        socketUpRef.current = up
+        // What happened while there was no socket is asked for, and the pace follows
+        askNowRef.current()
+      },
+    })
+    return () => {
+      stop()
+      socketUpRef.current = false
+    }
+  }, [gameId, livePolling])
+
   useEffect(() => {
     try { localStorage.setItem('civ.autoRefresh', String(autoRefresh)) } catch {}
     if (!autoRefresh && !livePolling) return
     const poll = async (): Promise<boolean> => {
-      if (pollPendingRef.current) return false
+      if (pollPendingRef.current) {
+        pollAgainRef.current = true
+        return false
+      }
       pollPendingRef.current = true
       try {
-        return await reloadIfRevisionChanged(
+        let failed = false
+        const changed = await reloadIfRevisionChanged(
           async () => (await api.gameRev(gameId)).rev,
           () => activeSessionRef.current === sessionKey ? liveRevisionRef.current : -1,
-          async () => activeSessionRef.current === sessionKey ? reload(true) : false,
+          async () => {
+            const loaded = activeSessionRef.current === sessionKey && await reload(true) === true
+            failed = !loaded
+            return loaded
+          },
         )
+        pollFailedRef.current = failed
+        return changed
       } catch (caught) {
+        pollFailedRef.current = true
         if (activeSessionRef.current === sessionKey) {
           if (isUnauthorized(caught) && player !== null) onUnauthorized()
           else setError(errorMessage(caught))
@@ -471,12 +516,24 @@ export function GameView({
         return false
       } finally {
         pollPendingRef.current = false
+        // Asked by the follower of an earlier revision while its poll was still out
+        if (pollAgainRef.current) {
+          pollAgainRef.current = false
+          setTimeout(() => askNowRef.current(), 0)
+        }
       }
     }
     // A live game is paced by what is going on (issue #473); a change restarts this effect, so it is fast again
     if (livePolling) {
-      return followLiveGame(poll, () =>
-        viewRef.current !== null && isUrgent(viewRef.current, Date.now() + serverSkewRef.current))
+      return followLiveGame(
+        poll,
+        () => viewRef.current !== null && isUrgent(viewRef.current, Date.now() + serverSkewRef.current),
+        {
+          connected: () => socketUpRef.current,
+          behind: () => pollFailedRef.current || announcedRevRef.current > liveRevisionRef.current,
+          onNudge: (askNow) => { askNowRef.current = askNow },
+        },
+      )
     }
     // A hidden turn-based game is not asked about, and is checked at once when the page is shown again
     const tick = () => {
@@ -510,6 +567,7 @@ export function GameView({
       setBusy(true)
       setError(null)
       const revisionBefore = latestStoredRevisionRef.current
+      ownActionsRef.current += 1
       try {
         const outcome = await action()
         if (outcome === ACTION_CANCELLED) return
@@ -533,7 +591,12 @@ export function GameView({
         }
         setError(errorMessage(caught))
       } finally {
-        if (activeSessionRef.current === sessionKey) setBusy(false)
+        ownActionsRef.current -= 1
+        if (activeSessionRef.current === sessionKey) {
+          setBusy(false)
+          // Somebody else's change, held back while this action was out
+          if (ownActionsRef.current === 0 && announcedRevRef.current > liveRevisionRef.current) askNowRef.current()
+        }
       }
     },
     [gameId, reload, onUnauthorized, player, sessionKey],

@@ -11,6 +11,7 @@ import { createMiddleware } from 'hono/factory'
 import type { ResetTokenSigner, TokenSigner } from './auth.js'
 import { newId } from './auth.js'
 import { sendEngineError, sendError } from './errors.js'
+import type { LiveChanges } from './live-changes.js'
 import type { Notifications } from './notifications.js'
 import { sameJson } from './revision-delta.js'
 import type { GameRevision, MailProvider, Repository, StoredPlayer } from './store/types.js'
@@ -26,6 +27,8 @@ export interface AppContext {
   /** The mail providers whose keys are set; the admin mail settings report it, never the keys. */
   readonly mailProviders: readonly MailProvider[]
   readonly now: () => Date
+  /** Tells open pages of a live game that it changed. */
+  readonly liveChanges: LiveChanges
 }
 
 /** The Hono context variables set once `authenticate` has run. */
@@ -244,6 +247,22 @@ export interface ApplyToGameOptions {
   readonly completesKick?: boolean
 }
 
+/** The longest an action waits for its change to be announced. */
+export const ANNOUNCE_WAIT_MS = 1_000
+
+/** Says that a live game changed. The change is saved, so a socket layer that fails or hangs costs only speed. */
+export async function announceChange(context: AppContext, gameId: string, rev: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, ANNOUNCE_WAIT_MS) })
+  try {
+    await Promise.race([context.liveChanges.changed(gameId, rev), late])
+  } catch (error) {
+    console.error('Live pages could not be told of a change', error)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Ends a live game whose kick countdown has run out (issue #473). There is no background timer: this runs on the next
  * request that would change the game, or when a player's client asks. Before the deadline it changes nothing.
@@ -412,6 +431,11 @@ export async function applyToGame(
         `Game was modified concurrently (expected rev ${game.rev}). Reload and retry.`,
       )
     }
+  }
+
+  // A private note concerns nobody else: it is announced to nobody
+  if (stamped.live === true && !(options.record === false && differOnlyInNotes(game, stamped))) {
+    await announceChange(context, gameId, stamped.rev)
   }
 
   if (options.after !== undefined) {

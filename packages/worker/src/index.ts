@@ -19,16 +19,24 @@ import {
   D1Repository,
   createApp,
   buildMail,
+  changedMessage,
   createNotifications,
+  liveSocketGameId,
   runDailyBroadcast,
   runDailyTurnReminders,
 } from '@civ/server'
+
+import { GameRoom, ROOM_CHANGED_URL } from './game-room.js'
+
+export { GameRoom }
 
 interface Env {
   /** The built SPA (packages/web/dist), bound in wrangler.jsonc. */
   readonly ASSETS: Fetcher
   /** The D1 database, bound in wrangler.jsonc. */
   readonly DB: D1Database
+  /** One room per live game, for its open pages. Without it pages only poll. */
+  readonly GAME_ROOMS?: DurableObjectNamespace
   /** HMAC secret for session tokens. Required. */
   readonly TOKEN_SECRET?: string
   /**
@@ -48,6 +56,20 @@ interface Env {
 // by the binding object because `env` itself is not guaranteed to be stable.
 const apps = new WeakMap<D1Database, App>()
 
+const room = (rooms: DurableObjectNamespace, gameId: string): DurableObjectStub => rooms.get(rooms.idFromName(gameId))
+
+/** A page asking to watch a game. Only a live game that is on has a room. */
+async function watchGame(request: Request, env: Env, gameId: string): Promise<Response> {
+  if (env.GAME_ROOMS === undefined) return new Response('No live sockets here', { status: 404 })
+  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+    return new Response('Expected a WebSocket', { status: 426 })
+  }
+  if (!await new D1Repository(env.DB).isActiveLiveGame(gameId)) {
+    return new Response('No such live game', { status: 404 })
+  }
+  return room(env.GAME_ROOMS, gameId).fetch(request)
+}
+
 // The failover mailer counts mails in the repository the app uses, so both share one.
 function buildApp(env: Env): App {
   const repo = new D1Repository(env.DB)
@@ -57,6 +79,12 @@ function buildApp(env: Env): App {
     tokenSecret: env.TOKEN_SECRET ?? '',
     mailer: mail.mailer,
     mailProviders: mail.providers,
+    liveChanges: {
+      changed: async (gameId, rev) => {
+        if (env.GAME_ROOMS === undefined) return
+        await room(env.GAME_ROOMS, gameId).fetch(ROOM_CHANGED_URL, { method: 'POST', body: changedMessage(rev) })
+      },
+    },
     ...(env.APP_ORIGIN !== undefined ? { appOrigin: env.APP_ORIGIN } : {}),
   })
 }
@@ -68,6 +96,9 @@ export default {
     if (!url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request)
     }
+
+    const watched = liveSocketGameId(url.pathname)
+    if (watched !== undefined) return watchGame(request, env, watched)
 
     if (env.TOKEN_SECRET === undefined || env.TOKEN_SECRET === '') {
       return Response.json(

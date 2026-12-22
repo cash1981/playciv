@@ -276,6 +276,8 @@ export interface Repository {
   countPresence(since: Date): Promise<{ online: number; inLiveLobby: number }>
   /** The live games still on, without loading the turn-based ones. */
   activeLiveGames(): Promise<readonly GameState[]>
+  /** Whether that game is a live game still on, without loading it. */
+  isActiveLiveGame(id: string): Promise<boolean>
   countActiveTurnBasedGames(): Promise<number>
   /** Releases only a definite rejected attempt, and never a newer state claim. */
   releaseTurnReminder(candidate: TurnReminderCandidate): Promise<void>

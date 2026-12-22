@@ -25,6 +25,11 @@
       "migrations_dir": "packages/worker/migrations"
     }
   ],
+  // One room per live game holds the sockets of its open pages (issue #473). SQLite-backed, so it is on the Free plan.
+  "durable_objects": {
+    "bindings": [{ "name": "GAME_ROOMS", "class_name": "GameRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }],
   // The daily admin broadcast queue: sends the next batch at 17:00 UTC. Resend's
   // free plan allows 100 mails a day (Mailjet's 200) shared with the game mails,
   // so a batch is 50; past the admin's daily limit the other provider sends.

@@ -1711,6 +1711,16 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   or showing the page again, makes it fast again. The live lobby is refreshed every 10 seconds and the front page every 20.
   A hidden turn-based game is not polled; it is checked when shown again. The server sends its own time with a live view,
   so the countdown ignores the device clock.
+- **Sockets** (human 2026-12-22): a live game page keeps a WebSocket to `/api/games/:id/socket`. Every saved change to
+  a live game (not a private note) sends `{ "type": "changed", "rev": n }` and nothing else, and the page then asks for
+  its own view as before, so no hidden information travels this way and no sign-in is needed. While the socket is open
+  the page checks only every 60 seconds (10 when urgent); without one it polls as above. A socket layer that fails never
+  fails the action, and an action waits at most 1 second for the announcement. A change that fails to load is asked for
+  again at the pace used without a socket; one announced while the page's own action is out waits for that action's reload. Only a live game
+  that is on has sockets, and one that says anything but a ping is closed. On Cloudflare each game has a Durable Object (`GameRoom`, SQLite class, hibernating sockets, so it
+  stays on the Free plan); the Node server does the same with `ws`. At most 100 sockets a game. Turn-based games and the
+  lobby still poll. The first deploy creates the Durable Object class (migration `v1` in `wrangler.jsonc`).
+  `live-socket`, `liveSocket`, `polling` and `GameView` tests.
 - **Alerts:** a seated player is told by a short tone and a mark in the tab title when the ready check waits for them,
   when the game waits for them (the running clock) and when they are being kicked. The ready check and the kick are
   repeated until answered. What is already so when the page opens makes no sound at once.
@@ -1719,7 +1729,7 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - **House rule, not FFG:** none of this changes a game rule.
 
 Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
-`views/HomeView.tsx`, `lib/presence.ts`, `lib/polling.ts`, `lib/alertSound.ts`, `lib/liveAlerts.ts`; tests named `polling`, `liveAlerts`, `AlertSoundSwitch`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
+`views/HomeView.tsx`, `lib/presence.ts`, `lib/polling.ts`, `lib/liveSocket.ts`, `server/src/live-changes.ts`, `live-node.ts`, `worker/src/game-room.ts`, `lib/alertSound.ts`, `lib/liveAlerts.ts`; tests named `polling`, `liveAlerts`, `AlertSoundSwitch`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
 
 ## Unrated games
 

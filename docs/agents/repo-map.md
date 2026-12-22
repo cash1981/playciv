@@ -55,6 +55,7 @@ runs against the JSON file only.
 | `src/routes/play.ts` | Draws, battle, techs, social policy, reveals, trade, turns, undo. |
 | `src/routes/board.ts` | Place, move, rotate, stack, remove, undo, history. |
 | `src/errors.ts` | `EngineError` to HTTP status. The only place that mapping exists. |
+| `src/live-changes.ts`, `live-node.ts` | A live game's "something changed" signal, and the local server's WebSockets. |
 | `src/store/` | `Repository` interface, `D1Repository` (production) and `JsonFileRepository` (local dev). |
 | `src/migrate/` | Legacy rating backfill from the old mongodump (`migrate:rating`). The one-off Mongo→D1 import was removed after it ran. |
 | `test/` | Vitest through Hono's `app.request` (via the `inject` helper in `test/helpers.ts`), no network. `D1Repository` runs against a `node:sqlite` adapter. |
@@ -80,7 +81,7 @@ of step with what the server sends.
 
 The Cloudflare Worker for production. Serves the built SPA (`packages/web/dist`)
 as static assets and runs the Hono API itself for `/api/*`, against the D1
-binding (`DB`). It replaced the Render + MongoDB proxy in issue #72. Its runtime
+binding (`DB`). `src/game-room.ts` is the Durable Object that holds a live game's sockets. It replaced the Render + MongoDB proxy in issue #72. Its runtime
 secrets (`TOKEN_SECRET`, `RESEND_API_KEY`, …) are set in the Cloudflare
 dashboard. `wrangler.jsonc` (repo root) has the assets and D1 bindings; the D1
 schema is in `packages/worker/migrations/`.

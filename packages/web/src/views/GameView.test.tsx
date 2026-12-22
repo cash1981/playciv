@@ -252,6 +252,77 @@ describe('game auto-refresh', () => {
     }
   })
 
+  it('asks at once when the socket announces a change, and hardly otherwise', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.useFakeTimers()
+    const sockets: EventTarget[] = []
+    vi.stubGlobal('WebSocket', class extends EventTarget {
+      static readonly OPEN = 1
+      readonly readyState = 1
+      constructor() {
+        super()
+        sockets.push(this)
+      }
+
+      send(): void { this.dispatchEvent(new MessageEvent('message', { data: 'pong' })) }
+      close(): void {}
+    })
+    try {
+      let rev = 1
+      vi.spyOn(api, 'game').mockImplementation(async () => orderView({ rev, live: true, started: true }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      const gameRev = vi.spyOn(api, 'gameRev').mockImplementation(async () => ({ rev }))
+      const after = async (ms: number, act_?: () => void): Promise<number> => {
+        gameRev.mockClear()
+        await act(async () => {
+          act_?.()
+          await vi.advanceTimersByTimeAsync(ms)
+        })
+        return gameRev.mock.calls.length
+      }
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await after(0)
+      expect(sockets).toHaveLength(1)
+      // Opening asks once, for what happened before there was a socket
+      expect(await after(0, () => sockets[0]?.dispatchEvent(new Event('open')))).toBe(1)
+      expect(await after(59_000)).toBe(0)
+
+      const hears = (value: number) => () => {
+        sockets[0]?.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'changed', rev: value }) }))
+      }
+      // The revision the page already has is its own change, announced back
+      expect(await after(0, hears(1))).toBe(0)
+      rev = 2
+      expect(await after(0, hears(2))).toBe(1)
+      // The new revision restarts the polling, not the socket
+      expect(sockets).toHaveLength(1)
+
+      // A load that fails is tried again soon, not left for the safety poll
+      rev = 3
+      vi.mocked(api.game).mockRejectedValueOnce(new Error('offline'))
+      expect(await after(0, hears(3))).toBe(1)
+      expect(await after(3_000)).toBe(1)
+      expect(await after(50_000)).toBe(0)
+
+      // Without the socket the page polls as before
+      await after(0, () => sockets[0]?.dispatchEvent(new Event('close')))
+      expect(await after(30_000)).toBeGreaterThan(5)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
   // The viewer's clock is nearly out by the server's time, while the device clock is an hour behind it
   it('keeps polling every 3 seconds while the viewer is running out of time', async () => {
     localStorage.setItem('civ.autoRefresh', 'false')

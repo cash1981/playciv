@@ -804,6 +804,14 @@ export class D1Repository implements Repository {
     return rows.results.map((row) => parseGame(row.state))
   }
 
+  async isActiveLiveGame(id: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT 1 AS found FROM game WHERE id = ? AND active = 1 AND json_extract(state, '$.live') = 1`)
+      .bind(id)
+      .first<{ found: number }>()
+    return row != null
+  }
+
   async countActiveTurnBasedGames(): Promise<number> {
     const row = await this.db
       .prepare(`SELECT COUNT(*) AS games FROM game WHERE active = 1 AND json_extract(state, '$.live') IS NULL`)
