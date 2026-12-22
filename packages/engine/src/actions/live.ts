@@ -1,6 +1,7 @@
 /**
  * Live games (issue #473): the ready check that starts one, the vote that ends one, and the kick and the leave that end
- * one with a loser. All of it is public, and none of it touches a card. The time is always passed in by the caller.
+ * one with a loser. All of it is public; the only cards touched
+ * are the civ cards the start deals, hidden. The time is always passed in by the caller.
  */
 
 import { KICK_SECONDS, timeLeftMs, waitingOn } from '../clock.js'

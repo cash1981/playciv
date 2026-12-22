@@ -25,7 +25,7 @@ import type { BoardPiece, CivItem, GameState, Item } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
-import { inject } from './helpers.js'
+import { inject, returnDealtCivs } from './helpers.js'
 
 let app: App
 let repo: JsonFileRepository
@@ -97,6 +97,7 @@ async function gpTable(name: string, options: TableOptions = {}): Promise<Table>
   const gameId = (await created.json() as { id: string }).id
   const joiner = await register(`${name}-b`)
   await post(joiner, `/api/games/${gameId}/join`, {})
+  await returnDealtCivs(repo, gameId)
 
   const found = await repo.findGame(gameId)
   const starter = found?.players.find((player) => player.yourTurn)?.username === `${name}-a` ? creator : joiner

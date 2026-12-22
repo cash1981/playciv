@@ -1082,7 +1082,7 @@ describe('passing the turn on in setup', () => {
 
   it('is refused without a civilization, without a setup and after setup is over', () => {
     expect(kindOf(pass(fourColours()))).toBe('SETUP_REFUSED')
-    expect(JSON.stringify(unwrapErr(pass(fourColours())))).toContain('Reveal your civilization first')
+    expect(JSON.stringify(unwrapErr(pass(fourColours())))).toContain('Choose your civilization first')
     const legacy = revealed('Germans')
     const { setup: _setup, ...without } = me(legacy)
     void _setup

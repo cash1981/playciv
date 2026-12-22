@@ -23,6 +23,7 @@ import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { GameState, Playerhand } from '../state.js'
 import { DEFAULT_PLAYER_STATS, withdrawnSeatLocksColor } from '../state.js'
+import { dealStartingCivs } from './draw.js'
 import { startMissingTurns } from './new-turn.js'
 import { BOARD_SYSTEM_ACTOR, movePieceUnchecked, placeStartMarker, rotatePieceUnchecked } from './board.js'
 import { civTileAssetId, startingCorner } from '../board.js'
@@ -190,8 +191,8 @@ export function nextAvailableColor(state: GameState): string | undefined {
  * Java: `GameAction.startIfAllPlayers`.
  *
  * When the last seat is filled the players are shuffled, the first one takes
- * the turn, and everyone gets a player number. If someone already has the turn
- * the game is under way and nothing happens.
+ * the turn, everyone gets a player number and civ cards to choose from. If
+ * someone already has the turn the game is under way and nothing happens.
  */
 export function startIfAllPlayers(state: GameState): GameState {
   if (state.players.some((player) => player.yourTurn)) return state
@@ -211,7 +212,7 @@ export function startIfAllPlayers(state: GameState): GameState {
   const order = players
     .map((player, index) => `${ORDINAL_NAMES[index] ?? ''} player is ${player.username}. `)
     .join('')
-  return appendInfoLog(next, order)
+  return dealStartingCivs(appendInfoLog(next, order))
 }
 
 /**

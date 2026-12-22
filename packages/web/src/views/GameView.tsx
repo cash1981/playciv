@@ -44,6 +44,7 @@ import { PhaseActionsPanel, currentPhaseOf, notYourTurnQuestion } from './PhaseT
 import { PlayerStatusSidebar } from './PlayerStatusSidebar.js'
 import { MapPickerContext } from './mapPick.js'
 import { useAgricultureAutoOpen } from './useAgricultureAutoOpen.js'
+import { useOpenCivChoice } from './useOpenCivChoice.js'
 import type { CardRoutePreview, MapPicker, MapPickRequest } from './mapPick.js'
 import { PlayCardControl } from './PlayableCards.js'
 import { RevealedPanel } from './RevealedPanel.js'
@@ -685,6 +686,7 @@ export function GameView({
     },
     [gameId, viewerId, settleMapPick],
   )
+  useOpenCivChoice(gameId, view, selectedRevision === null)
   // Revealing Agriculture opens the capital's side pick on the map, as the button does (not on a replayed revision)
   useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })
 
@@ -918,7 +920,20 @@ export function GameView({
       {/* The page runs: header and summary, the board, Your actions (End turn, the card
           buttons, a waiting choice and the viewer's own cities), Your cards, then the
           rest. The board has the whole content width at every size. */}
-      <BuildBar gameId={gameId} view={displayedView} flow={buildFlow} busy={interactionBusy} run={run} />
+      {/* One bar at a time: a refused Build's note would otherwise lie under the card's question */}
+      {cardPickSquares === undefined && (
+        <BuildBar gameId={gameId} view={displayedView} flow={buildFlow} busy={interactionBusy} run={run} />
+      )}
+
+      {/* A card waiting for a square says so: a second question (where the figures go) otherwise looks like nothing happened */}
+      {cardPickSquares !== undefined && cardPickSquares.cells.length > 0 && (
+        <div className="build-bar" role="group" aria-label="Pick a square">
+          <p className="build-bar-title" role="status">Tap a marked square: {cardPickSquares.itemLabel}</p>
+          <div className="build-bar-buttons">
+            <button type="button" onClick={() => settleMapPick(null)}>Cancel selection</button>
+          </div>
+        </div>
+      )}
 
       <BoardView
         gameId={gameId}
@@ -1455,11 +1470,11 @@ export function HandItem({
       )}
       {item.hidden && !(culture && playsFromHand) && (
         <button
-          className="small"
+          className={item.kind === 'civ' ? 'small success' : 'small'}
           disabled={busy}
           onClick={() => void run(() => api.revealItem(gameId, item.sheetName, item.itemNumber))}
         >
-          Reveal
+          {item.kind === 'civ' ? 'Choose civ' : 'Reveal'}
         </button>
       )}
       <button

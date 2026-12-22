@@ -4,6 +4,7 @@
  */
 
 import { START_PLAYER_ID } from '@civ/engine'
+import type { GameState } from '@civ/engine'
 
 import type { App } from '../src/app.js'
 import type { JsonFileRepository } from '../src/store/json-file.js'
@@ -67,4 +68,28 @@ export async function dropStartMarker(repo: JsonFileRepository, gameId: string):
       ),
     },
   })
+}
+
+/**
+ * Puts the civ cards dealt at the game start back on top of the deck, with their draw lines out of the log. For the
+ * tests that hand out civilizations and cards themselves; the deal is covered by the engine's `deal-civs.test.ts`.
+ */
+export function withoutDealtCivs(state: GameState): GameState {
+  const dealt = state.players.flatMap((player) =>
+    player.civilization === null ? player.items.filter((item) => item.kind === 'civ') : [],
+  )
+  const ids = new Set(dealt.map((item) => item.id))
+  return {
+    ...state,
+    items: [...dealt.map((item) => ({ ...item, ownerId: null })), ...state.items],
+    players: state.players.map((player) => ({ ...player, items: player.items.filter((item) => !ids.has(item.id)) })),
+    log: state.log.filter((entry) => entry.item === undefined || entry.item === null || !ids.has(entry.item.id)),
+  }
+}
+
+/** {@link withoutDealtCivs} on a stored game. */
+export async function returnDealtCivs(repo: JsonFileRepository, gameId: string): Promise<void> {
+  const state = await repo.findGame(gameId)
+  if (state === undefined) throw new Error(`no game ${gameId}`)
+  await repo.saveGame(withoutDealtCivs(state))
 }

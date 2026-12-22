@@ -86,7 +86,7 @@ export function FaqView(): React.JSX.Element {
             Open the game board and choose <strong>Map tiles</strong> or another category from the
             palette. Drag the asset onto the board, then select it to rotate or reposition it.
             Exploration tiles are placed in the first free map slot as a convenience, and starting
-            tiles are placed automatically when a civilization is revealed.
+            tiles are placed automatically when a civilization is chosen.
           </p>
           <p className="faq-answer">
             You do not need a Google account, a spreadsheet or an external map link. The current

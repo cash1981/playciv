@@ -192,6 +192,10 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
 Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actions/player.ts`; tests
 `white-figures.test.ts`, `undo-civ-reveal.test.ts`, `player-action.test.ts`.
 
+- **A card asking for a square says so** (2026-12-22): while a card waits for a square on the map, a bar at the top of the
+  page names what to tap and offers **Cancel selection**. Without it, the second question of a two-step pick (Agriculture:
+  where the figures go) looked like nothing had happened. `GameView.mapPick.test.tsx`.
+
 ## Coins, wonders and blockade
 
 - Wonder ownership and bonuses do not depend on the piece staying in the shared Wonders area. Disabling a wonder (by hand,
@@ -829,6 +833,10 @@ not part of Start of Turn).
   none hidden, since the draw count must not leak a hidden policy. The public line names no card. Undo is the vote, never
   solo, so a draw cannot be re-rolled.
 - **Starting trade:** the trade icons in the capital's outskirts, plus The Great Lighthouse's bonus once Egypt has placed it, capped at the track; turn 1's Trade collection adds more.
+- **Civ cards at the start** (human 2026-12-22, a house ruling): when a game starts, turn-based or live, every player
+  without a civilization is dealt up to two civ cards and keeps one with **Choose civ**, which discards the other. The
+  base rulebook deals one at random and lets players choose only if all agree; the human chose two after being told. The
+  page takes the player to the cards. Games already started are not dealt anything. `deal-civs.test.ts`.
 - **Government:** forced by the civilization; the Greeks start in Democracy. Existing Greek players are not migrated.
 - **Egypt's wonder** is placed on an empty legal square of the capital's outskirts.
 - **Gate:** Start of Turn cannot be marked done until the steps are done, and the other End turn buttons are disabled
