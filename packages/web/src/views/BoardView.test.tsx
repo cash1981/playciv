@@ -717,6 +717,34 @@ describe('BoardView layout settings', () => {
   })
 })
 
+describe('what an earlier step of a pick put down', () => {
+  it('outlines both squares under one name, lengthwise when they lie north and south', () => {
+    const board = createBoard()
+    const place = (cells: readonly { column: number; row: number }[]) => (
+      <BoardView
+        gameId="game"
+        board={board}
+        numOfPlayers={2}
+        areas={[]}
+        busy={false}
+        run={async () => undefined}
+        pickSquares={{ itemLabel: 'x', cells: [], selected: null, onPick: vi.fn(), onCancel: vi.fn(), placed: { label: 'Metropolis', cells } }}
+      />
+    )
+    const { rerender } = render(place([{ column: 3, row: 4 }, { column: 3, row: 3 }]))
+    setZoom(1)
+    const size = board.squareSize
+    const upright = screen.getByRole('img', { name: 'Metropolis on D5 and D4' })
+    expect([upright.style.left, upright.style.width, upright.style.height]).toEqual([`${3 * size}px`, `${size}px`, `${2 * size}px`])
+    expect(upright.classList.contains('tall')).toBe(true)
+
+    rerender(place([{ column: 3, row: 4 }, { column: 2, row: 4 }]))
+    const flat = screen.getByRole('img', { name: 'Metropolis on D5 and C5' })
+    expect([flat.style.left, flat.style.width, flat.style.height]).toEqual([`${2 * size}px`, `${2 * size}px`, `${size}px`])
+    expect(flat.classList.contains('tall')).toBe(false)
+  })
+})
+
 describe('global replay controls', () => {
   const revisions = [
     {

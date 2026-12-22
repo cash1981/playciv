@@ -195,6 +195,10 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
 - **A card asking for a square says so** (2026-12-22): while a card waits for a square on the map, a bar at the top of the
   page names what to tap and offers **Cancel selection**. Without it, the second question of a two-step pick (Agriculture:
   where the figures go) looked like nothing had happened. `GameView.mapPick.test.tsx`.
+- **The metropolis shows before the figures are asked about** (human 2026-12-22): Agriculture outlines both city
+  squares on the map once the side is tapped, and the second question names what has to move. The engine still takes
+  side and destination in one action, so cancelling the second question cancels the growth.
+  The tech card's dialog closes when the pick starts: it lay over the map and took the taps meant for a square.
 
 ## Coins, wonders and blockade
 

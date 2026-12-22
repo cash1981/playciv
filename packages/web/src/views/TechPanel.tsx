@@ -280,7 +280,7 @@ export function TechPanel({
                 run={run}
                 reasonPlacement="inline"
                 onBeforePress={
-                  assistedAction === 'communism' || assistedAction === 'steamPower'
+                  assistedAction === 'communism' || assistedAction === 'steamPower' || assistedAction === 'agriculture'
                     ? () => {
                         setDetailTech(null)
                         setDetailCanRemove(false)

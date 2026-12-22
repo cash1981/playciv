@@ -28,6 +28,7 @@ import {
   itemName,
   marketKinds,
   metropolisGrowthsOf,
+  mapCellOf,
   metropolisFigureTargets,
   nukeTargetsOf,
   resourceName,
@@ -876,43 +877,58 @@ export function AssistedActionButton({
     }
     setHint(null)
     onBeforePress?.()
-    const picked = await mapPicker.begin({
-      title: 'the side your capital grows on',
-      cells: legal.map((growth) => ({ ...growth.cell, label: growth.square })),
-      describeCell: (cell) => {
-        const growth = legal.find((candidate) => candidate.cell.column === cell.column && candidate.cell.row === cell.row)
-        return `Grow your capital ${growth?.direction ?? ''} onto ${cell.label}` +
-          (growth?.overbuilt ?? []).map((piece) => piece.category === 'greatperson'
-            ? `, returning ${piece.label} to reserve`
-            : `, destroying ${piece.label}`).join('')
-      },
-    })
-    if (picked === null) return
-    const growth = legal.find((candidate) => candidate.cell.column === picked.column && candidate.cell.row === picked.row)
-    if (growth === undefined) return
-    const hasFigures = figuresAt(view.board, you, growth.cell).length > 0
+    let title = 'the side your capital grows on'
+    let direction: (typeof legal)[number]['direction']
     let figureTarget: { readonly column: number; readonly row: number } | undefined
-    if (hasFigures && capital !== undefined) {
-      const targets = metropolisFigureTargets({ board: view.board, players: [you, ...view.opponents] }, you, capital, growth.cell, brandenburgForbiddenCells(view.brandenburgZones, you.playerId))
-      if (targets.length === 0) {
-        setHint('No neighbouring outskirts square can hold all the displaced figures. Relocate them by hand first.')
-        return
-      }
-      const target = await mapPicker.begin({
-        title: 'where the displaced figures go',
-        cells: targets,
-        describeCell: (cell) => `Move all displaced figures to ${cell.label}` +
-          (occupancyOf(view.board, you).foreign.has(`${cell.column},${cell.row}`) ? ', onto enemy figures: settle the battle by hand' : ''),
+    for (;;) {
+      const picked = await mapPicker.begin({
+        title,
+        cells: legal.map((growth) => ({ ...growth.cell, label: growth.square })),
+        describeCell: (cell) => {
+          const growth = legal.find((candidate) => candidate.cell.column === cell.column && candidate.cell.row === cell.row)
+          return `Grow your capital ${growth?.direction ?? ''} onto ${cell.label}` +
+            (growth?.overbuilt ?? []).map((piece) => piece.category === 'greatperson'
+              ? `, returning ${piece.label} to reserve`
+              : `, destroying ${piece.label}`).join('')
+        },
       })
-      if (target === null) return
-      figureTarget = { column: target.column, row: target.row }
+      if (picked === null) return
+      const growth = legal.find((candidate) => candidate.cell.column === picked.column && candidate.cell.row === picked.row)
+      if (growth === undefined) return
+      const displaced = figuresAt(view.board, you, growth.cell)
+      const hasFigures = displaced.length > 0
+      if (hasFigures && capital !== undefined) {
+        const targets = metropolisFigureTargets({ board: view.board, players: [you, ...view.opponents] }, you, capital, growth.cell, brandenburgForbiddenCells(view.brandenburgZones, you.playerId))
+        if (targets.length === 0) {
+          setHint('No neighbouring outskirts square can hold all the displaced figures. Relocate them by hand first.')
+          // The hint is beside the button, which a phone has scrolled away from: the bar says it too, and asks again
+          title = `another side. No square can take the figures on ${growth.square}, so move them by hand first`
+          continue
+        }
+        // A side that works ends what an earlier one said
+        setHint(null)
+        const home = mapCellOf(view.board, capital)
+        const who = displaced.length > 1 ? 'your figures move' : `your ${displaced[0]?.assetId.endsWith('scout') ? 'scout' : 'army'} moves`
+        const target = await mapPicker.begin({
+          title: `where ${who} to (the metropolis takes ${growth.square})`,
+          cells: targets,
+          // The metropolis is on the map before the question, so it is clear that the side was chosen
+          ...(home === null ? {} : { placed: { label: 'Metropolis', cells: [home, growth.cell] } }),
+          describeCell: (cell) => `Move all displaced figures to ${cell.label}` +
+            (occupancyOf(view.board, you).foreign.has(`${cell.column},${cell.row}`) ? ', onto enemy figures: settle the battle by hand' : ''),
+        })
+        if (target === null) return
+        figureTarget = { column: target.column, row: target.row }
+      }
+      direction = growth.direction
+      break
     }
-    const key = `${gameId}:${playerId}:agriculture:${growth.direction}`
+    const key = `${gameId}:${playerId}:agriculture:${direction}`
     if (inFlight.has(key)) return
     void pressOnce(
       key,
       run,
-      (requestId) => api.actionWithArgs(gameId, 'agriculture', requestId, rev, { direction: growth.direction, ...(figureTarget === undefined ? {} : { figureTarget }) }, used),
+      (requestId) => api.actionWithArgs(gameId, 'agriculture', requestId, rev, { direction, ...(figureTarget === undefined ? {} : { figureTarget }) }, used),
       view,
     ).then((done) => {
       if (done) onDone?.()

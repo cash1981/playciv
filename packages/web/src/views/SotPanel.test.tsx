@@ -882,6 +882,21 @@ describe('growing a capital into a metropolis (Agriculture)', () => {
     expect(send.mock.calls[0]?.[4]).toEqual({ direction: 'east', figureTarget: { column: 5, row: 2 } })
   })
 
+  it('says so in the pick bar, and asks for a side again, when the figures have nowhere to go', async () => {
+    const around = [[3, 2], [4, 2], [5, 2], [5, 3], [3, 4], [4, 4], [5, 4]] as const
+    const view = ready([
+      piece('scout', 'figures/redscout', 'figure', 4, 3),
+      ...around.map(([column, row], index) => piece(`foe-${index}`, 'figures/bluearmy', 'figure', column, row)),
+    ])
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue(view)
+    let picks = 0
+    const begin = withPicker(view, (cells) => picks++ === 0 ? cells.find((cell) => cell.label === 'E4') ?? null : null)
+    fireEvent.click(screen.getByRole('button', { name: 'Grow your capital into a metropolis' }))
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(2))
+    expect((begin.mock.calls[1]?.[0] as unknown as { title: string }).title).toBe('another side. No square can take the figures on E4, so move them by hand first')
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('does not grow or destroy anything when figure relocation is cancelled', async () => {
     const view = ready([piece('scout', 'figures/redscout', 'figure', 4, 3)])
     const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue(view)

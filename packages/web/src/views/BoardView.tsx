@@ -81,7 +81,7 @@ import { PHONE_QUERY, STACKED_QUERY } from '../lib/displaySettings.js'
 import { useMoveReplay } from '../lib/moveReplay.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
-import type { CardRoutePreview } from './mapPick.js'
+import type { PlacedPreview, CardRoutePreview } from './mapPick.js'
 import { DisplaySettings, formatZoom, useDisplaySettings } from './DisplaySettings.js'
 import { revealPanel } from '../lib/reveal.js'
 import { BOARD_PANEL_ID, SELECT_PIECE_EVENT } from './PhaseSummary.js'
@@ -113,7 +113,12 @@ export interface PickSquares {
   readonly onCancel: () => void
   /** A sentence for one cell's button, when this is not a Build placement. */
   readonly describeCell?: (cell: PickableSquare) => string
+  /** What an earlier step of the same choice already put down (Agriculture's metropolis). */
+  readonly placed?: PlacedPreview
 }
+
+/** How many squares lie from the first to the last of these columns or rows. */
+const spanOf = (indexes: readonly number[]): number => Math.max(...indexes) - Math.min(...indexes) + 1
 
 /** A press on a figure of the selected stack, as it stood before the press selected that figure. */
 interface StackTap {
@@ -2198,6 +2203,24 @@ export function BoardView({
                       )
                     })}
 
+                {pickSquares?.placed !== undefined && (
+                  <div
+                    // A north or south metropolis is one square wide: its name runs along it
+                    className={`board-pick-placed${
+                      spanOf(pickSquares.placed.cells.map((cell) => cell.row)) > spanOf(pickSquares.placed.cells.map((cell) => cell.column)) ? ' tall' : ''
+                    }`}
+                    role="img"
+                    aria-label={`${pickSquares.placed.label} on ${pickSquares.placed.cells.map((cell) => `${columnLabel(cell.column)}${cell.row + 1}`).join(' and ')}`}
+                    style={{
+                      left: Math.min(...pickSquares.placed.cells.map((cell) => cell.column)) * board.squareSize * zoom,
+                      top: (mapStart + Math.min(...pickSquares.placed.cells.map((cell) => cell.row)) * board.squareSize) * zoom,
+                      width: spanOf(pickSquares.placed.cells.map((cell) => cell.column)) * board.squareSize * zoom,
+                      height: spanOf(pickSquares.placed.cells.map((cell) => cell.row)) * board.squareSize * zoom,
+                    }}
+                  >
+                    <span aria-hidden="true">{pickSquares.placed.label}</span>
+                  </div>
+                )}
                 {pickSquares?.cells.map((cell) => {
                   const chosen = pickSquares.selected?.column === cell.column && pickSquares.selected.row === cell.row
                   return (

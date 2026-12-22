@@ -1318,6 +1318,29 @@ ul.list.vote-needed {
   touch-action: manipulation;
 }
 
+/* What the first step of a two-step pick put down: solid and framed, and never in the way of a tap. */
+.board-pick-placed {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  border: 3px solid var(--text);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel);
+  pointer-events: none;
+}
+
+.board-pick-placed.tall {
+  align-items: center;
+  writing-mode: vertical-rl;
+}
+
 .board-pick-cell:hover {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }

@@ -19,6 +19,9 @@ import { GameView } from './GameView.js'
 vi.mock('./BoardView.js', () => ({
   BoardView: ({ pickSquares }: { pickSquares?: PickSquares | undefined }) => (
     <section data-testid="board">
+      {pickSquares?.placed !== undefined && (
+        <p>{`${pickSquares.placed.label} on ${pickSquares.placed.cells.map((cell) => `${cell.column},${cell.row}`).join(' ')}`}</p>
+      )}
       {pickSquares?.cells.map((cell) => (
         <button key={cell.label} type="button" onClick={() => pickSquares.onPick(cell)}>
           {pickSquares.describeCell?.(cell) ?? cell.label}
@@ -83,6 +86,7 @@ function open(game: ReturnType<typeof started>, username: string | null = game.u
   Element.prototype.scrollIntoView = scrolled
   localStorage.setItem('civ.autoRefresh', 'false')
   localStorage.setItem('civ.panel.actions', 'true')
+  localStorage.setItem('civ.panel.techs', 'true')
   vi.spyOn(api, 'game').mockResolvedValue(view)
   vi.spyOn(api, 'revisions').mockResolvedValue([])
   render(
@@ -136,11 +140,24 @@ describe('picking squares for a card', () => {
     expect(within(bar).getByRole('status').textContent).toBe('Tap a marked square: the side your capital grows on')
     fireEvent.click(screen.getByRole('button', { name: /north onto D3/ }))
 
-    // A scout stands on D3, so a second question follows: it has to be visible
+    // A scout stands on D3, so a second question follows: the metropolis is down first, and the question names the scout
     await waitFor(() => expect(within(screen.getByRole('group', { name: 'Pick a square' })).getByRole('status').textContent)
-      .toBe('Tap a marked square: where the displaced figures go'))
+      .toBe('Tap a marked square: where your scout moves to (the metropolis takes D3)'))
+    expect(screen.getByText('Metropolis on 3,3 3,2')).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel selection' }))
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Pick a square' })).toBeNull())
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('closes the tech card it was started from, which would otherwise lie over the map', async () => {
+    open(withAgriculture())
+    await screen.findByTestId('board')
+    fireEvent.click(screen.getByRole('tab', { name: /^Research/ }))
+    await waitFor(() => expect(document.querySelector('.tech-slot.researched')).not.toBeNull())
+    fireEvent.click(document.querySelector('.tech-slot.researched') as HTMLElement)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Grow your capital into a metropolis' }))
+    await screen.findByRole('group', { name: 'Pick a square' })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

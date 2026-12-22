@@ -686,6 +686,10 @@ export function GameView({
     },
     [gameId, viewerId, settleMapPick],
   )
+  // A pick belongs to the live board: looking at an older revision drops it
+  useEffect(() => {
+    if (selectedRevision !== null) settleMapPick(null)
+  }, [selectedRevision, settleMapPick])
   useOpenCivChoice(gameId, view, selectedRevision === null)
   // Revealing Agriculture opens the capital's side pick on the map, as the button does (not on a replayed revision)
   useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })
@@ -768,6 +772,7 @@ export function GameView({
           onPick: (cell) => settleMapPick(cell),
           onCancel: () => settleMapPick(null),
           ...(mapPick.describeCell === undefined ? {} : { describeCell: mapPick.describeCell }),
+          ...(mapPick.placed === undefined ? {} : { placed: mapPick.placed }),
         }
   const pickSquares = cardPickSquares ?? buildPickSquares
 
