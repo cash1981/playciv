@@ -152,6 +152,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - A player who disappears while the game is not waiting for them cannot be kicked until it is.
 - A kick countdown that runs out with every client closed is completed by the next visitor of the live lobby.
 - Apply migration `0010_presence.sql` with the deploy. Until then the site works, without the online and lobby counts.
+- A quiet live game can be 10 seconds behind (15 while hidden), so a kick may be seen that late. Browsers may slow a
+  long-hidden page's timers further.
 - Polling, not push: several live games at once use a noticeable share of the Workers free plan's daily requests. There is
   no sound or browser notification for "ready?" or "your turn", and a phone that sleeps can miss the ready check.
 - The front page and the live lobby parse the full state of each running live game on every refresh, and index every active

@@ -17,6 +17,7 @@ import { clearToasts, showToast } from '../lib/toasts.js'
 import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { useInLiveLobby } from '../lib/presence.js'
+import { followLiveGame, isUrgent, whenVisible } from '../lib/polling.js'
 import { LivePanel } from './LivePanel.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
 
@@ -156,8 +157,6 @@ async function retryOnConflict<T>(action: () => Promise<T>): Promise<T> {
  * 10 s specifically; the toggle was introduced at 30 s (issue #63).
  */
 export const AUTO_REFRESH_MS = 10_000
-/** A live game is followed closely whatever the switch says (issue #473). */
-export const LIVE_REFRESH_MS = 3_000
 
 /** What can be drawn. Techs are chosen, so they are not listed here. */
 const DRAWABLE: readonly { readonly sheet: SheetName; readonly label: string }[] = [
@@ -363,8 +362,12 @@ export function GameView({
     }
   }, [sessionKey])
 
-  const applyLiveView = useCallback((nextView: PlayerView) => {
+  // How far the server's clock is ahead of the device's, measured as a live view arrives
+  const serverSkewRef = useRef(0)
+
+  const applyLiveView = useCallback((nextView: PlayerView & { readonly serverNow?: string }) => {
     if (nextView.rev < liveRevisionRef.current) return
+    if (nextView.serverNow !== undefined) serverSkewRef.current = Date.parse(nextView.serverNow) - Date.now()
     liveRevisionRef.current = nextView.rev
     setView(nextView)
   }, [])
@@ -439,16 +442,19 @@ export function GameView({
 
   // A live game is watched without the switch: players wait on each other in real time
   const livePolling = view?.live === true && view.active
+  const liveRev = livePolling ? view.rev : null
+  const viewRef = useRef<PlayerView | null>(view)
+  viewRef.current = view
   useInLiveLobby(livePolling && view.started !== true)
 
   useEffect(() => {
     try { localStorage.setItem('civ.autoRefresh', String(autoRefresh)) } catch {}
     if (!autoRefresh && !livePolling) return
-    const poll = async () => {
-      if (pollPendingRef.current) return
+    const poll = async (): Promise<boolean> => {
+      if (pollPendingRef.current) return false
       pollPendingRef.current = true
       try {
-        await reloadIfRevisionChanged(
+        return await reloadIfRevisionChanged(
           async () => (await api.gameRev(gameId)).rev,
           () => activeSessionRef.current === sessionKey ? liveRevisionRef.current : -1,
           async () => activeSessionRef.current === sessionKey ? reload(true) : false,
@@ -458,13 +464,27 @@ export function GameView({
           if (isUnauthorized(caught) && player !== null) onUnauthorized()
           else setError(errorMessage(caught))
         }
+        return false
       } finally {
         pollPendingRef.current = false
       }
     }
-    const id = setInterval(() => { void poll() }, livePolling ? LIVE_REFRESH_MS : AUTO_REFRESH_MS)
-    return () => clearInterval(id)
-  }, [autoRefresh, livePolling, gameId, onUnauthorized, player, reload, sessionKey])
+    // A live game is paced by what is going on (issue #473); a change restarts this effect, so it is fast again
+    if (livePolling) {
+      return followLiveGame(poll, () =>
+        viewRef.current !== null && isUrgent(viewRef.current, Date.now() + serverSkewRef.current))
+    }
+    // A hidden turn-based game is not asked about, and is checked at once when the page is shown again
+    const tick = () => {
+      if (document.visibilityState !== 'hidden') void poll()
+    }
+    const id = setInterval(tick, AUTO_REFRESH_MS)
+    const unsubscribe = whenVisible(tick)
+    return () => {
+      clearInterval(id)
+      unsubscribe()
+    }
+  }, [autoRefresh, livePolling, liveRev, gameId, onUnauthorized, player, reload, sessionKey])
 
   useEffect(() => {
     void reload()

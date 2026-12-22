@@ -9,6 +9,7 @@ import { LandingView } from './LandingView.js'
 
 const apiMocks = vi.hoisted(() => ({
   publicGames: vi.fn(async () => []),
+  status: vi.fn(async () => ({ liveGames: [], serverNow: '2026-12-22T12:00:00.000Z' })),
   lobbyChat: vi.fn(async () => []),
   highscore: vi.fn(async () => ({ players: [] })),
   createGame: vi.fn(async () => ({ id: 'created' })),
@@ -326,6 +327,31 @@ describe('LandingView live mode (issue #473)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
       'Evening', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 600, incrementSeconds: 5 }))
+  })
+
+  it('looks for new tables every 10 seconds, not while hidden, and at once when shown', async () => {
+    const setHidden = (hidden: boolean): void => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    vi.useFakeTimers()
+    try {
+      apiMocks.status.mockClear()
+      render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+      const after = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+      await after(9_999)
+      expect(apiMocks.status).not.toHaveBeenCalled()
+      await after(1)
+      expect(apiMocks.status).toHaveBeenCalledTimes(1)
+      setHidden(true)
+      await after(30_000)
+      expect(apiMocks.status).toHaveBeenCalledTimes(1)
+      await act(async () => { setHidden(false) })
+      expect(apiMocks.status).toHaveBeenCalledTimes(2)
+    } finally {
+      setHidden(false)
+      vi.useRealTimers()
+    }
   })
 
   it('keeps live games out of the turn-based list', async () => {

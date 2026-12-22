@@ -216,6 +216,120 @@ describe('game auto-refresh', () => {
     localStorage.setItem('civ.autoRefresh', 'false')
   })
 
+  // Issue #473: a live game is followed without the switch, and less often while nothing happens
+  it('polls a live game at its own pace, and fast again after a change', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.useFakeTimers()
+    try {
+      let rev = 1
+      vi.spyOn(api, 'game').mockImplementation(async () => orderView({ rev, live: true, started: true }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      const gameRev = vi.spyOn(api, 'gameRev').mockImplementation(async () => ({ rev }))
+      const after = async (ms: number): Promise<number> => {
+        gameRev.mockClear()
+        await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+        return gameRev.mock.calls.length
+      }
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await after(0)
+      expect(await after(30_000)).toBe(10)
+      expect(await after(30_000)).toBe(6)
+      rev = 2
+      await after(5_000)
+      expect(await after(9_000)).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // The viewer's clock is nearly out by the server's time, while the device clock is an hour behind it
+  it('keeps polling every 3 seconds while the viewer is running out of time', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.useFakeTimers()
+    try {
+      const serverNow = Date.now() + 3_600_000
+      const view = orderView({
+        rev: 1,
+        live: true,
+        started: true,
+        clock: {
+          bankSeconds: 600,
+          incrementSeconds: 0,
+          leftMs: { viewer: 30_000 },
+          running: 'viewer',
+          since: new Date(serverNow).toISOString(),
+        },
+      })
+      vi.spyOn(api, 'game').mockResolvedValue({ ...view, you: { ...view.you!, username: 'viewer' }, serverNow: new Date(serverNow).toISOString() } as PlayerView)
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      const gameRev = vi.spyOn(api, 'gameRev').mockResolvedValue({ rev: 1 })
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(gameRev).toHaveBeenCalledTimes(20)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not poll a turn-based game while the page is hidden, and checks when it is shown', async () => {
+    localStorage.setItem('civ.autoRefresh', 'true')
+    vi.useFakeTimers()
+    const setHidden = (hidden: boolean): void => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    try {
+      vi.spyOn(api, 'game').mockResolvedValue(orderView({ rev: 1 }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      const gameRev = vi.spyOn(api, 'gameRev').mockResolvedValue({ rev: 1 })
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      setHidden(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(gameRev).not.toHaveBeenCalled()
+      await act(async () => {
+        setHidden(false)
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(gameRev).toHaveBeenCalledTimes(1)
+    } finally {
+      setHidden(false)
+      vi.useRealTimers()
+      localStorage.setItem('civ.autoRefresh', 'false')
+    }
+  })
+
   it('checks only the marker and skips a full reload when unchanged', async () => {
     const readRevision = vi.fn(async () => 7)
     const reload = vi.fn(async () => true)

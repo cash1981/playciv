@@ -10,6 +10,7 @@ import type { GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
+import { whenVisible } from '../lib/polling.js'
 import type { ChatMessageDto, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { GameList } from './GameList.js'
 import { HouseRulesDialog, NO_HOUSE_RULES, houseRuleCount, houseRulesSummary, toHouseRuleInputs } from './HouseRulesDialog.js'
@@ -36,7 +37,7 @@ const isWholeTimeControl = (control: TimeControl | undefined): boolean =>
   control.incrementSeconds >= 0 && control.incrementSeconds <= 600
 
 /** How often the live lobby looks for new tables and seats. */
-export const LIVE_LOBBY_REFRESH_MS = 5_000
+export const LIVE_LOBBY_REFRESH_MS = 10_000
 
 export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Props): React.JSX.Element {
   const live = mode === 'live'
@@ -114,7 +115,11 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
       }
     }
     const timer = setInterval(() => { void refresh() }, LIVE_LOBBY_REFRESH_MS)
-    return () => clearInterval(timer)
+    const unsubscribe = whenVisible(() => { void refresh() })
+    return () => {
+      clearInterval(timer)
+      unsubscribe()
+    }
   }, [live, viewerId])
 
   const run = useCallback(

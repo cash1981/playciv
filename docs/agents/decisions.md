@@ -1688,10 +1688,14 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - **Presence** is one row per player, written by a heartbeat once a minute while the page is visible; a player counts as
   online for 150 seconds. "In the lobby" means on `/live` or at a live table that has not started. Signed-out visitors are
   not counted, and only the two totals are public, never names.
-- **Refresh:** a live game is polled every 3 seconds regardless of the auto-refresh switch, the live lobby every 5 and the
-  front page every 20. The server sends its own time with a live view, so the countdown ignores the device clock.
+- **Refresh** (kept low for the Workers Free plan): a live game is polled regardless of the auto-refresh switch, every
+  3 seconds, every 5 after 30 quiet seconds, every 10 after 2 quiet minutes and every 15 while the page is hidden. It
+  stays at 3 during a ready check or kick countdown, and for the player whose running clock has a minute or less. A change,
+  or showing the page again, makes it fast again. The live lobby is refreshed every 10 seconds and the front page every 20.
+  A hidden turn-based game is not polled; it is checked when shown again. The server sends its own time with a live view,
+  so the countdown ignores the device clock.
 - **House rule, not FFG:** none of this changes a game rule.
 
 Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
-`views/HomeView.tsx`, `lib/presence.ts`; tests named `live-games`, `live-clock`, `LivePanel` and `HomeView`.
+`views/HomeView.tsx`, `lib/presence.ts`, `lib/polling.ts`; tests named `polling`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
 
