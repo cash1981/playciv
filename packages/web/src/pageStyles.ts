@@ -1,0 +1,37 @@
+/**
+ * Every style sheet of the site, in the order its rules are to apply. The pages in `views/LazyPages.tsx` are downloaded
+ * when opened; importing their styles here keeps them all in the first file, so the order does not change with the page
+ * a visitor happens to open first. A test fails when a style sheet is missing.
+ */
+
+import './views/ReputationBadge.css'
+import './views/LivePanel.css'
+import './views/AssistedActions.css'
+import './views/PanelStack.css'
+import './views/PhaseSummary.css'
+import './views/DisplaySettings.css'
+import './views/CityCard.css'
+import './views/BuildPicker.css'
+import './views/AutoRefresh.css'
+import './views/MarkdownEditor.css'
+import './views/PrivateLogWorkspace.css'
+import './views/TradeOffers.css'
+import './views/ChatOrdersPanel.css'
+import './views/FloatingChat.css'
+import './views/ConquestPrompt.css'
+import './views/PlayableCards.css'
+import './views/SetupPanel.css'
+import './views/SotPanel.css'
+import './views/PlayerTabs.css'
+import './views/PhaseTabs.css'
+import './views/PlayerStatusSidebar.css'
+import './views/HouseRules.css'
+import './views/PaceBadge.css'
+import './views/BattleMobile.css'
+import './views/HomeView.css'
+import './views/LandingView.css'
+import './views/Navigation.css'
+import './styles.css'
+import './views/GlobalSpinner.css'
+import './views/ToastRegion.css'
+import './views/UpdateBanner.css'

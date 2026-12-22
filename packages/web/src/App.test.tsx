@@ -192,11 +192,11 @@ describe('App sign-in dialog', () => {
     expect(screen.getByText('Lobby screen for cash1981')).not.toBeNull()
   })
 
-  it('stays on the game page and remounts GameView as the signed-in player on sign-in', () => {
+  it('stays on the game page and remounts GameView as the signed-in player on sign-in', async () => {
     window.history.replaceState(null, '', '/game/g1')
     render(<App />)
 
-    expect(screen.getByText('game:g1:anon:mount-1')).not.toBeNull()
+    expect(await screen.findByText('game:g1:anon:mount-1')).not.toBeNull()
     openMenuSignIn()
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
 
@@ -205,11 +205,11 @@ describe('App sign-in dialog', () => {
     expect(screen.getByText('game:g1:cash1981:mount-2')).not.toBeNull()
   })
 
-  it('opens the Sign in modal from GameView without leaving the game page', () => {
+  it('opens the Sign in modal from GameView without leaving the game page', async () => {
     window.history.replaceState(null, '', '/game/g1')
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in to join' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in to join' }))
     expect(screen.getByRole('dialog', { name: 'Sign in' })).not.toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
@@ -277,7 +277,7 @@ describe('App sign-out keeps current page', () => {
 
   it('leaves /admin for the lobby on sign-out, since a signed-out visitor cannot see Admin', async () => {
     await renderSignedIn('/admin', adminPlayer)
-    expect(screen.getByText('Admin screen')).not.toBeNull()
+    expect(await screen.findByText('Admin screen')).not.toBeNull()
 
     openMenuSignOut()
 
@@ -303,7 +303,7 @@ describe('App sign-out keeps current page', () => {
       openMenuSignOut()
 
       expect(storeToken).not.toHaveBeenCalled()
-      expect(screen.getByText('game:g1:cash1981:mount-1')).not.toBeNull()
+      expect(await screen.findByText('game:g1:cash1981:mount-1')).not.toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
       const footer = document.querySelector('.nav-footer') as HTMLElement
       expect(within(footer).getByText('cash1981')).not.toBeNull()

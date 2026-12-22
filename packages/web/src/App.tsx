@@ -10,16 +10,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError, api, storeToken, storedToken } from './lib/api.js'
 import type { PlayerDto } from './lib/api.js'
-import { GameView } from './views/GameView.js'
 import { HighscoreView } from './views/HighscoreView.js'
 import { HomeView } from './views/HomeView.js'
 import { usePresence } from './lib/presence.js'
 import { LandingView } from './views/LandingView.js'
 import { LoginView } from './views/LoginView.js'
-import { AdminView } from './views/AdminView.js'
+import { AdminView, FaqView, GameView, LazyPage } from './views/LazyPages.js'
 import { Navigation } from './views/Navigation.js'
 import type { GameMenuActions } from './views/Navigation.js'
-import { FaqView } from './views/FaqView.js'
 import { AboutView } from './views/AboutView.js'
 import { Footer } from './views/Footer.js'
 import { applyTheme, saveTheme, storedTheme, type Theme } from './theme.js'
@@ -196,7 +194,9 @@ export function App(): React.JSX.Element {
     return (
       <div className="app">
         <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
-        <FaqView />
+        <LazyPage key="faq">
+          <FaqView />
+        </LazyPage>
         <Footer />
         {loginDialog}
       </div>
@@ -242,17 +242,19 @@ export function App(): React.JSX.Element {
           onToggleTheme={toggleTheme}
           game={gameActions}
         />
-        <GameView
-          key={`${screen.gameId}:${player?.id ?? ''}`}
-          gameId={screen.gameId}
-          player={player}
-          onUnauthorized={signOut}
-          onSignIn={openSignIn}
-          onDeleted={backToGames}
-          onWithdrawn={backToGames}
-          onEnded={backToGames}
-          onGameActions={setGameActions}
-        />
+        <LazyPage key={`${screen.gameId}:${player?.id ?? ''}`}>
+          <GameView
+            key={`${screen.gameId}:${player?.id ?? ''}`}
+            gameId={screen.gameId}
+            player={player}
+            onUnauthorized={signOut}
+            onSignIn={openSignIn}
+            onDeleted={backToGames}
+            onWithdrawn={backToGames}
+            onEnded={backToGames}
+            onGameActions={setGameActions}
+          />
+        </LazyPage>
         <Footer />
         {loginDialog}
       </div>
@@ -283,7 +285,9 @@ export function App(): React.JSX.Element {
       <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
 
       {screen.name === 'admin' && player.role === 'admin' ? (
-        <AdminView player={player} onUnauthorized={signOut} onBack={backToGames} />
+        <LazyPage key="admin">
+          <AdminView player={player} onUnauthorized={signOut} onBack={backToGames} />
+        </LazyPage>
       ) : (
         frontPage(signOut)
       )}

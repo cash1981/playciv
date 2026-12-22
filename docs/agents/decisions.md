@@ -1759,6 +1759,15 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
 `views/HomeView.tsx`, `lib/presence.ts`, `lib/reputation.ts`, `views/ReputationBadge.tsx`, `engine/src/reputation.ts`, `server/src/reputation.ts`, `lib/polling.ts`, `lib/liveSocket.ts`, `server/src/live-changes.ts`, `live-node.ts`, `worker/src/game-room.ts`, `lib/alertSound.ts`, `lib/liveAlerts.ts`; tests named `polling`, `liveAlerts`, `AlertSoundSwitch`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
 
+## Web bundle
+
+- **Pages downloaded when opened:** the game, admin and FAQ pages are separate files (`views/LazyPages.tsx`), so the
+  front page does not wait for the board; before, one file passed Vite's 500 kB warning. "Loading …" shows while one
+  arrives. If it cannot (a new build removed the old files, or the connection dropped), the page says so and offers a
+  reload instead of going blank.
+- **Styles stay in one file, in a fixed order** (`pageStyles.ts`): a style sheet that came with its page would apply
+  after the site's rules instead of before. Add a new style sheet to that list; `pageStyles.test.ts` fails otherwise.
+
 ## Unrated games
 
 - Asked for by the human 2026-12-22, for trying things out. Chosen when a game is created, live or turn-based, and never
