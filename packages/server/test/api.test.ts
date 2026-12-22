@@ -1131,16 +1131,21 @@ describe('hidden information over HTTP', () => {
     const other = await register('Karandras1')
     await inject(app, { method: 'POST', url: `/api/games/${gameId}/join`, headers: bearer(other), payload: {} })
 
+    // Not a search of the whole text: every response lists all card actions, and some are named after a civ.
+    const carries = (value: unknown, name: string): boolean =>
+      typeof value === 'string'
+        ? value === name || value.includes(`Civ : ${name}`)
+        : typeof value === 'object' && value !== null && Object.values(value).some((child) => carries(child, name))
     const state = await repo.findGame(gameId)
     for (const [token, mine, theirs] of [[creator, 'cash1981', 'Karandras1'], [other, 'Karandras1', 'cash1981']] as const) {
       const response = await inject(app, { method: 'GET', url: `/api/games/${gameId}`, headers: bearer(token) })
-      const body = JSON.stringify(await response.json())
+      const body: unknown = await response.json()
       const names = (username: string): string[] =>
         (state?.players.find((player) => player.username === username)?.items ?? [])
           .flatMap((item) => (item.kind === 'civ' ? [item.name] : []))
       expect(names(mine)).toHaveLength(2)
-      for (const name of names(mine)) expect(body).toContain(name)
-      for (const name of names(theirs)) expect(body).not.toContain(name)
+      for (const name of names(mine)) expect(carries(body, name)).toBe(true)
+      for (const name of names(theirs)) expect(carries(body, name)).toBe(false)
     }
   })
 
