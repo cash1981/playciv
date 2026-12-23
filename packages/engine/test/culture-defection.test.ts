@@ -12,6 +12,7 @@ import { draw } from '../src/actions/draw.js'
 import { answerLaterUndo, applyCancellation } from '../src/cancellation.js'
 import { placePiece, removePiece, setWonderOwner, travelFigure, undoLastBoardChange } from '../src/actions/board.js'
 import { performAssistedAction } from '../src/assisted.js'
+import { initiateBattle } from '../src/actions/arena.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop, piecesAtStep, remainingBoardAssetCount } from '../src/board.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
@@ -562,6 +563,15 @@ describe('the phase a Defection card can be played in', () => {
         expect(refused, name).toContain('No player is in movement')
       }
     }
+  })
+
+  it('can strike a figure in a battle that has already started, since a third player may only respond later', () => {
+    const fighting = unwrap(initiateBattle(scene(), { initiatorId: RED, opponentId: ITCHI }))
+    const { itemId, state: held } = withCardInHand(fighting, 'Defection', BLUE)
+    expect(listed(held, itemId)).toMatchObject({ status: 'ready' })
+    const played = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
+    expect(idsOf(played, 'figures/redarmy')).toHaveLength(0)
+    expect(played.battle).toEqual(held.battle)
   })
 
   it('leaves other Movement cards to the owner\'s own Movement', () => {

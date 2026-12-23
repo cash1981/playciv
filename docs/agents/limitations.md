@@ -194,6 +194,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     player asked may hold nothing that can. A Great Person's owner is the one whose city has it in its outskirts (else who placed
     it); one without an owner cannot be struck from the map, so these cards cannot hit it. What a figure did before it was struck (a
     token drawn, a battle) is not rewound.
+  - A battle already started goes on when a card strikes a figure in it. Its map square is read from the figures still
+    standing when it ends, so with one side's armies all gone from a square without a city, no loser's figure is removed
+    from the board and no other board follow-up happens: the players sort it out by hand.
 - **Sabotage, Catastrophe and Disaster:** a building with no owner (no city has it in its outskirts and nobody placed it, or whose owner has
   withdrawn) cannot be picked from the map and does not count as in reach, so these cards cannot hit it. What a building did before it was destroyed is not rewound, and a city whose building
   was destroyed is not told (its production estimate follows the board). Wonders are not buildings and are not offered.

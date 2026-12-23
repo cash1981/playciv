@@ -725,6 +725,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     means some active player's open phase is Movement; with nobody there the card is `wrong-phase`. Ready cards are listed
     under every phase tab (`anyPlayersMovement`), and the public line says "(movement)". Every other rule of the cards is
     unchanged, and other Movement cards (Sabotage, Roaming Horde and the rest) stay in the owner's own Movement.
+  - **A figure in a battle can be struck** (game owner, 2026-12-23): another player may have started a battle before a third
+    player had time to respond, so the strike is still allowed. The battle itself goes on unchanged (limitations.md).
   - Defection kills one figure (an army or a scout, chosen by the player when a stack is struck). Mass and Wholesale Defection
     kill a Great Person or up to two figures in the square, as the card text says (Wholesale Defection does not take a whole
     group). They must be of one player, because the card names one target; that player's United Nations consent applies. The figures
