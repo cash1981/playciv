@@ -258,6 +258,46 @@ describe('game auto-refresh', () => {
     }
   })
 
+  it('says that a waiting table is gone when it has been deleted', async () => {
+    vi.useFakeTimers()
+    try {
+    let gone = false
+    vi.spyOn(api, 'game').mockImplementation(async () => {
+      if (gone) throw new ApiError(404, 'GAME_NOT_FOUND', 'No game with id game-1')
+      return orderView({ rev: 1, live: true, started: false })
+    })
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    vi.spyOn(api, 'gameRev').mockImplementation(async () => {
+      if (gone) throw new ApiError(404, 'GAME_NOT_FOUND', 'No game with id game-1')
+      return { rev: 1 }
+    })
+    render(
+      <GameView
+        gameId="game-1"
+        player={{ username: 'viewer' } as unknown as PlayerDto}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(screen.getByRole('heading', { name: 'Draw' })).toBeTruthy()
+    gone = true
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(screen.getByRole('alert').textContent).toContain('This table is gone')
+    expect(screen.getByRole('link', { name: 'Back to the live games' }).getAttribute('href')).toBe('/live')
+    // Said once, in words, and the deleted table is not asked about again
+    expect(screen.queryByText('No game with id game-1')).toBeNull()
+    const asked = vi.mocked(api.gameRev).mock.calls.length
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(vi.mocked(api.gameRev).mock.calls.length).toBe(asked)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('counts the live clocks by the server’s time, whatever the device says', async () => {
     // The device is an hour ahead of the server
     const serverNow = new Date(Date.now() - 3_600_000).toISOString()

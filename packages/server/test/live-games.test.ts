@@ -222,6 +222,10 @@ describe('live games', () => {
     await d1.recordPresence(player.id, 'live', new Date(2000))
 
     expect((await d1.activeLiveGames()).map((game) => game.name)).toEqual(['Evening'])
+    expect((await d1.unstartedLiveGames()).map((game) => game.name)).toEqual(['Evening'])
+    const evening = (await d1.activeLiveGames())[0]!
+    await d1.saveGame({ ...evening, players: evening.players.map((seat) => ({ ...seat, yourTurn: true })) })
+    expect(await d1.unstartedLiveGames()).toEqual([])
     expect(await d1.countActiveTurnBasedGames()).toBe(1)
     expect(await d1.countPresence(new Date(1500))).toEqual({ online: 1, inLiveLobby: 1 })
     expect(await d1.countPresence(new Date(2500))).toEqual({ online: 0, inLiveLobby: 0 })

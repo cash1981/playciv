@@ -31,4 +31,11 @@ describe('scheduled', () => {
 
     for (const [name, mock] of Object.entries(jobs)) expect(mock).toHaveBeenCalledTimes(name === job ? 1 : 0)
   })
+
+  it('runs nothing for a cron it does not know', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await run('0 3 * * *')
+
+    for (const mock of Object.values(jobs)) expect(mock).not.toHaveBeenCalled()
+  })
 })

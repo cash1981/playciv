@@ -1734,9 +1734,11 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   for 60 minutes (no join, ready press, other log line or chat message; an open page is not activity), is
   deleted, by a cron every five minutes on Cloudflare and a timer on the Node server. A running ready check finishes
   first, started games are never touched, and nobody is mailed. A missed ready check still counts for reputation.
-  `table-expiry` and `scheduled` tests.
+  A page open on the deleted table says it is gone and links to the live games. `table-expiry`, `scheduled` and
+  `GameView` tests.
 - **Age in the lists** (human 2026-12-23): running games, live and turn-based, say how long ago they were created
-  ("2 min ago"), with the date and time in the tooltip; finished games keep the date. `timeAgo` and `HomeView` tests.
+  ("2 min ago"), with the date and time in the tooltip; finished games keep the date. The age follows the server's clock, taken from the
+  `Date` header. `timeAgo`, `serverClock` and `HomeView` tests.
 - **Ready check.** A live game does not start when the last seat is taken. Everybody has 60 seconds to confirm; after the
   deadline the silent players lose their seats and the table is open again (the creator keeps it when nobody answered).
   Nothing runs on a timer: any signed-in client may ask to expire a check, and a join expires a stale one first. A seat

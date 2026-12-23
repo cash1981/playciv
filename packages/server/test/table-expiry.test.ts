@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { App } from '../src/app.js'
 import { createTestApp } from '../src/app.js'
 import type { JsonFileRepository } from '../src/store/json-file.js'
-import { expireIdleTables, TABLES_PER_RUN, IDLE_TABLE_TTL_MS } from '../src/table-expiry.js'
+import { expireIdleTables, TABLES_PER_RUN, IDLE_TABLE_TTL_MS, EXPIRY_INTERVAL_MS } from '../src/table-expiry.js'
 import { bearer, inject } from './helpers.js'
 
 let app: App
@@ -64,6 +64,37 @@ describe('expireIdleTables', () => {
     // A full table also waits for its ready check, which has run out long before this
     expect(await expireIdleTables({ repo }, after(IDLE_TABLE_TTL_MS - 60_000))).toBe(0)
     expect(await expireIdleTables({ repo }, anHourLater())).toBe(1)
+  })
+
+  it('reaches an idle table behind a full window of chatting ones', async () => {
+    const anna = await register('anna')
+    const chatting: string[] = []
+    for (let i = 0; i < 20; i += 1) chatting.push(await open(anna))
+    const quiet = await open(anna)
+    const now = anHourLater()
+    for (const id of chatting) {
+      await repo.appendChat({
+        id: `chat-${id}`, gameId: id, username: 'anna', message: 'hi', createdAt: now.toISOString(),
+        kind: 'chat', turnNumber: null, phase: null,
+      })
+    }
+
+    let deleted = 0
+    for (let run = 0; run < 21; run += 1) {
+      deleted += await expireIdleTables({ repo }, new Date(now.getTime() + run * EXPIRY_INTERVAL_MS))
+      if (deleted > 0) break
+    }
+
+    expect(deleted).toBe(1)
+    expect(await repo.findGame(quiet)).toBeUndefined()
+  })
+
+  it('does not wait for ever on a room that hangs', async () => {
+    const id = await open(await register('anna'))
+    const hangs = { changed: () => new Promise<void>(() => undefined), chatted: vi.fn() }
+
+    expect(await expireIdleTables({ repo, liveChanges: hangs }, anHourLater())).toBe(1)
+    expect(await repo.findGame(id)).toBeUndefined()
   })
 
   it('leaves started and turn-based games alone', async () => {

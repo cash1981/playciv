@@ -6,12 +6,15 @@
 import { gameHasStarted } from '@civ/engine'
 import type { GameState } from '@civ/engine'
 
+import { announce } from './context.js'
 import { GAME_GONE_REV } from './live-changes.js'
 import type { LiveChanges } from './live-changes.js'
 import { recordReputation } from './reputation.js'
 import type { Repository } from './store/types.js'
 
 export const IDLE_TABLE_TTL_MS = 60 * 60 * 1000
+/** How often Cloudflare runs this (`wrangler.jsonc`). */
+export const EXPIRY_INTERVAL_MS = 5 * 60 * 1000
 /** Each deletion is a few queries, and the free plan allows 50 subrequests a run. */
 export const TABLES_PER_RUN = 5
 /** How many quiet tables have their chat read in a run, so chatting ones cannot use up the budget. */
@@ -43,20 +46,20 @@ async function deleteIfQuiet(config: TableExpiryConfig, game: GameState, now: Da
   if (!await config.repo.deleteGame(game.id, game.rev)) return false
   // Somebody who let a ready check run out has still missed it
   await recordReputation(config.repo, game, { ...game, readyCheck: null }, now.toISOString())
-  try {
-    await config.liveChanges?.changed(game.id, GAME_GONE_REV)
-  } catch (error) {
-    console.error('An expired table could not be announced', error)
-  }
+  // A room that hangs must not hold the run
+  await announce(() => config.liveChanges?.changed(game.id, GAME_GONE_REV))
   return true
 }
 
 /** Deletes the oldest idle tables and returns how many went. No mail: a live game sends none at the table. */
 export async function expireIdleTables(config: TableExpiryConfig, now: Date): Promise<number> {
-  const idle = (await config.repo.activeLiveGames())
+  const quiet = (await config.repo.unstartedLiveGames())
     .filter((game) => isIdle(game, now))
     .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
-    .slice(0, CHAT_READS_PER_RUN)
+  // With more than a run can read, each run takes the next lot, so chatting tables cannot hide the rest for ever
+  const turn = Math.floor(now.getTime() / EXPIRY_INTERVAL_MS)
+  const from = quiet.length > CHAT_READS_PER_RUN ? (turn * CHAT_READS_PER_RUN) % quiet.length : 0
+  const idle = [...quiet.slice(from), ...quiet.slice(0, from)].slice(0, CHAT_READS_PER_RUN)
 
   let deleted = 0
   for (const game of idle) {
