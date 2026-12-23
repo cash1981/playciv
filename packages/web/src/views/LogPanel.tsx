@@ -66,10 +66,11 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
   const asked = (view?.pendingKills ?? []).filter((kill) => kill.yours).map((kill) => kill.recordId).join(' ')
   const announced = useRef('')
   useEffect(() => {
-    if (asked === '' || historical !== null) return
+    if (historical !== null) return
+    // Also when nothing is asked: a countered cancellation asks again with the same record, which is a new question
     const fresh = asked.split(' ').some((id) => !announced.current.split(' ').includes(id))
     announced.current = asked
-    if (fresh) {
+    if (asked !== '' && fresh) {
       showToast('notice', 'A Great Person kill is waiting for your vote.', { label: 'Go to vote', onClick: () => revealPanel('log', KILLS_ID) })
     }
   }, [asked, historical])

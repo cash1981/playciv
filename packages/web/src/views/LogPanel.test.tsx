@@ -252,6 +252,18 @@ describe('LogPanel Great Person kill vote', () => {
     expect(screen.queryByText(text)).toBeNull()
   })
 
+  it('notifies again when a countered cancellation reopens the same vote', async () => {
+    mockLog()
+    const { rerender } = render(page(viewWith(true)))
+    expect(await screen.findByText(text)).toBeTruthy()
+    act(() => clearToasts())
+    expect(screen.queryByText(text)).toBeNull()
+    rerender(page({ ...viewWith(true, 2), pendingKills: [] }))
+    expect(screen.queryByText(text)).toBeNull()
+    rerender(page(viewWith(true, 3)))
+    expect(await screen.findByText(text)).toBeTruthy()
+  })
+
   it('does not notify a player who is not asked', async () => {
     mockLog()
     render(page(viewWith(false)))

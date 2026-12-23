@@ -114,5 +114,11 @@ export function useGreatPersonPlacement({ gameId, view, mapPicker, idle, interru
     if (interrupted && placing !== null) mapPicker.cancel()
   }, [interrupted, placing, mapPicker])
 
+  // The marker can leave the area while the offer is open (its draw undone, or dragged out by hand): nothing is left to place
+  useEffect(() => {
+    if (placing === null || view === null || view.board?.pieces === undefined) return
+    if (!inReserve(view).some((piece) => piece.id === placing.pieceId)) mapPicker.cancel()
+  }, [view, placing, mapPicker])
+
   return placing
 }

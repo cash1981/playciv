@@ -72,6 +72,17 @@ describe('placing a newly gained Great Person', () => {
     expect(begin).toHaveBeenCalledTimes(1)
   })
 
+  it('closes the offer when its marker leaves the player area', async () => {
+    const cancel = vi.fn()
+    const { begin, show } = setup(null, cancel)
+    begin.mockReturnValue(new Promise(() => {}))
+    await show(viewWith(marker('old'), marker('new')))
+    await show(viewWith(marker('old'), marker('new')))
+    expect(cancel).not.toHaveBeenCalled()
+    await show(viewWith(marker('old')))
+    expect(cancel).toHaveBeenCalled()
+  })
+
   it('gives way to a Build or a replay started while the offer is open', async () => {
     const cancel = vi.fn()
     const { begin, show } = setup(null, cancel)
