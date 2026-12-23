@@ -15,7 +15,7 @@ import { HomeView } from './views/HomeView.js'
 import { usePresence } from './lib/presence.js'
 import { LandingView } from './views/LandingView.js'
 import { LoginView } from './views/LoginView.js'
-import { AdminView, FaqView, GameView, LazyPage } from './views/LazyPages.js'
+import { AdminView, FaqView, GameView, LazyPage, NewsView } from './views/LazyPages.js'
 import { Navigation } from './views/Navigation.js'
 import type { GameMenuActions } from './views/Navigation.js'
 import { AboutView } from './views/AboutView.js'
@@ -31,6 +31,7 @@ type Screen =
   | { readonly name: 'highscore' }
   | { readonly name: 'faq' }
   | { readonly name: 'about' }
+  | { readonly name: 'news' }
   | { readonly name: 'game'; readonly gameId: string }
 
 function screenFromPath(pathname: string): Screen {
@@ -38,6 +39,7 @@ function screenFromPath(pathname: string): Screen {
   if (/^\/highscore\/?$/.test(pathname)) return { name: 'highscore' }
   if (/^\/faq\/?$/.test(pathname)) return { name: 'faq' }
   if (/^\/about\/?$/.test(pathname)) return { name: 'about' }
+  if (/^\/news\/?$/.test(pathname)) return { name: 'news' }
   if (/^\/live\/?$/.test(pathname)) return { name: 'live' }
   if (/^\/turn-based\/?$/.test(pathname)) return { name: 'turn' }
   const match = /^\/game\/([^/]+)\/?$/.exec(pathname)
@@ -209,6 +211,20 @@ export function App(): React.JSX.Element {
       <div className="app">
         <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
         <AboutView />
+        <Footer />
+        {loginDialog}
+      </div>
+    )
+  }
+
+  // The news is public: it renders whether or not anyone is signed in.
+  if (screen.name === 'news') {
+    return (
+      <div className="app">
+        <Navigation player={player} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
+        <LazyPage key="news">
+          <NewsView />
+        </LazyPage>
         <Footer />
         {loginDialog}
       </div>

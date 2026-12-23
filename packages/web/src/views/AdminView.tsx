@@ -345,6 +345,9 @@ export function AdminView({
       <section className="panel">
         <h2>Send email to all players</h2>
         <p className="muted">
+          What you send or queue here is also published on the <a href="/news">News</a> page, which anybody can read.
+        </p>
+        <p className="muted">
           The body is written in Markdown and sent as a formatted email, with the Markdown
           source as the plain-text fallback. Every account with an email address gets its own
           copy, greeted with its username and carrying the unsubscribe link.

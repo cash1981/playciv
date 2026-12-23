@@ -675,6 +675,14 @@ export interface ReputationEventDto {
   readonly at: string
 }
 
+/** An email from the admin to all players, shown as a post. */
+export interface NewsPostDto {
+  readonly id: string
+  readonly title: string
+  readonly markdown: string
+  readonly publishedAt: string
+}
+
 export const api = {
   register: (username: string, password: string, email: string, securityAnswer: string) =>
     post<AuthResponse>('/api/auth/register', { username, password, email, securityAnswer }),
@@ -763,6 +771,7 @@ export const api = {
     get<{ readonly username: string }[]>(`/api/players/search?q=${encodeURIComponent(query)}`),
   publicGames: () => get<PublicGameSummary[]>('/api/public/games'),
   lobbyChat: () => get<ChatMessageDto[]>('/api/chat'),
+  news: () => get<NewsPostDto[]>('/api/news'),
   sendLobbyChat: (message: string) => post<ChatMessageDto>('/api/chat', { message }),
 
   games: () => get<GameSummary[]>('/api/games'),

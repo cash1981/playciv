@@ -70,6 +70,20 @@ describe.each(implementations)('broadcast queue storage: %s', (_name, create) =>
     fixture.close()
   })
 
+  it('never takes a direct send for the queue, and lists only what somebody has received', async () => {
+    const direct = (id: string) => broadcast(id, { perRun: 0, status: 'done' })
+    await repo.createBroadcast(direct('d'), [])
+    expect(await repo.currentBroadcast()).toBeUndefined()
+
+    await repo.createBroadcast(broadcast('qq'), people(1))
+    await repo.finishBroadcast('qq', 'cancelled')
+    await repo.createBroadcast(direct('ddd'), [])
+
+    expect((await repo.currentBroadcast())?.id).toBe('qq')
+    // Cancelled before any mail went out
+    expect((await repo.sentBroadcasts()).map((sent) => sent.id)).toEqual(['ddd', 'd'])
+  })
+
   it('stores a broadcast with its recipients, all pending, in the order given', async () => {
     expect(await repo.createBroadcast(broadcast('a'), people(3))).toBe(true)
 

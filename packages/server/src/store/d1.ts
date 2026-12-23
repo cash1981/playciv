@@ -1415,9 +1415,20 @@ export class D1Repository implements Repository {
 
   async currentBroadcast(): Promise<StoredBroadcast | undefined> {
     const row = await this.db
-      .prepare(`${BROADCAST_SELECT} ORDER BY status = 'active' DESC, created_at DESC, rowid DESC LIMIT 1`)
+      .prepare(`${BROADCAST_SELECT} WHERE per_run > 0 ORDER BY status = 'active' DESC, created_at DESC, rowid DESC LIMIT 1`)
       .first<BroadcastRow>()
     return row === null ? undefined : toStoredBroadcast(row)
+  }
+
+  async sentBroadcasts(): Promise<readonly StoredBroadcast[]> {
+    const rows = await this.db
+      .prepare(
+        `${BROADCAST_SELECT} WHERE per_run = 0 OR EXISTS
+           (SELECT 1 FROM broadcast_recipient r WHERE r.broadcast_id = broadcast.id AND r.status = 'sent')
+         ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all<BroadcastRow>()
+    return rows.results.map(toStoredBroadcast)
   }
 
   async claimBroadcastRecipients(

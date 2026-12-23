@@ -452,8 +452,13 @@ export interface Repository {
     broadcast: StoredBroadcast,
     recipients: readonly { readonly playerId: string; readonly email: string }[],
   ): Promise<boolean>
-  /** The `active` broadcast, or failing that the most recently created one. */
+  /**
+   * The `active` queue, or failing that the most recently created one. A direct send, stored for the news with
+   * `perRun` 0, is not a queue.
+   */
   currentBroadcast(): Promise<StoredBroadcast | undefined>
+  /** Every broadcast somebody has received: direct sends, and queues with at least one mail out. Newest first. */
+  sentBroadcasts(): Promise<readonly StoredBroadcast[]>
   /**
    * Atomically takes up to `limit` `pending` recipients, oldest first, and sets
    * them `sending`. Two overlapping calls never return the same row, and a

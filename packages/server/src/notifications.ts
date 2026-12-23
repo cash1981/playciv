@@ -646,6 +646,24 @@ export function createNotifications(config: NotificationsConfig): Notifications 
         failed.push({ email: failure.recipient.email, reason: failure.reason })
       }
 
+      // Kept for the news page. The mails are out, so failing to store them must not fail the request
+      if (outcome.sent.length > 0) {
+        try {
+          await repo.createBroadcast({
+            id: newId(),
+            subject: options.subject,
+            markdown: options.markdown,
+            includeUnsubscribed: options.includeUnsubscribed,
+            perRun: 0,
+            status: 'done',
+            createdAt: clock().toISOString(),
+            lastRunAt: null,
+          }, [])
+        } catch (error) {
+          console.error(`The sent email could not be stored: ${describeError(error)}`)
+        }
+      }
+
       return {
         sent: outcome.sent.length,
         sentTo: outcome.sent.map((recipient) => recipient.email),

@@ -1597,6 +1597,9 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
   `views/LoginView.test.tsx`, `views/ReferenceDialog.test.tsx`, `views/GameView.test.tsx`, and `views/LogPanel.test.tsx`.
 - **Queued broadcast:** 50 a day by default, at most 300 (human). Above what the default provider allows, the rest needs
   the mail failover's other provider.
+- **News** (human 2026-12-23): `/news` is public and shows every email sent to all players as a post. A direct send is
+  stored in the `broadcast` table as `done` with `per_run` 0, so it is not a queue. A queued one appears once a mail is
+  out; the same subject and text sent again is one post. Direct sends from before this were not stored.
 - Idle-turn reminders target a holder waiting over 72 hours, once per unchanged activity version; opening the game does not
   reset activity.
 - **Mail failover (#384):** Resend and Mailjet both send through one mailer. Per call it follows the admin's default

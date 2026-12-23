@@ -74,7 +74,7 @@ export interface GameMenuActions {
 
 interface NavigationProps {
   readonly player: PlayerDto | null
-  readonly screen: 'lobby' | 'live' | 'turn' | 'admin' | 'highscore' | 'faq' | 'about' | 'game'
+  readonly screen: 'lobby' | 'live' | 'turn' | 'admin' | 'highscore' | 'faq' | 'about' | 'news' | 'game'
   readonly theme: Theme
   readonly onNavigate: (path: string) => void
   readonly onSignIn: () => void
@@ -207,6 +207,9 @@ export function Navigation({
                 </a>
                 <a className="nav-row" href="/turn-based" onClick={(event) => navigate(event, '/turn-based', onNavigate)}>
                   Turn-based games
+                </a>
+                <a className="nav-row" href="/news" onClick={(event) => navigate(event, '/news', onNavigate)}>
+                  News
                 </a>
                 <a className="nav-row" href="/faq">FAQ</a>
                 <a className="nav-row" href="/about">About</a>

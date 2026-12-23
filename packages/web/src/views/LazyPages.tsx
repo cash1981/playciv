@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 export const GameView = lazy(() => import('./GameView.js').then((module) => ({ default: module.GameView })))
 export const AdminView = lazy(() => import('./AdminView.js').then((module) => ({ default: module.AdminView })))
 export const FaqView = lazy(() => import('./FaqView.js').then((module) => ({ default: module.FaqView })))
+export const NewsView = lazy(() => import('./NewsView.js').then((module) => ({ default: module.NewsView })))
 
 /**
  * A page that did not arrive (a new build removes the old files) or that failed while being drawn. A failed download
