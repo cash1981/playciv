@@ -18,5 +18,6 @@ export { createNotifications, DEFAULT_APP_ORIGIN, runDailyBroadcast } from './no
 export type { Notifications, NotificationsConfig } from './notifications.js'
 
 export { runDailyTurnReminders } from './turn-reminders.js'
+export { expireIdleTables } from './table-expiry.js'
 export { CHAT_MESSAGE, changedMessage, liveSocketGameId, MAX_WATCHERS, PING, PONG } from './live-changes.js'
 export type { LiveChanges } from './live-changes.js'

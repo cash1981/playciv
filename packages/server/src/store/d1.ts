@@ -837,6 +837,16 @@ export class D1Repository implements Repository {
     return rows.results.map((row) => parseGame(row.state))
   }
 
+  async unstartedLiveGames(): Promise<readonly GameState[]> {
+    // A started game has a turn holder, and SQLite looks for one without the Worker parsing the state. Only a first
+    // pass: the caller still asks `gameHasStarted`, which counts withdrawn players too
+    const rows = await this.db
+      .prepare(`SELECT state FROM game WHERE active = 1 AND json_extract(state, '$.live') = 1
+        AND NOT EXISTS (SELECT 1 FROM json_each(game.state, '$.players') WHERE json_extract(value, '$.yourTurn') = 1)`)
+      .all<GameStateRow>()
+    return rows.results.map((row) => parseGame(row.state))
+  }
+
   async isActiveLiveGame(id: string): Promise<boolean> {
     const row = await this.db
       .prepare(`SELECT 1 AS found FROM game WHERE id = ? AND active = 1 AND json_extract(state, '$.live') = 1`)

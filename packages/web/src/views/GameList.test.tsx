@@ -777,3 +777,28 @@ describe('a live table that asks for a reputation (issue #473)', () => {
     asked.mockRestore()
   })
 })
+
+describe('GameList creation time', () => {
+  const createdAt = new Date(Date.now() - 2 * 60_000).toISOString()
+  const list = (): void => {
+    render(<GameList
+      games={[
+        game({ id: 'running', name: 'Running', createdAt }),
+        game({ id: 'done', name: 'Done', createdAt: '2026-09-18T07:08:09.000Z', active: false }),
+      ]}
+      player={null}
+      busy={false}
+      onOpenGame={noop}
+      onJoin={noop}
+    />)
+  }
+
+  it('says how old a running turn-based game is, and keeps the date of a finished one', () => {
+    list()
+    expect(screen.getByText('2 min ago').getAttribute('datetime')).toBe(createdAt)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finished games' }))
+    expect(screen.getByText(/18\.09\.2026/).tagName).toBe('TD')
+    expect(document.querySelector('tbody time')).toBeNull()
+  })
+})

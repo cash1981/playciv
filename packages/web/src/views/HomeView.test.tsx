@@ -43,6 +43,13 @@ const show = (value: SiteStatusDto, viewer: PlayerDto | null = player) => {
 }
 
 describe('HomeView (issue #473)', () => {
+  it('says how long ago a live table was created', async () => {
+    const createdAt = new Date(Date.now() - 2 * 60_000).toISOString()
+    show(status({ liveGames: [table({ createdAt })] }))
+
+    expect((await screen.findByText('2 min ago')).getAttribute('datetime')).toBe(createdAt)
+  })
+
   it('keeps the chat draft when the session has run out: sending fails, and sign-in is asked for', async () => {
     apiMocks.status.mockResolvedValue(status({}))
     apiMocks.sendLobbyChat.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'Sign in'))

@@ -372,10 +372,26 @@ export function GameView({
   // How far the server's clock is ahead of the device's, measured as a live view arrives
   const serverSkewRef = useRef(0)
 
+  /** A live table still waiting can be deleted under the feet of whoever has it open. */
+  const waitingTableRef = useRef(false)
+  const [tableClosed, setTableClosed] = useState(false)
+  /** The same, for code that is already waiting on a request when the table turns out to be gone. */
+  const tableClosedRef = useRef(false)
+
+  /** Whether this failure is the waiting table having been deleted; every request that can find that out asks here. */
+  const tableGone = useCallback((caught: unknown): boolean => {
+    if (!waitingTableRef.current || !(caught instanceof ApiError) || caught.code !== 'GAME_NOT_FOUND') return false
+    tableClosedRef.current = true
+    setTableClosed(true)
+    setError(null)
+    return true
+  }, [])
+
   const applyLiveView = useCallback((nextView: PlayerView & { readonly serverNow?: string }) => {
     if (nextView.rev < liveRevisionRef.current) return
     if (nextView.serverNow !== undefined) serverSkewRef.current = Date.parse(nextView.serverNow) - Date.now()
     liveRevisionRef.current = nextView.rev
+    waitingTableRef.current = nextView.live === true && nextView.active && nextView.started !== true
     setView(nextView)
   }, [])
 
@@ -405,10 +421,10 @@ export function GameView({
       // just means an anonymous read hit a route that still requires an
       // account, not that they were signed out.
       if (isUnauthorized(caught) && player !== null) return onUnauthorized()
-      setError(errorMessage(caught))
+      if (!tableGone(caught)) setError(errorMessage(caught))
       return false
     }
-  }, [applyLiveView, applyRevisionList, gameId, onUnauthorized, player, sessionKey])
+  }, [applyLiveView, applyRevisionList, gameId, onUnauthorized, player, sessionKey, tableGone])
 
   const showRevision = useCallback(async (revision: number) => {
     const requestEpoch = ++revisionRequestEpochRef.current
@@ -439,6 +455,9 @@ export function GameView({
     latestStoredRevisionRef.current = -1
     announcedRevRef.current = -1
     pollFailedRef.current = false
+    waitingTableRef.current = false
+    tableClosedRef.current = false
+    setTableClosed(false)
     setView(null)
     setRevisions([])
     setSelectedRevision(null)
@@ -450,7 +469,8 @@ export function GameView({
   }, [gameId, viewerId])
 
   // A live game is watched without the switch: players wait on each other in real time
-  const livePolling = view?.live === true && view.active
+  // A deleted table is not followed any more
+  const livePolling = !tableClosed && view?.live === true && view.active
   const liveRev = livePolling ? view.rev : null
   const viewRef = useRef<PlayerView | null>(view)
   viewRef.current = view
@@ -486,7 +506,7 @@ export function GameView({
 
   useEffect(() => {
     try { localStorage.setItem('civ.autoRefresh', String(autoRefresh)) } catch {}
-    if (!autoRefresh && !livePolling) return
+    if (tableClosed || (!autoRefresh && !livePolling)) return
     const poll = async (): Promise<boolean> => {
       if (pollPendingRef.current) {
         pollAgainRef.current = true
@@ -510,7 +530,7 @@ export function GameView({
         pollFailedRef.current = true
         if (activeSessionRef.current === sessionKey) {
           if (isUnauthorized(caught) && player !== null) onUnauthorized()
-          else setError(errorMessage(caught))
+          else if (!tableGone(caught)) setError(errorMessage(caught))
         }
         return false
       } finally {
@@ -544,7 +564,7 @@ export function GameView({
       clearInterval(id)
       unsubscribe()
     }
-  }, [autoRefresh, livePolling, liveRev, gameId, onUnauthorized, player, reload, sessionKey])
+  }, [autoRefresh, livePolling, liveRev, gameId, onUnauthorized, player, reload, sessionKey, tableClosed])
 
   useEffect(() => {
     void reload()
@@ -586,9 +606,10 @@ export function GameView({
         // On conflict: reload so rev is fresh before the next action
         if (caught instanceof ApiError && caught.status === 409) {
           await reload()
-          if (activeSessionRef.current !== sessionKey) return
+          // The table turning out to be gone is all there is to say
+          if (activeSessionRef.current !== sessionKey || tableClosedRef.current) return
         }
-        setError(errorMessage(caught))
+        if (!tableGone(caught)) setError(errorMessage(caught))
       } finally {
         ownActionsRef.current -= 1
         if (activeSessionRef.current === sessionKey) {
@@ -598,7 +619,7 @@ export function GameView({
         }
       }
     },
-    [gameId, reload, onUnauthorized, player, sessionKey],
+    [gameId, reload, onUnauthorized, player, sessionKey, tableGone],
   )
 
   const onLiveReady = useCallback(() => {
@@ -629,7 +650,8 @@ export function GameView({
     if (onGameActions === undefined) return
     const currentView = selectedRevision !== null && historical !== null ? historical.view : view
     const busyNow = busy || (selectedRevision !== null && historical !== null)
-    const gate = gameMenuGate(currentView, player?.role === 'admin', busyNow)
+    // A deleted table has nothing left to leave, delete or end
+    const gate = tableClosed ? null : gameMenuGate(currentView, player?.role === 'admin', busyNow)
     if (gate === null) {
       setMenuActions(null)
       onGameActions(null)
@@ -707,7 +729,7 @@ export function GameView({
     setMenuActions(actions)
     onGameActions(actions)
     return () => onGameActions(null)
-  }, [onGameActions, view, historical, selectedRevision, busy, gameId, sessionKey, player, onWithdrawn, onDeleted, onEnded, onUnauthorized, reload, run])
+  }, [onGameActions, view, historical, selectedRevision, busy, gameId, sessionKey, player, onWithdrawn, onDeleted, onEnded, onUnauthorized, reload, run, tableClosed])
 
   // Building is for a player in the live game: nothing of it survives a replay,
   // a locked game or a spectator, and it is cleared the moment one of them applies.
@@ -794,6 +816,15 @@ export function GameView({
       }
     })
   }, [availableJoinColors, gameId, joinable, reload, run, selectedJoinColor])
+
+  if (tableClosed) {
+    return (
+      <>
+        <p role="alert">This table is gone. It was deleted, or nothing happened at it for an hour.</p>
+        <p><a href="/live">Back to the live games</a></p>
+      </>
+    )
+  }
 
   if (view === null) {
     return (

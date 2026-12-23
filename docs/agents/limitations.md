@@ -161,6 +161,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - A kick shaken off by marking a phase done is brought back only if the late player reopens it within two minutes. Reopening
   later needs a new kick: a slow way to drag a game. Without the limit, an honest late correction would lose the game at once.
 - A player who disappears while the game is not waiting for them cannot be kicked until it is.
+- Deleting an idle table leaves its chat rows behind, as deleting one by hand does. A chat message sent in the moment
+  between the check and the delete goes with the table.
+- Only a table that has not started is deleted when idle. A started game everybody leaves stays until somebody returns.
 - A kick countdown that runs out with every client closed is completed by the next visitor of the live lobby.
 - Apply migration `0010_presence.sql` with the deploy. Until then the site works, without the online and lobby counts.
 - Where a socket cannot be had, a quiet live game can be 10 seconds behind (15 while hidden), so a kick may be seen that

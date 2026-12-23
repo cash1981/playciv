@@ -6,6 +6,7 @@
  * repeated here.
  */
 
+import { noteServerDate } from './serverClock.js'
 import type {
   CancellationCommand,
   ActiveTurnStatus,
@@ -616,6 +617,7 @@ async function send<T>(
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
+  noteServerDate(response.headers?.get('date'))
 
   if (response.status === 204) return undefined as T
 

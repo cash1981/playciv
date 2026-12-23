@@ -263,7 +263,7 @@ export function announceChat(context: AppContext, gameId: string): Promise<void>
   return announce(() => context.liveChanges.chatted(gameId))
 }
 
-async function announce(send: () => void | Promise<void>): Promise<void> {
+export async function announce(send: () => void | Promise<void>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, ANNOUNCE_WAIT_MS) })
   try {
