@@ -675,6 +675,14 @@ export interface ReputationEventDto {
   readonly at: string
 }
 
+/** An email from the admin to all players, shown as a post. */
+export interface NewsPostDto {
+  readonly id: string
+  readonly title: string
+  readonly markdown: string
+  readonly publishedAt: string
+}
+
 export const api = {
   register: (username: string, password: string, email: string, securityAnswer: string) =>
     post<AuthResponse>('/api/auth/register', { username, password, email, securityAnswer }),
@@ -715,13 +723,14 @@ export const api = {
     subject: string,
     markdown: string,
     includeUnsubscribed: boolean,
-    options: { readonly exclude?: readonly string[] } = {},
+    options: { readonly exclude?: readonly string[]; readonly publish?: boolean } = {},
   ) =>
     post<BroadcastResultDto>('/api/admin/email/broadcast', {
       subject,
       markdown,
       includeUnsubscribed,
       ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
+      ...(options.publish === undefined ? {} : { publish: options.publish }),
     }),
   /** Queues the message for the daily job instead of sending it now. */
   queueBroadcast: (
@@ -763,6 +772,7 @@ export const api = {
     get<{ readonly username: string }[]>(`/api/players/search?q=${encodeURIComponent(query)}`),
   publicGames: () => get<PublicGameSummary[]>('/api/public/games'),
   lobbyChat: () => get<ChatMessageDto[]>('/api/chat'),
+  news: () => get<NewsPostDto[]>('/api/news'),
   sendLobbyChat: (message: string) => post<ChatMessageDto>('/api/chat', { message }),
 
   games: () => get<GameSummary[]>('/api/games'),

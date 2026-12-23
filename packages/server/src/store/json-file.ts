@@ -969,7 +969,9 @@ export class JsonFileRepository implements Repository {
     broadcast: StoredBroadcast,
     recipients: readonly { readonly playerId: string; readonly email: string }[],
   ): Promise<boolean> {
-    if ([...this.broadcasts.values()].some((existing) => existing.status === 'active')) return false
+    if (broadcast.status === 'active' && [...this.broadcasts.values()].some((existing) => existing.status === 'active')) {
+      return false
+    }
     this.broadcasts.set(broadcast.id, broadcast)
     for (const recipient of recipients) {
       this.broadcastRecipients.set(this.recipientKey(broadcast.id, recipient.playerId), {
@@ -986,8 +988,16 @@ export class JsonFileRepository implements Repository {
   }
 
   async currentBroadcast(): Promise<StoredBroadcast | undefined> {
-    const all = [...this.broadcasts.values()]
+    const all = [...this.broadcasts.values()].filter((broadcast) => broadcast.perRun > 0)
     return all.find((broadcast) => broadcast.status === 'active') ?? all[all.length - 1]
+  }
+
+  async sentBroadcasts(): Promise<readonly StoredBroadcast[]> {
+    return [...this.broadcasts.values()]
+      .filter((broadcast) => broadcast.perRun === 0 ||
+        this.recipientsOf(broadcast.id).some((recipient) => recipient.status === 'sent'))
+      .reverse()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
 
   async claimBroadcastRecipients(

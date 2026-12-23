@@ -89,6 +89,8 @@ export interface BroadcastOptions {
   readonly includeUnsubscribed: boolean
   /** Addresses to leave out, typically `sentTo` from an earlier run. Case-insensitive. */
   readonly exclude?: readonly string[]
+  /** False keeps the mail off the public news page. Published when left out. */
+  readonly publish?: boolean
 }
 
 export interface BroadcastResult {
@@ -644,6 +646,24 @@ export function createNotifications(config: NotificationsConfig): Notifications 
       )
       for (const failure of outcome.failed) {
         failed.push({ email: failure.recipient.email, reason: failure.reason })
+      }
+
+      // Kept for the news page. The mails are out, so failing to store them must not fail the request
+      if (options.publish !== false && outcome.sent.length > 0) {
+        try {
+          await repo.createBroadcast({
+            id: newId(),
+            subject: options.subject,
+            markdown: options.markdown,
+            includeUnsubscribed: options.includeUnsubscribed,
+            perRun: 0,
+            status: 'done',
+            createdAt: clock().toISOString(),
+            lastRunAt: null,
+          }, [])
+        } catch (error) {
+          console.error(`The sent email could not be stored: ${describeError(error)}`)
+        }
       }
 
       return {

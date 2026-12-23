@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 
 import type { PlayerDto } from '../lib/api.js'
 import type { Theme } from '../theme.js'
+import { useMatchMedia } from './DisplaySettings.js'
 import { CultureCardsDialog } from './CultureCardsDialog.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { GreatPersonsDialog } from './GreatPersonsDialog.js'
 import { WondersDialog } from './WondersDialog.js'
 import './Navigation.css'
 
+/** From this width the links are spread across the top bar; below it they are in the hamburger menu. */
+export const WIDE_QUERY = '(min-width: 1000px)'
+
 /**
- * The Rules submenu (issue #209). Same files as the old flat "Rules and help"
+ * The Help submenu (issue #209). Same files as the old flat "Rules and help"
  * list, now grouped; only the labels changed.
  */
 const ruleGroups = [
@@ -22,7 +26,7 @@ const ruleGroups = [
     ],
   },
   {
-    label: 'Help',
+    label: 'Questions',
     links: [
       { href: '/help/Civilization FAQ_v2.0.pdf', label: 'Official FAQ 2.0' },
       { href: 'https://boardgamegeek.com/thread/1111649/civilization-summary-official-and-unofficial-rules', label: 'Unofficial rules summary' },
@@ -37,7 +41,7 @@ const ruleGroups = [
   },
 ] as const
 
-type Submenu = 'docs' | 'rules' | 'actions'
+type Submenu = 'docs' | 'help' | 'actions' | 'account'
 type ReferenceDialogKind = 'great-persons' | 'culture-cards' | 'wonders'
 
 /**
@@ -74,7 +78,7 @@ export interface GameMenuActions {
 
 interface NavigationProps {
   readonly player: PlayerDto | null
-  readonly screen: 'lobby' | 'live' | 'turn' | 'admin' | 'highscore' | 'faq' | 'about' | 'game'
+  readonly screen: 'lobby' | 'live' | 'turn' | 'admin' | 'highscore' | 'faq' | 'about' | 'news' | 'game'
   readonly theme: Theme
   readonly onNavigate: (path: string) => void
   readonly onSignIn: () => void
@@ -106,6 +110,42 @@ export function Navigation({
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  // The top bar's own drop-down buttons, which take the focus back there
+  const wide = useMatchMedia(WIDE_QUERY)
+  const barRef = useRef<HTMLElement>(null)
+  const docsRef = useRef<HTMLButtonElement>(null)
+  const actionsRef = useRef<HTMLButtonElement>(null)
+  // Where a dialog hands the focus back. Read when it closes, as the layout may have changed since it opened:
+  // only one of the two openers is mounted at a time.
+  const [docsOpener] = useState(() => ({ get current() { return docsRef.current ?? menuButtonRef.current } }))
+  const [actionsOpener] = useState(() => ({ get current() { return actionsRef.current ?? menuButtonRef.current } }))
+
+  // Going between the two layouts (a rotated tablet) starts them closed
+  useEffect(() => {
+    setOpen(false)
+    setSubmenu(null)
+  }, [wide])
+
+  // A drop-down of the top bar closes on Escape and on a press outside the bar
+  useEffect(() => {
+    if (!wide || submenu === null) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      barRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus()
+      setSubmenu(null)
+    }
+    const onPointerDown = (event: Event): void => {
+      if (event.target instanceof Node && barRef.current?.contains(event.target)) return
+      setSubmenu(null)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [wide, submenu])
 
   const closeMenu = (): void => {
     setOpen(false)
@@ -157,6 +197,128 @@ export function Navigation({
 
   const toggleSubmenu = (name: Submenu): void => setSubmenu((current) => (current === name ? null : name))
 
+  const current = (name: NavigationProps['screen']): 'page' | undefined => (screen === name ? 'page' : undefined)
+
+  const link = (className: string, path: string, name: NavigationProps['screen'], label: string): React.JSX.Element => (
+    <a className={className} href={path} aria-current={current(name)} onClick={(event) => navigate(event, path, onNavigate)}>
+      {label}
+    </a>
+  )
+
+  const docsRows = (
+    <>
+      <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('great-persons')}>
+        Great persons
+      </button>
+      <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('culture-cards')}>
+        Culture cards
+      </button>
+      <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('wonders')}>
+        Wonders
+      </button>
+    </>
+  )
+
+  const helpRows = (
+    <>
+      {ruleGroups.map((group) => (
+        <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
+          <div className="nav-group-label" aria-hidden="true">{group.label}</div>
+          {group.links.map((entry) => (
+            <a key={entry.href} className="nav-sub-row" href={entry.href} target="_blank" rel="noopener noreferrer">
+              <span>{entry.label}</span>
+              <ExternalIcon />
+            </a>
+          ))}
+        </div>
+      ))}
+      <div className="nav-group" role="group" aria-label="This site">
+        <div className="nav-group-label" aria-hidden="true">This site</div>
+        <a className="nav-sub-row" href="/faq" aria-current={current('faq')}>FAQ</a>
+        <a className="nav-sub-row" href="/about" aria-current={current('about')}>About</a>
+      </div>
+    </>
+  )
+
+  const actionRows = game === null ? null : (
+    <>
+      {game.canWithdraw && (
+        <button
+          type="button"
+          className="nav-sub-row nav-danger"
+          disabled={game.withdrawDisabled}
+          onClick={() => {
+            const question = game.leaves === true
+              ? 'Leave this live game? You lose, all the others win, and the game ends.'
+              : 'Withdraw from this game?'
+            if (window.confirm(question)) game.onWithdraw()
+          }}
+        >
+          {game.leaves === true ? 'Leave game' : 'Withdraw'}
+        </button>
+      )}
+      {game.canEnd && (
+        <button
+          type="button"
+          className="nav-sub-row nav-danger"
+          disabled={game.endDisabled}
+          onClick={() => setShowEndGame(true)}
+        >
+          End game
+        </button>
+      )}
+      {game.canDelete && (
+        <button
+          type="button"
+          className="nav-sub-row nav-danger"
+          disabled={game.deleteDisabled}
+          onClick={() => {
+            if (window.confirm('Delete this game permanently?')) game.onDelete()
+          }}
+        >
+          Delete game
+        </button>
+      )}
+    </>
+  )
+
+  const themeLabel = `Switch to ${nextTheme} theme`
+  const showAdmin = player !== null && player.role === 'admin' && screen !== 'admin'
+
+  const dropdown = (
+    name: Submenu,
+    label: string,
+    rows: React.ReactNode,
+    ref?: React.RefObject<HTMLButtonElement | null>,
+  ): React.JSX.Element => (
+    <div
+      className="topnav-item"
+      onBlur={(event) => {
+        // No new target (a press that focuses nothing, as in Safari) is left to the outside-press handler
+        const next = event.relatedTarget
+        if (next instanceof Node && !event.currentTarget.contains(next)) {
+          setSubmenu((open) => (open === name ? null : open))
+        }
+      }}
+    >
+      <button
+        type="button"
+        ref={ref}
+        className="topnav-link nav-toggle"
+        aria-expanded={submenu === name}
+        onClick={() => toggleSubmenu(name)}
+      >
+        <span>{label}</span>
+        <Chevron />
+      </button>
+      {submenu === name && (
+        <div className="topnav-menu" role="group" aria-label={label}>
+          {rows}
+        </div>
+      )}
+    </div>
+  )
+
   return (
     <header className="topbar">
       <a className="brand" href="/" onClick={(event) => navigate(event, '/', onNavigate)}>
@@ -164,7 +326,47 @@ export function Navigation({
         <strong>Civilization</strong>
         <span className="muted">playciv</span>
       </a>
-      {player !== null && <span className="muted brand-user">Logged in as {player.username}</span>}
+      {!wide && player !== null && <span className="muted brand-user">Logged in as {player.username}</span>}
+      {wide ? (
+        <nav
+          className="topnav"
+          aria-label="Main navigation"
+          ref={barRef}
+          onClick={(event) => {
+            const control = (event.target as HTMLElement).closest('a, button')
+            if (control !== null && !control.hasAttribute('aria-expanded')) setSubmenu(null)
+          }}
+        >
+          {link('topnav-link', '/live', 'live', 'Live')}
+          {link('topnav-link', '/turn-based', 'turn', 'Turn-based')}
+          {link('topnav-link', '/news', 'news', 'News')}
+          {link('topnav-link', '/highscore', 'highscore', 'Highscore')}
+          {dropdown('docs', 'Docs', docsRows, docsRef)}
+          {dropdown('help', 'Help', helpRows)}
+          {game !== null && dropdown('actions', 'Actions', actionRows, actionsRef)}
+          <span className="brand-spacer" />
+          <button type="button" className="nav-pill" onClick={onToggleTheme} aria-label={themeLabel} title={themeLabel}>
+            {theme === 'dark' ? '\u2600\uFE0E' : '\u263E\uFE0E'}
+          </button>
+          {player === null ? (
+            <button type="button" className="nav-pill" onClick={onSignIn}>
+              Sign in
+            </button>
+          ) : dropdown('account', player.username, (
+            <>
+              {showAdmin && (
+                <button type="button" className="nav-sub-row" onClick={() => onNavigate('/admin')}>
+                  Admin
+                </button>
+              )}
+              <button type="button" className="nav-sub-row" onClick={onSignOut}>
+                Sign out
+              </button>
+            </>
+          ))}
+        </nav>
+      ) : (
+      <>
       <span className="brand-spacer" />
       <div className="main-menu" ref={menuRef}>
         <button
@@ -202,69 +404,33 @@ export function Navigation({
             </div>
             <div className="nav-sheet-body" onClick={closeMenuAfterAction}>
               <nav className="site-navigation" aria-label="Main navigation">
-                <a className="nav-row" href="/live" onClick={(event) => navigate(event, '/live', onNavigate)}>
-                  Live games
-                </a>
-                <a className="nav-row" href="/turn-based" onClick={(event) => navigate(event, '/turn-based', onNavigate)}>
-                  Turn-based games
-                </a>
-                <a className="nav-row" href="/faq">FAQ</a>
-                <a className="nav-row" href="/about">About</a>
-                <a className="nav-row" href="/highscore" onClick={(event) => navigate(event, '/highscore', onNavigate)}>
-                  Highscore
-                </a>
-                <button
-                  type="button"
-                  className="nav-row nav-toggle"
-                  aria-expanded={submenu === 'docs'}
-                  onClick={() => toggleSubmenu('docs')}
-                >
-                  <span>Docs</span>
-                  <Chevron />
-                </button>
-                {submenu === 'docs' && (
-                  <div className="nav-submenu" id="nav-submenu-docs" role="group" aria-label="Docs">
-                    <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('great-persons')}>
-                      Great persons
-                    </button>
-                    <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('culture-cards')}>
-                      Culture cards
-                    </button>
-                    <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('wonders')}>
-                      Wonders
-                    </button>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="nav-row nav-toggle"
-                  aria-expanded={submenu === 'rules'}
-                  onClick={() => toggleSubmenu('rules')}
-                >
-                  <span>Rules</span>
-                  <Chevron />
-                </button>
-                {submenu === 'rules' && (
-                  <div className="nav-submenu" id="nav-submenu-rules" role="group" aria-label="Rules">
-                    {ruleGroups.map((group) => (
-                      <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
-                        <div className="nav-group-label" aria-hidden="true">{group.label}</div>
-                        {group.links.map((link) => (
-                          <a
-                            key={link.href}
-                            className="nav-sub-row"
-                            href={link.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <span>{link.label}</span>
-                            <ExternalIcon />
-                          </a>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="nav-section" aria-hidden="true">Play</div>
+                {link('nav-row', '/live', 'live', 'Live games')}
+                {link('nav-row', '/turn-based', 'turn', 'Turn-based games')}
+                {link('nav-row', '/highscore', 'highscore', 'Highscore')}
+                <div className="nav-section" aria-hidden="true">Read</div>
+                {link('nav-row', '/news', 'news', 'News')}
+                {(['docs', 'help'] as const).map((name) => {
+                  const label = name === 'docs' ? 'Docs' : 'Help'
+                  return (
+                    <Fragment key={name}>
+                      <button
+                        type="button"
+                        className="nav-row nav-toggle"
+                        aria-expanded={submenu === name}
+                        onClick={() => toggleSubmenu(name)}
+                      >
+                        <span>{label}</span>
+                        <Chevron />
+                      </button>
+                      {submenu === name && (
+                        <div className="nav-submenu" id={`nav-submenu-${name}`} role="group" aria-label={label}>
+                          {name === 'docs' ? docsRows : helpRows}
+                        </div>
+                      )}
+                    </Fragment>
+                  )
+                })}
               </nav>
 
               {game !== null && (
@@ -280,48 +446,13 @@ export function Navigation({
                   </button>
                   {submenu === 'actions' && (
                     <div className="nav-submenu" id="nav-submenu-actions" role="group" aria-label="Actions">
-                      {game.canWithdraw && (
-                        <button
-                          type="button"
-                          className="nav-sub-row nav-danger"
-                          disabled={game.withdrawDisabled}
-                          onClick={() => {
-                            const question = game.leaves === true
-                              ? 'Leave this live game? You lose, all the others win, and the game ends.'
-                              : 'Withdraw from this game?'
-                            if (window.confirm(question)) game.onWithdraw()
-                          }}
-                        >
-                          {game.leaves === true ? 'Leave game' : 'Withdraw'}
-                        </button>
-                      )}
-                      {game.canEnd && (
-                        <button
-                          type="button"
-                          className="nav-sub-row nav-danger"
-                          disabled={game.endDisabled}
-                          onClick={() => setShowEndGame(true)}
-                        >
-                          End game
-                        </button>
-                      )}
-                      {game.canDelete && (
-                        <button
-                          type="button"
-                          className="nav-sub-row nav-danger"
-                          disabled={game.deleteDisabled}
-                          onClick={() => {
-                            if (window.confirm('Delete this game permanently?')) game.onDelete()
-                          }}
-                        >
-                          Delete game
-                        </button>
-                      )}
+                      {actionRows}
                     </div>
                   )}
                 </div>
               )}
 
+              <div className="nav-section" aria-hidden="true">Account</div>
               <div className="nav-footer">
                 <button type="button" className="nav-pill" onClick={onToggleTheme} aria-label={`Switch to ${nextTheme} theme`}>
                   {theme === 'dark' ? 'Light theme' : 'Dark theme'}
@@ -351,21 +482,23 @@ export function Navigation({
           </div>
         )}
       </div>
+      </>
+      )}
       {referenceDialog === 'great-persons' && (
         <GreatPersonsDialog
-          returnFocusTo={menuButtonRef}
+          returnFocusTo={docsOpener}
           onClose={() => setReferenceDialog(null)}
         />
       )}
       {referenceDialog === 'culture-cards' && (
         <CultureCardsDialog
-          returnFocusTo={menuButtonRef}
+          returnFocusTo={docsOpener}
           onClose={() => setReferenceDialog(null)}
         />
       )}
       {referenceDialog === 'wonders' && (
         <WondersDialog
-          returnFocusTo={menuButtonRef}
+          returnFocusTo={docsOpener}
           onClose={() => setReferenceDialog(null)}
         />
       )}
@@ -374,7 +507,7 @@ export function Navigation({
           players={game.endPlayers}
           vote={game.endByVote === true}
           busy={game.endDisabled}
-          returnFocusTo={menuButtonRef}
+          returnFocusTo={actionsOpener}
           onClose={() => setShowEndGame(false)}
           onConfirm={(winner) => {
             setShowEndGame(false)

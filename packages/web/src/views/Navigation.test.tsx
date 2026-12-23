@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { Navigation } from './Navigation.js'
 import type { GameMenuActions } from './Navigation.js'
@@ -19,7 +19,7 @@ type Player = typeof user | typeof admin | null
 function menu(
   overrides: {
     player?: Player
-    screen?: 'lobby' | 'admin' | 'highscore' | 'faq' | 'about' | 'game'
+    screen?: 'lobby' | 'admin' | 'highscore' | 'faq' | 'news' | 'about' | 'game'
     theme?: 'dark' | 'light'
     game?: GameMenuActions | null
     onNavigate?: (path: string) => void
@@ -51,8 +51,8 @@ function openMenu(): void {
   fireEvent.click(hamburger())
 }
 
-/** Folds out a submenu of the open menu: 'Docs', 'Rules' or 'Actions'. */
-function openSubmenu(name: 'Docs' | 'Rules' | 'Actions'): void {
+/** Folds out a submenu of the open menu: 'Docs', 'Help' or 'Actions'. */
+function openSubmenu(name: 'Docs' | 'Help' | 'Actions'): void {
   fireEvent.click(screen.getByRole('button', { name }))
 }
 
@@ -90,11 +90,9 @@ describe('Navigation hamburger menu', () => {
 
     expect(hamburger().getAttribute('aria-expanded')).toBe('true')
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    expect(within(nav).getByRole('link', { name: 'FAQ' })).not.toBeNull()
-    expect(within(nav).getByRole('link', { name: 'About' })).not.toBeNull()
     expect(within(nav).getByRole('link', { name: 'Highscore' })).not.toBeNull()
     expect(within(nav).getByRole('button', { name: 'Docs' })).not.toBeNull()
-    expect(within(nav).getByRole('button', { name: 'Rules' })).not.toBeNull()
+    expect(within(nav).getByRole('button', { name: 'Help' })).not.toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Great persons' })).toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Culture cards' })).toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Wonders' })).toBeNull()
@@ -157,7 +155,7 @@ describe('Navigation hamburger menu', () => {
     render(menu())
     openMenu()
 
-    fireEvent.pointerDown(screen.getByRole('link', { name: 'FAQ' }))
+    fireEvent.pointerDown(screen.getByRole('link', { name: 'News' }))
     expect(isOpen()).toBe(true)
 
     fireEvent.pointerDown(document.body)
@@ -179,7 +177,7 @@ describe('Navigation hamburger menu', () => {
   it('closes the menu after a rules link is chosen', () => {
     render(menu())
     openMenu()
-    openSubmenu('Rules')
+    openSubmenu('Help')
 
     // jsdom does not follow links; the click is what the menu reacts to.
     fireEvent.click(screen.getByRole('link', { name: 'Base game' }))
@@ -190,7 +188,7 @@ describe('Navigation hamburger menu', () => {
   it('does not close the menu when a submenu is toggled', () => {
     render(menu())
     openMenu()
-    const rules = screen.getByRole('button', { name: 'Rules' })
+    const rules = screen.getByRole('button', { name: 'Help' })
 
     fireEvent.click(rules)
     expect(rules.getAttribute('aria-expanded')).toBe('true')
@@ -258,24 +256,24 @@ describe('Navigation footer', () => {
   })
 })
 
-describe('Navigation Rules submenu', () => {
-  it('is a disclosure button, closed at first, named Rules', () => {
+describe('Navigation Help submenu', () => {
+  it('is a disclosure button, closed at first, named Help', () => {
     render(menu())
     openMenu()
 
-    const rules = screen.getByRole('button', { name: 'Rules' })
+    const rules = screen.getByRole('button', { name: 'Help' })
     expect(rules.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('link', { name: 'Base game' })).toBeNull()
     expect(screen.queryByText('Rules and help')).toBeNull()
   })
 
-  it('folds out inline, inside the navigation, with three labelled groups', () => {
+  it('folds out inline, inside the navigation, with labelled groups', () => {
     render(menu())
     openMenu()
-    openSubmenu('Rules')
+    openSubmenu('Help')
 
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    const submenu = within(nav).getByRole('group', { name: 'Rules' })
+    const submenu = within(nav).getByRole('group', { name: 'Help' })
     const groups = within(submenu)
       .getAllByRole('group')
       .map((group) => ({
@@ -287,8 +285,9 @@ describe('Navigation Rules submenu', () => {
 
     expect(groups).toEqual([
       { label: 'Rulebooks', links: ['Base game', 'Fame and Fortune', 'Wisdom and Warfare'] },
-      { label: 'Help', links: ['Official FAQ 2.0', 'Unofficial rules summary'] },
+      { label: 'Questions', links: ['Official FAQ 2.0', 'Unofficial rules summary'] },
       { label: 'Charts (F&F / W&W)', links: ['Overview', 'Tech overview'] },
+      { label: 'This site', links: ['FAQ', 'About'] },
     ])
     expect(within(submenu).getByText('Rulebooks')).not.toBeNull()
   })
@@ -296,7 +295,7 @@ describe('Navigation Rules submenu', () => {
   it('keeps every link on the file it pointed at before, in a new tab', () => {
     render(menu())
     openMenu()
-    openSubmenu('Rules')
+    openSubmenu('Help')
 
     const hrefs: Record<string, string> = {
       'Base game': '/help/civilization-rules.pdf',
@@ -321,24 +320,24 @@ describe('Navigation Rules submenu', () => {
     render(menu({ player: user, screen: 'game', game: gameMenu() }))
     openMenu()
 
-    openSubmenu('Rules')
+    openSubmenu('Help')
     expect(screen.getByRole('link', { name: 'Base game' })).not.toBeNull()
 
     openSubmenu('Actions')
     expect(screen.queryByRole('link', { name: 'Base game' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Rules' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Help' }).getAttribute('aria-expanded')).toBe('false')
     expect(screen.getByRole('button', { name: 'Actions' }).getAttribute('aria-expanded')).toBe('true')
   })
 
   it('starts folded again the next time the menu opens', () => {
     render(menu())
     openMenu()
-    openSubmenu('Rules')
+    openSubmenu('Help')
     fireEvent.click(closeButton())
 
     openMenu()
 
-    expect(screen.getByRole('button', { name: 'Rules' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Help' }).getAttribute('aria-expanded')).toBe('false')
   })
 })
 
@@ -526,10 +525,10 @@ describe('Navigation Docs submenu', () => {
     openSubmenu('Docs')
     expect(screen.getByRole('button', { name: 'Culture cards' })).not.toBeNull()
 
-    openSubmenu('Rules')
+    openSubmenu('Help')
     expect(screen.queryByRole('button', { name: 'Culture cards' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Docs' }).getAttribute('aria-expanded')).toBe('false')
-    expect(screen.getByRole('button', { name: 'Rules' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Help' }).getAttribute('aria-expanded')).toBe('true')
   })
 
   it('starts folded again the next time the menu opens', () => {
@@ -682,5 +681,71 @@ describe('Navigation end game dialog', () => {
     rerender(menuElement(gameMenu({ canEnd: false })))
 
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('Navigation on a wide screen', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 1000px)' }))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('spreads the links across the bar, with no hamburger, and marks the open page', () => {
+    render(menu({ screen: 'news' }))
+
+    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull()
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(nav).getAllByRole('link').map((link) => link.textContent))
+      .toEqual(['Live', 'Turn-based', 'News', 'Highscore'])
+    expect(within(nav).getByRole('link', { name: 'News' }).getAttribute('aria-current')).toBe('page')
+    expect(within(nav).getByRole('button', { name: 'Sign in' })).not.toBeNull()
+  })
+
+  it('opens one drop-down at a time and closes it on Escape, returning the focus', () => {
+    render(menu({ player: user }))
+    const docs = screen.getByRole('button', { name: 'Docs' })
+    fireEvent.click(docs)
+    expect(screen.getByRole('button', { name: 'Wonders' })).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+    expect(screen.queryByRole('button', { name: 'Wonders' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'FAQ' })).not.toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('link', { name: 'FAQ' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help' }))
+  })
+
+  it('keeps Sign out and Admin under the username', () => {
+    render(menu({ player: { ...user, role: 'admin' } }))
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: user.username }))
+    expect(screen.getByRole('button', { name: 'Admin' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Sign out' })).not.toBeNull()
+  })
+
+  it('closes a drop-down when the focus moves out of it', () => {
+    render(menu())
+    const help = screen.getByRole('button', { name: 'Help' })
+    help.focus()
+    fireEvent.click(help)
+    screen.getByRole('link', { name: 'About' }).focus()
+    expect(screen.queryByRole('link', { name: 'About' })).not.toBeNull()
+    fireEvent.blur(document.activeElement!, { relatedTarget: screen.getByRole('button', { name: 'Sign in' }) })
+    expect(screen.queryByRole('link', { name: 'About' })).toBeNull()
+  })
+
+  it('returns the focus to the hamburger when the window narrowed with a dialog open', () => {
+    let isWide = true
+    vi.stubGlobal('matchMedia', () => ({ matches: isWide }))
+    const { rerender } = render(menu())
+    fireEvent.click(screen.getByRole('button', { name: 'Docs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Wonders' }))
+    isWide = false
+    fireEvent(window, new Event('resize'))
+    rerender(menu())
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }))
   })
 })

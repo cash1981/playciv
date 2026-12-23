@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { api } from '../lib/api.js'
 import type { ChatMessageDto, PlayerDto, PublicGameSummary, SiteStatusDto } from '../lib/api.js'
+import { LatestNews } from './LatestNews.js'
 import { LobbyChat } from './LobbyChat.js'
 import { liveStatusLabel } from './liveStatus.js'
 import './HomeView.css'
@@ -143,6 +144,8 @@ export function HomeView({ player, onOpenGame, onNavigate, onSignIn }: Props): R
         <h2>Lobby chat</h2>
         <LobbyChat messages={chat} player={player} busy={busy} onSend={sendChat} />
       </section>
+
+      <LatestNews onNavigate={onNavigate} />
     </>
   )
 }

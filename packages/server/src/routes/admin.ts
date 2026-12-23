@@ -247,7 +247,13 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
         `exclude must be an array of at most ${MAX_BROADCAST_LIST} strings`,
       )
     }
+    const publishValue = body['publish']
+    if (publishValue !== undefined && typeof publishValue !== 'boolean') {
+      return sendError(c, 400, 'BAD_REQUEST', 'publish must be a boolean')
+    }
+
     const result = await context.notifications.broadcast({
+      publish: publishValue !== false,
       subject,
       markdown,
       includeUnsubscribed: includeValue === true,
