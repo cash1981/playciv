@@ -235,16 +235,7 @@ describe('admin email broadcast', () => {
     expect(mailer.sent).toHaveLength(0)
   })
 
-  it('answers 400 when limit is not an integer from 1 to 5000', async () => {
-    const admin = await makeAdmin('limit-admin')
-    for (const limit of [0, -1, 1.5, '10', 5001, null]) {
-      const response = await broadcast(admin.token, { subject: 's', markdown: 'b', limit })
-      expect(response.status).toBe(400)
-    }
-    expect(mailer.sent).toHaveLength(0)
-  })
-
-  it('passes exclude and limit on to the broadcast', async () => {
+  it('passes exclude on to the broadcast', async () => {
     const admin = await makeAdmin('options-admin')
     await register('options-one')
     await register('options-two')
@@ -253,7 +244,6 @@ describe('admin email broadcast', () => {
       subject: 's',
       markdown: 'b',
       exclude: [' OPTIONS-ONE@example.com '],
-      limit: 1,
     })
     expect(response.status).toBe(200)
     const result = (await response.json()) as {
@@ -262,8 +252,8 @@ describe('admin email broadcast', () => {
       deferred: number
     }
     expect(result.skipped.excluded).toBe(1)
-    expect(result.sent).toBe(1)
-    expect(result.deferred).toBe(1)
+    expect(result.sent).toBe(2)
+    expect(result.deferred).toBe(0)
     expect(mailer.sent.map((mail) => mail.to)).not.toContain('options-one@example.com')
   })
 })
@@ -369,22 +359,6 @@ describe('admin email broadcast: batching', () => {
     expect(batch.addresses().sort()).toEqual(['user0@example.com', 'user2@example.com'])
     expect(result.sentTo).not.toContain('user1@example.com')
     expect(result.sentTo).not.toContain('user3@example.com')
-  })
-
-  it('stops after the limit and counts the rest as deferred, in account order', async () => {
-    const batch = new BatchMailer()
-    const notifications = await accounts(10, batch)
-
-    const result = await notifications.broadcast({ ...message, limit: 3 })
-
-    expect(result.sent).toBe(3)
-    expect(result.deferred).toBe(7)
-    expect(result.sentTo).toEqual([
-      'user0@example.com',
-      'user1@example.com',
-      'user2@example.com',
-    ])
-    expect(result.stopReason).toBeNull()
   })
 
   it('finds one bad address by splitting the batch, within the request budget', async () => {

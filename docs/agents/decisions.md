@@ -1595,6 +1595,8 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
   request epoch on unmount) so no private hand, historical revision, draft, or toast leaks across viewer changes. Source:
   `packages/web/src/App.tsx`, `views/LoginView.tsx`, `views/GameView.tsx`, `views/LogPanel.tsx`; tests in `App.test.tsx`,
   `views/LoginView.test.tsx`, `views/ReferenceDialog.test.tsx`, `views/GameView.test.tsx`, and `views/LogPanel.test.tsx`.
+- **Queued broadcast:** 50 a day by default, at most 300 (human). Above what the default provider allows, the rest needs
+  the mail failover's other provider.
 - Idle-turn reminders target a holder waiting over 72 hours, once per unchanged activity version; opening the game does not
   reset activity.
 - **Mail failover (#384):** Resend and Mailjet both send through one mailer. Per call it follows the admin's default

@@ -39,12 +39,12 @@ function hasField(body: Record<string, unknown>, field: string): boolean {
   return Object.prototype.hasOwnProperty.call(body, field)
 }
 
-/** Both the skip list and the per-run limit of the email broadcast stop here. */
+/** The skip list of the email broadcast stops here. */
 const MAX_BROADCAST_LIST = 5000
 
 /** Recipients per daily run of the broadcast queue: Resend's free plan allows 100 mails a day in all. */
 const DEFAULT_PER_RUN = 50
-const MAX_PER_RUN = 100
+const MAX_PER_RUN = 300
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === 'string')
@@ -247,28 +247,11 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
         `exclude must be an array of at most ${MAX_BROADCAST_LIST} strings`,
       )
     }
-    const limitValue = body['limit']
-    if (
-      limitValue !== undefined &&
-      (typeof limitValue !== 'number' ||
-        !Number.isInteger(limitValue) ||
-        limitValue < 1 ||
-        limitValue > MAX_BROADCAST_LIST)
-    ) {
-      return sendError(
-        c,
-        400,
-        'BAD_REQUEST',
-        `limit must be an integer from 1 to ${MAX_BROADCAST_LIST}`,
-      )
-    }
-
     const result = await context.notifications.broadcast({
       subject,
       markdown,
       includeUnsubscribed: includeValue === true,
       ...(exclude === undefined ? {} : { exclude }),
-      ...(limitValue === undefined ? {} : { limit: limitValue }),
     })
     return c.json(result)
   })
