@@ -1615,6 +1615,9 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
   also shown under the lobby chat on the front page.
 - **Admin email opt-in** (human 2026-12-23): the user list has "Receives email" per player. Turning it on asks first, as
   the player may have unsubscribed. An already queued mail keeps the recipients it was queued with.
+- **Admin page** (issue #484): tabs Users (accounts, reputation), Email (write, mail provider) and Games (house rules,
+  clean up), one section at a time. A section loads when first opened and stays mounted, so drafts survive a tab change.
+  One email form serves both ways of sending; "Over several days" is chosen first, "Now" skips the queue.
 - Idle-turn reminders target a holder waiting over 72 hours, once per unchanged activity version; opening the game does not
   reset activity.
 - **Mail failover (#384):** Resend and Mailjet both send through one mailer. Per call it follows the admin's default

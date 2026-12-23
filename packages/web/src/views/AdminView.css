@@ -1,0 +1,32 @@
+/* Admin tabs and the email form's choices (issue #484): finger-sized on a phone. */
+/* One row at 360px: equal shares. Two classes on the row outrank the phone rule for `.tabs .tab` in styles.css. */
+.tabs.admin-tabs .tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding-inline: 0.4rem;
+}
+
+label.admin-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  margin: 0;
+}
+
+label.admin-choice input {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+.admin-delivery {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin: 0 0 0.6rem;
+  padding: 0 0.6rem;
+}

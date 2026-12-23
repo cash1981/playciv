@@ -18,6 +18,15 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 - **Claimed paths:** `packages/engine/src/wonder-effects.ts`, `packages/engine/src/actions/arena.ts`, `packages/web/src/views/GameView.tsx`
 - **Notes:** release with the branch's last commit
 
+### admin-tabs
+
+- **Owner:** Claude (Sonnet 5.6)
+- **Branch:** `feat/admin-tabs`
+- **Brief:** `docs/agents/tasks/admin-tabs.md`
+- **Status:** in progress
+- **Claimed paths:** `packages/web/src/views/Admin*`
+- **Notes:** release with the branch's last commit
+
 ## Format
 
 ```markdown
