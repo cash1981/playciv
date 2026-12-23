@@ -9,7 +9,7 @@
  * `assisted.ts` documents. Keep it that way.
  */
 
-import { boardAreas, findBoardAsset, locationOf, remainingBoardAssetCount, supplyPoolOf } from './board.js'
+import { boardAreas, findBoardAsset, indexUnderFigures, locationOf, remainingBoardAssetCount, supplyPoolOf } from './board.js'
 import type { BoardAsset, BoardPiece } from './board.js'
 import type { BuildPayload } from './build-options.js'
 import type { CultureLevel } from './culture-track.js'
@@ -633,12 +633,13 @@ export function placeBack(
   if (state.board.pieces.some((candidate) => candidate.id === piece.id)) return state
   const [id, rng] = nextId(state.rng)
   const areas = boardAreas(state.board, state.players)
+  const index = indexUnderFigures(state.board.pieces, piece)
   return {
     ...state,
     rng,
     board: {
       ...state.board,
-      pieces: [...state.board.pieces, piece],
+      pieces: index === undefined ? [...state.board.pieces, piece] : [...state.board.pieces.slice(0, index), piece, ...state.board.pieces.slice(index)],
       history: [
         ...state.board.history,
         {
@@ -647,7 +648,7 @@ export function placeBack(
           playerId: player.playerId,
           username: player.username,
           description: `${player.username} put back ${piece.label} at ${locationOf(state.board, areas, piece)}`,
-          change: { kind: 'place', piece, onTop: true },
+          change: { kind: 'place', piece, onTop: true, ...(index === undefined ? {} : { index }) },
           logLength: state.log.length,
         },
       ],

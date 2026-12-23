@@ -382,6 +382,13 @@ export async function applyToGame(
     }
   }
 
+  // Here and not in a route: a countered cancellation can open the question again. First, so that it gets the held mail slot
+  try {
+    await context.notifications.killVotesOpened(game, stamped, currentPlayer(c).id)
+  } catch (error) {
+    console.error('Mailing the players asked about a Great Person kill failed', error)
+  }
+
   if (options.after !== undefined) {
     try {
       await options.after({ before: game, after: stamped })

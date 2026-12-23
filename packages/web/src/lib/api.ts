@@ -1114,6 +1114,9 @@ export const api = {
   cancellationAnswer: (gameId: string, undo: boolean, rev: number, requestId: string) =>
     post<PlayerView>(`/api/games/${gameId}/cancellations/answer`, { undo, rev, requestId }),
   pendingUndos: (gameId: string) => get<PendingUndoDto[]>(`/api/games/${gameId}/undo/pending`),
+  /** "No, I will not cancel" for a Great Person kill (issue #470); the last no carries it out. */
+  passKillCancel: (gameId: string, recordId: string, rev: number) =>
+    post<PlayerView>(`/api/games/${gameId}/kills/${encodeURIComponent(recordId)}/pass`, { rev }),
 
   boardAssets: () => get<BoardAsset[]>('/api/board/assets'),
   placePiece: (gameId: string, assetId: string, x: number, y: number) =>

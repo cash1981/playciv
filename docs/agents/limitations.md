@@ -86,6 +86,10 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Trade offer retries:** the chat panel keeps one request id per offer until a send succeeds. If the server stored an offer
   but the response was lost and the player never retried, sending the same words later returns the old outcome.
 
+- **Great Person placement:** the squares are offered only to a page that was open when the marker arrived; after a reload,
+  or with no city, the marker is dragged out by hand.
+  An offer that a Build or a replay interrupts is not made again.
+
 ### Cancellation
 
 - What counts as play after a cancelled action is read from the log (and the owner's records and board changes for a lapsed
@@ -157,8 +161,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   does not give again (as for one figure). The cost of a group exploration (1 movement for each figure) is the human's decision,
   not the rulebook's.
 - **Defection cards:**
-  - Defection, Mass Defection and Wholesale Defection take a Great Person's token off the board but leave the owner's Great
-    Person card to be handled by hand. A Great Person's owner is the one whose city has it in its outskirts (else who placed
+  - A Great Person kill waits for everyone asked: there is no timeout, so a player who never answers holds it open. That a
+    kill waits shows that somebody holds something that might cancel, and an immediate kill shows that nobody does. A
+    player asked may hold nothing that can. A Great Person's owner is the one whose city has it in its outskirts (else who placed
     it); one without an owner cannot be struck from the map, so these cards cannot hit it. What a figure did before it was struck (a
     token drawn, a battle) is not rewound.
 - **Sabotage, Catastrophe and Disaster:** a building with no owner (no city has it in its outskirts and nobody placed it, or whose owner has

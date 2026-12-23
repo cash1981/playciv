@@ -25,6 +25,7 @@ import {
   BUILDABLE_BUILDING_IDS,
   PRODUCTION_BOOSTS,
   parseResourcePayments,
+  passKillCancel,
   BUILDING_UPGRADES,
   MAX_DEVOTE_CULTURE,
   RESOURCE_KINDS,
@@ -550,6 +551,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
             sheetName,
             confirmedOutOfTurn,
             confirmedOverLimit,
+            at: new Date().toISOString(),
             ...(fromPieceId === undefined ? {} : { fromPieceId }),
           })
     })
@@ -1359,6 +1361,18 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
         vote: value === true,
         at: new Date().toISOString(),
       }),
+    )
+  })
+
+  /** "No, I will not cancel" for a Great Person killed by a Defection (issue #470); the last no carries out the kill. */
+  app.post('/api/games/:gameId/kills/:recordId/pass', auth, async (c) => {
+    const gameId = c.req.param('gameId')
+    const recordId = c.req.param('recordId')
+    const clientRev = optionalNumber(asRecord(await c.req.json().catch(() => ({}))), 'rev')
+
+    return applyToGame(context, c, gameId, (state) =>
+      passKillCancel(state, { recordId, playerId: currentPlayer(c).id, at: new Date().toISOString() }),
+      clientRev,
     )
   })
 

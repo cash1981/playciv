@@ -172,6 +172,16 @@ export function FaqView(): React.JSX.Element {
             turn. A building you drag onto a Great Person by hand does not replace it: use Build.
           </p>
           <p className="faq-answer">
+            When you gain a Great Person, the map highlights the squares where it can go. Pick one, or
+            press <strong>Keep in player area</strong> and drag the marker out later.
+          </p>
+          <p className="faq-answer">
+            When a Defection card strikes a Great Person and somebody might be able to cancel it, those
+            players are asked first, and the Great Person card is not shown to anyone. Once all of them
+            have said no, the marker is killed, and its owner discards the card if they then hold more
+            cards of that type than markers. Play goes on while the question is open.
+          </p>
+          <p className="faq-answer">
             <strong>City Walls</strong> need the Masonry tech and cost 7 production. They are listed
             with the buildings in Build, and a city can have only one. No square is picked: the city
             marker is turned over to its walled side. The Undo vote turns it back. The +4 for defending a

@@ -289,7 +289,7 @@ function projectedRevision(revision: GameRevision, viewerId: string) {
   const projected = toPlayerView(state, viewerId)
   const view = projected.you === null
     ? projected
-    : { ...projected, you: { ...projected.you, gamenote: '', availableActions: [], buildOptions: [], cityActions: [], upgradeOptions: [], repositionableFigures: [], pendingRewards: [], conquestOffers: [], barbarianOffers: [], lootClaims: [], chineseSave: null, socialPolicySlots: null, playableCards: [], startOfTurn: null, researchRefusals: {}, setup: null } }
+    : { ...projected, you: { ...projected.you, gamenote: '', availableActions: [], buildOptions: [], cityActions: [], upgradeOptions: [], repositionableFigures: [], greatPersonSquares: [], pendingRewards: [], conquestOffers: [], barbarianOffers: [], lootClaims: [], chineseSave: null, socialPolicySlots: null, playableCards: [], startOfTurn: null, researchRefusals: {}, setup: null } }
   return {
     ...revisionSummary(revision),
     view,

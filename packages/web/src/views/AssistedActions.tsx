@@ -1417,7 +1417,7 @@ function RewardChoice({
       <p className="muted">
         Keep one of these cards. The other cards are discarded.
         {reward.kind === 'greatPerson' &&
-          ' Keeping a card also puts its marker next to your civilization sheet. Drag it onto the map when you place it.'}
+          ' Keeping a card also puts its marker next to your civilization sheet. You are then asked where on the map to place it, and may keep it there instead.'}
       </p>
       <ul className="card-grid small assisted-reward-cards">
         {(reward.candidates ?? []).map((item) => (

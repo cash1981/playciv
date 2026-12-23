@@ -15,6 +15,7 @@ import { KING_NAME } from '@civ/engine'
 import type { CancellationCommand } from '@civ/engine'
 
 import { stopCancelPick, useCancelPick } from '../lib/cancelPick.js'
+import { KillCancelPrompt } from './KillCancelPrompt.js'
 import { api } from '../lib/api.js'
 import type { GameRevisionView, LogEntryDto, PendingUndoDto, PlayerView } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
@@ -38,6 +39,7 @@ interface Props {
 type Tab = 'public' | 'private'
 
 const VOTES_ID = 'undo-votes'
+const KILLS_ID = 'kill-votes'
 /** Log lines per page; the server sends one page at a time (#410). */
 export const LOG_PAGE_SIZE = 30
 
@@ -60,6 +62,18 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
   const isPlayer = useRef(true)
   isPlayer.current = view?.you !== null
   const cancelPick = useCancelPick()
+  // Like an undo vote, a question only this player can answer is announced once, also when it arrives with a refresh
+  const asked = (view?.pendingKills ?? []).filter((kill) => kill.yours).map((kill) => kill.recordId).join(' ')
+  const announced = useRef('')
+  useEffect(() => {
+    if (historical !== null) return
+    // Also when nothing is asked: a countered cancellation asks again with the same record, which is a new question
+    const fresh = asked.split(' ').some((id) => !announced.current.split(' ').includes(id))
+    announced.current = asked
+    if (asked !== '' && fresh) {
+      showToast('notice', 'A Great Person kill is waiting for your vote.', { label: 'Go to vote', onClick: () => revealPanel('log', KILLS_ID) })
+    }
+  }, [asked, historical])
   // Cancel buttons are on the public tab only: starting a cancel brings the player there
   useEffect(() => {
     if (cancelPick !== null) setTab('public')
@@ -249,6 +263,12 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
       </ul>
       <Pager page={page} pageCount={pageCount} onPage={tab === 'public' ? setPublicPage : setPrivatePage} />
 
+      {view !== undefined && (view.pendingKills?.length ?? 0) > 0 && (
+        <div id={KILLS_ID}>
+          <h3 style={{ marginTop: '1rem' }}>Cancel a Great Person kill?</h3>
+          <KillCancelPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly || historical !== null} run={run} />
+        </div>
+      )}
       <h3 id={VOTES_ID} style={{ marginTop: '1rem' }}>Undo waiting for your vote</h3>
       <ul className={pending.length > 0 ? 'list vote-needed' : 'list'}>
         {pending.map((undo) => (

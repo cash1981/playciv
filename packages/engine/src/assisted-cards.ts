@@ -1902,6 +1902,16 @@ export const playCard: AssistedActionDefinition = {
     // Figures or buildings a card took off the board: another build or placement may have taken their place since
     const crowded = putBackBlock(state, [...(effect.defection?.removed ?? []), ...(effect.sabotage?.removed ?? [])])
     if (crowded !== undefined) return blockedBy(crowded)
+    // The Great Person card lost with a killed marker: it must still be in the discard pile or back in the deck
+    const lostCard = effect.defection?.card
+    if (lostCard !== undefined) {
+      if (playerOf(state, effect.defection?.ownerId ?? '') === undefined) {
+        return blockedBy('The owner of the killed Great Person is no longer in the game, so the card cannot be given back.')
+      }
+      if (![...state.discardedItems, ...state.items].some((card) => card.id === lostCard.id)) {
+        return blockedBy(`The Great Person card discarded with ${effect.name} has been drawn again, so it cannot be undone.`)
+      }
+    }
     if (effect.coinDiscard?.some((entry) => playerOf(state, entry.targetId) === undefined) === true) {
       return blockedBy('A player who discarded a coin is no longer in the game, so the coin cannot be given back.')
     }
@@ -2013,6 +2023,17 @@ export const playCard: AssistedActionDefinition = {
     }
     if (effect.defection !== undefined) {
       current = restoreDefection(current, effect.defection, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
+      const { card, ownerId } = effect.defection
+      if (card !== undefined) {
+        current = {
+          ...current,
+          discardedItems: current.discardedItems.filter((candidate) => candidate.id !== card.id),
+          items: current.items.filter((candidate) => candidate.id !== card.id),
+          players: current.players.map((candidate) =>
+            candidate.playerId === ownerId ? { ...candidate, items: [...candidate.items, card] } : candidate),
+        }
+        hand = playerOf(current, player.playerId) ?? hand
+      }
     }
     if (effect.sabotage !== undefined) {
       current = restoreSabotage(current, effect.sabotage, { playerId: player.playerId, ...(at === null || at === undefined ? {} : { at }) })
@@ -2215,6 +2236,7 @@ export const playCard: AssistedActionDefinition = {
       (effect.defection?.removed === undefined || effect.defection.removed.length === 0
         ? ''
         : `, and ${effect.defection.removed.map((taken) => taken.piece.label).join(', ')} ${effect.defection.removed.length === 1 ? 'was' : 'were'} put back on the board`) +
+      (effect.defection?.card === undefined ? '' : `, and the discarded Great Person card was given back`) +
       (effect.sabotage?.removed === undefined || effect.sabotage.removed.length === 0
         ? ''
         : `, and ${effect.sabotage.removed.map((taken) => buildingNameOf(taken.piece.assetId) ?? taken.piece.label).join(', ')} ${effect.sabotage.removed.length === 1 ? 'was' : 'were'} built again`)

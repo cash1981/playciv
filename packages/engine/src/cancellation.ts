@@ -458,7 +458,10 @@ function playedAfter(state: GameState, record: AssistedActionRecord): boolean {
   const index = state.assistedActions.findIndex((r) => r.id === record.id)
   // Angkor Wat's second harvest is part of the harvest's city action (ruling 201), not later play
   const pair = angkorSecondOf(state, record)
-  const own = (l: GameState['log'][number]): boolean => pair !== undefined && (l.id === pair.logId || l.assistedActionId === pair.id)
+  // The line of a Great Person kill carried out after the answers belongs to the card play
+  const killLine = record.effect.kind === 'playCard' ? record.effect.defection?.resultLogId : undefined
+  const own = (l: GameState['log'][number]): boolean =>
+    l.id === killLine || (pair !== undefined && (l.id === pair.logId || l.assistedActionId === pair.id))
   return state.assistedActions.slice(index + 1).some((r) => r.id !== pair?.id && r.beforeRevision !== record.beforeRevision) ||
     state.log.slice(at + 1).some((l) => isPlayLine(l) && !own(l) && (stamp === null || l.createdAt !== stamp))
 }
