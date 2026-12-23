@@ -381,7 +381,7 @@ describe('the clock, the kick and leaving', () => {
     expect(finishedAtOf({ ...game, log: [...game.log, later] })).toBe(ending?.createdAt)
   })
 
-  it('mails nobody about a turn, a battle or the chat of a live game, whose players are at the table', async () => {
+  it('sends no game mail at all for a live game, whose players are at the table', async () => {
     const { id, anna, bo } = await startedGame()
     const before = await repo.findGame(id)
     if (before === undefined) throw new Error('game missing')
@@ -408,6 +408,10 @@ describe('the clock, the kick and leaving', () => {
         () => notifications.turnHolderChanged({ ...before, live }, { ...after, live }),
         () => notifications.battleTurnChanged({ ...after, live, battle }, first.playerId),
         () => notifications.chatPosted({ ...after, live }, first.playerId, first.username, 'hi'),
+        () => notifications.playersInvited({ ...after, live, invitedPlayerIds: [second.playerId] }, first.username, first.playerId),
+        () => notifications.playerJoined({ ...after, live }, first.playerId),
+        () => notifications.gameEnded({ ...after, live }),
+        () => notifications.gameDeleted({ ...after, live }),
       ]
       const subjects: string[][] = []
       for (const announce of each) {
@@ -417,8 +421,16 @@ describe('the clock, the kick and leaving', () => {
       }
       return subjects
     }
-    expect(await mails(true)).toEqual([[], [], []])
-    // The same three of a turn-based game do mail
-    expect(await mails(false)).toEqual([['It is your turn'], ['Your battle turn'], ['New Chat']])
+    expect(await mails(true)).toEqual([[], [], [], [], [], [], []])
+    // The same of a turn-based game do mail
+    expect(await mails(false)).toEqual([
+      ['It is your turn'],
+      ['Your battle turn'],
+      ['New Chat'],
+      [`You are invited to ${after.name}`],
+      ['Game update'],
+      ['Game ended', 'Game ended'],
+      ['Game deleted', 'Game deleted'],
+    ])
   })
 })

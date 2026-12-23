@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { flipPieceUnchecked, placePiece, setWonderOwner, undoLastBoardChange } from '../src/actions/board.js'
-import { chooseTech, revealTech } from '../src/actions/player.js'
+import { chooseSocialPolicy, chooseTech, revealSocialPolicy, revealTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { mapCellOf } from '../src/blockade.js'
@@ -217,6 +217,35 @@ describe('The Hanging Gardens', () => {
     const undone = undoByVote(built, 'req-1')
     expect(figures(undone, 'army')).toHaveLength(0)
     expect(status(undone, 'hangingGardensFigure').status).toBe('ready')
+  })
+
+  const withMilitaryTradition = (state: GameState): GameState => {
+    const chosen = unwrap(chooseSocialPolicy(state, { playerId: CASH1981, name: 'Military Tradition' }))
+    return unwrap(revealSocialPolicy(chosen, { playerId: CASH1981, name: 'Military Tradition' }))
+  }
+  const FREE = 'militaryTradition:infantry'
+
+  it('gives the free unit of Military Tradition for its army, in Start of Turn', () => {
+    const state = withMilitaryTradition(withWonder(scene(), GARDENS))
+    expect(status(state, FREE).status).toBe('wrong-phase')
+    expect(status(unwrap(act(state, 'hangingGardensFigure', { figure: 'scout' })), FREE).status).toBe('wrong-phase')
+
+    const built = unwrap(act(state, 'hangingGardensFigure', { figure: 'army' }))
+    expect(status(built, FREE).status).toBe('ready')
+    const drawn = unwrap(act(built, FREE, undefined, 'req-2'))
+    expect(me(drawn).items.length).toBe(me(built).items.length + 1)
+    expect(drawn.assistedActions.at(-1)?.phase).toBe('SOT')
+    expect(status(drawn, FREE).status).toBe('used')
+
+    // The army stays while its free unit does
+    expect(() => undoByVote(drawn, 'req-1')).toThrow()
+    expect(figures(undoByVote(undoByVote(drawn, 'req-2'), 'req-1'), 'army')).toHaveLength(0)
+  })
+
+  it('keeps the free unit for City Management when it is not taken in Start of Turn', () => {
+    const built = unwrap(act(withMilitaryTradition(withWonder(scene(), GARDENS)), 'hangingGardensFigure', { figure: 'army' }))
+    const later = unwrap(markPhasesDone(built, { playerId: CASH1981, turnNumber: 1, upToPhase: 'TRADE' }))
+    expect(status(later, FREE).status).toBe('ready')
   })
 
   it('can be declined (nothing happens) and takes a scout as well', () => {

@@ -318,6 +318,8 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     body: string,
     held = false,
   ): Promise<void> {
+    // A live game sends no game mail at all
+    if (game.live === true) return
     for (const player of game.players) {
       if (!include(player)) continue
       await notify(player.playerId, subject, body, held ? game.id : undefined)
@@ -487,6 +489,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
       inviterUsername: string,
       inviterPlayerId: string,
     ): Promise<void> {
+      if (game.live === true) return
       const body =
         `${inviterUsername} has invited you to the private game ${game.name}. ` +
         `Only invited players can join.\n\nSign in at ${appOrigin}/ and press Join on ${game.name} in the game list`
@@ -590,7 +593,6 @@ export function createNotifications(config: NotificationsConfig): Notifications 
       authorUsername: string,
       message: string,
     ): Promise<void> {
-      if (game.live === true) return
       const body =
         `${authorUsername} wrote in the chat: ${message}.\n` +
         `Login to ${gameLink(game.id)} to see the chat`

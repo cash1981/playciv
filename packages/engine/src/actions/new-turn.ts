@@ -96,20 +96,34 @@ export function revealLateResearch(state: GameState, endingTurn: number, at: str
  * trade: when the next turn's Start of Turn begins, their trade goes down to
  * their coin total (and never above the trade track). A player who only ended
  * Research without choosing a tech keeps the trade they had. Start of Turn can
- * then add to it.
+ * then add to it. Every change is a public log line, since trade and coins are
+ * public and the drop must not look like it never happened.
  */
 function resetTradeToCoins(state: GameState, endingTurn: number): GameState {
+  const changed: { readonly player: Playerhand; readonly before: number }[] = []
   const players = state.players.map((player) => {
     const researched = Object.values(player.researchTurns).includes(endingTurn)
     if (!researched) return player
     const ceiling = tradeCeilingOf(player.civilization?.name)
     const coins = Math.max(totalCoins(coinSourcesOf(state, player)), 0)
     const trade = Math.min(ceiling, coins)
-    return player.stats.trade === trade
-      ? player
-      : { ...player, stats: { ...player.stats, trade } }
+    if (player.stats.trade === trade) return player
+    const reset = { ...player, stats: { ...player.stats, trade } }
+    changed.push({ player: reset, before: player.stats.trade })
+    return reset
   })
-  return players.some((player, index) => player !== state.players[index]) ? { ...state, players } : state
+  if (changed.length === 0) return state
+  return changed.reduce<GameState>(
+    (next, { player, before }) => {
+      const after = player.stats.trade
+      const amount = after < before ? `lost ${before - after}` : `gained ${after - before}`
+      const message = `Turn ${endingTurn} - ${player.username} ${amount} (${after}) trade: after research, trade is set to their coins`
+      // No `playerId`, as for the turn line: whoever ended Research last wrote this, so it must not count as the owner
+      // playing on (which would answer an open question about undoing what came after a cancellation)
+      return appendLog(next, { username: 'System', publicLog: message })
+    },
+    { ...state, players },
+  )
 }
 
 /**

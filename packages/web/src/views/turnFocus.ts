@@ -2,15 +2,16 @@
  * Who the game header puts in focus: the player furthest behind.
  *
  * The engine's turn holder (`activeTurn.playerId`) is not who holds the round
- * up, so the title, the colour chips and the "Waiting for" line read from the
- * waiting list instead. Presentation only: the engine, `activeTurnStatus` and
- * the out of turn question keep using the holder.
+ * up, so the title, the colour chips, the "Waiting for" line and the "Do it
+ * anyway?" question read from the waiting list instead. Presentation only: the
+ * engine, `activeTurnStatus` and the out of turn Draw question keep using the
+ * holder.
  */
 
 import { TURN_PHASES } from '@civ/engine'
 import type { TurnPhase } from '@civ/engine'
 
-import type { ActiveTurnStatus } from '../lib/api.js'
+import type { ActiveTurnStatus, PlayerView } from '../lib/api.js'
 
 export interface FocusEntry {
   readonly username: string
@@ -39,6 +40,16 @@ function earliestEntries(activeTurn: ActiveTurnStatus | null): readonly FocusEnt
 export function focusPlayer(activeTurn: ActiveTurnStatus | null): FocusEntry | null {
   const tied = earliestEntries(activeTurn)
   return tied.find((entry) => entry.username === activeTurn?.username) ?? tied[0] ?? null
+}
+
+/**
+ * The question to ask before an action out of turn, or `null` when the viewer is the player the game
+ * header names (`turnTitle`, so the two always agree) or nobody is up.
+ */
+export function notYourTurnQuestion(view: PlayerView): string | null {
+  const focus = focusPlayer(view.activeTurn ?? null)
+  if (view.you === null || focus === null || focus.username === view.you.username) return null
+  return `It is not your turn. ${focus.username} is up. Do it anyway?`
 }
 
 /**

@@ -193,6 +193,36 @@ describe('the row that starts a turn', () => {
     expect(rows.at(-1)?.message).toBe(startLine)
   })
 
+  it('keeps the divider text when a reveal and a trade reset are logged at the turn change', async () => {
+    const table = await threePlayerGame('turn-reveal')
+    const seat1 = table.seats[0]
+    if (seat1 === undefined) throw new Error('no seat 1')
+    const game = await loadGame(table.gameId)
+    const tech = game.techs.find((candidate) => candidate.name === 'Pottery')
+    if (tech === undefined) throw new Error('no tech')
+    await repo.saveGame({
+      ...game,
+      players: game.players.map((player) =>
+        player.playerId === seat1.id
+          ? {
+              ...player,
+              techsChosen: [...player.techsChosen, { ...tech, hidden: true, ownerId: seat1.id }],
+              researchTurns: { [tech.name]: 1 },
+              stats: { ...player.stats, trade: 9 },
+            }
+          : player,
+      ),
+    })
+
+    await finishTurn(table, 1)
+
+    const lines = (await loadGame(table.gameId)).log.map((entry) => entry.publicLog)
+    expect(lines.some((line) => line.includes('lost 9 (0) trade'))).toBe(true)
+    const started = (await rowsOf(table.gameId)).filter((row) => row.turnNumber === 2)
+    expect(started).toHaveLength(1)
+    expect(started[0]?.message).toMatch(/^Turn 2: .* starts with the Start of turn phase$/)
+  })
+
   it('splits the timeline page exactly at that row', async () => {
     const table = await threePlayerGame('turn-page')
     const seat1 = table.seats[0]

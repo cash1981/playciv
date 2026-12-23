@@ -473,7 +473,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
    * public log line, so the two never disagree. No line means nothing changed.
    *
    * A done that finishes the turn also starts the next one, and the engine
-   * writes a second line for that. It becomes a row of its own, tagged with the
+   * writes a line for that too, after any reveal and trade reset lines. It becomes a row of its own, tagged with the
    * new turn and the Start of turn phase, so the timeline has a divider and the
    * paging boundary (the first row tagged with the current turn) is exact.
    */
@@ -485,9 +485,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
     before: GameState,
     after: GameState,
   ): Promise<void> => {
-    // `markPhasesDone` writes the done line first and, when the turn rolled over,
-    // the line that starts the next turn straight after it. Read by position: the
-    // divider must be that line and not merely the newest one.
+    // `markPhasesDone` writes the done line first.
     const line = after.log[before.log.length]
     if (line === undefined) return
     await context.repo.appendChat({
@@ -504,7 +502,10 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
     const started = Object.keys(after.turnStarters)
       .map(Number)
       .find((turn) => before.turnStarters[turn] === undefined)
-    const startLine = after.log[before.log.length + 1]
+    // Found by its text, not by position: what was revealed and reset at the turn change is written before it
+    const startLine = after.log
+      .slice(before.log.length + 1)
+      .find((entry) => entry.username === 'System' && entry.publicLog.startsWith(`Turn ${started}: `))
     if (started === undefined || startLine === undefined) return
     await context.repo.appendChat({
       id: newId(),

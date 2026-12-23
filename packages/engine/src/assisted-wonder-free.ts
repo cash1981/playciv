@@ -14,6 +14,7 @@
 
 import { flipPieceUnchecked, placeUnchecked, removePiece } from './actions/board.js'
 import { blocked, lastLogId, playerOf, rejected, useTurnAction } from './assisted-core.js'
+import { militaryTraditionUndoBlock } from './assisted-military-tradition.js'
 import type { AssistedActionDefinition, AssistedAvailability, BlockedAvailability, Reversed } from './assisted-core.js'
 import { countLinesIn } from './assisted-culture.js'
 import { placeFreeBuilding, reverseFreeBuilding, withArticle } from './assisted-free-building.js'
@@ -421,6 +422,8 @@ const hangingGardensFigure: AssistedActionDefinition = {
   },
 
   reverse(state, player, record, at): Result<Reversed, EngineError> {
+    const freeUnit = militaryTraditionUndoBlock(state, record)
+    if (freeUnit !== undefined) return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: record.logId, reason: freeUnit })
     return reverseFigure(state, player, record, at ?? null)
   },
 }
