@@ -1067,11 +1067,15 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   explore to see more tiles is accepted for now.
 - **No gates:** travel and explore have no phase or turn check, matching the shared board. The movement overlay shows only in
   the viewer's Movement phase (human).
-- **No free moves of map figures** (human, 2026-11-30): a figure on the map, anyone's, never changes square by a free move in
-  any phase: `movePiece` refuses it with `FIGURE_MOVE_ILLEGAL`, so a drag, a tap, the arrow keys and the API all fail, and the
-  web shows no Move button for it. It moves through Movement (`travelFigure`, `travelGroup`, the route preview). Arranging it
-  inside its own square (`arrangeWithinSquare`) stays free and spends nothing; moving it to or from a player area is still
-  accepted (Build and disband need that). Tests that need a figure on another square use `moveByHand`
+- **Placing a figure by hand** (human, 2026-12-23; replaces the ban of 2026-11-30): outside their Movement phase a player can
+  drag their own figure to another square. No movement is spent, nothing happens on the square (no hut, village or battle)
+  and the public log says "placed ... by hand (from ...), without using movement". `movePiece` refuses it with
+  `FIGURE_MOVE_ILLEGAL` in the owner's Movement phase (the figure travels then: `travelFigure`, `travelGroup`, the route
+  preview), for another player's figure, onto a city centre, out of a square Communism has locked, into outskirts the
+  Brandenburg Gate guards, and while the figure still has to be put next to a new city. It may take a figure built this
+  turn away from the squares the build offered: its blue squares then go, and undoing the build may be refused, until it is back. Taps and arrow keys never change the square, and the web
+  shows no Move button. Arranging inside its own square (`arrangeWithinSquare`) stays free; moving it to or from a player
+  area is still accepted (Build and disband need that). Tests that need a figure on another square use `moveByHand`
   (`engine/test/free-move.ts`).
 - **Figures on a new city** (human, 2026-12-08): a figure of the founder's that stands on the square of a city founded this
   turn (the founding scout, or Republic army, is spent) must be put on a legal square of the new city's outskirts, under the
@@ -1084,8 +1088,8 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   the city's square with the scout; one that has since left its square stays where it is. The city counts as still on its square
   while its piece lies anywhere inside that square (a piece nudged by hand), not only on the exact founding spot. `markPhasesDone` refuses Start of Turn with `FIGURES_NOT_PLACED`
   while one still waits and a square can take it. The Start of Turn tab lists it, and the free social policy the city allows,
-  under "Still to do" with buttons to the board and the Social policy panel. Moving figures by hand in Start of Turn
-  stays refused (the entry above); this placement is the only exception. Test: `engine/test/found-city-placement.test.ts`.
+  under "Still to do" with buttons to the board and the Social policy panel. A figure that still waits cannot be placed by
+  hand (the entry above). Test: `engine/test/found-city-placement.test.ts`.
 - **Scout gathering** (rules 198, 257, 334, 341, 422–424) reads the scout's current square, so a scout moved in City
   Management gathers where it ended. The Trade phase is not re-run.
 - **Communism** (Spy, Movement): locks a chosen square for the turn, derived from the records and public; figures may enter

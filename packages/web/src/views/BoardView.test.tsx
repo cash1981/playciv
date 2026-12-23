@@ -2393,7 +2393,7 @@ describe('BoardView mobile placement', () => {
   it('offers no group outside the Movement phase or with a stack mate that has no movement left (issue #362)', async () => {
     const outside = await openStackFixture({ overlay: false })
     outside.tap('army-1')
-    await screen.findAllByText(/Drag it or use the arrow keys/)
+    await screen.findAllByText(/to place it there by hand/)
     expect(screen.queryByRole('button', { name: /^Moving (all|.* only)/ })).toBeNull()
     cleanup()
 
