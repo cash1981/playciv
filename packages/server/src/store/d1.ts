@@ -1423,8 +1423,9 @@ export class D1Repository implements Repository {
   async sentBroadcasts(): Promise<readonly StoredBroadcast[]> {
     const rows = await this.db
       .prepare(
-        `${BROADCAST_SELECT} WHERE status <> 'cancelled' OR EXISTS
-           (SELECT 1 FROM broadcast_recipient r WHERE r.broadcast_id = broadcast.id AND r.status = 'sent')
+        `${BROADCAST_SELECT} WHERE per_run = 0 OR status = 'active' OR EXISTS
+           (SELECT 1 FROM broadcast_recipient r
+              WHERE r.broadcast_id = broadcast.id AND r.status IN ('sent', 'sending'))
          ORDER BY created_at DESC, rowid DESC`,
       )
       .all<BroadcastRow>()

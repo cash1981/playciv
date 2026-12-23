@@ -872,7 +872,7 @@ function BroadcastQueuePanel({
       !window.confirm(
         `Queue this email for about ${recipients} players, ${perDay} a day? ` +
           `It will take about ${days} ${days === 1 ? 'day' : 'days'}, ` +
-          'and the recipients are fixed now.',
+          'and the recipients are fixed now. It is public on the News page at once.',
       )
     ) {
       return
@@ -943,7 +943,7 @@ function BroadcastQueuePanel({
   }
 
   async function cancel(): Promise<void> {
-    if (!window.confirm('Cancel this queue? Recipients still pending will not be sent.')) return
+    if (!window.confirm('Cancel this queue? Recipients still pending will not be sent. If nothing has gone out, it is also removed from News.')) return
     await act(async () => {
       const answer = await api.cancelBroadcastQueue()
       setQueue(answer.queue)

@@ -72,4 +72,25 @@ describe('GET /api/news', () => {
     await repo.finishBroadcast('q', 'cancelled')
     expect(await repo.sentBroadcasts()).toEqual([])
   })
+
+  it('keeps a cancelled queue with an unanswered mail, and drops a finished one that reached nobody', async () => {
+    const { repo } = await createTestApp()
+    const queue = (id: string) => repo.createBroadcast(
+      {
+        id, subject: id, markdown: 'm', includeUnsubscribed: false, perRun: 50, status: 'active',
+        createdAt: '2026-12-01T10:00:00.000Z', lastRunAt: null,
+      },
+      [{ playerId: 'p1', email: 'reader@example.com' }],
+    )
+
+    await queue('unanswered')
+    await repo.claimBroadcastRecipients('unanswered', 1)
+    await repo.finishBroadcast('unanswered', 'cancelled')
+    await queue('nobody')
+    await repo.claimBroadcastRecipients('nobody', 1)
+    await repo.markBroadcastRecipientsFailed('nobody', [{ playerId: 'p1', error: 'refused' }])
+    await repo.finishBroadcast('nobody', 'done')
+
+    expect((await repo.sentBroadcasts()).map((sent) => sent.id)).toEqual(['unanswered'])
+  })
 })

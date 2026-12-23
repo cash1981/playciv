@@ -457,7 +457,10 @@ export interface Repository {
    * `perRun` 0, is not a queue.
    */
   currentBroadcast(): Promise<StoredBroadcast | undefined>
-  /** The news: direct sends and queues, also before the first mail is out, but not a queue cancelled unsent. Newest first. */
+  /**
+   * The news, newest first: direct sends, the active queue, and finished or cancelled queues with a mail that went out
+   * or may have (`sent` or `sending`).
+   */
   sentBroadcasts(): Promise<readonly StoredBroadcast[]>
   /**
    * Atomically takes up to `limit` `pending` recipients, oldest first, and sets
