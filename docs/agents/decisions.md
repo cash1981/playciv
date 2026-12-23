@@ -719,6 +719,11 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     Defection) squares of one of the player's own figures or cities, counted along rows and columns as if the figure could walk
     there: water, huts, buildings and other figures do not matter (`card-reach.ts`, shared with the cards that need "within N
     squares", Sabotage and Catastrophe). Wholesale Defection has no limit. Own figures never count.
+  - **When** (game owner, 2026-12-23): all three are played in **every** player's Movement phase, not only the owner's own,
+    whatever phase the owner is in (also after finishing the turn). Players work through their phases on their own, so this
+    means some active player's open phase is Movement; with nobody there the card is `wrong-phase`. Ready cards are listed
+    under every phase tab (`anyPlayersMovement`), and the public line says "(movement)". Every other rule of the cards is
+    unchanged, and other Movement cards (Sabotage, Roaming Horde and the rest) stay in the owner's own Movement.
   - Defection kills one figure (an army or a scout, chosen by the player when a stack is struck). Mass and Wholesale Defection
     kill a Great Person or up to two figures in the square, as the card text says (Wholesale Defection does not take a whole
     group). They must be of one player, because the card names one target; that player's United Nations consent applies. The figures

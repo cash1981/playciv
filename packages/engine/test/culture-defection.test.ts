@@ -521,3 +521,50 @@ describe('the figures it kills', () => {
     expect(countered.board.history.length).toBeGreaterThan(undone.board.history.length)
   })
 })
+
+describe('the phase a Defection card can be played in', () => {
+  const NAMES = ['Defection', 'Mass Defection', 'Wholesale Defection']
+  const finish = (state: GameState, playerId: string, upToPhase: 'TRADE' | 'CM' | 'MOVEMENT' | 'RESEARCH') =>
+    unwrap(markPhasesDone(state, { playerId, turnNumber: 1, upToPhase }))
+  /** The board of `scene`, with every player in City Management: nobody is in Movement. */
+  const nobodyMoving = (): GameState => {
+    const state = place(place(game(), 'figures/redarmy', 3, 1), 'figures/bluearmy', 0, 1, BLUE)
+    return state.players.reduce((current, player) => finish(current, player.playerId, 'TRADE'), state)
+  }
+  const listed = (state: GameState, itemId: string) => playableCardsOf(state, blue(state)).find((card) => card.itemId === itemId)
+
+  it('is played while another player is in Movement and the owner is not', () => {
+    for (const name of NAMES) {
+      const { itemId, state: held } = withCardInHand(finish(nobodyMoving(), RED, 'CM'), name, BLUE)
+      expect(listed(held, itemId), name).toMatchObject({ status: 'ready', anyPlayersMovement: true })
+      expect(listed(held, itemId)?.reason, name).toContain('cash1981 is in it')
+      const played = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
+      expect(played.log.at(-1)?.publicLog, name).toContain('(movement)')
+      expect(idsOf(played, 'figures/redarmy'), name).toHaveLength(0)
+    }
+  })
+
+  it('is played by an owner who has finished the whole turn, while another player is in Movement', () => {
+    const state = finish(finish(nobodyMoving(), BLUE, 'RESEARCH'), RED, 'CM')
+    const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
+    expect(listed(held, itemId)).toMatchObject({ status: 'ready' })
+  })
+
+  it('is refused when no player is in Movement, whether they are before or past it', () => {
+    for (const state of [nobodyMoving(), finish(nobodyMoving(), RED, 'MOVEMENT')]) {
+      for (const name of NAMES) {
+        const { itemId, state: held } = withCardInHand(state, name, BLUE)
+        expect(listed(held, itemId), name).toMatchObject({ status: 'wrong-phase' })
+        expect(listed(held, itemId)?.anyPlayersMovement, name).toBeUndefined()
+        const refused = reason(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
+        expect(refused, name).toContain('No player is in movement')
+      }
+    }
+  })
+
+  it('leaves other Movement cards to the owner\'s own Movement', () => {
+    const { itemId, state: held } = withCardInHand(finish(nobodyMoving(), RED, 'CM'), 'Sabotage', BLUE)
+    expect(listed(held, itemId)).toMatchObject({ status: 'wrong-phase' })
+    expect(listed(held, itemId)?.anyPlayersMovement).toBeUndefined()
+  })
+})

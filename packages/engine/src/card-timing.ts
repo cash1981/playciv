@@ -387,6 +387,8 @@ export interface PlayableCard {
   /** Resources the card can substitute for Uranium (Marie Curie), empty for every other card. */
   readonly substituteResources: readonly string[]
   readonly status: PlayableCardStatus
+  /** Ready because some player is in Movement (the Defection cards), so it is listed under every phase tab. */
+  readonly anyPlayersMovement?: boolean
   /** A readable sentence, also when the card is ready. */
   readonly reason: string
 }

@@ -1787,6 +1787,8 @@ export function PlayableCardList({
       card.status === 'ready' &&
       (card.timings.includes(phase) ||
         card.timings.includes('ANY') ||
+        // Defection cards are ready in any player's movement, whichever phase this player is in
+        card.anyPlayersMovement === true ||
         // A battle card is ready while a battle is on (or, for Gustavus, before one), in every phase tab
         card.timings.includes('BATTLE')),
   )

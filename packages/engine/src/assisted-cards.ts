@@ -156,6 +156,20 @@ function playableIn(
   return { status: 'wrong-phase', reason: `Played in ${timingsText(timings)}. ${where}` }
 }
 
+/** Defection and its kin are played in every player's Movement phase, not only the owner's (game owner, 2026-12-23). */
+function playableInAnyMovement(
+  state: GameState,
+  playerId: string,
+): { readonly status: 'ready' | 'wrong-phase'; readonly reason: string; readonly anyPlayersMovement?: boolean } {
+  const moving = turnStatus(state).players.filter((candidate) => candidate.phase === 'MOVEMENT')
+  const mover = moving.find((candidate) => candidate.playerId === playerId) ?? moving[0]
+  if (mover === undefined) {
+    return { status: 'wrong-phase', reason: "Played in any player's movement. No player is in movement now." }
+  }
+  const who = mover.playerId === playerId ? 'you are' : `${mover.username} is`
+  return { status: 'ready', reason: `Can be played in any player's movement; ${who} in it.`, anyPlayersMovement: true }
+}
+
 /** The cards that always cancel a culture event, and name whose; Primetime TV and Mark Twain may cancel something else, so they are not here. */
 const CULTURE_EVENT_CANCELS: ReadonlySet<string> = new Set(['Bread and Circuses', 'Jousting Tourney'])
 
@@ -390,7 +404,10 @@ export function playableCardsOf(state: GameState, player: Playerhand): readonly 
           : { ...base, status: 'wrong-phase' as const, reason: block },
       ]
     }
-    const timed = playableIn(base.timings, now)
+    const timed =
+      kind === 'culture' && DEFECTION_CARDS.has(name)
+        ? playableInAnyMovement(state, player.playerId)
+        : playableIn(base.timings, now)
     // A card with nobody to hit or nowhere to go cannot be played: it would only discard itself
     if (timed.status === 'ready' && TECH_EXCHANGE_CARDS.has(name) && kind === 'culture' && !techExchangeHasPartner(state, player, name)) {
       return [
@@ -1621,6 +1638,8 @@ export const playCard: AssistedActionDefinition = {
       ? CARD_TIMING_TEXT.ANY
       : card.name === 'Gustavus Adolphus' && state.battle === null
         ? 'before a battle'
+      : DEFECTION_CARDS.has(card.name)
+        ? CARD_TIMING_TEXT.MOVEMENT
       : BATTLE_CARDS.has(card.name) || FREE_UNIT_CARDS.has(card.name)
         ? CARD_TIMING_TEXT.BATTLE
         : CARD_TIMING_TEXT[now ?? 'SOT']

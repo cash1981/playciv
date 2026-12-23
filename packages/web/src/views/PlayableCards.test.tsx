@@ -1550,6 +1550,12 @@ describe('the list of cards in a phase tab', () => {
     expect(byName('Counterfeiters')?.querySelector('.action-card-thumb')).toBeNull()
   })
 
+  it('lists a card that is ready in any player\'s movement in the other tabs too', () => {
+    const defection = card({ itemId: 'c4', name: 'Mass Defection', timings: ['MOVEMENT'], anyPlayersMovement: true })
+    list('CM', viewWith([defection]))
+    expect(screen.getByText('Mass Defection')).toBeTruthy()
+  })
+
   it('shows where a card is played but not its long text', () => {
     list('SOT')
     expect(screen.queryByText(/^Start of Turn: Choose another player/)).toBeNull()
