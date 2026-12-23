@@ -884,6 +884,8 @@ not part of Start of Turn).
 - **Undo:** each step has a solo undo, refused while a later step needs it; setup pieces are sealed from board Undo; undoing
   the civ reveal is refused after setup progress.
 - The viewer's setup is private; opponents and spectators see only the public setup lines.
+- The Start of Turn tab shows no "Still to do" before the game starts, and asks for no social policy before the
+  civilization is chosen: the starting policy is asked for by setup.
 
 Source: `engine/src/setup.ts`, `assisted-setup.ts`, `turn.ts`.
 
