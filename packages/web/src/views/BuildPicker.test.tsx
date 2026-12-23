@@ -1026,6 +1026,31 @@ describe('building a unit', () => {
     })
   })
 
+  it('asks before a build out of turn, and a no sends nothing', async () => {
+    const send = vi.spyOn(api, 'build').mockResolvedValue({} as PlayerView)
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const view = {
+      ...viewOf([ALL_KINDS()]),
+      activeTurn: {
+        turnNumber: 1,
+        playerId: 'them',
+        username: 'Bob',
+        phase: 'CM',
+        waitingFor: [{ username: 'Alice', phase: 'CM' }, { username: 'Bob', phase: 'CM' }],
+      },
+    } as unknown as PlayerView
+    render(<Harness initial={view} />)
+    expect(screen.getByText('It is not your turn. Bob is up.')).toBeTruthy()
+    startUnit('Infantry unit')
+    fireEvent.click(confirm())
+    expect(ask).toHaveBeenCalledExactlyOnceWith('It is not your turn. Bob is up. Do it anyway?')
+    expect(send).not.toHaveBeenCalled()
+
+    ask.mockReturnValue(true)
+    fireEvent.click(confirm())
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+  })
+
   it('Cancel and Escape close the bar and send nothing', () => {
     const send = vi.spyOn(api, 'build').mockResolvedValue({} as PlayerView)
     render(<Harness initial={viewOf([ALL_KINDS()])} />)

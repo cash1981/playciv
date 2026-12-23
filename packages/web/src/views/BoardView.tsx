@@ -1576,8 +1576,9 @@ export function BoardView({
   // --- moving a piece on the board -----------------------------------------
 
   /**
-   * A figure standing on the map, anyone's. It never changes square by a drag, a tap or the arrow keys, in any phase: it
-   * travels with Movement (the highlighted squares and the route preview). Arranging it inside its own square stays free.
+   * A figure standing on the map, anyone's. It travels with Movement (the highlighted squares and the route preview).
+   * Arranging it inside its own square stays free, and outside the Movement phase the viewer can drag their own figure
+   * to another square by hand. A tap or the arrow keys never change its square.
    */
   function isMapFigure(piece: BoardPiece): boolean {
     return piece.category === 'figure' && mapCellOf(board, piece) !== null
@@ -1632,8 +1633,7 @@ export function BoardView({
     // A figure of the selected stack: the press is a step round the stack, not a new selection
     const stackTap = stackTapFor(piece)
     setSelectedId(piece.id)
-    // A map figure (anyone's) moves to another square through Movement, never by hand (issue #302); a drag only
-    // arranges it in its own square.
+    // A map figure (anyone's) is never armed by a tap: it travels through Movement, or is dragged (see the drop).
     const movementPiece = isMapFigure(piece)
     if (event.pointerType !== 'mouse' && selectedId !== piece.id && stackTap === undefined) {
       // The first touch marks the piece and, for anything but a map tile, arms
@@ -1740,9 +1740,22 @@ export function BoardView({
         putBuiltFigureOn(piece, target)
         return
       }
-      // Arranged inside its own square, with no movement spent; a drop in another square springs back.
+      // Arranged inside its own square, with no movement spent.
       const spot = arrangeWithinSquare(board, piece, drag.x, drag.y)
-      if (spot !== undefined) void run(() => api.movePiece(gameId, piece.id, spot[0], spot[1], false))
+      if (spot !== undefined) {
+        void run(() => api.movePiece(gameId, piece.id, spot[0], spot[1], false))
+        return
+      }
+      // Outside the Movement phase the viewer's own figure can be put on another square by hand, with no movement spent
+      // (human 2026-12-23). In the Movement phase, for anyone else's figure, and for one that still has to be put next to a
+      // new city, the drop springs back.
+      if (placedHere?.required === true && placedHere.squares.length > 0) return
+      const centreX = drag.x + piece.width / 2
+      const centreY = drag.y + piece.height / 2
+      if (movementOverlay || movementOptionsFor(piece) === null) return
+      if (mapCellOf(board, { ...piece, x: drag.x, y: drag.y }) === null || !terrainAllows(piece.assetId, centreX, centreY, piece)) return
+      if (outOfTurnQuestion !== null && !window.confirm(outOfTurnQuestion)) return
+      void run(() => api.movePiece(gameId, piece.id, drag.x, drag.y, false))
       return
     }
     // Cancelled, the piece springs back: the board is unchanged and the drag is already cleared.
@@ -2479,10 +2492,11 @@ export function BoardView({
                         : `Built this turn: click a blue square to put ${selected.label} somewhere else around its city. No Undo, no trade and no movement is spent, until you end City Management.`}
                     </span>
                   )}
-                  <span className="muted">
-                    {selected.label} moves by the Movement rules in the Movement phase, where its range is shown. Drag it or use the
-                    arrow keys to shift it inside its square.
-                  </span>
+                  {reposition?.required !== true && <span className="muted">
+                    {movementOverlay
+                      ? `${selected.label} moves by the Movement rules in the Movement phase, where its range is shown. Drag it or use the arrow keys to shift it inside its square.`
+                      : `Drag ${selected.label} to another square to place it there by hand: no movement is used, and the log says so. The arrow keys shift it inside its square.`}
+                  </span>}
                 </div>
               )}
               <p style={{ margin: '0 0 0.5rem' }}>

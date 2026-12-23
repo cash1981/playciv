@@ -1286,6 +1286,32 @@ export function hasActionsPanel(view: PlayerView): boolean {
   )
 }
 
+const isFreeUnitAction = (action: AssistedActionKind): boolean => action.startsWith('militaryTradition:')
+
+/** The unit types Military Tradition offers the viewer right now: empty unless an army was just built. */
+export const freeUnitOffers = (view: PlayerView): readonly AssistedActionKind[] =>
+  (view.you?.availableActions ?? [])
+    .filter((candidate) => isFreeUnitAction(candidate.action) && candidate.status === 'ready')
+    .map((candidate) => candidate.action)
+
+/** Military Tradition's free unit, asked for as soon as the army is built, whichever phase tab is open. */
+export function FreeUnitPrompt({ gameId, view, busy, readOnly, run }: PanelProps): React.JSX.Element | null {
+  const offers = freeUnitOffers(view)
+  if (offers.length === 0) return null
+  return (
+    <section className="phase-group" aria-label="Free unit">
+      <h3 className="phase-group-title">Military Tradition: you get a free unit</h3>
+      <ul className="assisted-actions">
+        {offers.map((action) => (
+          <li key={action}>
+            <AssistedActionButton action={action} gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /**
  * The buttons of one phase, grouped under the heading each action names. Actions for
  * a card the player does not hold are left out, so the list stays short; so are blocked
@@ -1308,6 +1334,8 @@ export function AssistedActionGroups({
   const actions = (view.you?.availableActions ?? []).filter(
     (candidate) =>
       candidate.action !== 'cultureAdvanceSkip' &&
+      // Offered above the tabs instead, where it cannot be missed
+      !isFreeUnitAction(candidate.action) &&
       (candidate.status === 'ready' ||
         candidate.status === 'used' ||
         // The culture advance stays on the list when it is blocked, so the player sees

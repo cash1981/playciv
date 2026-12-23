@@ -591,7 +591,7 @@ describe('undo over HTTP', () => {
     const table = await buildTable('UndoMoved')
     expect((await send(table, 'req-1', await revOf(table), ARMY)).status).toBe(200)
     const piece = piecesOf(await stored(table), `figures/${table.colour}army`)[0] as BoardPiece
-    // A free move of a figure to another square is refused, so the figure is put elsewhere in the saved game directly
+    // Another player cannot move the figure, so it is put elsewhere in the saved game directly
     const built = await stored(table)
     const refusedMove = await post(table.other, `/api/games/${table.gameId}/board/pieces/${piece.id}/move`, {
       x: 3 * SQUARE_SIZE + 4,

@@ -28,6 +28,7 @@ import { chosenPayOf, itemKeyOf, usesSources } from './buildFlow.js'
 import { resolveAgain } from './CityGather.js'
 import type { BuildFlow, BuildPlan } from './buildFlow.js'
 import type { Run } from './GameView.js'
+import { notYourTurnQuestion } from './turnFocus.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 import { paymentIncomplete, paymentStillAvailable, ResourcePaymentPicker, resourcePaymentSelection } from './ResourcePaymentPicker.js'
 import './BuildPicker.css'
@@ -486,6 +487,8 @@ function PlanBar({ gameId, playerId, view, plan, flow, busy, run }: PlanBarProps
     // The same press is already on its way (this bar was closed and opened again):
     // its outcome is not known yet, so this click says nothing and sends nothing.
     if (isPressInFlight(key)) return
+    const outOfTurn = notYourTurnQuestion(view)
+    if (outOfTurn !== null && !window.confirm(outOfTurn)) return
     // A yes given when the picker was opened stands; a city that has acted since is asked now
     const own = view.you?.cityActions?.find((candidate) => candidate.cityPieceId === plan.cityPieceId)
     // Engineering's second build in a city is the same action split: the options mark it and nothing is asked.

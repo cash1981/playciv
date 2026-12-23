@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { placePiece, travelFigure } from '../src/actions/board.js'
+import { placePiece, movePiece, travelFigure } from '../src/actions/board.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
@@ -90,6 +90,15 @@ describe('Communism', () => {
     expect(
       unwrapErr(travelFigure(used, { playerId: CASH1981, pieceId: army.id, column: 4, row: 3 })).kind,
     ).toBe('FIGURE_MOVE_ILLEGAL')
+  })
+
+  it('keeps the figure from being placed out of the square by hand after Movement', () => {
+    const used = unwrap(use(place(withSpy(movementTurn()), 3, 3)))
+    const later = unwrap(markPhasesDone(used, { playerId: CASH1981, turnNumber: 1, upToPhase: 'MOVEMENT' }))
+    const army = later.board.pieces.find((piece) => piece.category === 'figure')
+    if (army === undefined) throw new Error('missing army')
+    const refused = unwrapErr(movePiece(later, { playerId: CASH1981, pieceId: army.id, x: army.x + SQUARE_SIZE, y: army.y, snap: false }))
+    expect(refused.kind === 'FIGURE_MOVE_ILLEGAL' && refused.reason).toContain('locked by Communism')
   })
 
   it('also stops a movement culture card from leaving the square', () => {

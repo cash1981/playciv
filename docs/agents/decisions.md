@@ -101,7 +101,8 @@ Worker migrations.
   `ResizeObserver` when switching modes, supports corner flip and `Esc` collapse (yielding to `defaultPrevented`, `[aria-modal="true"]`,
   `.nav-sheet`, and `.board-focus`), steps behind Focus mode and modal backdrops (`z-index: 15` under `body:has(.board-focus, .ds-backdrop, .reference-backdrop)`),
   lifts clear of `.route-bar`, and counts only newly polled chat messages from other players while collapsed. `Ctrl+Enter` / `Cmd+Enter`
-  submits the composer. Arrow keys in the floating window (or already handled) never nudge the selected piece; the paged trade-deal
+  submits the composer; in the floating window plain `Enter` does too and `Shift+Enter` is a new line (human
+  2026-12-23). On a touch device (`pointer: coarse`) Return stays a new line there and Send sends. Arrow keys in the floating window (or already handled) never nudge the selected piece; the paged trade-deal
   turn survives Pop out / Dock; on phones and short landscape the sheet stands on `.route-bar`, leaving Move / Cancel visible.
 
 Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `packages/web/src/views/ChatOrdersPanel.tsx`.
@@ -602,7 +603,8 @@ rule.
 - **Great Person supply:** a card is valid only while its marker type has supply (3 per type); assisted and manual draws
   discard an invalid card faceup with a public line and draw again. The kept card stays hidden.
 - **Turn focus and warning:** the header names the player furthest behind; ties go to the turn holder. A phase-tab action, a
-  board figure move or an explore asks "It is not your turn…" when that player is someone else; navigation, Cancel, hints
+  board figure move, an explore or a Build asks "It is not your turn…" when that player is someone else (Your actions
+  also says so while the viewer has a phase open); navigation, Cancel, hints
   and End turn never ask, and neither does a Defection card while it is ready (`anyPlayersMovement`), since it is legal
   out of turn. The engine allows all of it. The engine's turn holder is unchanged and still drives the lobby
   and the out-of-turn Draw question.
@@ -803,8 +805,10 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's
   level and keeps one, and needs one advance first (human: the start space has no level); Rationalism spends 6 or 11 trade
   for a level I or II tech grant. Learning is not researching: no coins keep trade.
-- **Military Tradition** (#311): once an army was built with Build this turn, one free unit card per turn; an army placed by
-  hand does not count, and the build's undo is refused while the free unit stands on it.
+- **Military Tradition** (#311): once an army was built this turn with Build or with the Hanging Gardens' free figure, one
+  free unit card per turn; an army placed by hand does not count, and the army's undo is refused while the free unit stands
+  on it. The offer is a prompt above the phase tabs (human 2026-12-23): in Start of Turn for the Hanging Gardens' army, and
+  in City Management.
 - **Mysticism's** extra card applies to every culture draw: advance, Patronage, Cristo Redentor (human).
 - **Government:** one change per Start of Turn. A government whose tech was revealed last turn or this Start of Turn is
   direct; anything else goes through Anarchy, and from Anarchy any known government is direct. The Pyramids and Dr. Martin
@@ -824,6 +828,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
   neighbours revealed; no hut, village, relic or enemy figure adjacent (the Zulu may found next to huts); no city closer
   than three squares, diagonals included. A city-state on the square is destroyed for 3 culture; one adjacent forbids
   founding. The Romans advance one space free.
+- **Scouts and cities cards** (human 2026-12-23): an army has a card in Start of Turn only when it can found a city there or
+  send its square; otherwise it is left out.
 - **Scouts send squares** (human): a scout sends its square to one city for the turn, to the capital when not sent. That
   city counts it for production, trade, Devote and Harvest, read with no blockade (p. 26); coin icons stay manual. With no
   capital an unsent scout is offered to every city.
@@ -1061,11 +1067,15 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   explore to see more tiles is accepted for now.
 - **No gates:** travel and explore have no phase or turn check, matching the shared board. The movement overlay shows only in
   the viewer's Movement phase (human).
-- **No free moves of map figures** (human, 2026-11-30): a figure on the map, anyone's, never changes square by a free move in
-  any phase: `movePiece` refuses it with `FIGURE_MOVE_ILLEGAL`, so a drag, a tap, the arrow keys and the API all fail, and the
-  web shows no Move button for it. It moves through Movement (`travelFigure`, `travelGroup`, the route preview). Arranging it
-  inside its own square (`arrangeWithinSquare`) stays free and spends nothing; moving it to or from a player area is still
-  accepted (Build and disband need that). Tests that need a figure on another square use `moveByHand`
+- **Placing a figure by hand** (human, 2026-12-23; replaces the ban of 2026-11-30): outside their Movement phase a player can
+  drag their own figure to another square. No movement is spent, nothing happens on the square (no hut, village or battle)
+  and the public log says "placed ... by hand (from ...), without using movement". `movePiece` refuses it with
+  `FIGURE_MOVE_ILLEGAL` in the owner's Movement phase (the figure travels then: `travelFigure`, `travelGroup`, the route
+  preview), for another player's figure, onto a city centre, out of a square Communism has locked, into outskirts the
+  Brandenburg Gate guards, and while the figure still has to be put next to a new city. It may take a figure built this
+  turn away from the squares the build offered: its blue squares then go, and undoing the build may be refused, until it is back. Taps and arrow keys never change the square, and the web
+  shows no Move button. Arranging inside its own square (`arrangeWithinSquare`) stays free; moving it to or from a player
+  area is still accepted (Build and disband need that). Tests that need a figure on another square use `moveByHand`
   (`engine/test/free-move.ts`).
 - **Figures on a new city** (human, 2026-12-08): a figure of the founder's that stands on the square of a city founded this
   turn (the founding scout, or Republic army, is spent) must be put on a legal square of the new city's outskirts, under the
@@ -1078,8 +1088,8 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   the city's square with the scout; one that has since left its square stays where it is. The city counts as still on its square
   while its piece lies anywhere inside that square (a piece nudged by hand), not only on the exact founding spot. `markPhasesDone` refuses Start of Turn with `FIGURES_NOT_PLACED`
   while one still waits and a square can take it. The Start of Turn tab lists it, and the free social policy the city allows,
-  under "Still to do" with buttons to the board and the Social policy panel. Moving figures by hand in Start of Turn
-  stays refused (the entry above); this placement is the only exception. Test: `engine/test/found-city-placement.test.ts`.
+  under "Still to do" with buttons to the board and the Social policy panel. A figure that still waits cannot be placed by
+  hand (the entry above). Test: `engine/test/found-city-placement.test.ts`.
 - **Scout gathering** (rules 198, 257, 334, 341, 422–424) reads the scout's current square, so a scout moved in City
   Management gathers where it ended. The Trade phase is not re-run.
 - **Communism** (Spy, Movement): locks a chosen square for the turn, derived from the records and public; figures may enter
@@ -1317,7 +1327,8 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 - **Research cost and limit** (#461, rulebook p. 20-21; human): a tech chosen in an open Research phase needs 6, 11, 16,
   21 or 26 trade (level V was 27, from the old client's tooltips; 26 is the rulebook's), less the discounts. One tech per
   Research phase; Notre-Dame's second is the exception. Trade is checked, not spent: it still drops to coins when the next
-  turn starts. A free tech usable now needs no trade and is not the phase's research; one grant covers one hidden tech, matched one to one so
+  turn starts, and each player whose trade changes then gets a public log line with the amount and the new total
+  (human 2026-12-23), followed by any city trade collected ahead so the line ends on what the dial shows. A free tech usable now needs no trade and is not the phase's research; one grant covers one hidden tech, matched one to one so
   that the order of choosing or revealing does not lose or add a free tech. A reveal spends the grant that leaves the most
   other hidden free techs covered; on a tie the narrowest, and one of a single level before one of any level. A tech
   researched with trade takes no grant they need.
@@ -1652,7 +1663,7 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   included, and the invite list cannot be changed afterwards. A game without an invite list is public, so older games need
   no migration.
 - The creator must name exactly one fewer distinct, existing, enabled account than the number of players, since fewer would
-  leave a game that never starts. A malformed list is an error, never a quietly public game. Each invitee is mailed the game
+  leave a game that never starts. A malformed list is an error, never a quietly public game. Each invitee of a turn-based game is mailed the game
   link once, without the per-game hold. The invite field's search returns usernames only.
 - A private game stays listed for everyone, without a Join button for those not invited. Anyone with the link can still
   spectate, and a finished game still counts in the highscore; the invitation only controls who may play.
@@ -1803,9 +1814,9 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   stays on the Free plan); the Node server does the same with `ws`. At most 100 sockets a game. Turn-based games and the
   lobby still poll. The first deploy creates the Durable Object class (migration `v1` in `wrangler.jsonc`).
   `live-socket`, `liveSocket`, `polling` and `GameView` tests.
-- **No game mail at the table:** a live game sends no "your turn", battle turn, chat or Great Person
-  kill vote mail, and no daily reminder. Invitations, joins and the
-  end of the game are mailed as for any game.
+- **No game mail at the table** (human 2026-12-23): a live game sends no game email at all: no invitation,
+  join, "your turn", battle turn, chat, Great Person kill vote, game ended or deleted mail, and no daily
+  reminder. Password reset and admin mail to all players are account mail and are unchanged.
 - **Alerts:** a seated player is told by a short tone and a mark in the tab title when the ready check waits for them,
   when the game waits for them (the running clock) and when they are being kicked. The ready check and the kick are
   repeated until answered. What is already so when the page opens makes no sound at once.
@@ -1846,7 +1857,7 @@ Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/
 - Asked for by the human 2026-12-22, for trying things out. Chosen when a game is created, live or turn-based, and never
   changed afterwards, so a result cannot be taken out of the highscore once it is known. Rated unless chosen.
 - An unrated game counts nowhere in the highscore: no wins, games played, civilization wins or rating. Everything else is
-  as in a rated game, including the winner's name in the title and the list, and the end-of-game mail.
+  as in a rated game, including the winner's name in the title and the list, and the end-of-game mail of a turn-based game.
 - `GameState.unrated` is set only on such a game, so existing saves and views are unchanged and no migration is needed.
 - The lobby list, the front page, the Join dialog and the game header say "Unrated". House rule, not FFG.
 

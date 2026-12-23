@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { movePiece, placePiece, undoLastBoardChange } from '../src/actions/board.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
@@ -96,6 +96,15 @@ describe('a figure on the square of a new city', () => {
     const second = after[0]?.squares.find((square) => square.label !== target.label)
     if (second === undefined) throw new Error('no second square')
     expect(unwrap(place(placed, second))).toBeDefined()
+  })
+
+  it('cannot be got round by placing the figure elsewhere by hand', () => {
+    const founded = foundWithScout(scene())
+    const army = pieceOf(founded, 'figures/redarmy')
+    const refused = unwrapErr(
+      movePiece(founded, { playerId: CASH1981, pieceId: army.id, x: army.x + 5 * founded.board.squareSize, y: army.y, snap: false }),
+    )
+    expect(refused.kind === 'FIGURE_MOVE_ILLEGAL' && refused.reason).toContain('put it on one of the blue squares first')
   })
 
   it('refuses a square the outskirts do not offer, and the city square itself', () => {

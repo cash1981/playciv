@@ -126,6 +126,14 @@ describe('keeping trade as coins at the start of the next turn', () => {
     expect(turnStatus(state).currentTurn).toBe(2)
     expect(playerOf(state).stats.trade).toBe(4)
     expect(playerOf(state, KARANDRAS1).stats.trade).toBe(1)
+    const lines = state.log.map((entry) => entry.publicLog)
+    const name = playerOf(state).username
+    const reset = `Turn 1 - ${name} lost 8 (4) trade: after research, trade is set to their coins`
+    expect(lines).toContain(reset)
+    // The turn's own line still comes after it
+    expect(lines.findIndex((line) => line.startsWith('Turn 2: '))).toBeGreaterThan(lines.indexOf(reset))
+    // One line for each of the two whose trade changed, none for the players who did not research
+    expect(lines.filter((line) => line.includes('after research, trade is set'))).toHaveLength(2)
   })
 
   it('keeps the trade of a player who ended Research without choosing a tech', () => {
@@ -320,6 +328,10 @@ describe('collecting the cities when Trade starts', () => {
     expect(playerOf(state).stats.trade).toBe(8)
     const secondTurn = playerOf(state).playerTurns.find((turn) => turn.turnNumber === 2)
     expect(secondTurn?.tradeCollected).toBe(3)
+    // The line ends on the number the dial shows, with the city trade added after the reset
+    expect(state.log.map((entry) => entry.publicLog)).toContain(
+      `Turn 1 - ${playerOf(state).username} lost 2 (5) trade: after research, trade is set to their coins, then gained 3 (8) from their cities`,
+    )
   })
 
   it('leaves the current trade alone when an older Start of Turn is reopened', () => {

@@ -609,6 +609,16 @@ describe('scouts and cities', () => {
     expect(screen.queryByRole('combobox', { name: /Send the square/ })).toBeNull()
   })
 
+  it('leaves out an army that can neither found a city nor send a square', () => {
+    const idle = scout({ pieceId: 'a1', square: 'O5', figure: 'army', canSend: false, found: { ok: false, reasons: ['A hut is next to O5.'], zuluHuts: [] } })
+    renderChoices(viewOf(sotWith({ scouts: [scout(), idle] as never })))
+    expect(screen.getByText('Scout on E5')).toBeTruthy()
+    expect(screen.queryByText('Army on O5')).toBeNull()
+    cleanup()
+    renderChoices(viewOf(sotWith({ scouts: [idle] as never })))
+    expect(screen.queryByRole('region', { name: 'Scouts and cities' })).toBeNull()
+  })
+
   it('says why a scout on a city centre has no sending', () => {
     renderChoices(viewOf(sotWith({ scouts: [scout({ canSend: false })] as never })))
     expect(screen.getByText(/sends no square: it stands on a city centre/)).toBeTruthy()
