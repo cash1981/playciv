@@ -34,9 +34,9 @@
   // free plan allows 100 mails a day (Mailjet's 200) shared with the game mails,
   // so a batch is 50; past the admin's daily limit the other provider sends.
   // Changing a trigger needs a deploy.
-  // Every five minutes: unstarted live tables idle for an hour are deleted.
+  // Every ten minutes: unstarted live tables idle for an hour are deleted.
   "triggers": {
-    "crons": ["*/5 * * * *", "0 16 * * *", "0 17 * * *"]
+    "crons": ["*/10 * * * *", "0 16 * * *", "0 17 * * *"]
   },
   "assets": {
     // Built by `pnpm run build` (packages/web). Served for every non-/api path,

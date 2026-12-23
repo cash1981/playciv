@@ -125,7 +125,7 @@ export default {
   },
   /**
    * Separate crons keep each job within its D1/provider budget.
-   * Every five minutes delete idle live tables that have not started. At
+   * Every ten minutes delete idle live tables that have not started. At
    * 16:00 UTC remind idle turn holders; at 17:00 send the next batch of the
    * queued admin broadcast. It builds the same repository and mailer as
    * `fetch`; there is no request to carry them, so nothing else is shared.
@@ -133,7 +133,7 @@ export default {
    */
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     const repo = new D1Repository(env.DB)
-    if (controller.cron === '*/5 * * * *') {
+    if (controller.cron === '*/10 * * * *') {
       const deleted = await expireIdleTables({
         repo,
         liveChanges: {

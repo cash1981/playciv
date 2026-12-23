@@ -1732,7 +1732,7 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   buttons last and no header row, so there is no sorting there. The turn-based lobby keeps its table.
 - **An idle unstarted table lasts an hour** (human 2026-12-23): one that has not started, and where nothing has happened
   for 60 minutes (no join, ready press, other log line or chat message; an open page is not activity), is
-  deleted, by a cron every five minutes on Cloudflare and a timer on the Node server. A running ready check finishes
+  deleted, by a cron every ten minutes on Cloudflare and a timer on the Node server. A running ready check finishes
   first, started games are never touched, and nobody is mailed. A missed ready check still counts for reputation.
   A page open on the deleted table says it is gone and links to the live games. `table-expiry`, `scheduled` and
   `GameView` tests.

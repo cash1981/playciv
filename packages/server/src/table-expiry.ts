@@ -14,7 +14,7 @@ import type { Repository } from './store/types.js'
 
 export const IDLE_TABLE_TTL_MS = 60 * 60 * 1000
 /** How often Cloudflare runs this (`wrangler.jsonc`). */
-export const EXPIRY_INTERVAL_MS = 5 * 60 * 1000
+export const EXPIRY_INTERVAL_MS = 10 * 60 * 1000
 /** Each deletion is a few queries, and the free plan allows 50 subrequests a run. */
 export const TABLES_PER_RUN = 5
 /** How many quiet tables have their chat read in a run, so chatting ones cannot use up the budget. */

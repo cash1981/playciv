@@ -23,7 +23,7 @@ beforeEach(() => {
 
 describe('scheduled', () => {
   it.each([
-    ['*/5 * * * *', 'expire'],
+    ['*/10 * * * *', 'expire'],
     ['0 16 * * *', 'reminders'],
     ['0 17 * * *', 'broadcast'],
   ] as const)('%s runs only %s', async (cron, job) => {

@@ -375,10 +375,13 @@ export function GameView({
   /** A live table still waiting can be deleted under the feet of whoever has it open. */
   const waitingTableRef = useRef(false)
   const [tableClosed, setTableClosed] = useState(false)
+  /** The same, for code that is already waiting on a request when the table turns out to be gone. */
+  const tableClosedRef = useRef(false)
 
   /** Whether this failure is the waiting table having been deleted; every request that can find that out asks here. */
   const tableGone = useCallback((caught: unknown): boolean => {
     if (!waitingTableRef.current || !(caught instanceof ApiError) || caught.code !== 'GAME_NOT_FOUND') return false
+    tableClosedRef.current = true
     setTableClosed(true)
     setError(null)
     return true
@@ -453,6 +456,7 @@ export function GameView({
     announcedRevRef.current = -1
     pollFailedRef.current = false
     waitingTableRef.current = false
+    tableClosedRef.current = false
     setTableClosed(false)
     setView(null)
     setRevisions([])
@@ -602,7 +606,8 @@ export function GameView({
         // On conflict: reload so rev is fresh before the next action
         if (caught instanceof ApiError && caught.status === 409) {
           await reload()
-          if (activeSessionRef.current !== sessionKey) return
+          // The table turning out to be gone is all there is to say
+          if (activeSessionRef.current !== sessionKey || tableClosedRef.current) return
         }
         if (!tableGone(caught)) setError(errorMessage(caught))
       } finally {
@@ -645,7 +650,8 @@ export function GameView({
     if (onGameActions === undefined) return
     const currentView = selectedRevision !== null && historical !== null ? historical.view : view
     const busyNow = busy || (selectedRevision !== null && historical !== null)
-    const gate = gameMenuGate(currentView, player?.role === 'admin', busyNow)
+    // A deleted table has nothing left to leave, delete or end
+    const gate = tableClosed ? null : gameMenuGate(currentView, player?.role === 'admin', busyNow)
     if (gate === null) {
       setMenuActions(null)
       onGameActions(null)
@@ -723,7 +729,7 @@ export function GameView({
     setMenuActions(actions)
     onGameActions(actions)
     return () => onGameActions(null)
-  }, [onGameActions, view, historical, selectedRevision, busy, gameId, sessionKey, player, onWithdrawn, onDeleted, onEnded, onUnauthorized, reload, run])
+  }, [onGameActions, view, historical, selectedRevision, busy, gameId, sessionKey, player, onWithdrawn, onDeleted, onEnded, onUnauthorized, reload, run, tableClosed])
 
   // Building is for a player in the live game: nothing of it survives a replay,
   // a locked game or a spectator, and it is cleared the moment one of them applies.
