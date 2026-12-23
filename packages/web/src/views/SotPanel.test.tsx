@@ -94,7 +94,7 @@ function sotWith(overrides: Partial<StartOfTurn> = {}): StartOfTurn {
 }
 
 const viewOf = (sot: StartOfTurn | null): PlayerView =>
-  ({ rev: 6, you: { playerId: 'me', username: 'Alice', startOfTurn: sot }, opponents: [] }) as unknown as PlayerView
+  ({ rev: 6, activeTurn: { turnNumber: 1, waitingFor: [] }, you: { playerId: 'me', username: 'Alice', civilization: { name: 'Romans' }, startOfTurn: sot }, opponents: [] }) as unknown as PlayerView
 
 const run: Run = async (action) => {
   await action()
@@ -675,6 +675,20 @@ describe('scouts and cities', () => {
     cleanup()
     renderChoices(viewOf(sot), { readOnly: true })
     expect((screen.getByRole('button', { name: 'Found a city here on E5' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('changing government before the game has started or a civilization is chosen', () => {
+  it('is not offered', () => {
+    const sot = sotWith({ government: { status: 'ready', reason: '', current: 'Despotism', options: [], canEnterAnarchy: true } as never })
+    renderChoices(viewOf(sot))
+    expect(screen.getByRole('region', { name: 'Change government' })).toBeTruthy()
+    cleanup()
+    renderChoices({ ...viewOf(sot), activeTurn: null })
+    expect(screen.queryByRole('region', { name: 'Change government' })).toBeNull()
+    cleanup()
+    renderChoices({ ...viewOf(sot), you: { ...viewOf(sot).you!, civilization: null } })
+    expect(screen.queryByRole('region', { name: 'Change government' })).toBeNull()
   })
 })
 

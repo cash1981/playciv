@@ -57,6 +57,7 @@ function viewIn(
     you: {
       playerId: 'me',
       username: 'Alice',
+      civilization: { name: 'Romans' },
       cities: [],
       tradeEstimate: { current: 0, cities: 0, collected: false, ceiling: 27, total: 0, set: true },
       stats: { trade: 0 },

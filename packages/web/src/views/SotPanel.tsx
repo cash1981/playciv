@@ -189,7 +189,9 @@ function GovernmentChange({ gameId, view, busy, run, sot }: ChoiceProps): React.
   const ready = government.status === 'ready'
   const direct = government.options.filter((option) => option.route === 'direct')
   const playerId = view.you?.playerId ?? ''
-  // Nothing to press when the change cannot be made: shown while ready, and as used once it is done
+  // Nothing to press when the change cannot be made: shown while ready, and as used once it is done. A game that has
+  // not started, or a player without a civilization, has nothing to change yet
+  if (view.activeTurn == null || view.you?.civilization == null) return null
   if (!ready && government.status !== 'used') return null
   if (direct.length === 0 && !government.canEnterAnarchy) return null
 
