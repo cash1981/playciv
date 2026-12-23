@@ -233,3 +233,96 @@
     padding-top: 0;
   }
 }
+
+.nav-section {
+  padding: 0.9rem 1rem 0.25rem;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.nav-row[aria-current='page'] {
+  font-weight: 600;
+  background: var(--panel-2);
+}
+
+/* The wide layout: the links spread across the top bar. It takes the rest of the bar after the brand. */
+.topnav {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.topnav-item {
+  position: relative;
+}
+
+.topnav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.5rem;
+  padding: 0 0.55rem;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  font: inherit;
+  font-size: 15px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.topnav-link:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.topnav-link[aria-current='page'] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.topnav-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 12rem;
+  max-width: 18rem;
+  max-height: calc(100dvh - 6rem);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 0.5rem 1.2rem rgba(0, 0, 0, 0.25);
+}
+
+/* The account menu sits at the far right and opens inwards */
+.topnav > .topnav-item:last-child .topnav-menu {
+  right: 0;
+  left: auto;
+}
+
+.topnav-menu .nav-sub-row {
+  padding-left: 1rem;
+}
+
+.topnav-menu .nav-group-label {
+  padding-left: 1rem;
+}
+
+/* A narrower wide screen: the small "playciv" gives its room to the links, so they stay on one line */
+@media (min-width: 1000px) and (max-width: 1199px) {
+  .topbar .brand .muted {
+    display: none;
+  }
+}

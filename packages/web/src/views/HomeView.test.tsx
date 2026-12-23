@@ -7,7 +7,7 @@ import { ApiError } from '../lib/api.js'
 import type { PlayerDto, PublicGameSummary, SiteStatusDto } from '../lib/api.js'
 import { HomeView } from './HomeView.js'
 
-const apiMocks = vi.hoisted(() => ({ status: vi.fn(), lobbyChat: vi.fn(async () => []), sendLobbyChat: vi.fn() }))
+const apiMocks = vi.hoisted(() => ({ status: vi.fn(), lobbyChat: vi.fn(async () => []), sendLobbyChat: vi.fn(), news: vi.fn(async () => []) }))
 vi.mock('../lib/api.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/api.js')>()), api: apiMocks }))
 const chat = vi.hoisted(() => ({ send: (_text: string): Promise<void> => Promise.resolve() }))
 vi.mock('./LobbyChat.js', () => ({

@@ -9,7 +9,7 @@ vi.mock('./lib/api.js', () => ({
   ApiError: class extends Error {
     readonly status = 0
   },
-  api: { me: vi.fn(), login: vi.fn(), register: vi.fn(), forgotPassword: vi.fn() },
+  api: { me: vi.fn(), login: vi.fn(), register: vi.fn(), forgotPassword: vi.fn(), news: vi.fn(async () => []) },
   storeToken: vi.fn(),
   storedToken: vi.fn(() => null),
 }))
