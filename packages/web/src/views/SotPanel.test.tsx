@@ -94,7 +94,7 @@ function sotWith(overrides: Partial<StartOfTurn> = {}): StartOfTurn {
 }
 
 const viewOf = (sot: StartOfTurn | null): PlayerView =>
-  ({ rev: 6, you: { playerId: 'me', username: 'Alice', startOfTurn: sot }, opponents: [] }) as unknown as PlayerView
+  ({ rev: 6, activeTurn: { turnNumber: 1, waitingFor: [] }, you: { playerId: 'me', username: 'Alice', civilization: { name: 'Romans' }, startOfTurn: sot }, opponents: [] }) as unknown as PlayerView
 
 const run: Run = async (action) => {
   await action()
@@ -678,11 +678,26 @@ describe('scouts and cities', () => {
   })
 })
 
+describe('changing government before the game has started or a civilization is chosen', () => {
+  it('is not offered', () => {
+    const sot = sotWith({ government: { status: 'ready', reason: '', current: 'Despotism', options: [], canEnterAnarchy: true } as never })
+    renderChoices(viewOf(sot))
+    expect(screen.getByRole('region', { name: 'Change government' })).toBeTruthy()
+    cleanup()
+    renderChoices({ ...viewOf(sot), activeTurn: null })
+    expect(screen.queryByRole('region', { name: 'Change government' })).toBeNull()
+    cleanup()
+    renderChoices({ ...viewOf(sot), you: { ...viewOf(sot).you!, civilization: null } })
+    expect(screen.queryByRole('region', { name: 'Change government' })).toBeNull()
+  })
+})
+
 describe('what a new city leaves to do', () => {
   const withYou = (extra: Record<string, unknown>): PlayerView =>
     ({
       rev: 6,
-      you: { playerId: 'me', username: 'Alice', startOfTurn: sotWith(), setup: null, ...extra },
+      activeTurn: { turnNumber: 1, waitingFor: [] },
+      you: { playerId: 'me', username: 'Alice', civilization: { name: 'Romans' }, startOfTurn: sotWith(), setup: null, ...extra },
       board: { pieces: [{ id: 'army1', label: 'Red army' }] },
       opponents: [],
     }) as unknown as PlayerView
@@ -698,6 +713,17 @@ describe('what a new city leaves to do', () => {
 
   it('says nothing when no figure waits and no policy is free', () => {
     renderChoices(withYou({ repositionableFigures: [], socialPolicySlots: { maximum: 1, held: 1, free: 0 } }))
+    expect(screen.queryByRole('region', { name: 'Still to do' })).toBeNull()
+  })
+
+  it('says nothing before the game has started', () => {
+    const view = withYou({ repositionableFigures: [], socialPolicySlots: { maximum: 1, held: 0, free: 1 } })
+    renderChoices({ ...view, activeTurn: null })
+    expect(screen.queryByRole('region', { name: 'Still to do' })).toBeNull()
+  })
+
+  it('asks for no policy before the civilization is chosen', () => {
+    renderChoices(withYou({ civilization: null, repositionableFigures: [], socialPolicySlots: { maximum: 1, held: 0, free: 1 } }))
     expect(screen.queryByRole('region', { name: 'Still to do' })).toBeNull()
   })
 

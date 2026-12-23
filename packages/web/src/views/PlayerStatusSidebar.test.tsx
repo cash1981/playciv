@@ -67,7 +67,7 @@ const aliceStats: PlayerStats = {
 function makeView(overrides: { readonly opponent?: Record<string, unknown>; readonly you?: null } = {}): PlayerView {
   return {
     active: true,
-    activeTurn: null,
+    activeTurn: { playerId: 'nobody', username: 'nobody', turnNumber: 1, waitingFor: [] },
     board: { pieces: [] },
     you:
       overrides.you === null
@@ -791,7 +791,7 @@ describe('PlayerStatusSidebar editing', () => {
 
   it('saves a selected government for any player through the shared runner', async () => {
     const save = vi.spyOn(api, 'setPlayerGovernment').mockResolvedValue(view)
-    renderEditable()
+    render(<PlayerStatusSidebar view={makeView({ opponent: { civilization: { name: 'Romans' } } })} {...EDITABLE} />)
 
     const alice = screen.getByRole('combobox', { name: 'Alice government' }) as HTMLSelectElement
     expect(alice.value).toBe('Despotism')
@@ -799,6 +799,16 @@ describe('PlayerStatusSidebar editing', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Bob government' }), { target: { value: 'Monarchy' } })
 
     await waitFor(() => expect(save).toHaveBeenCalledWith('game-1', 'player-them', 'Monarchy'))
+  })
+
+  it('takes no government before the game has started, or for a player without a civilization', () => {
+    const select = (name: string) => screen.getByRole('combobox', { name: `${name} government` }) as HTMLSelectElement
+    const started = makeView()
+    const { rerender } = render(<PlayerStatusSidebar view={started} {...EDITABLE} />)
+    expect(select('Alice').disabled).toBe(false)
+    expect(select('Bob').disabled).toBe(true)
+    rerender(<PlayerStatusSidebar view={{ ...started, activeTurn: null }} {...EDITABLE} />)
+    expect(select('Alice').disabled).toBe(true)
   })
 
   it('opens the government card reference from the ? button for an editor and returns focus on close', () => {

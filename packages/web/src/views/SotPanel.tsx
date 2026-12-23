@@ -189,7 +189,9 @@ function GovernmentChange({ gameId, view, busy, run, sot }: ChoiceProps): React.
   const ready = government.status === 'ready'
   const direct = government.options.filter((option) => option.route === 'direct')
   const playerId = view.you?.playerId ?? ''
-  // Nothing to press when the change cannot be made: shown while ready, and as used once it is done
+  // Nothing to press when the change cannot be made: shown while ready, and as used once it is done. A game that has
+  // not started, or a player without a civilization, has nothing to change yet
+  if (view.activeTurn == null || view.you?.civilization == null) return null
   if (!ready && government.status !== 'used') return null
   if (direct.length === 0 && !government.canEnterAnarchy) return null
 
@@ -824,8 +826,8 @@ function NewCityTodo({ view }: { readonly view: PlayerView }): React.JSX.Element
   const you = view.you
   const waiting = (you?.repositionableFigures ?? []).filter((entry) => entry.required === true)
   const slots = you?.socialPolicySlots ?? null
-  // A player still in setup chooses the starting policy there
-  const policyFree = you?.setup === null && slots !== null ? slots.free : 0
+  // The starting policy is chosen in setup, which opens once the civilization is chosen: nothing is asked before or during it
+  const policyFree = you?.civilization != null && you.setup === null && slots !== null ? slots.free : 0
   const pendingIds = waiting.map((entry) => entry.pieceId).join('|')
   const seen = useRef<string | null>(null)
   // The board is where a figure is placed: it comes into view when one starts to wait while this tab is open, not on every refresh
@@ -834,7 +836,8 @@ function NewCityTodo({ view }: { readonly view: PlayerView }): React.JSX.Element
     if (seen.current !== null && pendingIds !== '' && seen.current !== pendingIds) goToPanel('board')
     seen.current = pendingIds
   }, [pendingIds])
-  if (you === null || (waiting.length === 0 && policyFree === 0)) return null
+  // A game that has not started has no turn and nothing to do yet
+  if (you === null || view.activeTurn == null || (waiting.length === 0 && policyFree === 0)) return null
   const labelOf = (pieceId: string): string => view.board.pieces.find((piece) => piece.id === pieceId)?.label ?? 'A figure'
   return (
     <section className="phase-group sot-new-city" aria-label="Still to do">

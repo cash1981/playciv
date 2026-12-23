@@ -88,6 +88,7 @@ const view = (
   opponents: readonly unknown[] = [],
 ): PlayerView =>
   ({
+    activeTurn: { turnNumber: 1, waitingFor: [] },
     you: {
       playerId: 'me',
       username: 'cash1981',
@@ -359,6 +360,7 @@ describe('SocialPolicyPanel read-only', () => {
 type Slots = { readonly maximum: number; readonly held: number; readonly free: number } | null
 const slotsView = (slots: Slots, civilization = 'Rome'): PlayerView =>
   ({
+    activeTurn: { turnNumber: 1, waitingFor: [] },
     you: { playerId: 'me', username: 'cash1981', color: 'Red', civilization: { name: civilization }, socialPolicies: [], socialPolicySlots: slots },
     opponents: [],
   }) as unknown as PlayerView
@@ -366,6 +368,37 @@ const slotsView = (slots: Slots, civilization = 'Rome'): PlayerView =>
 const panelWith = (viewed: PlayerView) => (
   <SocialPolicyPanel gameId="game-1" busy={false} run={run} view={viewed} reloadCount={0} />
 )
+
+describe('SocialPolicyPanel before a policy can be chosen', () => {
+  const free = { maximum: 1, held: 0, free: 1 }
+
+  it.each([
+    ['the game has not started', { activeTurn: null }, 'You choose a social policy once the game has started'],
+    ['no civilization is chosen', { you: { ...slotsView(free).you, civilization: null } }, 'You choose a social policy once you have chosen your civilization'],
+  ])('offers nothing while %s', async (_, change, message) => {
+    vi.spyOn(api, 'socialPolicies').mockResolvedValue([policy('Rationalism', 'Natural Religion')])
+    const { rerender } = render(panelWith(slotsView(free)))
+    await screen.findByRole('option', { name: 'Rationalism' })
+    // A policy picked while it was allowed, so only the block keeps Choose disabled
+    fireEvent.change(screen.getByRole('combobox', { name: 'Choose a social policy' }), { target: { value: 'Rationalism' } })
+    expect((screen.getByRole('button', { name: 'Choose' }) as HTMLButtonElement).disabled).toBe(false)
+    rerender(panelWith({ ...slotsView(free), ...change } as unknown as PlayerView))
+    expect(screen.getByText(message)).toBeTruthy()
+    expect(screen.queryByText(/You may adopt/)).toBeNull()
+    expect((screen.getByRole('combobox', { name: 'Choose a social policy' }) as HTMLSelectElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Choose' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('SocialPolicyPanel held policies while blocked', () => {
+  it('can still be revealed and removed', async () => {
+    const held = { ...policy('Rationalism', 'Natural Religion'), hidden: true }
+    vi.spyOn(api, 'socialPolicies').mockResolvedValue([held])
+    render(panelWith({ ...view([held]), activeTurn: null } as PlayerView))
+    expect(((await screen.findByRole('button', { name: /Reveal/ })) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: /Remove/ }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
 
 describe('SocialPolicyPanel slots (issue #378)', () => {
   const choose = () => screen.getByRole('button', { name: 'Choose' }) as HTMLButtonElement
