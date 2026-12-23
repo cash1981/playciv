@@ -1148,6 +1148,39 @@ describe('admin tabs (issue #484)', () => {
     expect(screen.queryByLabelText('Per day')).toBeNull()
   })
 
+  it('queues what was typed for "Now", and drops that send\'s summary only once queued', async () => {
+    vi.mocked(api.broadcastEmail).mockResolvedValue({
+      sent: 100,
+      sentTo: ['a@example.com'],
+      skipped: { noAddress: 0, unsubscribed: 0, excluded: 0 },
+      failed: [],
+      deferred: 50,
+      stopReason: 'Daily email quota exceeded',
+    })
+    vi.mocked(api.queueBroadcast)
+      .mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Database busy'))
+      .mockResolvedValue({ queue: queueDto(), skipped: { noAddress: 0, unsubscribed: 0, excluded: 1 }, rejected: [] })
+    renderEmail()
+    fireEvent.change(subjectField(), { target: { value: 'News' } })
+    fireEvent.change(bodyField(), { target: { value: 'Hello' } })
+    fireEvent.click(sendButton())
+    await screen.findByText('Sent to 100 players.')
+
+    fireEvent.change(screen.getByLabelText('Skip these addresses'), { target: { value: 'a@example.com' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Over several days' }))
+    fireEvent.click(queueButton())
+    await screen.findByText('Database busy')
+    expect(screen.getByText('Sent to 100 players.')).toBeTruthy()
+
+    fireEvent.click(queueButton())
+    await screen.findByText(/Queued for 100 players/)
+    expect(api.queueBroadcast).toHaveBeenLastCalledWith('News', 'Hello', false, {
+      perRun: 50,
+      exclude: ['a@example.com'],
+    })
+    expect(screen.queryByText('Sent to 100 players.')).toBeNull()
+  })
+
   it('moves between tabs with the arrow keys', () => {
     renderView()
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Users' }), { key: 'ArrowRight' })

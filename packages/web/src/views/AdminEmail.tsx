@@ -168,6 +168,9 @@ export function AdminEmailPanel({ users, onUnauthorized, editorComponent: Editor
         exclude,
       })
       setQueue(answer.queue)
+      // The queue has taken over from the last direct send, so its advice on resuming no longer applies. Only after
+      // success: until then that result holds the only list of who already has the mail
+      setBroadcastResult(null)
       const total = answer.queue.counts.pending
       const left = answer.skipped
       setNotice(
