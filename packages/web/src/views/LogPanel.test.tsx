@@ -222,6 +222,56 @@ describe('LogPanel cancel mode', () => {
   })
 })
 
+describe('LogPanel Great Person kill vote', () => {
+  const text = 'A Great Person kill is waiting for your vote.'
+  const viewWith = (yours: boolean, rev = 1): PlayerView => ({
+    id: 'game-1',
+    rev,
+    you: { items: [] },
+    pendingKills: [{ recordId: 'strike', logId: 'line', card: 'Mass Defection', by: 'Bea', owner: 'Ada', marker: 'artist', square: 'D2', waitingFor: ['Ada'], yours }],
+  }) as unknown as PlayerView
+  const page = (view: PlayerView) => <><ToastRegion /><LogPanel gameId="game-1" busy={false} run={run} reloadCount={0} view={view} /></>
+  const mockLog = (): void => {
+    vi.spyOn(api, 'publicLog').mockResolvedValue(pageOf([]))
+    vi.spyOn(api, 'privateLog').mockResolvedValue(pageOf([]))
+    vi.spyOn(api, 'pendingUndos').mockResolvedValue([])
+  }
+
+  it('notifies once when the vote arrives with a refresh, with a link to it', async () => {
+    mockLog()
+    const scroll = vi.fn()
+    stubScroll(scroll)
+    const { rerender } = render(page({ ...viewWith(true), pendingKills: [] }))
+    await screen.findByText('None.')
+    expect(screen.queryByText(text)).toBeNull()
+    rerender(page(viewWith(true, 2)))
+    expect(await screen.findByText(text)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Go to vote' }))
+    expect(scroll).toHaveBeenCalled()
+    rerender(page(viewWith(true, 3)))
+    expect(screen.queryByText(text)).toBeNull()
+  })
+
+  it('notifies again when a countered cancellation reopens the same vote', async () => {
+    mockLog()
+    const { rerender } = render(page(viewWith(true)))
+    expect(await screen.findByText(text)).toBeTruthy()
+    act(() => clearToasts())
+    expect(screen.queryByText(text)).toBeNull()
+    rerender(page({ ...viewWith(true, 2), pendingKills: [] }))
+    expect(screen.queryByText(text)).toBeNull()
+    rerender(page(viewWith(true, 3)))
+    expect(await screen.findByText(text)).toBeTruthy()
+  })
+
+  it('does not notify a player who is not asked', async () => {
+    mockLog()
+    render(page(viewWith(false)))
+    await screen.findByText(/Waiting for Ada\./)
+    expect(screen.queryByText(text)).toBeNull()
+  })
+})
+
 describe('LogPanel undo vote', () => {
   const waiting = [{ id: 'u1', username: 'Bob', message: 'Bob built a wall', votesRequired: 2, votesCast: 1 }]
 

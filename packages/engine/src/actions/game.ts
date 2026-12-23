@@ -13,6 +13,7 @@
  * - DTO mapping (`mapGameDTO`, `createPbfDTO`) — replaced by `toPlayerView`
  */
 
+import { settleKills } from '../great-person-kill.js'
 import type { EngineError } from '../errors.js'
 import type { Item } from '../item.js'
 import { DEFAULT_GOVERNMENT } from '../government.js'
@@ -331,7 +332,9 @@ export function withdrawFromGame(
   // A table that is no longer full has nothing to confirm
   if (next.readyCheck != null) next = { ...next, readyCheck: null }
 
-  // The player may have been the one holding the turn back; the turn then rolls over
+  // The player may have been the one holding the turn back; the turn then rolls over. A Great Person kill that only
+  // waited for them is carried out.
+  next = settleKills(next)
   return ok(startMissingTurns(appendPublicLog(next, player.username, playerId, note), undefined, undefined))
 }
 
@@ -536,13 +539,14 @@ export function revealedFeed(state: GameState): readonly RevealedEntry[] {
     item: Item,
     record: (typeof state.assistedActions)[number],
     revealed: boolean,
+    by: string = record.playerId,
   ): void => {
     const logOrder = state.log.findIndex((entry) => entry.id === record.logId)
     const existing = rows.get(item.itemNumber)
     if (existing !== undefined) {
       existing.discarded = true
       existing.revealed = existing.revealed || revealed
-      if (existing.playerId === null) existing.playerId = record.playerId
+      if (existing.playerId === null) existing.playerId = by
       // The card is already in the public set (normally the discard pile), but
       // its row has no chronology yet. The play line is when it entered the
       // feed, so the newest-first order must use it rather than leaving the card
@@ -554,8 +558,8 @@ export function revealedFeed(state: GameState): readonly RevealedEntry[] {
     // The card may have been reshuffled and drawn hidden since. Its identity is
     // public from the discard line, but its current holder and visibility are not.
     rows.set(item.itemNumber, {
-      item: { ...item, ownerId: record.playerId, hidden: true },
-      playerId: record.playerId,
+      item: { ...item, ownerId: by, hidden: true },
+      playerId: by,
       revealed,
       discarded: true,
       createdAt: record.at,
@@ -566,6 +570,10 @@ export function revealedFeed(state: GameState): readonly RevealedEntry[] {
   for (const record of state.assistedActions) {
     if (record.status !== 'applied') continue
     const effect = record.effect
+    // A Great Person card lost to a Defection is the struck player's discard, not the card player's
+    if (effect.kind === 'playCard' && effect.defection?.card !== undefined) {
+      rememberDiscard(effect.defection.card, record, !effect.defection.card.hidden, effect.defection.ownerId)
+    }
     if (effect.kind === 'playCard' && effect.discarded) {
       rememberDiscard(effect.item, record, !effect.item.hidden)
       continue

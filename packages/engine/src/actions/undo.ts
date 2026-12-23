@@ -286,6 +286,13 @@ export function vote(state: GameState, input: VoteInput): ActionResult {
     // The token comes back only with the card: a card drawn again since goes to the deck instead
     return holds(undone.value) ? ok(markFollowsCard(undone.value, placeBack(undone.value, player, tokenPiece, null))) : undone
   }
+  // Undoing a Great Person draw puts the card back in the deck, from the hand or the discard pile, and the marker it
+  // brought goes with it
+  if (item.kind === 'greatperson' && entry.logType === 'ITEM') {
+    const inDeck = (at: GameState): boolean => at.items.some((candidate) => candidate.id === item.id)
+    const removed = !inDeck(next) && inDeck(undone.value) ? removePieceAsSystem(undone.value, tokenPiece.id) : undefined
+    return removed === undefined ? undone : ok(markFollowsCard(undone.value, removed))
+  }
   // Undoing a give sends the card from the receiver's hand to the deck, and a token of its kind goes with it
   if (!holds(next) || holds(undone.value) || (item.kind !== 'hut' && item.kind !== 'village')) return undone
   const token = collectedTokenOf(undone.value, ownerId, item.kind, tokenPiece.id)
@@ -543,6 +550,11 @@ function putItemBack(
     return ok(returnToDeck(state, player, item, logType))
   }
 
+  // A card that left with a killed marker is in the deck already, and undoing its draw must not hand it back
+  if (logType === 'ITEM' && inDeck && lostToKill(state, item.id)) {
+    return ok(logUndo(state, player, item, logType, (name) => `has removed ${name} from ${player.username}: it is in the deck already`))
+  }
+
   // Java had a fallback for the cases where the item was already in the deck
   if (inDeck) {
     const withoutFromDeck: GameState = {
@@ -564,6 +576,11 @@ function putItemBack(
 
   return err({ kind: 'ITEM_NOT_FOUND', sheetName: item.sheetName })
 }
+
+/** Whether a Defection that still stands made a player discard this Great Person card. */
+const lostToKill = (state: GameState, itemId: string): boolean =>
+  state.assistedActions.some((record) =>
+    record.status === 'applied' && record.effect.kind === 'playCard' && record.effect.defection?.card?.id === itemId)
 
 /** Java: the tech branch in `putDrawnItemBackInPBF`. */
 function putTechBack(

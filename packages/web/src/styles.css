@@ -743,12 +743,16 @@ button.undo-ask:hover:not(:disabled) {
   border-color: #43b3cf;
 }
 
-/* An undo that waits for this player's vote: green, so it reads as something to do. */
-ul.list.vote-needed {
+/* An undo or a Great Person kill that waits for this player's vote: green, so it reads as something to do. */
+ul.list.vote-needed,
+.assisted-conquest-offer.vote-needed {
   border: 1px solid var(--good);
   border-radius: var(--radius);
   background: var(--ok-bg);
   color: var(--ok-text);
+}
+
+ul.list.vote-needed {
   padding: 0 0.6rem;
 }
 

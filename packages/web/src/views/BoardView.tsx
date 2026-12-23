@@ -81,6 +81,7 @@ import { PHONE_QUERY, STACKED_QUERY } from '../lib/displaySettings.js'
 import { useMoveReplay } from '../lib/moveReplay.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
+import { HAND_PLACED_EVENT } from './greatPersonPlacement.js'
 import type { PlacedPreview, CardRoutePreview } from './mapPick.js'
 import { DisplaySettings, formatZoom, useDisplaySettings } from './DisplaySettings.js'
 import { revealPanel } from '../lib/reveal.js'
@@ -1467,6 +1468,17 @@ export function BoardView({
 
   // --- palette to board -----------------------------------------------------
 
+  // A piece the player puts out themselves is not offered for placement again (`greatPersonPlacement.ts`)
+  function placeFromPalette(assetId: string, x: number, y: number): void {
+    void run(async () => {
+      const placed = await api.placePiece(gameId, assetId, x, y)
+      // Only once the server has taken it, and before the new view is shown
+      const ids = placed?.board?.pieces.filter((piece) => piece.assetId === assetId).map((piece) => piece.id) ?? []
+      window.dispatchEvent(new CustomEvent(HAND_PLACED_EVENT, { detail: ids }))
+      return placed
+    })
+  }
+
   function onDrop(event: React.DragEvent): void {
     event.preventDefault()
     // A Build waiting for its square owns the board: nothing is dropped onto it.
@@ -1481,7 +1493,7 @@ export function BoardView({
     const [x, y] = toBoard(event.clientX, event.clientY)
     // Drop the piece centred under the mouse, so (x, y) is its centre
     if (!terrainAllows(asset.id, x, y)) return
-    void run(() => api.placePiece(gameId, assetId, x - asset.width / 2, y - asset.height / 2))
+    placeFromPalette(assetId, x - asset.width / 2, y - asset.height / 2)
   }
 
   function onSurfacePointerDown(event: React.PointerEvent<HTMLDivElement>): void {
@@ -1528,7 +1540,7 @@ export function BoardView({
       // Cancelling the question leaves the asset armed, so another square can be tapped.
       if (!terrainAllows(pendingAsset.id, x, y)) return
       setPendingAssetId(null)
-      void run(() => api.placePiece(gameId, pendingAsset.id, x - pendingAsset.width / 2, y - pendingAsset.height / 2))
+      placeFromPalette(pendingAsset.id, x - pendingAsset.width / 2, y - pendingAsset.height / 2)
       return
     }
 

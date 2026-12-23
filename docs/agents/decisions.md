@@ -14,6 +14,9 @@ Dates of rulings, older logs, briefs and reversed decisions are retrievable thro
 
 - Engine reducers are pure and return errors as values. Hono runs on Node with JSON storage locally and on a Cloudflare
   Worker with D1 in production; Render/Mongo hosting is retired.
+- **Failed requests** (#479): the server's `{ error, message }` is shown as it is. Without it, an HTML body is never
+  printed; 502–504 and Cloudflare's 52x read as a temporarily unavailable server, and a write asks the player to check
+  whether it went through before repeating it.
 
 Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/src/store/`, `packages/worker/src/`.
 
@@ -305,7 +308,25 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
 
 Cancellation (#301, #336; human) takes effect at once, as an event that rewinds the game. There is no dispute, response
 window, pass or pause: players are trusted to wait for each other (human), and gameplay, chat, notes and orders are never
-blocked. Printed texts are in `gamedata-faf-waw.json`.
+blocked. The one question asked before something happens is the Great Person kill below, and it does not block play either.
+Printed texts are in `gamedata-faf-waw.json`.
+
+- **Great Person kill** (#470; human 2026-12-22): a killed Great Person card is discarded faceup, which makes it public, so a
+  Defection, Mass Defection or Wholesale Defection that strikes a Great Person first asks those who might cancel it. Judged
+  by the kind of card held, never its name: any culture card for the struck player (Bread and Circuses is level I and only
+  stops what is aimed at its holder), a level II or III card for anyone else, an "Artist or Thinker" card (Mark Twain), or a
+  revealed Civil Service with a hut, village or culture card to pay a Spy with. With nobody to ask, or a revealed Mass Media
+  on the attacker, the kill happens at once. Each answers "No" or cancels as from the log. The marker stays and the card
+  stays hidden until all have said no. Who is asked and who has said no are public (human). Play goes on meanwhile. A cancel
+  takes the card play back and the question with it; a countered cancel restores the saved game, so those who had not said
+  no are asked again. So does a full rewind of a later card, to before answers given after it was played. A player who is
+  asked sees the question in the undo vote's green and gets a toast linking to it, and an email held like other
+  game mail (human 2026-12-23). A marker that
+  waits for its kill cannot be struck again. The kill is carried out in the System's name, so it never counts as the
+  attacker playing on.
+- **The killed card** (F&F p. 12): the owner discards a card of that type only if they then hold more of them than they have
+  markers (map and player area), at random, faceup to the bottom of the Great Person deck. Undo gives back marker and card,
+  and is refused once the discarded card has left the deck again or the owner has left.
 
 - **Cards:** Twain targets another player's city action or culture event; Jousting Tourney and Primetime TV target culture
   events; Bread and Circuses needs actual targeting of its holder or a recorded moved figure of theirs (targeting a
@@ -882,6 +903,15 @@ refused; undoing the play brings Use back. Valmiki, Adam Smith, Susan B. Anthony
 button that reveals the card, and the effect lasts while faceup. Unimplemented passive cards get no button. Discarding a
 Great Person from the hand asks first: it does not use the card, and a killed Great Person is discarded unused (human).
 
+**Figures stay in front** (human 2026-12-22): a building, wonder or Great Person marker that is placed or moved where it
+would cover a figure goes under that figure in the stack. "Send to back" and "Bring to front" still do what they say, and
+pieces already on a saved board keep their order.
+
+**Marker placement** (#474): every way of gaining a Great Person puts its marker in the player's area, the Draw button
+included (undoing that draw takes the marker back). A page that sees a new marker appear in its player's own area
+highlights the outskirts squares it may go on and moves it to the picked one; "Keep in player area" leaves it. A marker the
+player put there by hand, or one returned from the map, is not offered.
+
 - **Archimedes:** after every player finished Research, 3 culture per tech researched that turn that no other player has
   revealed. Hidden research is ignored so the public total cannot reveal it.
 - **William Shakespeare:** in effect as soon as he is faceup; Advance culture offers to skip every consecutive space holding
@@ -1379,10 +1409,11 @@ records an agreement only, and players settle with the existing trade controls.
 
 **Trade around cities** uses the production walk of the outskirts: printed trade icons, read by eye, or a building's or
 Great Person marker's trade in their place; nothing for a blockaded or wonder square. A scout's sent square counts for the
-receiving city (#292), never twice. **The Great Lighthouse** (Wonders sheet) adds 1 trade per empty water square in the
-outskirts of the city it stands in (not of the owner's other cities), only while it is on the map and not blockaded; a wonder still in the player's area
-adds nothing. "Empty" is the shared empty-square rule (unofficial rulings 61 to 63): a friendly figure, a building,
-a Harbor or a Shipyard fills a square (ruling 215). A water square a scout gathers counts as empty and as part of the city it
+receiving city (#292), never twice. **The Great Lighthouse** adds 1 trade per empty water square in the outskirts of
+every city the player owns (Wonders sheet, “the outskirts of your cities”). It must stand in the outskirts of one of those
+cities and be free of blockade. A wonder in the player's area or outside all owned outskirts adds nothing.
+"Empty" is the shared empty-square rule (unofficial rulings 61 to 63): a friendly figure, a building, a Harbor or a
+Shipyard fills a square (ruling 215). A water square a scout gathers counts as empty and as part of the city it
 is sent to, although the scout stands on it (ruling 216, which also names the English army). The bonus is part of normal
 Trade collection and of Egypt's starting trade once the wonder is placed. Governments, techs, policies, other wonders and
 card abilities are not counted here.
@@ -1737,7 +1768,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   stays on the Free plan); the Node server does the same with `ws`. At most 100 sockets a game. Turn-based games and the
   lobby still poll. The first deploy creates the Durable Object class (migration `v1` in `wrangler.jsonc`).
   `live-socket`, `liveSocket`, `polling` and `GameView` tests.
-- **No game mail at the table:** a live game sends no "your turn", battle turn or chat mail, and no daily reminder. Invitations, joins and the
+- **No game mail at the table:** a live game sends no "your turn", battle turn, chat or Great Person
+  kill vote mail, and no daily reminder. Invitations, joins and the
   end of the game are mailed as for any game.
 - **Alerts:** a seated player is told by a short tone and a mark in the tab title when the ready check waits for them,
   when the game waits for them (the running clock) and when they are being kicked. The ready check and the kick are

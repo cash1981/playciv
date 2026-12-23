@@ -50,6 +50,7 @@ deployment reports do not establish present health.
 - Great Person automation: Archimedes, Shakespeare, Pasteur, Michelangelo,
   Edison, Mother Teresa, Marie Curie, Cook, Ford, Frank Lloyd Wright, Einstein, Carnegie, Jim Henson, Jacques Cousteau, Jerry Garcia, Ada Lovelace, Akira
   Kurosawa, Charles Darwin, A. P. Giannini, Frida Kahlo, Zheng He, Leonidas, Joan of Arc, Florence Nightingale, Sun Tzu, Georgy Zhukov and Gustavus Adolphus apply through the engine.
+  A gained marker is offered on the map (#474); a struck one dies once those who might cancel have said no (#470).
 - Russian sacrifice (#368): a Russian army or scout that enters another player's city is asked Steal a tech / Attack / Cancel
   (Cancel moves nothing); a stolen tech is learned in the free-tech popup in Movement only, once per turn.
 - Setup (#374): a Setup tab first in "Your actions" until turn 1 (capital, figures, policy, American great person, starting trade, Egypt's wonder); Start of Turn is refused until it is done. French policy and the cap are #378.

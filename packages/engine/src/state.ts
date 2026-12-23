@@ -19,6 +19,8 @@ import type { Rng } from './random.js'
 import type { Board, BoardArea, BoardPiece, PieceFace, PieceMovement } from './board.js'
 import { boardAreas } from './board.js'
 import { blockadedGreatPersonTypes, blockadedPieceIds } from './blockade.js'
+import { pendingKillsView } from './great-person-kill.js'
+import type { PendingKillView } from './great-person-kill.js'
 import { combatBonusOf } from './combat-bonus.js'
 import { ownCityPieces } from './city-founding.js'
 import { socialPolicySlots } from './social-policy-slots.js'
@@ -33,8 +35,8 @@ import { cityProductionsOf } from './city-production.js'
 import { tradeEstimateOf } from './trade-estimate.js'
 import type { TradeEstimate } from './trade-estimate.js'
 import type { PlacedBuildItem, UnitBuildItem, UnitType, WallsBuildItem } from './build-item.js'
-import type { CityBuildOptions, ReplacedPiece } from './build-options.js'
-import { buildOptionsOf } from './build-options.js'
+import type { BuildSquare, CityBuildOptions, ReplacedPiece } from './build-options.js'
+import { buildOptionsOf, greatPersonSquaresOf } from './build-options.js'
 import { repositionableFiguresOf } from './build-reposition.js'
 import type { RepositionableFigure } from './build-reposition.js'
 import { researchRefusalsOf } from './actions/player.js'
@@ -1083,6 +1085,12 @@ export type AssistedEffect =
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
         /** The figures taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
         readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null; readonly sharedWith?: readonly string[] }[]
+        /** A Great Person kill nobody has carried out yet: the opponents still to say whether they cancel (issue #470). */
+        readonly waiting?: { readonly players: readonly string[]; readonly assetId: string }
+        /** The Great Person card the owner lost with the marker, so an undo gives it back. */
+        readonly card?: Item
+        /** The line written when a waiting kill was carried out: part of the card play, not later play. */
+        readonly resultLogId?: string
       }
       /** Sabotage, Catastrophe, Disaster: the buildings destroyed; they leave the board and return to the market. */
       readonly sabotage?: {
@@ -2696,6 +2704,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * revision.
    */
   readonly buildOptions: readonly CityBuildOptions[]
+  /** Where a Great Person marker waiting in the viewer's player area may be placed (issue #474). Own view only. */
+  readonly greatPersonSquares?: readonly BuildSquare[]
   /**
    * What the viewer can do with each city besides building: start a Building
    * Program, devote it to the arts and harvest a resource. Own view only, like
@@ -2731,6 +2741,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
  */
 export interface PlayerView {
   readonly cancellations?: CancellationView
+  /** Great Person kills waiting for the opponents to say whether they cancel (issue #470). Public. */
+  readonly pendingKills?: readonly PendingKillView[]
   readonly id: string
   readonly name: string
   readonly gameType: GameType
@@ -3056,6 +3068,7 @@ export function toPlayerView(
           playableCards: playableCardsOf(state, player),
           startOfTurn: startOfTurnViewOf(state, player),
           buildOptions: buildOptionsOf(state, player),
+          greatPersonSquares: greatPersonSquaresOf(state, player),
           cityActions: cityActionsOf(state, player),
           researchRefusals: researchRefusalsOf(state, player),
           notreDame: notreDameViewOf(state, player),
@@ -3100,6 +3113,7 @@ export function toPlayerView(
     ),
     assistedActions: publicAssistedActions(state),
     cancellations: cancellationView(state, viewerId),
+    pendingKills: pendingKillsView(state, viewerId),
     tradeOffers: publicTradeOffers(state),
     battle: state.battle,
     battleUndo: state.endedBattle === null ? null : { endedBy: state.endedBattle.endedBy },

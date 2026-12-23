@@ -531,10 +531,9 @@ function parseBody(text: string): unknown {
 }
 
 /**
- * A failed Worker is answered by Cloudflare's edge, not by our code: a bare
- * `503` with a `text/plain` body like `error code: 1102`, never the server's
- * `{ error, message }`. Report that instead of letting `JSON.parse` throw a
- * `SyntaxError` the banner then shows verbatim.
+ * A failed Worker is answered by Cloudflare's edge, not by our code: `error code: 1102` as plain text, or a whole HTML
+ * error page (issue #479), never the server's `{ error, message }`. Report that in words instead of letting
+ * `JSON.parse` throw a `SyntaxError` or printing markup in the banner.
  */
 function failureMessage(
   method: string,
@@ -542,12 +541,28 @@ function failureMessage(
   response: Response,
   text: string,
 ): string {
+  const body = text.trim().replace(/\s+/g, ' ')
+  // Markup says nothing to a player; a short plain-text body names the fault
+  const detail = body.startsWith('<') ? '' : body.slice(0, 200)
+
+  if (isUnavailableStatus(response.status)) {
+    const code = detail === '' ? `${response.status}` : `${response.status}, ${detail}`
+    // A write is never retried, and a gateway error does not say whether it was applied
+    const advice =
+      method === 'GET' ? 'Try again in a moment.' : 'Check whether your action went through before trying again.'
+    return `The server is temporarily unavailable (${code}). ${advice}`
+  }
+
   const status =
     response.statusText === '' ? `${response.status}` : `${response.status} ${response.statusText}`
-  const detail = text.trim().replace(/\s+/g, ' ').slice(0, 200)
   return detail === ''
     ? `${method} ${path} failed with ${status}`
     : `${method} ${path} failed with ${status}: ${detail}`
+}
+
+/** A gateway status, or one of Cloudflare's own 52x: the request did not get a proper answer from the server. */
+function isUnavailableStatus(status: number): boolean {
+  return (status >= 502 && status <= 504) || (status >= 520 && status <= 527)
 }
 
 /**
@@ -1172,6 +1187,9 @@ export const api = {
   cancellationAnswer: (gameId: string, undo: boolean, rev: number, requestId: string) =>
     post<PlayerView>(`/api/games/${gameId}/cancellations/answer`, { undo, rev, requestId }),
   pendingUndos: (gameId: string) => get<PendingUndoDto[]>(`/api/games/${gameId}/undo/pending`),
+  /** "No, I will not cancel" for a Great Person kill (issue #470); the last no carries it out. */
+  passKillCancel: (gameId: string, recordId: string, rev: number) =>
+    post<PlayerView>(`/api/games/${gameId}/kills/${encodeURIComponent(recordId)}/pass`, { rev }),
 
   boardAssets: () => get<BoardAsset[]>('/api/board/assets'),
   placePiece: (gameId: string, assetId: string, x: number, y: number) =>

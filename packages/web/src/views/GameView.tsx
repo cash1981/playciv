@@ -36,6 +36,7 @@ import type { ChatAuthor } from './ChatOrdersPanel.js'
 import { CoinsPanel } from './CoinsPanel.js'
 import { ChineseSavePrompt } from './ChineseSavePrompt.js'
 import { ConquestPrompt } from './ConquestPrompt.js'
+import { useGreatPersonPlacement } from './greatPersonPlacement.js'
 import { LATER_UNDO_WARNING } from './LaterUndoPrompt.js'
 import { ItemCard } from './ItemCard.js'
 import { LogPanel } from './LogPanel.js'
@@ -757,6 +758,14 @@ export function GameView({
   useOpenCivChoice(gameId, view, selectedRevision === null)
   // Revealing Agriculture opens the capital's side pick on the map, as the button does (not on a replayed revision)
   useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })
+  const placingGreatPerson = useGreatPersonPlacement({
+    gameId,
+    view,
+    mapPicker,
+    idle: selectedRevision === null && !busy && mapPick === null && buildFlow.plan === null,
+    interrupted: selectedRevision !== null || buildFlow.plan !== null,
+    run,
+  })
 
   const joinable = canJoinLiveGame(view)
   const availableJoinColors = useMemo(
@@ -998,11 +1007,21 @@ export function GameView({
       )}
 
       {/* A card waiting for a square says so: a second question (where the figures go) otherwise looks like nothing happened */}
-      {cardPickSquares !== undefined && cardPickSquares.cells.length > 0 && (
+      {placingGreatPerson === null && cardPickSquares !== undefined && cardPickSquares.cells.length > 0 && (
         <div className="build-bar" role="group" aria-label="Pick a square">
           <p className="build-bar-title" role="status">Tap a marked square: {cardPickSquares.itemLabel}</p>
           <div className="build-bar-buttons">
             <button type="button" onClick={() => settleMapPick(null)}>Cancel selection</button>
+          </div>
+        </div>
+      )}
+      {placingGreatPerson !== null && mapPick !== null && (
+        <div className="build-bar" role="group" aria-label="Place great person">
+          <p>Place your {placingGreatPerson.label} great person: tap a highlighted square.</p>
+          <div className="build-bar-buttons">
+            <button type="button" onClick={() => mapPicker.cancel()}>
+              Keep in player area
+            </button>
           </div>
         </div>
       )}

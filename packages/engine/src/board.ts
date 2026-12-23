@@ -406,6 +406,8 @@ export type BoardChange =
       readonly to: { readonly x: number; readonly y: number }
       /** Where it sat in the stack before; moving also brings it to the top. */
       readonly fromIndex: number
+      /** Set when it does not come to the top but lies under a figure (`indexUnderFigures`): its place in the stack after the move. */
+      readonly toIndex?: number
       /** The figure's travel bookkeeping before and after (issue #302), for an enforced move. */
       readonly movement?: {
         readonly from: PieceMovement | null
@@ -1364,6 +1366,24 @@ const withMovement = (piece: BoardPiece, value: PieceMovement | null): BoardPiec
   return rest
 }
 
+const UNDER_FIGURES: ReadonlySet<BoardPiece['category']> = new Set(['building', 'wonder', 'greatperson'])
+
+/**
+ * Where a building, wonder or Great Person goes in the stack when it would cover a figure: under the lowest figure it
+ * overlaps, so the figure stays in front. `undefined` for anything else, and when no figure is covered: on top.
+ */
+export function indexUnderFigures(
+  pieces: readonly BoardPiece[],
+  piece: Pick<BoardPiece, 'category' | 'x' | 'y' | 'width' | 'height'>,
+): number | undefined {
+  if (!UNDER_FIGURES.has(piece.category)) return undefined
+  const index = pieces.findIndex((other) =>
+    other.category === 'figure' &&
+    other.x < piece.x + piece.width && piece.x < other.x + other.width &&
+    other.y < piece.y + piece.height && piece.y < other.y + other.height)
+  return index < 0 ? undefined : index
+}
+
 /** Applies one change, moving the board forwards in time. */
 export function applyChange(
   pieces: readonly BoardPiece[],
@@ -1386,6 +1406,7 @@ export function applyChange(
         change.movement === undefined
           ? { ...piece, x: change.to.x, y: change.to.y }
           : withMovement({ ...piece, x: change.to.x, y: change.to.y }, change.movement.to)
+      if (change.toIndex !== undefined) return insertAt(rest, change.toIndex, placed)
       return piece.category === 'tile' || piece.category === 'civtile'
         ? [placed, ...rest]
         : [...rest, placed]

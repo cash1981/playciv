@@ -9,7 +9,7 @@
  */
 
 import type { GameState } from '@civ/engine'
-import { activeTurnStatus, TURN_PHASE_LABEL, turnHolder } from '@civ/engine'
+import { activeTurnStatus, pendingKillsView, TURN_PHASE_LABEL, turnHolder } from '@civ/engine'
 
 import { newId } from './auth.js'
 import type { Mailer, OutgoingEmail } from './mail.js'
@@ -198,6 +198,11 @@ export interface Notifications {
    * the new turn holder is the one who pressed the button.
    */
   battleTurnChanged(after: GameState, endedByPlayerId: string): Promise<void>
+  /**
+   * Issue #470 — each player newly asked to vote on a Great Person kill, except the actor. Public facts only. Held like
+   * other game mail until the player opens the game or 24 hours pass.
+   */
+  killVotesOpened(before: GameState, after: GameState, actorId: string): Promise<void>
   /** Java `GameAction.endGame` — every player. */
   gameEnded(game: GameState): Promise<void>
   /** Java `GameAction.deleteGame` — every player. */
@@ -541,6 +546,26 @@ export function createNotifications(config: NotificationsConfig): Notifications 
           `Go to ${gameLink(after.id)} to play your unit`,
         after.id,
       )
+    },
+
+    async killVotesOpened(before: GameState, after: GameState, actorId: string): Promise<void> {
+      // Every question is one of an assisted action, so most writes stop here
+      if (before.assistedActions === after.assistedActions) return
+      // At a live table the page asks: no game mail (issue #473)
+      if (after.live === true) return
+      for (const { playerId } of after.players) {
+        if (playerId === actorId) continue
+        const known = new Set(pendingKillsView(before, playerId).filter((kill) => kill.yours).map((kill) => kill.recordId))
+        const kill = pendingKillsView(after, playerId).find((open) => open.yours && !known.has(open.recordId))
+        if (kill === undefined) continue
+        await notify(
+          playerId,
+          'Your vote is needed',
+          `${kill.by} played ${kill.card} against ${kill.owner}'s ${kill.marker} great person on ${kill.square} in ${after.name}. ` +
+            `You must vote on whether to cancel it.\n\nGo to ${gameLink(after.id)} to vote`,
+          after.id,
+        )
+      }
     },
 
     async gameEnded(game: GameState): Promise<void> {

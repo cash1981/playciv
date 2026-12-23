@@ -32,6 +32,7 @@ import { ConquestPrompt } from './ConquestPrompt.js'
 import { EndTurn } from './EndTurn.js'
 import { FreeTechPicker } from './FreeTechPicker.js'
 import type { Run } from './GameView.js'
+import { KillCancelPrompt } from './KillCancelPrompt.js'
 import { LaterUndoPrompt } from './LaterUndoPrompt.js'
 import { LootPanel } from './LootPanel.js'
 import { turnTitle } from './ChatOrdersPanel.js'
@@ -274,6 +275,7 @@ export function PhaseActionsPanel({
         />
 
         <LaterUndoPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+        <KillCancelPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <ConquestPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <BarbarianPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <LootPanel gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
