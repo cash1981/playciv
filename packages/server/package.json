@@ -24,9 +24,10 @@
   "dependencies": {
     "@civ/engine": "workspace:*",
     "@hono/node-server": "^2.1.11",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "marked": "^18.0.13",
-    "openskill": "^5.0.1"
+    "openskill": "^5.0.1",
+    "ws": "8.23.0"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

@@ -9,7 +9,7 @@
  */
 
 import type { GameState } from '@civ/engine'
-import { activeTurnStatus, TURN_PHASE_LABEL, turnHolder } from '@civ/engine'
+import { activeTurnStatus, pendingKillsView, TURN_PHASE_LABEL, turnHolder } from '@civ/engine'
 
 import { newId } from './auth.js'
 import type { Mailer, OutgoingEmail } from './mail.js'
@@ -99,8 +99,8 @@ export interface BroadcastOptions {
   readonly includeUnsubscribed: boolean
   /** Addresses to leave out, typically `sentTo` from an earlier run. Case-insensitive. */
   readonly exclude?: readonly string[]
-  /** Attempt at most this many eligible accounts; the rest are `deferred`. */
-  readonly limit?: number
+  /** False keeps the mail off the public news page. Published when left out. */
+  readonly publish?: boolean
 }
 
 export interface BroadcastResult {
@@ -113,7 +113,7 @@ export interface BroadcastResult {
     readonly excluded: number
   }
   readonly failed: readonly { readonly email: string; readonly reason: string }[]
-  /** Eligible but not attempted: the limit, the quota, the request budget or a stop. */
+  /** Eligible but not attempted: the quota, the request budget or a stop. */
   readonly deferred: number
   readonly stopReason: string | null
 }
@@ -214,6 +214,11 @@ export interface Notifications {
    * the new turn holder is the one who pressed the button.
    */
   battleTurnChanged(after: GameState, endedByPlayerId: string): Promise<void>
+  /**
+   * Issue #470 — each player newly asked to vote on a Great Person kill, except the actor. Public facts only. Held like
+   * other game mail until the player opens the game or 24 hours pass.
+   */
+  killVotesOpened(before: GameState, after: GameState, actorId: string): Promise<void>
   /** Java `GameAction.endGame` — every player. */
   gameEnded(game: GameState): Promise<void>
   /** Java `GameAction.deleteGame` — every player. */
@@ -584,6 +589,8 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     },
 
     async turnHolderChanged(before: GameState, after: GameState, actorId?: string): Promise<void> {
+      // A live game is played at the table: its page says whose turn it is (issue #473)
+      if (after.live === true) return
       const holder = turnHolder(after)
       if (holder === undefined || holder.playerId === turnHolder(before)?.playerId) return
       // Nobody is mailed about their own button press
@@ -604,6 +611,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     },
 
     async battleTurnChanged(after: GameState, endedByPlayerId: string): Promise<void> {
+      if (after.live === true) return
       const battle = after.battle
       if (battle === null) return
       const recipientId = battle[battle.turn].playerId
@@ -616,6 +624,26 @@ export function createNotifications(config: NotificationsConfig): Notifications 
           `Go to ${gameLink(after.id)} to play your unit`,
         after.id,
       )
+    },
+
+    async killVotesOpened(before: GameState, after: GameState, actorId: string): Promise<void> {
+      // Every question is one of an assisted action, so most writes stop here
+      if (before.assistedActions === after.assistedActions) return
+      // At a live table the page asks: no game mail (issue #473)
+      if (after.live === true) return
+      for (const { playerId } of after.players) {
+        if (playerId === actorId) continue
+        const known = new Set(pendingKillsView(before, playerId).filter((kill) => kill.yours).map((kill) => kill.recordId))
+        const kill = pendingKillsView(after, playerId).find((open) => open.yours && !known.has(open.recordId))
+        if (kill === undefined) continue
+        await notify(
+          playerId,
+          'Your vote is needed',
+          `${kill.by} played ${kill.card} against ${kill.owner}'s ${kill.marker} great person on ${kill.square} in ${after.name}. ` +
+            `You must vote on whether to cancel it.\n\nGo to ${gameLink(after.id)} to vote`,
+          after.id,
+        )
+      }
     },
 
     async gameEnded(game: GameState): Promise<void> {
@@ -640,6 +668,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
       authorUsername: string,
       message: string,
     ): Promise<void> {
+      if (game.live === true) return
       const body =
         `${authorUsername} wrote in the chat: ${message}.\n` +
         `Login to ${gameLink(game.id)} to see the chat`
@@ -688,14 +717,31 @@ export function createNotifications(config: NotificationsConfig): Notifications 
         console.error(`Broadcast to ${entry.id} failed: ${entry.reason.toLowerCase()}`)
       }
 
-      const attempted = options.limit === undefined ? eligible : eligible.slice(0, options.limit)
       const outcome = await sendInBatches(
-        attempted,
+        eligible,
         broadcastMailBuilder(options.subject, options.markdown),
         startedAt,
       )
       for (const failure of outcome.failed) {
         failed.push({ email: failure.recipient.email, reason: failure.reason })
+      }
+
+      // Kept for the news page. The mails are out, so failing to store them must not fail the request
+      if (options.publish !== false && outcome.sent.length > 0) {
+        try {
+          await repo.createBroadcast({
+            id: newId(),
+            subject: options.subject,
+            markdown: options.markdown,
+            includeUnsubscribed: options.includeUnsubscribed,
+            perRun: 0,
+            status: 'done',
+            createdAt: clock().toISOString(),
+            lastRunAt: null,
+          }, [])
+        } catch (error) {
+          console.error(`The sent email could not be stored: ${describeError(error)}`)
+        }
       }
 
       return {
@@ -704,7 +750,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
         skipped,
         failed,
         deferred:
-          eligible.length - attempted.length + outcome.unsent.length + outcome.indeterminate.length,
+          outcome.unsent.length + outcome.indeterminate.length,
         stopReason: outcome.stopReason,
       }
     },

@@ -7,6 +7,7 @@
  * away.
  */
 
+import type { GameClock, TimeControl } from './clock.js'
 import type { HutItem, Item, SocialPolicyItem, TechItem, UnitItem, CivItem, PyramidPlacement, VillageItem } from './item.js'
 import { isUnit } from './item.js'
 import { drawTokensOf } from './zheng-he.js'
@@ -18,6 +19,8 @@ import type { Rng } from './random.js'
 import type { Board, BoardArea, BoardPiece, PieceFace, PieceMovement } from './board.js'
 import { boardAreas } from './board.js'
 import { blockadedGreatPersonTypes, blockadedPieceIds } from './blockade.js'
+import { pendingKillsView } from './great-person-kill.js'
+import type { PendingKillView } from './great-person-kill.js'
 import { combatBonusOf } from './combat-bonus.js'
 import { ownCityPieces } from './city-founding.js'
 import { socialPolicySlots } from './social-policy-slots.js'
@@ -32,8 +35,8 @@ import { cityProductionsOf } from './city-production.js'
 import { tradeEstimateOf } from './trade-estimate.js'
 import type { TradeEstimate } from './trade-estimate.js'
 import type { PlacedBuildItem, UnitBuildItem, UnitType, WallsBuildItem } from './build-item.js'
-import type { CityBuildOptions, ReplacedPiece } from './build-options.js'
-import { buildOptionsOf } from './build-options.js'
+import type { BuildSquare, CityBuildOptions, ReplacedPiece } from './build-options.js'
+import { buildOptionsOf, greatPersonSquaresOf } from './build-options.js'
 import { repositionableFiguresOf } from './build-reposition.js'
 import type { RepositionableFigure } from './build-reposition.js'
 import { researchRefusalsOf } from './actions/player.js'
@@ -1082,6 +1085,12 @@ export type AssistedEffect =
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
         /** The figures taken off the board, with their place in the stack and the board entry, so an undo puts them back. */
         readonly removed: readonly { readonly piece: BoardPiece; readonly index: number; readonly historyId: string; readonly above?: string | null; readonly sharedWith?: readonly string[] }[]
+        /** A Great Person kill nobody has carried out yet: the opponents still to say whether they cancel (issue #470). */
+        readonly waiting?: { readonly players: readonly string[]; readonly assetId: string }
+        /** The Great Person card the owner lost with the marker, so an undo gives it back. */
+        readonly card?: Item
+        /** The line written when a waiting kill was carried out: part of the card play, not later play. */
+        readonly resultLogId?: string
       }
       /** Sabotage, Catastrophe, Disaster: the buildings destroyed; they leave the board and return to the market. */
       readonly sabotage?: {
@@ -1849,6 +1858,44 @@ export interface HouseRule {
   readonly catalogId: string | null
 }
 
+/** Who has confirmed a live game may start, and until when the others can. */
+export interface ReadyCheck {
+  /** ISO time after which the players who did not answer lose their seats; `null` when the caller gave no time. */
+  readonly deadline: string | null
+  readonly readyPlayerIds: readonly string[]
+}
+
+/** A proposal to end a live game. It passes when every player in the game has agreed. */
+export interface EndVote {
+  readonly proposedBy: string
+  /** The username the proposal names as winner, or `null` to end without one. */
+  readonly winner: string | null
+  readonly agreedPlayerIds: readonly string[]
+}
+
+/** A kick counting down against the player the game waits for. */
+export interface PendingKick {
+  readonly targetId: string
+  readonly byId: string
+  readonly deadline: string
+  /** What the game waited for when the kick started (`waitingOn`): it is called off once that changes. */
+  readonly waitingKey: string
+}
+
+/** A kick that was called off, remembered so that taking it back resumes the countdown. */
+export interface CalledOffKick extends PendingKick {
+  readonly remainingMs: number
+  readonly calledOffAt: string
+}
+
+/** How a live game was lost: the player who ran out of time or left. Everybody else won. */
+export interface Forfeit {
+  readonly reason: 'kick' | 'left'
+  readonly playerId: string
+  readonly username: string
+  readonly at: string
+}
+
 export interface GameState {
   readonly cancellations?: CancellationHistory
   readonly id: string
@@ -1866,10 +1913,33 @@ export interface GameState {
    * where anyone may take a free seat. Ids only, so nothing here is a hidden-information leak.
    */
   readonly invitedPlayerIds?: readonly string[]
+  /**
+   * A live game (issue #473): everybody plays in one sitting. Fixed at creation and absent on a turn-based game, so
+   * nothing about those changes. A live game starts when every seat is taken and everybody has confirmed they are ready
+   * (`actions/live.ts`), and once started it ends only when all players agree.
+   */
+  readonly live?: boolean
+  /** The ready check of a full live game that has not started yet; `null` or absent when none is running. */
+  readonly readyCheck?: ReadyCheck | null
+  /** Account ids the host of a live table has refused a seat: they cannot take one here again. Absent when none. */
+  readonly refusedPlayerIds?: readonly string[]
+  /** The open proposal to end a started live game; `null` or absent when none is open. */
+  readonly endVote?: EndVote | null
+  /** Absent on a turn-based game, and on a live game made before clocks. */
+  readonly clock?: GameClock
+  readonly kick?: PendingKick | null
+  readonly calledOffKick?: CalledOffKick | null
+  /** The usernames that won, when a live game ended by a kick or by leaving. `winner` is then their names joined. */
+  readonly winners?: readonly string[]
+  readonly forfeit?: Forfeit
   /** The house rules chosen at creation (issue #402). Text only, public, never changed afterwards; `[]` for none. */
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
   readonly pace: GamePace | null
+  /** Chosen at creation and never changed: the game counts nowhere in the highscore. Absent on a rated game. */
+  readonly unrated?: boolean
+  /** The reputation a player needs to join this live game (issue #473). Absent when anybody may. */
+  readonly minReputation?: number
   readonly active: boolean
   readonly winner: string | null
   /** The deck. Java: `PBF.items`. */
@@ -2634,6 +2704,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * revision.
    */
   readonly buildOptions: readonly CityBuildOptions[]
+  /** Where a Great Person marker waiting in the viewer's player area may be placed (issue #474). Own view only. */
+  readonly greatPersonSquares?: readonly BuildSquare[]
   /**
    * What the viewer can do with each city besides building: start a Building
    * Program, devote it to the arts and harvest a resource. Own view only, like
@@ -2669,6 +2741,8 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
  */
 export interface PlayerView {
   readonly cancellations?: CancellationView
+  /** Great Person kills waiting for the opponents to say whether they cancel (issue #470). Public. */
+  readonly pendingKills?: readonly PendingKillView[]
   readonly id: string
   readonly name: string
   readonly gameType: GameType
@@ -2677,6 +2751,22 @@ export interface PlayerView {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448), public to every viewer; `null` when unspecified. */
   readonly pace: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
+  /** Set only for a live game that asks for a reputation to join. */
+  readonly minReputation?: number
+  /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
+  readonly live?: boolean
+  readonly started?: boolean
+  /** Usernames that have confirmed, and the deadline; `null` when no ready check is running. Public. */
+  readonly readyCheck?: { readonly deadline: string | null; readonly ready: readonly string[] } | null
+  /** Set only for a viewer the host of this live table has refused a seat. Nobody else is told who was refused. */
+  readonly refusedYou?: true
+  /** The open proposal to end the game, by username; `null` when none is open. Public. */
+  readonly endVote?: { readonly proposedBy: string; readonly winner: string | null; readonly agreed: readonly string[] } | null
+  readonly clock?: ClockView | null
+  readonly kick?: { readonly target: string; readonly by: string; readonly deadline: string } | null
+  readonly forfeit?: { readonly reason: 'kick' | 'left'; readonly username: string }
   readonly active: boolean
   readonly winner: string | null
   readonly numberOfItemsInDeck: number
@@ -2766,11 +2856,58 @@ export function availablePlayerColors(state: GameState): readonly string[] {
   return PLAYER_COLORS.filter((color) => !taken.has(color))
 }
 
+/** The clocks as every player and spectator sees them, by username. */
+export interface ClockView extends TimeControl {
+  readonly leftMs: Readonly<Record<string, number>>
+  readonly running: string | null
+  readonly since: string | null
+}
+
+function clockViewOf(state: GameState): ClockView | null {
+  const clock = state.clock
+  if (clock === undefined) return null
+  return {
+    bankSeconds: clock.bankSeconds,
+    incrementSeconds: clock.incrementSeconds,
+    leftMs: Object.fromEntries(
+      state.players.map((player) => [player.username, clock.leftMs[player.playerId] ?? clock.bankSeconds * 1000]),
+    ),
+    running: state.players.find((player) => player.playerId === clock.running)?.username ?? null,
+    since: clock.since,
+  }
+}
+
+/** The live-game fields of a view: nothing at all for a turn-based game. Usernames only, all of it public. */
+function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'started' | 'readyCheck' | 'endVote' | 'clock' | 'kick' | 'forfeit'> {
+  if (state.live !== true) return {}
+  const namesOf = (ids: readonly string[]): readonly string[] =>
+    state.players.filter((player) => ids.includes(player.playerId)).map((player) => player.username)
+  const { readyCheck, endVote } = state
+  return {
+    live: true,
+    started: gameHasStarted(state),
+    readyCheck: readyCheck == null ? null : { deadline: readyCheck.deadline, ready: namesOf(readyCheck.readyPlayerIds) },
+    endVote: endVote == null ? null : {
+      proposedBy: namesOf([endVote.proposedBy])[0] ?? '',
+      winner: endVote.winner,
+      agreed: namesOf(endVote.agreedPlayerIds),
+    },
+    clock: clockViewOf(state),
+    kick: state.kick == null ? null : {
+      target: namesOf([state.kick.targetId])[0] ?? '',
+      by: namesOf([state.kick.byId])[0] ?? '',
+      deadline: state.kick.deadline,
+    },
+    ...(state.forfeit === undefined ? {} : { forfeit: { reason: state.forfeit.reason, username: state.forfeit.username } }),
+  }
+}
+
 /**
  * Whether `viewerId` is allowed to take a seat: any viewer in a public game,
- * only an invited player in a private one (issue #348).
+ * only an invited player in a private one (issue #348). Never a viewer the host of a live table has refused.
  */
 export function mayJoinGame(state: GameState, viewerId: string | undefined): boolean {
+  if (viewerId !== undefined && state.refusedPlayerIds?.includes(viewerId) === true) return false
   if (state.invitedPlayerIds === undefined) return true
   return viewerId !== undefined && viewerId !== '' && state.invitedPlayerIds.includes(viewerId)
 }
@@ -2931,6 +3068,7 @@ export function toPlayerView(
           playableCards: playableCardsOf(state, player),
           startOfTurn: startOfTurnViewOf(state, player),
           buildOptions: buildOptionsOf(state, player),
+          greatPersonSquares: greatPersonSquaresOf(state, player),
           cityActions: cityActionsOf(state, player),
           researchRefusals: researchRefusalsOf(state, player),
           notreDame: notreDameViewOf(state, player),
@@ -2952,6 +3090,10 @@ export function toPlayerView(
     winner: state.winner,
     houseRules: state.houseRules,
     pace: state.pace ?? null,
+    ...(state.unrated === true ? { unrated: true } : {}),
+    ...(state.minReputation === undefined ? {} : { minReputation: state.minReputation }),
+    ...liveViewOf(state),
+    ...(state.refusedPlayerIds?.includes(viewerId) === true ? { refusedYou: true as const } : {}),
     numberOfItemsInDeck: state.items.length,
     numberOfDiscardedItems: state.discardedItems.length,
     drawTokens: drawTokensOf(state),
@@ -2971,6 +3113,7 @@ export function toPlayerView(
     ),
     assistedActions: publicAssistedActions(state),
     cancellations: cancellationView(state, viewerId),
+    pendingKills: pendingKillsView(state, viewerId),
     tradeOffers: publicTradeOffers(state),
     battle: state.battle,
     battleUndo: state.endedBattle === null ? null : { endedBy: state.endedBattle.endedBy },

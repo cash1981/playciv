@@ -705,7 +705,7 @@ describe('the board Undo', () => {
 })
 
 describe('the manual paths stay', () => {
-  it('the Draw button discards an exhausted type faceup and draws the next valid card, taking no marker', () => {
+  it('the Draw button discards an exhausted type faceup and draws the next valid card, taking its marker', () => {
     const state = exhaust(withTop(advanceTurn(), [SCIENTIST, GENERAL]), 'great people/scientist')
     const [rejected, valid] = gpDeck(state)
     const drawn = unwrap(draw(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON', confirmedOutOfTurn: true }))
@@ -713,8 +713,8 @@ describe('the manual paths stay', () => {
     expect(handItem(drawn, rejected?.id ?? '')).toBeUndefined()
     expect(handItem(drawn, valid?.id ?? '')).toMatchObject({ hidden: true })
     expect(drawn.discardedItems.map((item) => item.id)).toContain(rejected?.id)
-    expect(drawn.board.pieces).toEqual(state.board.pieces)
-    expect(drawn.board.history).toEqual(state.board.history)
+    // Only the kept card brings a marker (issue #474)
+    expect(markersInOwnArea(drawn)).toHaveLength(markersInOwnArea(state).length + 1)
     expect(drawn.assistedActions).toEqual([])
     const added = publicLines(drawn).slice(publicLines(state).length)
     expect(added).toEqual([
@@ -732,13 +732,13 @@ describe('the manual paths stay', () => {
     expect(before.length).toBeGreaterThan(0)
   })
 
-  it('after the assisted flow a player can still draw a Great Person by hand, and places a marker by hand', () => {
+  it('after the assisted flow a player can still draw a Great Person by hand, which brings a marker too', () => {
     const done = advance(withTop(gpTurn(), [SCIENTIST]), 'req-1')
     const drawn = unwrap(draw(done, { playerId: CASH1981, sheetName: 'GREAT_PERSON', confirmedOutOfTurn: true }))
     expect(me(drawn).items.filter((item) => item.sheetName === 'GREAT_PERSON')).toHaveLength(2)
-    expect(markersInOwnArea(drawn)).toHaveLength(1)
+    expect(markersInOwnArea(drawn)).toHaveLength(2)
     const placed = withPieceInArea(drawn, 'great people/artist')
-    expect(markersInOwnArea(placed.state)).toHaveLength(2)
+    expect(markersInOwnArea(placed.state)).toHaveLength(3)
   })
 
   it('the marker can be moved and removed by hand', () => {

@@ -13,6 +13,7 @@
  * - DTO mapping (`mapGameDTO`, `createPbfDTO`) — replaced by `toPlayerView`
  */
 
+import { settleKills } from '../great-person-kill.js'
 import type { EngineError } from '../errors.js'
 import type { Item } from '../item.js'
 import { DEFAULT_GOVERNMENT } from '../government.js'
@@ -23,9 +24,11 @@ import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { GameState, Playerhand } from '../state.js'
 import { DEFAULT_PLAYER_STATS, withdrawnSeatLocksColor } from '../state.js'
+import { dealStartingCivs } from './draw.js'
 import { startMissingTurns } from './new-turn.js'
 import { BOARD_SYSTEM_ACTOR, movePieceUnchecked, placeStartMarker, rotatePieceUnchecked } from './board.js'
 import { civTileAssetId, startingCorner } from '../board.js'
+import { gameHasStarted } from '../turn.js'
 import {
   PLAYER_COLORS,
   findPlayer,
@@ -42,6 +45,8 @@ export interface JoinGameInput {
   readonly color?: string
   /** Java: `createNewGame` finished with `joinGame(..., gameCreator = true)`. */
   readonly gameCreator?: boolean
+  /** ISO time of the join, which a live game's ready check counts from. */
+  readonly at?: string
 }
 
 /**
@@ -57,6 +62,9 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
   }
   if (state.players.some((player) => player.playerId === input.playerId)) {
     return err({ kind: 'ALREADY_JOINED', playerId: input.playerId })
+  }
+  if (state.refusedPlayerIds?.includes(input.playerId) === true) {
+    return err({ kind: 'LIVE_REFUSED', reason: 'The host of this table has refused you a seat.' })
   }
   // A private game (issue #348) seats only the people the creator invited.
   if (state.invitedPlayerIds !== undefined && !state.invitedPlayerIds.includes(input.playerId)) {
@@ -156,7 +164,21 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
     `${joined.username} joined the game and is playing color ${joined.color}`,
   )
 
-  return ok(startIfAllPlayers(next))
+  // A live game waits for everybody to confirm instead of starting on the last seat (issue #473)
+  return ok(next.live === true ? openReadyCheck(next, input.at) : startIfAllPlayers(next))
+}
+
+/** How long a full live table has to confirm before the silent players lose their seats. */
+export const LIVE_READY_SECONDS = 60
+
+/** Starts the ready check of a live game whose last seat was just taken. */
+function openReadyCheck(state: GameState, at: string | undefined): GameState {
+  if (gameHasStarted(state) || state.players.length !== state.numOfPlayers) return state
+  const deadline = at === undefined ? null : new Date(Date.parse(at) + LIVE_READY_SECONDS * 1000).toISOString()
+  return appendInfoLog(
+    { ...state, readyCheck: { deadline, readyPlayerIds: [] } },
+    'Every seat is taken. Waiting for everybody to be ready',
+  )
 }
 
 /**
@@ -173,8 +195,8 @@ export function nextAvailableColor(state: GameState): string | undefined {
  * Java: `GameAction.startIfAllPlayers`.
  *
  * When the last seat is filled the players are shuffled, the first one takes
- * the turn, and everyone gets a player number. If someone already has the turn
- * the game is under way and nothing happens.
+ * the turn, everyone gets a player number and civ cards to choose from. If
+ * someone already has the turn the game is under way and nothing happens.
  */
 export function startIfAllPlayers(state: GameState): GameState {
   if (state.players.some((player) => player.yourTurn)) return state
@@ -194,7 +216,7 @@ export function startIfAllPlayers(state: GameState): GameState {
   const order = players
     .map((player, index) => `${ORDINAL_NAMES[index] ?? ''} player is ${player.username}. `)
     .join('')
-  return appendInfoLog(next, order)
+  return dealStartingCivs(appendInfoLog(next, order))
 }
 
 /**
@@ -259,8 +281,18 @@ const ORDINAL_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'] a
  * If the one withdrawing is the game creator, the role passes to a random
  * other player. If there is nobody else, the game has to be ended instead.
  */
-export function withdrawFromGame(state: GameState, playerId: string): ActionResult {
+export function withdrawFromGame(
+  state: GameState,
+  playerId: string,
+  /** What the log says the player did; a host taking the seat back is not the player withdrawing. */
+  note = 'withdrew from game',
+): ActionResult {
   if (!hasUserAccess(state, playerId)) return err({ kind: 'NO_ACCESS', playerId })
+  // Leaving would drop the player from the standings, so it waits for a rule that records it as a loss (issue #473)
+  // Refused for a finished one too: leaving it would take the result out of the standings
+  if (state.live === true && gameHasStarted(state)) {
+    return err({ kind: 'LIVE_REFUSED', reason: 'You cannot leave a live game that has started.' })
+  }
 
   const player = findPlayer(state, playerId) as Playerhand
   let next = state
@@ -297,8 +329,13 @@ export function withdrawFromGame(state: GameState, playerId: string): ActionResu
     withdrawnPlayers: [...next.withdrawnPlayers, { ...player, gameCreator: false }],
   }
 
-  // The player may have been the one holding the turn back; the turn then rolls over
-  return ok(startMissingTurns(appendPublicLog(next, player.username, playerId, 'withdrew from game'), undefined, undefined))
+  // A table that is no longer full has nothing to confirm
+  if (next.readyCheck != null) next = { ...next, readyCheck: null }
+
+  // The player may have been the one holding the turn back; the turn then rolls over. A Great Person kill that only
+  // waited for them is carried out.
+  next = settleKills(next)
+  return ok(startMissingTurns(appendPublicLog(next, player.username, playerId, note), undefined, undefined))
 }
 
 export interface EndGameInput {
@@ -306,22 +343,35 @@ export interface EndGameInput {
   readonly username: string
   /** The winner's username. Left out when the game ends without one. */
   readonly winner?: string
+  /** Set by the caller from the account's role. A name, "admin" included, gives no rights. */
+  readonly admin?: boolean
 }
 
 /**
  * Java: `GameAction.endGame`.
  *
- * Only the game creator, or the user "admin", can end a game.
+ * Only the game creator, or an admin, can end a game.
  * Java's last log line asking for donations to playciv.com is not ported.
  */
 export function endGame(state: GameState, input: EndGameInput): ActionResult {
-  if (input.username !== 'admin') {
+  if (input.admin !== true) {
     const player = findPlayer(state, input.playerId)
     if (player === undefined) {
       return err({ kind: 'PLAYER_NOT_FOUND', playerId: input.playerId })
     }
     if (!player.gameCreator) {
       return err({ kind: 'ONLY_GAME_CREATOR_CAN_END_GAME', playerId: input.playerId })
+    }
+  }
+
+  // Nobody ends a started live game alone, the creator included; only an admin who is not playing may (issue #473)
+  if (state.live === true) {
+    const outsideAdmin = input.admin === true && findPlayer(state, input.playerId) === undefined
+    if (gameHasStarted(state) && !outsideAdmin) {
+      return err({ kind: 'LIVE_REFUSED', reason: 'A live game that has started ends when every player agrees to it.' })
+    }
+    if (!gameHasStarted(state) && input.winner !== undefined && input.winner !== '') {
+      return err({ kind: 'LIVE_REFUSED', reason: 'A game that has not started has no winner.' })
     }
   }
 
@@ -337,6 +387,13 @@ export function endGame(state: GameState, input: EndGameInput): ActionResult {
   }
 
   next = { ...next, active: false, winner }
+  if (next.live === true) next = { ...next, readyCheck: null, endVote: null, kick: null }
+  // A newly named winner replaces the outcome of a kick or a leave
+  if (input.winner !== undefined && input.winner !== '') {
+    const { winners: _winners, forfeit: _forfeit, ...rest } = next
+    void _winners, void _forfeit
+    next = rest
+  }
   return ok(appendInfoLog(next, `${input.username} Ended this game`))
 }
 
@@ -482,13 +539,14 @@ export function revealedFeed(state: GameState): readonly RevealedEntry[] {
     item: Item,
     record: (typeof state.assistedActions)[number],
     revealed: boolean,
+    by: string = record.playerId,
   ): void => {
     const logOrder = state.log.findIndex((entry) => entry.id === record.logId)
     const existing = rows.get(item.itemNumber)
     if (existing !== undefined) {
       existing.discarded = true
       existing.revealed = existing.revealed || revealed
-      if (existing.playerId === null) existing.playerId = record.playerId
+      if (existing.playerId === null) existing.playerId = by
       // The card is already in the public set (normally the discard pile), but
       // its row has no chronology yet. The play line is when it entered the
       // feed, so the newest-first order must use it rather than leaving the card
@@ -500,8 +558,8 @@ export function revealedFeed(state: GameState): readonly RevealedEntry[] {
     // The card may have been reshuffled and drawn hidden since. Its identity is
     // public from the discard line, but its current holder and visibility are not.
     rows.set(item.itemNumber, {
-      item: { ...item, ownerId: record.playerId, hidden: true },
-      playerId: record.playerId,
+      item: { ...item, ownerId: by, hidden: true },
+      playerId: by,
       revealed,
       discarded: true,
       createdAt: record.at,
@@ -512,6 +570,10 @@ export function revealedFeed(state: GameState): readonly RevealedEntry[] {
   for (const record of state.assistedActions) {
     if (record.status !== 'applied') continue
     const effect = record.effect
+    // A Great Person card lost to a Defection is the struck player's discard, not the card player's
+    if (effect.kind === 'playCard' && effect.defection?.card !== undefined) {
+      rememberDiscard(effect.defection.card, record, !effect.defection.card.hidden, effect.defection.ownerId)
+    }
     if (effect.kind === 'playCard' && effect.discarded) {
       rememberDiscard(effect.item, record, !effect.item.hidden)
       continue

@@ -14,6 +14,9 @@ Dates of rulings, older logs, briefs and reversed decisions are retrievable thro
 
 - Engine reducers are pure and return errors as values. Hono runs on Node with JSON storage locally and on a Cloudflare
   Worker with D1 in production; Render/Mongo hosting is retired.
+- **Failed requests** (#479): the server's `{ error, message }` is shown as it is. Without it, an HTML body is never
+  printed; 502–504 and Cloudflare's 52x read as a temporarily unavailable server, and a write asks the player to check
+  whether it went through before repeating it.
 
 Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/src/store/`, `packages/worker/src/`.
 
@@ -195,6 +198,14 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
 Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actions/player.ts`; tests
 `white-figures.test.ts`, `undo-civ-reveal.test.ts`, `player-action.test.ts`.
 
+- **A card asking for a square says so** (2026-12-22): while a card waits for a square on the map, a bar at the top of the
+  page names what to tap and offers **Cancel selection**. Without it, the second question of a two-step pick (Agriculture:
+  where the figures go) looked like nothing had happened. `GameView.mapPick.test.tsx`.
+- **The metropolis shows before the figures are asked about** (human 2026-12-22): Agriculture outlines both city
+  squares on the map once the side is tapped, and the second question names what has to move. The engine still takes
+  side and destination in one action, so cancelling the second question cancels the growth.
+  The tech card's dialog closes when the pick starts: it lay over the map and took the taps meant for a square.
+
 ## Coins, wonders and blockade
 
 - Wonder ownership and bonuses do not depend on the piece staying in the shared Wonders area. Disabling a wonder (by hand,
@@ -300,7 +311,25 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
 
 Cancellation (#301, #336; human) takes effect at once, as an event that rewinds the game. There is no dispute, response
 window, pass or pause: players are trusted to wait for each other (human), and gameplay, chat, notes and orders are never
-blocked. Printed texts are in `gamedata-faf-waw.json`.
+blocked. The one question asked before something happens is the Great Person kill below, and it does not block play either.
+Printed texts are in `gamedata-faf-waw.json`.
+
+- **Great Person kill** (#470; human 2026-12-22): a killed Great Person card is discarded faceup, which makes it public, so a
+  Defection, Mass Defection or Wholesale Defection that strikes a Great Person first asks those who might cancel it. Judged
+  by the kind of card held, never its name: any culture card for the struck player (Bread and Circuses is level I and only
+  stops what is aimed at its holder), a level II or III card for anyone else, an "Artist or Thinker" card (Mark Twain), or a
+  revealed Civil Service with a hut, village or culture card to pay a Spy with. With nobody to ask, or a revealed Mass Media
+  on the attacker, the kill happens at once. Each answers "No" or cancels as from the log. The marker stays and the card
+  stays hidden until all have said no. Who is asked and who has said no are public (human). Play goes on meanwhile. A cancel
+  takes the card play back and the question with it; a countered cancel restores the saved game, so those who had not said
+  no are asked again. So does a full rewind of a later card, to before answers given after it was played. A player who is
+  asked sees the question in the undo vote's green and gets a toast linking to it, and an email held like other
+  game mail (human 2026-12-23). A marker that
+  waits for its kill cannot be struck again. The kill is carried out in the System's name, so it never counts as the
+  attacker playing on.
+- **The killed card** (F&F p. 12): the owner discards a card of that type only if they then hold more of them than they have
+  markers (map and player area), at random, faceup to the bottom of the Great Person deck. Undo gives back marker and card,
+  and is refused once the discarded card has left the deck again or the owner has left.
 
 - **Cards:** Twain targets another player's city action or culture event; Jousting Tourney and Primetime TV target culture
   events; Bread and Circuses needs actual targeting of its holder or a recorded moved figure of theirs (targeting a
@@ -577,7 +606,8 @@ rule.
   discard an invalid card faceup with a public line and draw again. The kept card stays hidden.
 - **Turn focus and warning:** the header names the player furthest behind; ties go to the turn holder. A phase-tab action, a
   board figure move or an explore asks "It is not your turn…" when that player is someone else; navigation, Cancel, hints
-  and End turn never ask, and the engine allows all of it. The engine's turn holder is unchanged and still drives the lobby
+  and End turn never ask, and neither does a Defection card while it is ready (`anyPlayersMovement`), since it is legal
+  out of turn. The engine allows all of it. The engine's turn holder is unchanged and still drives the lobby
   and the out-of-turn Draw question.
 - **Page layout** (human): board, Your actions, Your cards, then the rest, with the piece palette below the board
   (unconfirmed). The Chat and History shortcuts are removed on purpose.
@@ -693,6 +723,13 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     Defection) squares of one of the player's own figures or cities, counted along rows and columns as if the figure could walk
     there: water, huts, buildings and other figures do not matter (`card-reach.ts`, shared with the cards that need "within N
     squares", Sabotage and Catastrophe). Wholesale Defection has no limit. Own figures never count.
+  - **When** (game owner, 2026-12-23): all three are played in **every** player's Movement phase, not only the owner's own,
+    whatever phase the owner is in (also after finishing the turn). Players work through their phases on their own, so this
+    means some active player's open phase is Movement; with nobody there the card is `wrong-phase`. Ready cards are listed
+    under every phase tab (`anyPlayersMovement`), and the public line says "(movement)". Every other rule of the cards is
+    unchanged, and other Movement cards (Sabotage, Roaming Horde and the rest) stay in the owner's own Movement.
+  - **A figure in a battle can be struck** (game owner, 2026-12-23): another player may have started a battle before a third
+    player had time to respond, so the strike is still allowed. The battle itself goes on unchanged (limitations.md).
   - Defection kills one figure (an army or a scout, chosen by the player when a stack is struck). Mass and Wholesale Defection
     kill a Great Person or up to two figures in the square, as the card text says (Wholesale Defection does not take a whole
     group). They must be of one player, because the card names one target; that player's United Nations consent applies. The figures
@@ -832,6 +869,10 @@ not part of Start of Turn).
   none hidden, since the draw count must not leak a hidden policy. The public line names no card. Undo is the vote, never
   solo, so a draw cannot be re-rolled.
 - **Starting trade:** the trade icons in the capital's outskirts, plus The Great Lighthouse's bonus once Egypt has placed it, capped at the track; turn 1's Trade collection adds more.
+- **Civ cards at the start** (human 2026-12-22, a house ruling): when a game starts, turn-based or live, every player
+  without a civilization is dealt up to two civ cards and keeps one with **Choose civ**, which discards the other. The
+  base rulebook deals one at random and lets players choose only if all agree; the human chose two after being told. The
+  page takes the player to the cards. Games already started are not dealt anything. `deal-civs.test.ts`.
 - **Government:** forced by the civilization; the Greeks start in Democracy. Existing Greek players are not migrated.
 - **Egypt's wonder** is placed on an empty legal square of the capital's outskirts.
 - **Gate:** Start of Turn cannot be marked done until the steps are done, and the other End turn buttons are disabled
@@ -846,6 +887,9 @@ not part of Start of Turn).
 - **Undo:** each step has a solo undo, refused while a later step needs it; setup pieces are sealed from board Undo; undoing
   the civ reveal is refused after setup progress.
 - The viewer's setup is private; opponents and spectators see only the public setup lines.
+- The Start of Turn tab shows no "Still to do" before the game starts, and asks for no social policy before the
+  civilization is chosen: the starting policy is asked for by setup. The Social policy panel is disabled and says why
+  in both cases, and no government change is offered in either case, also not in the board's status blocks.
 
 Source: `engine/src/setup.ts`, `assisted-setup.ts`, `turn.ts`.
 
@@ -872,6 +916,15 @@ A Great Person kept after use is used once: while it is faceup and in effect the
 refused; undoing the play brings Use back. Valmiki, Adam Smith, Susan B. Anthony, Louis Pasteur and Archimedes get a Use
 button that reveals the card, and the effect lasts while faceup. Unimplemented passive cards get no button. Discarding a
 Great Person from the hand asks first: it does not use the card, and a killed Great Person is discarded unused (human).
+
+**Figures stay in front** (human 2026-12-22): a building, wonder or Great Person marker that is placed or moved where it
+would cover a figure goes under that figure in the stack. "Send to back" and "Bring to front" still do what they say, and
+pieces already on a saved board keep their order.
+
+**Marker placement** (#474): every way of gaining a Great Person puts its marker in the player's area, the Draw button
+included (undoing that draw takes the marker back). A page that sees a new marker appear in its player's own area
+highlights the outskirts squares it may go on and moves it to the picked one; "Keep in player area" leaves it. A marker the
+player put there by hand, or one returned from the map, is not offered.
 
 - **Archimedes:** after every player finished Research, 3 culture per tech researched that turn that no other player has
   revealed. Hidden research is ignored so the public total cannot reveal it.
@@ -1566,6 +1619,19 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
   revisions, `/end`, and `/undo/mine` via read-time hydration without mutating stored `GameState`. Lobby and in-game views
   continue showing canonical `username`. Public new-game emails (`notifications.gameCreated`) are opt-in and bounded to
   `NEW_GAME_REQUEST_BUDGET = 5` batches to stay within Cloudflare Workers' subrequest limit.
+- **Queued broadcast:** 50 a day by default, at most 300 (human). Above what the default provider allows, the rest needs
+  the mail failover's other provider.
+- **News** (human 2026-12-23): `/news` is public and shows every email sent to all players as a post. A direct send is
+  stored in the `broadcast` table as `done` with `per_run` 0, so it is not a queue. A queued one appears as soon as it
+  is queued, and goes away if cancelled before any mail is out; the same subject and text sent again is one post. Direct sends from before this were not stored.
+  A direct send has a "Publish on the News page" box, off by default when addresses are skipped; a queued mail is
+  always published.
+- **Top menu** (human 2026-12-23): from 1000px the links are spread across the top bar (Docs, Help, Actions and the
+  account are drop-downs); narrower screens have the hamburger, grouped Play, Read and Account. Both include the user's
+  avatar and a `Profile` link alongside the theme toggle. The newest news post is also shown under the lobby chat on the
+  front page.
+- **Admin email opt-in** (human 2026-12-23): the user list has "Receives email" per player. Turning it on asks first, as
+  the player may have unsubscribed. An already queued mail keeps the recipients it was queued with.
 - Idle-turn reminders target a holder waiting over 72 hours, once per unchanged activity version; opening the game does not
   reset activity.
 - **Mail failover (#384):** Resend and Mailjet both send through one mailer. Per call it follows the admin's default
@@ -1671,3 +1737,128 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   `houseRules`), and the game header next to the game name.
 - Source: `packages/engine/src/game-pace.ts`, `packages/engine/src/state.ts` (`GameState.pace`, `PlayerView.pace`),
   `packages/server/src/routes/games.ts` (`readPace`), `packages/web/src/views/PaceBadge.tsx`.
+
+## Live games (#473)
+
+- **A separate kind of game.** `GameState.live` is fixed at creation and absent on a turn-based game, whose state and views
+  carry no live field at all. Live and turn-based games are listed on separate pages (`/live`, `/turn-based`); `/` is a
+  front page with the two choices, who is online and the running live games.
+- **No name** (human 2026-12-22, as on Board Game Arena): the form asks for none. The server names a live table
+  "<host>'s game", with a number when that is taken. Turn-based games are still named by their creator.
+- **Phone layout** (human 2026-12-22, mobile first): up to 600 px a live table in the lobby is a card with its
+  buttons last and no header row, so there is no sorting there. The turn-based lobby keeps its table.
+- **An idle unstarted table lasts an hour** (human 2026-12-23): one that has not started, and where nothing has happened
+  for 60 minutes (no join, ready press, other log line or chat message; an open page is not activity), is
+  deleted, by a cron every ten minutes on Cloudflare and a timer on the Node server. A running ready check finishes
+  first, started games are never touched, and nobody is mailed. A missed ready check still counts for reputation.
+  A page open on the deleted table says it is gone and links to the live games. `table-expiry`, `scheduled` and
+  `GameView` tests.
+- **Age in the lists** (human 2026-12-23): running games, live and turn-based, say how long ago they were created
+  ("2 min ago"), with the date and time in the tooltip; finished games keep the date. The age follows the server's clock, taken from the
+  `Date` header. `timeAgo`, `serverClock` and `HomeView` tests.
+- **Ready check.** A live game does not start when the last seat is taken. Everybody has 60 seconds to confirm; after the
+  deadline the silent players lose their seats and the table is open again (the creator keeps it when nobody answered).
+  Nothing runs on a timer: any signed-in client may ask to expire a check, and a join expires a stale one first. A seat
+  holding nothing is dropped, one holding cards waits for a successor like any withdrawn seat.
+- **The host may refuse a player** (human 2026-12-22, for bad reputation) until the game starts, in the ready check or
+  before the table is full. The seat is freed as after a missed ready check, but costs no reputation. That account cannot
+  take a seat at that table again: its view says so (`refusedYou`, `mayJoin: false`), and nobody else is told who was
+  refused: the public line only says that the player is no longer at the table, and the history records it as "System", not
+  under the host's name. There is no separate accept: the game cannot start until the host presses ready. The host keeps the usual 60
+  seconds to do either. `live-games` and `LivePanel` tests.
+- **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
+  winner). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
+  player agrees, and one vote against closes the proposal. Withdrawing is refused (leaving is its own action), also after the end, and deleting is for
+  an admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Admin
+  means the account's role, never its name. An answer to an end proposal names the winner it saw, so it cannot land on
+  a proposal that replaced it. Deleting a live table that has not started is refused if it changed since it was read. Before the
+  start the creator may call the table off, without a winner. Turn-based games are unchanged.
+- **Votes, clocks and kicks are not gameplay.** A cancellation rewind keeps the current ready check, end vote, clock and
+  kick, so time is never given back.
+- **Clock** (#473, "Express 60+1" from #433): chosen at creation, a starting bank plus time for each phase a player marks
+  done for the first time; default 60 min + 1 min. Only the player the game waits for spends time: whoever has to answer
+  about a cancelled action, else the side to act in a battle (the barbarians' controller for them), else the turn holder.
+  It lives in `GameState` so it is saved with the action under the same `rev` guard, and `applyToGame` charges it.
+- **No pause** (human 2026-12-22): the clocks of a live game cannot be stopped, not even when everybody agrees.
+- **A phase marked ahead** of the table gives its time when the table reaches that turn, not before.
+- **Kick:** nothing happens at 0:00. Another player may then start a 30-second countdown, called off when the game stops
+  waiting for that same thing (the late player ends the phase or battle turn). If they take that back themselves within two
+  minutes while still out of time, the same countdown goes on where it stopped. There is no timer: the countdown is
+  completed by a player's client or by the next request that would change the game, which is then refused. A private note
+  changes no game, so it is still saved after the deadline and leaves the countdown to whatever comes next.
+- **In a battle** the sides are waited for in turn, so the same wait comes round again. When the other side's move
+  brings it back, the called-off kick is forgotten; only the late player's own take-back resumes it.
+- **A lost game** (human 2026-12-21): a completed kick, or leaving a started live game, ends it at once. That player loses
+  and all the others win: each gets a highscore win, and in the rating they share first place with the loser behind them.
+  `winners` and `forfeit` record it; `winner` holds the names joined for display. Continuing to play is a later step.
+- **Presence** is one row per player, written by a heartbeat every two minutes while the page is visible (each is a
+  database write, and the Free plan counts them); a player counts as online for 300 seconds. "In the lobby" means on `/live` or at a live table that has not started. Signed-out visitors are
+  not counted, and only the two totals are public, never names.
+- **Refresh** (kept low for the Workers Free plan): a live game is polled regardless of the auto-refresh switch, every
+  3 seconds, every 5 after 30 quiet seconds, every 10 after 2 quiet minutes and every 15 while the page is hidden. It
+  stays at 3 during a ready check or kick countdown, and for the player whose running clock has a minute or less, until it
+  has been out for five minutes. A change,
+  or showing the page again, makes it fast again. The live lobby is refreshed every 10 seconds and the front page every 20.
+  A hidden turn-based game is not polled; it is checked when shown again. The chat timeline is not polled on a hidden page
+  either, and a line announced to a hidden page is fetched when it is shown. The server sends its own time with a live view, and the page measures the difference when the view arrives, so
+  the countdown ignores the device clock. The live lobby fetches the whole list when a running table drops out of it.
+- **Sockets** (human 2026-12-22): a live game page keeps a WebSocket to `/api/games/:id/socket`. Every saved change to
+  a live game (not a private note) sends `{ "type": "changed", "rev": n }`, and every new chat, order or done row of its
+  timeline sends `{ "type": "chat" }`. Nothing else travels: the page then asks as before, so no hidden information goes
+  this way and no sign-in is needed. While the socket is open the chat timeline too is asked for only every 60 seconds
+  (every 10 without one, or after a failed load), and
+  the page checks only every 60 seconds (10 when urgent); without one it polls as above. A socket layer that fails never
+  fails the action, and an action waits at most 1 second for each announcement. A change that fails to load is asked for
+  again at the pace used without a socket; one announced while the page's own action is out waits for that action's reload. Only a live game
+  that is on has sockets, and one that says anything but a ping is closed. On Cloudflare each game has a Durable Object (`GameRoom`, SQLite class, hibernating sockets, so it
+  stays on the Free plan); the Node server does the same with `ws`. At most 100 sockets a game. Turn-based games and the
+  lobby still poll. The first deploy creates the Durable Object class (migration `v1` in `wrangler.jsonc`).
+  `live-socket`, `liveSocket`, `polling` and `GameView` tests.
+- **No game mail at the table:** a live game sends no "your turn", battle turn, chat or Great Person
+  kill vote mail, and no daily reminder. Invitations, joins and the
+  end of the game are mailed as for any game.
+- **Alerts:** a seated player is told by a short tone and a mark in the tab title when the ready check waits for them,
+  when the game waits for them (the running clock) and when they are being kicked. The ready check and the kick are
+  repeated until answered. What is already so when the page opens makes no sound at once.
+  The turn tone also sounds when the player's own action hands them the turn. Sound is on unless switched
+  off, per browser, and the switch says when the browser has not allowed it yet.
+- **Reputation** (human 2026-12-22, "inspired by Board Game Arena", their news article 304): a percentage, 100 is
+  "Perfect", only from live rated games. Events are stored and the score worked out from them. Start 75; finished +1;
+  finished after the clock had ever run out 0; missed ready check -4; left or kicked -10, the first ever 0, -20 within 30
+  days of the previous one. A vote to end without a winner records nothing. Unlike BGA, penalties count in full for 180
+  days, half until 365, then not at all (#473), and there are no thumbs. "New" until the first event. A host may ask for
+  50, 65, 75, 80 or 90 to join; a new player counts as 75; a missed ready check is dated at its deadline, however late
+  somebody sees it; the host is not held to it. An admin can remove an event.
+  Recording never fails a game action. The FAQ tells players the same. `reputation` and `ReputationBadge` tests.
+  It is shown where one chooses whom to play with (lobby, waiting table, ready check), not on the clocks during play
+  (human 2026-12-22).
+- **Small things on the game page:** the chips that say what each player has done are left out while the game waits for
+  players (they all read "Done"), and the replay bar says "Live" once, with the button only while looking at the past.
+  `GameView` tests.
+- **Editor formatting bar:** Crepe's top bar never redrew after rendering once while read-only, which every action causes.
+  `patches/@milkdown__crepe@7.22.1.patch` fixes it; keep it when upgrading Crepe unless `MarkdownEditor.topbar` passes
+  without it.
+- **House rule, not FFG:** none of this changes a game rule.
+
+Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
+`views/HomeView.tsx`, `lib/presence.ts`, `lib/reputation.ts`, `views/ReputationBadge.tsx`, `engine/src/reputation.ts`, `server/src/reputation.ts`, `lib/polling.ts`, `lib/liveSocket.ts`, `server/src/live-changes.ts`, `live-node.ts`, `worker/src/game-room.ts`, `lib/alertSound.ts`, `lib/liveAlerts.ts`; tests named `polling`, `liveAlerts`, `AlertSoundSwitch`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
+
+## Web bundle
+
+- **Pages downloaded when opened:** the game, admin and FAQ pages are separate files (`views/LazyPages.tsx`), so the
+  front page does not wait for the board; before, one file passed Vite's 500 kB warning. "Loading …" shows while one
+  arrives. If it cannot (a new build removed the old files, or the connection dropped), the page says so and offers a
+  reload instead of going blank.
+- **Styles stay in one file, in a fixed order** (`pageStyles.ts`): a style sheet that came with its page would apply
+  after the site's rules instead of before. Add a new style sheet to that list; `pageStyles.test.ts` fails otherwise.
+
+## Unrated games
+
+- Asked for by the human 2026-12-22, for trying things out. Chosen when a game is created, live or turn-based, and never
+  changed afterwards, so a result cannot be taken out of the highscore once it is known. Rated unless chosen.
+- An unrated game counts nowhere in the highscore: no wins, games played, civilization wins or rating. Everything else is
+  as in a rated game, including the winner's name in the title and the list, and the end-of-game mail.
+- `GameState.unrated` is set only on such a game, so existing saves and views are unchanged and no migration is needed.
+- The lobby list, the front page, the Join dialog and the game header say "Unrated". House rule, not FFG.
+
+Source: `packages/engine/src/create-game.ts`, `packages/server/src/store/{json-file,d1}.ts`; tests named `unrated-games`.

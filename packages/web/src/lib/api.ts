@@ -6,6 +6,7 @@
  * repeated here.
  */
 
+import { noteServerDate } from './serverClock.js'
 import type {
   CancellationCommand,
   ActiveTurnStatus,
@@ -62,6 +63,9 @@ import type {
   UpgradeFamilyOption,
   WaitingFor,
   WinnerEntry,
+  TimeControl,
+  Reputation,
+  ReputationKind,
 } from '@civ/engine'
 
 import { beginActivity } from './activity.js'
@@ -191,6 +195,7 @@ export interface AdminUserUpdate {
   readonly email?: string | null
   readonly role?: 'user' | 'admin'
   readonly disabled?: boolean
+  readonly disableEmail?: boolean
 }
 
 export type MailProviderName = 'resend' | 'mailjet'
@@ -350,7 +355,7 @@ export interface GameSummary {
   readonly youAreIn: boolean
   /** A private game (issue #348): only invited players can join. */
   readonly private?: boolean
-  /** False for a private game the viewer is not invited to. Absent means they may. */
+  /** False for a private game the viewer is not invited to, and a live table that refused them. Absent means they may. */
   readonly mayJoin?: boolean
   readonly availableColors: readonly string[]
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
@@ -358,8 +363,18 @@ export interface GameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace?: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it. */
+  readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
+  /** The five below are set only for a live game (issue #473). */
+  readonly live?: boolean
+  readonly started?: boolean
+  readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
 }
 
 export interface PublicGameSummary {
@@ -375,7 +390,7 @@ export interface PublicGameSummary {
   readonly youAreIn: boolean
   /** A private game (issue #348): only invited players can join. */
   readonly private?: boolean
-  /** False for a private game the viewer is not invited to. Absent means they may. */
+  /** False for a private game the viewer is not invited to, and a live table that refused them. Absent means they may. */
   readonly mayJoin?: boolean
   readonly availableColors: readonly string[]
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
@@ -383,8 +398,30 @@ export interface PublicGameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace?: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it. */
+  readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
+  /** The five below are set only for a live game (issue #473). */
+  readonly live?: boolean
+  readonly started?: boolean
+  readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
+}
+
+export type PresencePlace = 'live' | 'site'
+
+/** What the front page shows about the site right now (issue #473). The counts are `null` when unknown. */
+export interface SiteStatusDto {
+  readonly serverNow: string
+  readonly online: number | null
+  readonly inLiveLobby: number | null
+  readonly turnBasedGames: number
+  /** Live games still on, newest first. */
+  readonly liveGames: readonly PublicGameSummary[]
 }
 
 export interface LogEntryDto {
@@ -508,10 +545,9 @@ function parseBody(text: string): unknown {
 }
 
 /**
- * A failed Worker is answered by Cloudflare's edge, not by our code: a bare
- * `503` with a `text/plain` body like `error code: 1102`, never the server's
- * `{ error, message }`. Report that instead of letting `JSON.parse` throw a
- * `SyntaxError` the banner then shows verbatim.
+ * A failed Worker is answered by Cloudflare's edge, not by our code: `error code: 1102` as plain text, or a whole HTML
+ * error page (issue #479), never the server's `{ error, message }`. Report that in words instead of letting
+ * `JSON.parse` throw a `SyntaxError` or printing markup in the banner.
  */
 function failureMessage(
   method: string,
@@ -519,12 +555,28 @@ function failureMessage(
   response: Response,
   text: string,
 ): string {
+  const body = text.trim().replace(/\s+/g, ' ')
+  // Markup says nothing to a player; a short plain-text body names the fault
+  const detail = body.startsWith('<') ? '' : body.slice(0, 200)
+
+  if (isUnavailableStatus(response.status)) {
+    const code = detail === '' ? `${response.status}` : `${response.status}, ${detail}`
+    // A write is never retried, and a gateway error does not say whether it was applied
+    const advice =
+      method === 'GET' ? 'Try again in a moment.' : 'Check whether your action went through before trying again.'
+    return `The server is temporarily unavailable (${code}). ${advice}`
+  }
+
   const status =
     response.statusText === '' ? `${response.status}` : `${response.status} ${response.statusText}`
-  const detail = text.trim().replace(/\s+/g, ' ').slice(0, 200)
   return detail === ''
     ? `${method} ${path} failed with ${status}`
     : `${method} ${path} failed with ${status}: ${detail}`
+}
+
+/** A gateway status, or one of Cloudflare's own 52x: the request did not get a proper answer from the server. */
+function isUnavailableStatus(status: number): boolean {
+  return (status >= 502 && status <= 504) || (status >= 520 && status <= 527)
 }
 
 /**
@@ -577,6 +629,7 @@ async function send<T>(
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
+  noteServerDate(response.headers?.get('date'))
 
   if (response.status === 204) return undefined as T
 
@@ -629,6 +682,22 @@ export interface AuthResponse {
   readonly player: PlayerDto
 }
 
+export interface ReputationEventDto {
+  readonly id: string
+  readonly gameId: string
+  readonly gameName: string
+  readonly kind: ReputationKind
+  readonly at: string
+}
+
+/** An email from the admin to all players, shown as a post. */
+export interface NewsPostDto {
+  readonly id: string
+  readonly title: string
+  readonly markdown: string
+  readonly publishedAt: string
+}
+
 export const api = {
   register: (username: string, password: string, email: string, securityAnswer: string) =>
     post<AuthResponse>('/api/auth/register', { username, password, email, securityAnswer }),
@@ -672,20 +741,20 @@ export const api = {
     put<MailSettingsDto>('/api/admin/mail-settings', changes),
   /**
    * Issue #92. Sends one personalised mail per eligible account. `exclude`
-   * skips addresses already mailed; `limit` caps how many are attempted.
+   * skips addresses already mailed.
    */
   broadcastEmail: (
     subject: string,
     markdown: string,
     includeUnsubscribed: boolean,
-    options: { readonly exclude?: readonly string[]; readonly limit?: number } = {},
+    options: { readonly exclude?: readonly string[]; readonly publish?: boolean } = {},
   ) =>
     post<BroadcastResultDto>('/api/admin/email/broadcast', {
       subject,
       markdown,
       includeUnsubscribed,
       ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
-      ...(options.limit === undefined ? {} : { limit: options.limit }),
+      ...(options.publish === undefined ? {} : { publish: options.publish }),
     }),
   /** Queues the message for the daily job instead of sending it now. */
   queueBroadcast: (
@@ -727,6 +796,7 @@ export const api = {
     get<{ readonly username: string }[]>(`/api/players/search?q=${encodeURIComponent(query)}`),
   publicGames: () => get<PublicGameSummary[]>('/api/public/games'),
   lobbyChat: () => get<ChatMessageDto[]>('/api/chat'),
+  news: () => get<NewsPostDto[]>('/api/news'),
   sendLobbyChat: (message: string) => post<ChatMessageDto>('/api/chat', { message }),
 
   games: () => get<GameSummary[]>('/api/games'),
@@ -737,15 +807,45 @@ export const api = {
     invitedUsernames?: readonly string[],
     houseRules?: readonly HouseRuleInput[],
     pace?: GamePace | null,
+    live?: boolean,
+    timeControl?: TimeControl,
+    unrated?: boolean,
+    minReputation?: number,
   ) =>
     post<GameSummary>('/api/games', {
-      name,
+      // Left out for a live game, which the server names itself
+      ...(name === '' ? {} : { name }),
       numOfPlayers,
       ...(color === undefined ? {} : { color }),
       ...(invitedUsernames === undefined ? {} : { invitedUsernames }),
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
       ...(pace === undefined || pace === null ? {} : { pace }),
+      ...(live === true ? { live } : {}),
+      ...(timeControl === undefined ? {} : { timeControl }),
+      ...(unrated === true ? { unrated } : {}),
+      ...(minReputation === undefined ? {} : { minReputation }),
     }),
+  /** Public. A name with nothing known about it is "New". */
+  reputation: (usernames: readonly string[]) =>
+    get<Readonly<Record<string, Reputation>>>(
+      `/api/reputation?${usernames.map((name) => `player=${encodeURIComponent(name)}`).join('&')}`),
+  adminReputation: (username: string) =>
+    get<ReputationEventDto[]>(`/api/admin/reputation?player=${encodeURIComponent(username)}`),
+  adminRemoveReputation: (eventId: string) => del<void>(`/api/admin/reputation/${encodeURIComponent(eventId)}`),
+  status: () => get<SiteStatusDto>('/api/public/status'),
+  /** Not through `post`: a heartbeat must not show the global spinner. */
+  presence: (place: PresencePlace) => send<void>('POST', '/api/presence', { place }),
+  readyUp: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready`),
+  // Asked by a timer, not by the player, so neither brings up the "Working…" overlay
+  expireReady: (gameId: string) => send<PlayerView>('POST', `/api/games/${gameId}/ready/expire`, {}),
+  refusePlayer: (gameId: string, username: string) => post<PlayerView>(`/api/games/${gameId}/refuse`, { username }),
+  startKick: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/kick`),
+  completeKick: (gameId: string) => send<PlayerView>('POST', `/api/games/${gameId}/kick/complete`, {}),
+  leaveGame: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/leave`),
+  proposeEnd: (gameId: string, winner?: string) =>
+    post<PlayerView>(`/api/games/${gameId}/end-vote`, winner === undefined ? {} : { winner }),
+  answerEnd: (gameId: string, agree: boolean, winner: string | null) =>
+    post<PlayerView>(`/api/games/${gameId}/end-vote/answer`, { agree, winner }),
   houseRuleCatalog: () => get<HouseRuleCatalogDto[]>('/api/house-rules/catalog'),
   /**
    * `background` marks an auto-refresh poll: the server must not count it as the
@@ -1120,6 +1220,9 @@ export const api = {
   cancellationAnswer: (gameId: string, undo: boolean, rev: number, requestId: string) =>
     post<PlayerView>(`/api/games/${gameId}/cancellations/answer`, { undo, rev, requestId }),
   pendingUndos: (gameId: string) => get<PendingUndoDto[]>(`/api/games/${gameId}/undo/pending`),
+  /** "No, I will not cancel" for a Great Person kill (issue #470); the last no carries it out. */
+  passKillCancel: (gameId: string, recordId: string, rev: number) =>
+    post<PlayerView>(`/api/games/${gameId}/kills/${encodeURIComponent(recordId)}/pass`, { rev }),
 
   boardAssets: () => get<BoardAsset[]>('/api/board/assets'),
   placePiece: (gameId: string, assetId: string, x: number, y: number) =>

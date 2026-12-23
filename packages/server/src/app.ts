@@ -9,6 +9,8 @@ import { logger } from 'hono/logger'
 import { ResetTokenSigner, TokenSigner } from './auth.js'
 import type { AppContext, Variables } from './context.js'
 import { sendError } from './errors.js'
+import { noLiveChanges } from './live-changes.js'
+import type { LiveChanges } from './live-changes.js'
 import type { Mailer } from './mail.js'
 import { noopMailer } from './mail.js'
 import { DEFAULT_APP_ORIGIN, createNotifications } from './notifications.js'
@@ -20,6 +22,8 @@ import { registerGameRoutes } from './routes/games.js'
 import { registerNotificationRoutes } from './routes/notifications.js'
 import { registerPlayRoutes } from './routes/play.js'
 import { registerPublicRoutes } from './routes/public.js'
+import { registerReputationRoutes } from './routes/reputation.js'
+import { registerLiveRoutes } from './routes/live.js'
 import { JsonFileRepository } from './store/json-file.js'
 import type { MailProvider, Repository } from './store/types.js'
 
@@ -44,6 +48,8 @@ export interface CreateAppOptions {
   readonly appOrigin?: string
   /** Injectable clock for the notification cooldowns; for tests. */
   readonly now?: () => Date
+  /** Where changes to live games are announced. Defaults to nowhere: pages then only poll. */
+  readonly liveChanges?: LiveChanges
 }
 
 export type App = Hono<{ Variables: Variables }>
@@ -96,6 +102,7 @@ export function createApp(options: CreateAppOptions): App {
     appOrigin,
     mailProviders: options.mailProviders ?? [],
     now: options.now ?? (() => new Date()),
+    liveChanges: options.liveChanges ?? noLiveChanges,
   }
 
   // Answer unmatched routes and unhandled throws with the same { error, message }
@@ -115,6 +122,8 @@ export function createApp(options: CreateAppOptions): App {
   registerArenaRoutes(app, context)
   registerBoardRoutes(app, context)
   registerPublicRoutes(app, context)
+  registerLiveRoutes(app, context)
+  registerReputationRoutes(app, context)
   registerNotificationRoutes(app, context)
 
   return app

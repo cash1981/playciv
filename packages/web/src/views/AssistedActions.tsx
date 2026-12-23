@@ -12,7 +12,7 @@
  * only a press does.
  */
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import {
@@ -28,6 +28,7 @@ import {
   itemName,
   marketKinds,
   metropolisGrowthsOf,
+  mapCellOf,
   metropolisFigureTargets,
   nukeTargetsOf,
   resourceName,
@@ -43,6 +44,7 @@ import type { AssistedActionKind, Item, CombustionTarget, PendingRewardView, Res
 
 import { ApiError, api } from '../lib/api.js'
 import { startCancelPick } from '../lib/cancelPick.js'
+import { showToast } from '../lib/toasts.js'
 import { revealPanel } from '../lib/reveal.js'
 import type { PlayerView } from '../lib/api.js'
 import type { BuildFlow } from './buildFlow.js'
@@ -718,6 +720,23 @@ export function AssistedActionButton({
   const state = view.you?.availableActions?.find((candidate) => candidate.action === action)
   const mapPicker = useMapPicker()
   const [hint, setHint] = useState<string | null>(null)
+  // The tech dialog closes when its button starts a map pick, and takes this button with it
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
+  /** Says why a map pick came to nothing: beside the button, or in a toast when the button is gone. */
+  const explain = (message: string): void => {
+    setHint(message)
+    if (!here.current) showToast('error', message)
+  }
+  const hintRef = useRef<HTMLSpanElement>(null)
+  // Bumped to bring the hint into view, once it is on the page
+  const [showHint, setShowHint] = useState(0)
+  useEffect(() => {
+    if (showHint > 0) hintRef.current?.scrollIntoView?.({ block: 'center' })
+  }, [showHint])
   // The tech abilities that ask something first (`ASSISTED_TECH_PICKERS`): what the player has picked so far, or `null` while the picker is closed
   const [pick, setPick] = useState<TechPick | null>(null)
   const [paymentPick, setPaymentPick] = useState<readonly ResourcePaymentChoice[]>([])
@@ -823,7 +842,7 @@ export function AssistedActionButton({
     const destinations = steamPowerDestinations(view.board, viewer, viewer.stackingLimit, figures, from, forbidden)
     const occupancy = occupancyOf(view.board, viewer)
     if (destinations.length === 0) {
-      setHint('There is no water square these figures may be moved to.')
+      explain('There is no water square these figures may be moved to.')
       return
     }
     const to = await mapPicker.begin({
@@ -876,43 +895,67 @@ export function AssistedActionButton({
     }
     setHint(null)
     onBeforePress?.()
-    const picked = await mapPicker.begin({
-      title: 'the side your capital grows on',
-      cells: legal.map((growth) => ({ ...growth.cell, label: growth.square })),
-      describeCell: (cell) => {
-        const growth = legal.find((candidate) => candidate.cell.column === cell.column && candidate.cell.row === cell.row)
-        return `Grow your capital ${growth?.direction ?? ''} onto ${cell.label}` +
-          (growth?.overbuilt ?? []).map((piece) => piece.category === 'greatperson'
-            ? `, returning ${piece.label} to reserve`
-            : `, destroying ${piece.label}`).join('')
-      },
-    })
-    if (picked === null) return
-    const growth = legal.find((candidate) => candidate.cell.column === picked.column && candidate.cell.row === picked.row)
-    if (growth === undefined) return
-    const hasFigures = figuresAt(view.board, you, growth.cell).length > 0
+    let title = 'the side your capital grows on'
+    // A side whose figures have nowhere to go is not offered again
+    let open = legal
+    let direction: (typeof legal)[number]['direction']
     let figureTarget: { readonly column: number; readonly row: number } | undefined
-    if (hasFigures && capital !== undefined) {
-      const targets = metropolisFigureTargets({ board: view.board, players: [you, ...view.opponents] }, you, capital, growth.cell, brandenburgForbiddenCells(view.brandenburgZones, you.playerId))
-      if (targets.length === 0) {
-        setHint('No neighbouring outskirts square can hold all the displaced figures. Relocate them by hand first.')
-        return
-      }
-      const target = await mapPicker.begin({
-        title: 'where the displaced figures go',
-        cells: targets,
-        describeCell: (cell) => `Move all displaced figures to ${cell.label}` +
-          (occupancyOf(view.board, you).foreign.has(`${cell.column},${cell.row}`) ? ', onto enemy figures: settle the battle by hand' : ''),
+    for (;;) {
+      const picked = await mapPicker.begin({
+        title,
+        cells: open.map((growth) => ({ ...growth.cell, label: growth.square })),
+        describeCell: (cell) => {
+          const growth = legal.find((candidate) => candidate.cell.column === cell.column && candidate.cell.row === cell.row)
+          return `Grow your capital ${growth?.direction ?? ''} onto ${cell.label}` +
+            (growth?.overbuilt ?? []).map((piece) => piece.category === 'greatperson'
+              ? `, returning ${piece.label} to reserve`
+              : `, destroying ${piece.label}`).join('')
+        },
       })
-      if (target === null) return
-      figureTarget = { column: target.column, row: target.row }
+      if (picked === null) return
+      const growth = open.find((candidate) => candidate.cell.column === picked.column && candidate.cell.row === picked.row)
+      if (growth === undefined) return
+      const displaced = figuresAt(view.board, you, growth.cell)
+      const hasFigures = displaced.length > 0
+      if (hasFigures && capital !== undefined) {
+        const targets = metropolisFigureTargets({ board: view.board, players: [you, ...view.opponents] }, you, capital, growth.cell, brandenburgForbiddenCells(view.brandenburgZones, you.playerId))
+        if (targets.length === 0) {
+          if (open.length === 1) explain('No neighbouring outskirts square can hold all the displaced figures. Relocate them by hand first.')
+          else setHint('No neighbouring outskirts square can hold all the displaced figures. Relocate them by hand first.')
+          open = open.filter((side) => side !== growth)
+          if (open.length === 0) {
+            // Nothing left to ask, so the page goes back to the hint
+            setShowHint((count) => count + 1)
+            return
+          }
+          // The hint is beside the button, which a phone has scrolled away from: the bar says it too, and asks again
+          title = `another side. No square can take the figures on ${growth.square}, so move them by hand first`
+          continue
+        }
+        // A side that works ends what an earlier one said
+        setHint(null)
+        const home = mapCellOf(view.board, capital)
+        const who = displaced.length > 1 ? 'your figures move' : `your ${displaced[0]?.assetId.endsWith('scout') ? 'scout' : 'army'} moves`
+        const target = await mapPicker.begin({
+          title: `where ${who} to (the metropolis takes ${growth.square})`,
+          cells: targets,
+          // The metropolis is on the map before the question, so it is clear that the side was chosen
+          ...(home === null ? {} : { placed: { label: 'Metropolis', cells: [home, growth.cell] } }),
+          describeCell: (cell) => `Move all displaced figures to ${cell.label}` +
+            (occupancyOf(view.board, you).foreign.has(`${cell.column},${cell.row}`) ? ', onto enemy figures: settle the battle by hand' : ''),
+        })
+        if (target === null) return
+        figureTarget = { column: target.column, row: target.row }
+      }
+      direction = growth.direction
+      break
     }
-    const key = `${gameId}:${playerId}:agriculture:${growth.direction}`
+    const key = `${gameId}:${playerId}:agriculture:${direction}`
     if (inFlight.has(key)) return
     void pressOnce(
       key,
       run,
-      (requestId) => api.actionWithArgs(gameId, 'agriculture', requestId, rev, { direction: growth.direction, ...(figureTarget === undefined ? {} : { figureTarget }) }, used),
+      (requestId) => api.actionWithArgs(gameId, 'agriculture', requestId, rev, { direction, ...(figureTarget === undefined ? {} : { figureTarget }) }, used),
       view,
     ).then((done) => {
       if (done) onDone?.()
@@ -1167,7 +1210,7 @@ export function AssistedActionButton({
         </span>
       )}
       {hint !== null && (
-        <span role="status" className="assisted-warning">
+        <span ref={hintRef} role="status" className="assisted-warning">
           {hint}
         </span>
       )}
@@ -1417,7 +1460,7 @@ function RewardChoice({
       <p className="muted">
         Keep one of these cards. The other cards are discarded.
         {reward.kind === 'greatPerson' &&
-          ' Keeping a card also puts its marker next to your civilization sheet. Drag it onto the map when you place it.'}
+          ' Keeping a card also puts its marker next to your civilization sheet. You are then asked where on the map to place it, and may keep it there instead.'}
       </p>
       <ul className="card-grid small assisted-reward-cards">
         {(reward.candidates ?? []).map((item) => (

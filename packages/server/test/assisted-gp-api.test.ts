@@ -25,7 +25,7 @@ import type { BoardPiece, CivItem, GameState, Item } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
-import { inject } from './helpers.js'
+import { inject, returnDealtCivs } from './helpers.js'
 
 let app: App
 let repo: JsonFileRepository
@@ -97,6 +97,7 @@ async function gpTable(name: string, options: TableOptions = {}): Promise<Table>
   const gameId = (await created.json() as { id: string }).id
   const joiner = await register(`${name}-b`)
   await post(joiner, `/api/games/${gameId}/join`, {})
+  await returnDealtCivs(repo, gameId)
 
   const found = await repo.findGame(gameId)
   const starter = found?.players.find((player) => player.yourTurn)?.username === `${name}-a` ? creator : joiner
@@ -439,7 +440,7 @@ describe('undo over HTTP', () => {
 })
 
 describe('the manual paths over HTTP', () => {
-  it('the Draw button for a Great Person draws a card and takes no marker', async () => {
+  it('the Draw button for a Great Person draws a card and takes its marker', async () => {
     const table = await gpTable('Draw', { top: [SCIENTIST, GENERAL] })
     const before = await stored(table)
     const [card] = before.items.filter((item) => item.sheetName === 'GREAT_PERSON')
@@ -447,7 +448,7 @@ describe('the manual paths over HTTP', () => {
     expect(response.status).toBe(200)
     const after = await stored(table)
     expect(after.players.find((player) => player.playerId === table.starterId)?.items.map((item) => item.id)).toEqual([card?.id])
-    expect(after.board.pieces).toEqual(before.board.pieces)
+    expect(ownMarkers(after, table.starterId)).toHaveLength(ownMarkers(before, table.starterId).length + 1)
     expect(after.assistedActions).toEqual([])
   })
 
@@ -466,7 +467,7 @@ describe('the manual paths over HTTP', () => {
     const holder = after.players.find((player) => player.playerId === table.starterId)
     expect(holder?.items.map((item) => item.id)).toEqual([valid?.id])
     expect(after.discardedItems.map((item) => item.id)).toContain(rejected?.id)
-    expect(after.board.pieces).toEqual(before.board.pieces)
+    expect(ownMarkers(after, table.starterId)).toHaveLength(ownMarkers(before, table.starterId).length + 1)
     expect(after.assistedActions).toEqual([])
     expect(after.log.at(-2)?.publicLog).toContain('no scientist marker is left, so it was discarded faceup')
   })

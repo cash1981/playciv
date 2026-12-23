@@ -81,7 +81,8 @@ import { PHONE_QUERY, STACKED_QUERY } from '../lib/displaySettings.js'
 import { useMoveReplay } from '../lib/moveReplay.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
-import type { CardRoutePreview } from './mapPick.js'
+import { HAND_PLACED_EVENT } from './greatPersonPlacement.js'
+import type { PlacedPreview, CardRoutePreview } from './mapPick.js'
 import { DisplaySettings, formatZoom, useDisplaySettings } from './DisplaySettings.js'
 import { revealPanel } from '../lib/reveal.js'
 import { BOARD_PANEL_ID, SELECT_PIECE_EVENT } from './PhaseSummary.js'
@@ -113,7 +114,12 @@ export interface PickSquares {
   readonly onCancel: () => void
   /** A sentence for one cell's button, when this is not a Build placement. */
   readonly describeCell?: (cell: PickableSquare) => string
+  /** What an earlier step of the same choice already put down (Agriculture's metropolis). */
+  readonly placed?: PlacedPreview
 }
+
+/** How many squares lie from the first to the last of these columns or rows. */
+const spanOf = (indexes: readonly number[]): number => Math.max(...indexes) - Math.min(...indexes) + 1
 
 /** A press on a figure of the selected stack, as it stood before the press selected that figure. */
 interface StackTap {
@@ -1462,6 +1468,17 @@ export function BoardView({
 
   // --- palette to board -----------------------------------------------------
 
+  // A piece the player puts out themselves is not offered for placement again (`greatPersonPlacement.ts`)
+  function placeFromPalette(assetId: string, x: number, y: number): void {
+    void run(async () => {
+      const placed = await api.placePiece(gameId, assetId, x, y)
+      // Only once the server has taken it, and before the new view is shown
+      const ids = placed?.board?.pieces.filter((piece) => piece.assetId === assetId).map((piece) => piece.id) ?? []
+      window.dispatchEvent(new CustomEvent(HAND_PLACED_EVENT, { detail: ids }))
+      return placed
+    })
+  }
+
   function onDrop(event: React.DragEvent): void {
     event.preventDefault()
     // A Build waiting for its square owns the board: nothing is dropped onto it.
@@ -1476,7 +1493,7 @@ export function BoardView({
     const [x, y] = toBoard(event.clientX, event.clientY)
     // Drop the piece centred under the mouse, so (x, y) is its centre
     if (!terrainAllows(asset.id, x, y)) return
-    void run(() => api.placePiece(gameId, assetId, x - asset.width / 2, y - asset.height / 2))
+    placeFromPalette(assetId, x - asset.width / 2, y - asset.height / 2)
   }
 
   function onSurfacePointerDown(event: React.PointerEvent<HTMLDivElement>): void {
@@ -1523,7 +1540,7 @@ export function BoardView({
       // Cancelling the question leaves the asset armed, so another square can be tapped.
       if (!terrainAllows(pendingAsset.id, x, y)) return
       setPendingAssetId(null)
-      void run(() => api.placePiece(gameId, pendingAsset.id, x - pendingAsset.width / 2, y - pendingAsset.height / 2))
+      placeFromPalette(pendingAsset.id, x - pendingAsset.width / 2, y - pendingAsset.height / 2)
       return
     }
 
@@ -2198,6 +2215,24 @@ export function BoardView({
                       )
                     })}
 
+                {pickSquares?.placed !== undefined && (
+                  <div
+                    // A north or south metropolis is one square wide: its name runs along it
+                    className={`board-pick-placed${
+                      spanOf(pickSquares.placed.cells.map((cell) => cell.row)) > spanOf(pickSquares.placed.cells.map((cell) => cell.column)) ? ' tall' : ''
+                    }`}
+                    role="img"
+                    aria-label={`${pickSquares.placed.label} on ${pickSquares.placed.cells.map((cell) => `${columnLabel(cell.column)}${cell.row + 1}`).join(' and ')}`}
+                    style={{
+                      left: Math.min(...pickSquares.placed.cells.map((cell) => cell.column)) * board.squareSize * zoom,
+                      top: (mapStart + Math.min(...pickSquares.placed.cells.map((cell) => cell.row)) * board.squareSize) * zoom,
+                      width: spanOf(pickSquares.placed.cells.map((cell) => cell.column)) * board.squareSize * zoom,
+                      height: spanOf(pickSquares.placed.cells.map((cell) => cell.row)) * board.squareSize * zoom,
+                    }}
+                  >
+                    <span aria-hidden="true">{pickSquares.placed.label}</span>
+                  </div>
+                )}
                 {pickSquares?.cells.map((cell) => {
                   const chosen = pickSquares.selected?.column === cell.column && pickSquares.selected.row === cell.row
                   return (

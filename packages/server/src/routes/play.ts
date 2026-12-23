@@ -25,6 +25,7 @@ import {
   BUILDABLE_BUILDING_IDS,
   PRODUCTION_BOOSTS,
   parseResourcePayments,
+  passKillCancel,
   BUILDING_UPGRADES,
   MAX_DEVOTE_CULTURE,
   RESOURCE_KINDS,
@@ -94,6 +95,7 @@ import type { App } from '../app.js'
 import { newId } from '../auth.js'
 import type { AppContext, Variables } from '../context.js'
 import {
+  announceChat,
   applyToGame,
   asRecord,
   authenticateOptionallyWith,
@@ -516,6 +518,15 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
     })
   }
 
+  const appendSystemRows = async (...row: Parameters<typeof appendSystemRow>): Promise<void> => {
+    const [gameId, , , , , after] = row
+    try {
+      await appendSystemRow(...row)
+    } finally {
+      if (after.live === true) await announceChat(context, gameId)
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Drawing
   // -------------------------------------------------------------------------
@@ -550,6 +561,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
             sheetName,
             confirmedOutOfTurn,
             confirmedOverLimit,
+            at: new Date().toISOString(),
             ...(fromPieceId === undefined ? {} : { fromPieceId }),
           })
     })
@@ -933,6 +945,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
               turnNumber,
               phase,
             })
+            if (after.live === true) await announceChat(context, gameId)
           } finally {
             // Same mail as a chat message, held the same way (#217). The order is
             // public, so its text may be in the body.
@@ -979,7 +992,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
         after: async ({ before, after }) => {
           // The timeline row must not stop the mail to the new holder
           try {
-            await appendSystemRow(gameId, actor.username, turnNumber, phase, before, after)
+            await appendSystemRows(gameId, actor.username, turnNumber, phase, before, after)
           } catch (error) {
             console.error('Writing the done row to the timeline failed', error)
           }
@@ -1019,7 +1032,7 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
       clientRev,
       {
         after: ({ before, after }) =>
-          appendSystemRow(gameId, actor.username, turnNumber, phase, before, after),
+          appendSystemRows(gameId, actor.username, turnNumber, phase, before, after),
       },
     )
   })
@@ -1359,6 +1372,18 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
         vote: value === true,
         at: new Date().toISOString(),
       }),
+    )
+  })
+
+  /** "No, I will not cancel" for a Great Person killed by a Defection (issue #470); the last no carries out the kill. */
+  app.post('/api/games/:gameId/kills/:recordId/pass', auth, async (c) => {
+    const gameId = c.req.param('gameId')
+    const recordId = c.req.param('recordId')
+    const clientRev = optionalNumber(asRecord(await c.req.json().catch(() => ({}))), 'rev')
+
+    return applyToGame(context, c, gameId, (state) =>
+      passKillCancel(state, { recordId, playerId: currentPlayer(c).id, at: new Date().toISOString() }),
+      clientRev,
     )
   })
 

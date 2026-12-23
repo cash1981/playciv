@@ -853,6 +853,135 @@ describe('User credentials API', () => {
     expect(input.players.find((p) => p.playerId === 'p1')?.username).toBe('Alice')
     expect(input.withdrawnPlayers[0]?.username).toBe('Carol')
   })
+
+  it('hydrates and resolves renamed usernames in live status, refuse, and end-vote routes', async () => {
+    const alice = await register('Alice')
+    const bob = await register('Bob')
+
+    const created = await inject(app, {
+      method: 'POST',
+      url: '/api/games',
+      headers: bearer(alice.token),
+      payload: { name: 'Live Rename Match', numOfPlayers: 2, live: true },
+    })
+    expect(created.status).toBe(201)
+    const { id } = await created.json<{ id: string }>()
+
+    const joined = await inject(app, {
+      method: 'POST',
+      url: `/api/games/${id}/join`,
+      headers: bearer(bob.token),
+      payload: { color: 'Blue' },
+    })
+    expect(joined.status).toBe(200)
+
+    const renamed = await inject(app, {
+      method: 'PUT',
+      url: '/api/auth/me/username',
+      headers: bearer(bob.token),
+      payload: { username: 'BobRenamed', currentPassword: 'hemmelig' },
+    })
+    expect(renamed.status).toBe(200)
+
+    const status = await (await inject(app, { url: '/api/public/status' })).json<{
+      liveGames: { id: string; players: { username: string }[] }[]
+    }>()
+    expect(
+      status.liveGames
+        .find((game) => game.id === id)
+        ?.players.map((p) => p.username)
+        .sort(),
+    ).toEqual(['Alice', 'BobRenamed'])
+
+    const refused = await inject(app, {
+      method: 'POST',
+      url: `/api/games/${id}/refuse`,
+      headers: bearer(alice.token),
+      payload: { username: 'BobRenamed' },
+    })
+    expect(refused.status).toBe(200)
+
+    // Also verify end-vote / end-vote/answer resolve renamed usernames on a started live game.
+    const started = await inject(app, {
+      method: 'POST',
+      url: '/api/games',
+      headers: bearer(alice.token),
+      payload: { name: 'Live Vote Rename', numOfPlayers: 2, live: true },
+    })
+    expect(started.status).toBe(201)
+    const { id: voteId } = await started.json<{ id: string }>()
+    expect(
+      (
+        await inject(app, {
+          method: 'POST',
+          url: `/api/games/${voteId}/join`,
+          headers: bearer(bob.token),
+          payload: { color: 'Blue' },
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (await inject(app, { method: 'POST', url: `/api/games/${voteId}/ready`, headers: bearer(alice.token) })).status,
+    ).toBe(200)
+    expect(
+      (await inject(app, { method: 'POST', url: `/api/games/${voteId}/ready`, headers: bearer(bob.token) })).status,
+    ).toBe(200)
+
+    const bobRenamedAgain = await inject(app, {
+      method: 'PUT',
+      url: '/api/auth/me/username',
+      headers: bearer(bob.token),
+      payload: { username: 'BobFinal', currentPassword: 'hemmelig' },
+    })
+    expect(bobRenamedAgain.status).toBe(200)
+
+    const proposed = await inject(app, {
+      method: 'POST',
+      url: `/api/games/${voteId}/end-vote`,
+      headers: bearer(alice.token),
+      payload: { winner: 'BobFinal' },
+    })
+    expect(proposed.status).toBe(200)
+
+    const answered = await inject(app, {
+      method: 'POST',
+      url: `/api/games/${voteId}/end-vote/answer`,
+      headers: bearer(bob.token),
+      payload: { agree: true, winner: 'BobFinal' },
+    })
+    expect(answered.status).toBe(200)
+    const revisions = await (await inject(app, { url: `/api/games/${voteId}/revisions`, headers: bearer(alice.token) })).json<{
+      revision: number
+      publicDescription: string
+    }[]>()
+    const latest = revisions[revisions.length - 1]
+    expect(latest?.publicDescription).toBe('BobFinal won the game! Congratulations!')
+
+    // Unit check for winners / joined winner / endVote.winner hydration
+    const base = createGame({ name: 'Live Hydrate Unit', numOfPlayers: 2, seed: 'live-hydrate:seed' })
+    const j1 = joinGame(base, { playerId: 'p1', username: 'Alice', gameCreator: true })
+    const j2 = j1.ok ? joinGame(j1.value, { playerId: 'p2', username: 'Bob' }) : undefined
+    if (j2 === undefined || !j2.ok) throw new Error('fixture join failed')
+    const liveInput = {
+      ...j2.value,
+      winner: 'Alice, Bob',
+      winners: ['Alice', 'Bob'],
+      endVote: { proposedBy: 'p1', winner: 'Bob', agreedPlayerIds: ['p1'] },
+    }
+    const hydrated = withCurrentUsernames(
+      liveInput,
+      new Map([
+        ['p1', 'AliceNew'],
+        ['p2', 'BobNew'],
+      ]),
+    )
+    expect(hydrated.winners).toEqual(['AliceNew', 'BobNew'])
+    expect(hydrated.winner).toBe('AliceNew, BobNew')
+    expect(hydrated.endVote?.winner).toBe('BobNew')
+    expect(liveInput.winners).toEqual(['Alice', 'Bob'])
+    expect(liveInput.winner).toBe('Alice, Bob')
+    expect(liveInput.endVote.winner).toBe('Bob')
+  })
 })
 
 describe('Profile persistence and privacy', () => {

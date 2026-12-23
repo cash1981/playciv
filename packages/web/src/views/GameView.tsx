@@ -13,9 +13,15 @@ import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, Las
 
 import { errorMessage, isUnauthorized } from '../App.js'
 import { confirmationText } from '../lib/confirmation.js'
+import { followLiveSocket } from '../lib/liveSocket.js'
 import { clearToasts, showToast } from '../lib/toasts.js'
+import { retryOnConflict } from '../lib/retryOnConflict.js'
 import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
+import { useInLiveLobby } from '../lib/presence.js'
+import { followLiveGame, isUrgent, LIVE_CONNECTED_MS, whenVisible } from '../lib/polling.js'
+import { useLiveAlerts } from '../lib/liveAlerts.js'
+import { LivePanel } from './LivePanel.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
 
 import { AssistedActionButton, hasActionsPanel } from './AssistedActions.js'
@@ -30,6 +36,7 @@ import type { ChatAuthor } from './ChatOrdersPanel.js'
 import { CoinsPanel } from './CoinsPanel.js'
 import { ChineseSavePrompt } from './ChineseSavePrompt.js'
 import { ConquestPrompt } from './ConquestPrompt.js'
+import { useGreatPersonPlacement } from './greatPersonPlacement.js'
 import { LATER_UNDO_WARNING } from './LaterUndoPrompt.js'
 import { ItemCard } from './ItemCard.js'
 import { LogPanel } from './LogPanel.js'
@@ -40,6 +47,7 @@ import { PhaseActionsPanel, currentPhaseOf, notYourTurnQuestion } from './PhaseT
 import { PlayerStatusSidebar } from './PlayerStatusSidebar.js'
 import { MapPickerContext } from './mapPick.js'
 import { useAgricultureAutoOpen } from './useAgricultureAutoOpen.js'
+import { useOpenCivChoice } from './useOpenCivChoice.js'
 import type { CardRoutePreview, MapPicker, MapPickRequest } from './mapPick.js'
 import { PlayCardControl } from './PlayableCards.js'
 import { RevealedPanel } from './RevealedPanel.js'
@@ -48,6 +56,7 @@ import { WondersPanel } from './WondersPanel.js'
 import { TechPanel } from './TechPanel.js'
 import { focusPlayer } from './turnFocus.js'
 import { AutoRefreshSwitch } from './AutoRefresh.js'
+import { AlertSoundSwitch } from './AlertSoundSwitch.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
@@ -239,6 +248,10 @@ export interface GameMenuGate {
   readonly deleteDisabled: boolean
   readonly canEnd: boolean
   readonly endDisabled: boolean
+  /** A started live game: ending it asks the other players first (issue #473). */
+  readonly endByVote?: boolean
+  /** Withdraw is leaving a running live game, which loses it (issue #473). */
+  readonly leaves?: boolean
 }
 
 /**
@@ -256,19 +269,28 @@ export interface GameMenuGate {
  * checks it again), but is only offered while the game is still active.
  */
 export function gameMenuGate(
-  currentView: Pick<PlayerView, 'you' | 'active'> | null,
+  currentView: (Pick<PlayerView, 'you' | 'active'> & Partial<Pick<PlayerView, 'live' | 'started' | 'endVote'>>) | null,
   isAdmin: boolean,
   busyNow: boolean,
 ): GameMenuGate | null {
   if (currentView === null || (currentView.you === null && !isAdmin)) return null
   const currentYou = currentView.you
+  // Once a live game has started nobody leaves, deletes or ends it alone: any player may ask for a vote (issue #473)
+  const liveStarted = currentView.live === true && currentView.started === true
+  // Leaving a running live game is allowed, but it is a loss: the menu says so
+  const leaves = liveStarted && currentView.active && currentYou !== null
   return {
-    canWithdraw: currentYou !== null,
+    canWithdraw: currentYou !== null && (!liveStarted || leaves),
     withdrawDisabled: busyNow || !currentView.active,
-    canDelete: currentYou?.gameCreator === true || isAdmin,
+    canDelete: liveStarted ? isAdmin && currentYou === null : currentYou?.gameCreator === true || isAdmin,
     deleteDisabled: busyNow,
-    canEnd: (currentYou?.gameCreator === true || isAdmin) && currentView.active,
+    // One vote at a time: while one is open it is answered in the live panel
+    canEnd: (liveStarted
+      ? (currentYou !== null && currentView.endVote == null) || (isAdmin && currentYou === null)
+      : currentYou?.gameCreator === true || isAdmin) && currentView.active,
     endDisabled: busyNow,
+    ...(liveStarted && currentYou !== null ? { endByVote: true } : {}),
+    ...(leaves ? { leaves: true } : {}),
   }
 }
 
@@ -319,6 +341,17 @@ export function GameView({
     try { return localStorage.getItem('civ.autoRefresh') === 'true' } catch { return false }
   })
   const liveRevisionRef = useRef(-1)
+  // The live game's socket: whether it is open, how to ask at once, and whether a change was announced mid-poll
+  const socketUpRef = useRef(false)
+  // The chat timeline is not part of the game's revision: it hears of its own news
+  const [socketUp, setSocketUp] = useState(false)
+  const [chatNews, setChatNews] = useState(0)
+  const askNowRef = useRef<() => void>(() => undefined)
+  const pollAgainRef = useRef(false)
+  // The newest revision announced, a failed poll, and this page's own actions still on their way
+  const announcedRevRef = useRef(-1)
+  const pollFailedRef = useRef(false)
+  const ownActionsRef = useRef(0)
   const latestStoredRevisionRef = useRef(-1)
   // Whether the viewer has an open question about what was played after their cancelled action (`LaterUndoPrompt`)
   const laterUndoOpenRef = useRef(false)
@@ -336,9 +369,29 @@ export function GameView({
     }
   }, [sessionKey])
 
-  const applyLiveView = useCallback((nextView: PlayerView) => {
+  // How far the server's clock is ahead of the device's, measured as a live view arrives
+  const serverSkewRef = useRef(0)
+
+  /** A live table still waiting can be deleted under the feet of whoever has it open. */
+  const waitingTableRef = useRef(false)
+  const [tableClosed, setTableClosed] = useState(false)
+  /** The same, for code that is already waiting on a request when the table turns out to be gone. */
+  const tableClosedRef = useRef(false)
+
+  /** Whether this failure is the waiting table having been deleted; every request that can find that out asks here. */
+  const tableGone = useCallback((caught: unknown): boolean => {
+    if (!waitingTableRef.current || !(caught instanceof ApiError) || caught.code !== 'GAME_NOT_FOUND') return false
+    tableClosedRef.current = true
+    setTableClosed(true)
+    setError(null)
+    return true
+  }, [])
+
+  const applyLiveView = useCallback((nextView: PlayerView & { readonly serverNow?: string }) => {
     if (nextView.rev < liveRevisionRef.current) return
+    if (nextView.serverNow !== undefined) serverSkewRef.current = Date.parse(nextView.serverNow) - Date.now()
     liveRevisionRef.current = nextView.rev
+    waitingTableRef.current = nextView.live === true && nextView.active && nextView.started !== true
     setView(nextView)
   }, [])
 
@@ -368,10 +421,10 @@ export function GameView({
       // just means an anonymous read hit a route that still requires an
       // account, not that they were signed out.
       if (isUnauthorized(caught) && player !== null) return onUnauthorized()
-      setError(errorMessage(caught))
+      if (!tableGone(caught)) setError(errorMessage(caught))
       return false
     }
-  }, [applyLiveView, applyRevisionList, gameId, onUnauthorized, player, sessionKey])
+  }, [applyLiveView, applyRevisionList, gameId, onUnauthorized, player, sessionKey, tableGone])
 
   const showRevision = useCallback(async (revision: number) => {
     const requestEpoch = ++revisionRequestEpochRef.current
@@ -400,6 +453,11 @@ export function GameView({
     revisionRequestEpochRef.current += 1
     liveRevisionRef.current = -1
     latestStoredRevisionRef.current = -1
+    announcedRevRef.current = -1
+    pollFailedRef.current = false
+    waitingTableRef.current = false
+    tableClosedRef.current = false
+    setTableClosed(false)
     setView(null)
     setRevisions([])
     setSelectedRevision(null)
@@ -410,30 +468,103 @@ export function GameView({
     setError(null)
   }, [gameId, viewerId])
 
+  // A live game is watched without the switch: players wait on each other in real time
+  // A deleted table is not followed any more
+  const livePolling = !tableClosed && view?.live === true && view.active
+  const liveRev = livePolling ? view.rev : null
+  const viewRef = useRef<PlayerView | null>(view)
+  viewRef.current = view
+  useInLiveLobby(livePolling && view.started !== true)
+  useLiveAlerts(view)
+
+  // Opened once for the game, not for each change: the polling below restarts with every revision
+  useEffect(() => {
+    if (!livePolling) return
+    const stop = followLiveSocket(gameId, {
+      changed: (rev) => {
+        // The game is gone: ask, and find that out
+        if (rev < 0) return askNowRef.current()
+        announcedRevRef.current = Math.max(announcedRevRef.current, rev)
+        // While this page's own action is out, its reload is about to fetch the change
+        if (ownActionsRef.current === 0 && rev > liveRevisionRef.current) askNowRef.current()
+      },
+      chat: () => setChatNews((count) => count + 1),
+      connected: (up) => {
+        socketUpRef.current = up
+        setSocketUp(up)
+        if (up) setChatNews((count) => count + 1)
+        // What happened while there was no socket is asked for, and the pace follows
+        askNowRef.current()
+      },
+    })
+    return () => {
+      stop()
+      socketUpRef.current = false
+      setSocketUp(false)
+    }
+  }, [gameId, livePolling])
+
   useEffect(() => {
     try { localStorage.setItem('civ.autoRefresh', String(autoRefresh)) } catch {}
-    if (!autoRefresh) return
-    const poll = async () => {
-      if (pollPendingRef.current) return
+    if (tableClosed || (!autoRefresh && !livePolling)) return
+    const poll = async (): Promise<boolean> => {
+      if (pollPendingRef.current) {
+        pollAgainRef.current = true
+        return false
+      }
       pollPendingRef.current = true
       try {
-        await reloadIfRevisionChanged(
+        let failed = false
+        const changed = await reloadIfRevisionChanged(
           async () => (await api.gameRev(gameId)).rev,
           () => activeSessionRef.current === sessionKey ? liveRevisionRef.current : -1,
-          async () => activeSessionRef.current === sessionKey ? reload(true) : false,
+          async () => {
+            const loaded = activeSessionRef.current === sessionKey && await reload(true) === true
+            failed = !loaded
+            return loaded
+          },
         )
+        pollFailedRef.current = failed
+        return changed
       } catch (caught) {
+        pollFailedRef.current = true
         if (activeSessionRef.current === sessionKey) {
           if (isUnauthorized(caught) && player !== null) onUnauthorized()
-          else setError(errorMessage(caught))
+          else if (!tableGone(caught)) setError(errorMessage(caught))
         }
+        return false
       } finally {
         pollPendingRef.current = false
+        // Asked by the follower of an earlier revision while its poll was still out
+        if (pollAgainRef.current) {
+          pollAgainRef.current = false
+          setTimeout(() => askNowRef.current(), 0)
+        }
       }
     }
-    const id = setInterval(() => { void poll() }, AUTO_REFRESH_MS)
-    return () => clearInterval(id)
-  }, [autoRefresh, gameId, onUnauthorized, player, reload, sessionKey])
+    // A live game is paced by what is going on (issue #473); a change restarts this effect, so it is fast again
+    if (livePolling) {
+      return followLiveGame(
+        poll,
+        () => viewRef.current !== null && isUrgent(viewRef.current, Date.now() + serverSkewRef.current),
+        {
+          connected: () => socketUpRef.current,
+          behind: () => pollFailedRef.current || announcedRevRef.current > liveRevisionRef.current,
+          onNudge: (askNow) => { askNowRef.current = askNow },
+        },
+      )
+    }
+    // A hidden turn-based game is not asked about, and is checked at once when the page is shown again
+    const tick = () => {
+      if (document.visibilityState !== 'hidden') void poll()
+    }
+    const id = setInterval(tick, AUTO_REFRESH_MS)
+    const unsubscribe = whenVisible(tick)
+    return () => {
+      clearInterval(id)
+      unsubscribe()
+    }
+  }, [autoRefresh, livePolling, liveRev, gameId, onUnauthorized, player, reload, sessionKey, tableClosed])
 
   useEffect(() => {
     void reload()
@@ -455,6 +586,7 @@ export function GameView({
       setBusy(true)
       setError(null)
       const revisionBefore = latestStoredRevisionRef.current
+      ownActionsRef.current += 1
       try {
         const outcome = await action()
         if (outcome === ACTION_CANCELLED) return
@@ -474,14 +606,40 @@ export function GameView({
         // On conflict: reload so rev is fresh before the next action
         if (caught instanceof ApiError && caught.status === 409) {
           await reload()
-          if (activeSessionRef.current !== sessionKey) return
+          // The table turning out to be gone is all there is to say
+          if (activeSessionRef.current !== sessionKey || tableClosedRef.current) return
         }
-        setError(errorMessage(caught))
+        if (!tableGone(caught)) setError(errorMessage(caught))
       } finally {
-        if (activeSessionRef.current === sessionKey) setBusy(false)
+        ownActionsRef.current -= 1
+        if (activeSessionRef.current === sessionKey) {
+          setBusy(false)
+          // Somebody else's change, held back while this action was out
+          if (ownActionsRef.current === 0 && announcedRevRef.current > liveRevisionRef.current) askNowRef.current()
+        }
       }
     },
-    [gameId, reload, onUnauthorized, player, sessionKey],
+    [gameId, reload, onUnauthorized, player, sessionKey, tableGone],
+  )
+
+  const onLiveReady = useCallback(() => {
+    void run(() => retryOnConflict(() => api.readyUp(gameId)), { playsOn: false })
+  }, [run, gameId])
+  const onLiveRefuse = useCallback((username: string) => {
+    void run(() => api.refusePlayer(gameId, username), { playsOn: false })
+  }, [run, gameId])
+  const onLiveExpired = useCallback(() => {
+    void api.expireReady(gameId).then(() => reload(true)).catch(() => undefined)
+  }, [reload, gameId])
+  const onLiveKick = useCallback(() => {
+    void run(() => api.startKick(gameId), { playsOn: false })
+  }, [run, gameId])
+  const onLiveKickExpired = useCallback(() => {
+    void api.completeKick(gameId).then(() => reload(true)).catch(() => undefined)
+  }, [reload, gameId])
+  const onLiveAnswer = useCallback(
+    (agree: boolean, winner: string | null) => { void run(() => retryOnConflict(() => api.answerEnd(gameId, agree, winner)), { playsOn: false }) },
+    [run, gameId],
   )
 
   // Exposes Withdraw/Delete/End game to the site menu's "Game" section (issue #177).
@@ -492,7 +650,8 @@ export function GameView({
     if (onGameActions === undefined) return
     const currentView = selectedRevision !== null && historical !== null ? historical.view : view
     const busyNow = busy || (selectedRevision !== null && historical !== null)
-    const gate = gameMenuGate(currentView, player?.role === 'admin', busyNow)
+    // A deleted table has nothing left to leave, delete or end
+    const gate = tableClosed ? null : gameMenuGate(currentView, player?.role === 'admin', busyNow)
     if (gate === null) {
       setMenuActions(null)
       onGameActions(null)
@@ -506,6 +665,11 @@ export function GameView({
       onWithdraw: () => {
         setBusy(true)
         setError(null)
+        // Leaving a running live game ends it, so the player stays to see the result
+        if (gate.leaves === true) {
+          void run(() => api.leaveGame(gameId), { playsOn: false })
+          return
+        }
         void api.withdraw(gameId).then(
           () => {
             if (activeSessionRef.current !== sessionKey) return
@@ -529,12 +693,22 @@ export function GameView({
           onDeleted()
         })
       },
-      endPlayers: currentView === null ? [] : winnerCandidatesOf(currentView),
+      // A live table that has not started is only called off: there is no winner to name
+      endPlayers: currentView === null || (currentView.live === true && currentView.started !== true)
+        ? []
+        : winnerCandidatesOf(currentView),
       onEnd: (winner) => {
         void (async () => {
           setBusy(true)
           setError(null)
           try {
+            if (gate.endByVote === true) {
+              await api.proposeEnd(gameId, winner)
+              if (activeSessionRef.current !== sessionKey) return
+              // The game goes on until the others have answered
+              await reload()
+              return
+            }
             await (winner === undefined ? api.endGame(gameId) : api.endGame(gameId, winner))
             if (activeSessionRef.current !== sessionKey) return
             // Reload first: if leaving is vetoed by an unsaved private log, the
@@ -555,7 +729,7 @@ export function GameView({
     setMenuActions(actions)
     onGameActions(actions)
     return () => onGameActions(null)
-  }, [onGameActions, view, historical, selectedRevision, busy, gameId, sessionKey, player, onWithdrawn, onDeleted, onEnded, onUnauthorized, reload, run])
+  }, [onGameActions, view, historical, selectedRevision, busy, gameId, sessionKey, player, onWithdrawn, onDeleted, onEnded, onUnauthorized, reload, run, tableClosed])
 
   // Building is for a player in the live game: nothing of it survives a replay,
   // a locked game or a spectator, and it is cleared the moment one of them applies.
@@ -599,8 +773,21 @@ export function GameView({
     },
     [gameId, viewerId, settleMapPick],
   )
+  // A pick belongs to the live board: looking at an older revision drops it
+  useEffect(() => {
+    if (selectedRevision !== null) settleMapPick(null)
+  }, [selectedRevision, settleMapPick])
+  useOpenCivChoice(gameId, view, selectedRevision === null)
   // Revealing Agriculture opens the capital's side pick on the map, as the button does (not on a replayed revision)
   useAgricultureAutoOpen(gameId, view, { enabled: selectedRevision === null, busy, picking: mapPick !== null || buildFlow.plan !== null })
+  const placingGreatPerson = useGreatPersonPlacement({
+    gameId,
+    view,
+    mapPicker,
+    idle: selectedRevision === null && !busy && mapPick === null && buildFlow.plan === null,
+    interrupted: selectedRevision !== null || buildFlow.plan !== null,
+    run,
+  })
 
   const joinable = canJoinLiveGame(view)
   const availableJoinColors = useMemo(
@@ -629,6 +816,15 @@ export function GameView({
       }
     })
   }, [availableJoinColors, gameId, joinable, reload, run, selectedJoinColor])
+
+  if (tableClosed) {
+    return (
+      <>
+        <p role="alert">This table is gone. It was deleted, or nothing happened at it for an hour.</p>
+        <p><a href="/live">Back to the live games</a></p>
+      </>
+    )
+  }
 
   if (view === null) {
     return (
@@ -680,6 +876,7 @@ export function GameView({
           onPick: (cell) => settleMapPick(cell),
           onCancel: () => settleMapPick(null),
           ...(mapPick.describeCell === undefined ? {} : { describeCell: mapPick.describeCell }),
+          ...(mapPick.placed === undefined ? {} : { placed: mapPick.placed }),
         }
   const pickSquares = cardPickSquares ?? buildPickSquares
 
@@ -694,6 +891,7 @@ export function GameView({
         <EndGameDialog
           players={menuActions.endPlayers}
           busy={menuActions.endDisabled}
+          vote={menuActions.endByVote === true}
           onClose={() => setShowEndGame(false)}
           onConfirm={(winner) => {
             setShowEndGame(false)
@@ -706,6 +904,7 @@ export function GameView({
           gameName={view.name}
           houseRules={view.houseRules ?? []}
           pace={isGamePace(view.pace) ? view.pace : null}
+          unrated={view.unrated === true}
           availableColors={availableJoinColors}
           selectedColor={selectedJoinColor}
           busy={busy}
@@ -728,13 +927,17 @@ export function GameView({
           </h1>
           <span className="muted" style={{ fontSize: '0.9rem' }}>{displayedView.name}</span>
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
+          {displayedView.unrated === true && <span className="tag">Unrated</span>}
           {ended && displayedView.winner !== null && <span className="tag">ended</span>}
           <span style={{ flex: 1 }} />
-          <AutoRefreshSwitch
-            on={autoRefresh}
-            seconds={AUTO_REFRESH_MS / 1000}
-            onToggle={() => setAutoRefresh((v) => !v)}
-          />
+          {view?.live === true && view.active && view.you !== null && <AlertSoundSwitch />}
+          {displayedView.live === true ? <span className="tag">Live game</span> : (
+            <AutoRefreshSwitch
+              on={autoRefresh}
+              seconds={AUTO_REFRESH_MS / 1000}
+              onToggle={() => setAutoRefresh((v) => !v)}
+            />
+          )}
           {joinable && player !== null && (
             <button
               ref={joinButtonRef}
@@ -773,7 +976,8 @@ export function GameView({
         </div>
 
         {!ended && <PhaseSummary view={displayedView} />}
-        {!ended && <TurnStatusStrip view={displayedView} />}
+        {/* Before the first turn nobody has anything to have done */}
+        {!ended && displayedView.activeTurn !== null && <TurnStatusStrip view={displayedView} />}
         <MilitaryVictoryBanner view={displayedView} />
         {(() => {
           const waiting = (displayedView.you?.lootClaims ?? []).filter((claim) => claim.open)
@@ -792,6 +996,21 @@ export function GameView({
 
         <PageShortcuts actions={hasActionsPanel(displayedView)} />
       </div>
+
+      {!replaying && (
+        <LivePanel
+          view={view}
+          skewMs={serverSkewRef.current}
+          signedIn={player !== null}
+          busy={busy}
+          onReady={onLiveReady}
+          onRefuse={onLiveRefuse}
+          onExpired={onLiveExpired}
+          onAnswer={onLiveAnswer}
+          onKick={onLiveKick}
+          onKickExpired={onLiveKickExpired}
+        />
+      )}
 
       <GlobalReplayBar
         revisions={revisions}
@@ -813,7 +1032,30 @@ export function GameView({
       {/* The page runs: header and summary, the board, Your actions (End turn, the card
           buttons, a waiting choice and the viewer's own cities), Your cards, then the
           rest. The board has the whole content width at every size. */}
-      <BuildBar gameId={gameId} view={displayedView} flow={buildFlow} busy={interactionBusy} run={run} />
+      {/* One bar at a time: a refused Build's note would otherwise lie under the card's question */}
+      {cardPickSquares === undefined && (
+        <BuildBar gameId={gameId} view={displayedView} flow={buildFlow} busy={interactionBusy} run={run} />
+      )}
+
+      {/* A card waiting for a square says so: a second question (where the figures go) otherwise looks like nothing happened */}
+      {placingGreatPerson === null && cardPickSquares !== undefined && cardPickSquares.cells.length > 0 && (
+        <div className="build-bar" role="group" aria-label="Pick a square">
+          <p className="build-bar-title" role="status">Tap a marked square: {cardPickSquares.itemLabel}</p>
+          <div className="build-bar-buttons">
+            <button type="button" onClick={() => settleMapPick(null)}>Cancel selection</button>
+          </div>
+        </div>
+      )}
+      {placingGreatPerson !== null && mapPick !== null && (
+        <div className="build-bar" role="group" aria-label="Place great person">
+          <p>Place your {placingGreatPerson.label} great person: tap a highlighted square.</p>
+          <div className="build-bar-buttons">
+            <button type="button" onClick={() => mapPicker.cancel()}>
+              Keep in player area
+            </button>
+          </div>
+        </div>
+      )}
 
       <BoardView
         gameId={gameId}
@@ -882,7 +1124,9 @@ export function GameView({
             replaying={replaying}
             run={run}
             reloadCount={reloadCount}
-            autoRefresh={autoRefresh}
+            autoRefresh={autoRefresh || livePolling}
+            announced={chatNews}
+            {...(livePolling && socketUp ? { refreshMs: LIVE_CONNECTED_MS } : {})}
             isAdmin={player?.role === 'admin'}
             authors={chatAuthors}
           />
@@ -1003,12 +1247,17 @@ export function GlobalReplayBar({
       >
         Forward ▶
       </button>
-      <button className="small primary" disabled={busy || selectedRevision === null} onClick={onLive}>
-        Live
-      </button>
-      <span className={selectedRevision === null ? 'tag turn' : 'tag'}>
-        {selectedRevision === null ? 'Live' : `Revision ${selectedRevision}`}
-      </span>
+      {/* At the present there is nowhere to go back to, so the word is there once, as where you are */}
+      {selectedRevision === null
+        ? <span className="tag turn">Live</span>
+        : (
+          <>
+            <button className="small primary" disabled={busy} onClick={onLive}>
+              Live
+            </button>
+            <span className="tag">{`Revision ${selectedRevision}`}</span>
+          </>
+        )}
       {hasNewer && <span className="tag revealed">Newer revisions available</span>}
       <span className="muted replay-what">
         {winnerLine ?? current?.publicDescription ?? ''}
@@ -1350,11 +1599,11 @@ export function HandItem({
       )}
       {item.hidden && !(culture && playsFromHand) && (
         <button
-          className="small"
+          className={item.kind === 'civ' ? 'small success' : 'small'}
           disabled={busy}
           onClick={() => void run(() => api.revealItem(gameId, item.sheetName, item.itemNumber))}
         >
-          Reveal
+          {item.kind === 'civ' ? 'Choose civ' : 'Reveal'}
         </button>
       )}
       <button

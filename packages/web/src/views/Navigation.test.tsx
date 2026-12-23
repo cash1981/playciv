@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { Navigation } from './Navigation.js'
 import type { GameMenuActions } from './Navigation.js'
@@ -14,25 +14,29 @@ afterEach(() => {
 const user = { id: 'p1', username: 'cash1981', email: null, role: 'user' as const, disabled: false }
 const admin = { id: 'a1', username: 'admin', email: null, role: 'admin' as const, disabled: false }
 
-type Player = (typeof user | typeof admin) & { readonly avatarUrl?: string | null } | null
+type Player = ((typeof user | typeof admin) & { readonly avatarUrl?: string | null }) | null
 
 function menu(
   overrides: {
     player?: Player
-    screen?: 'lobby' | 'admin' | 'profile' | 'highscore' | 'faq' | 'about' | 'game'
+    screen?: 'lobby' | 'admin' | 'profile' | 'highscore' | 'faq' | 'news' | 'about' | 'game'
+    theme?: 'dark' | 'light'
     game?: GameMenuActions | null
     onNavigate?: (path: string) => void
     onSignIn?: () => void
     onSignOut?: () => void
+    onToggleTheme?: () => void
   } = {},
 ): React.JSX.Element {
   return (
     <Navigation
       player={overrides.player === undefined ? null : overrides.player}
       screen={overrides.screen ?? 'lobby'}
+      theme={overrides.theme ?? 'dark'}
       onNavigate={overrides.onNavigate ?? vi.fn()}
       onSignIn={overrides.onSignIn ?? vi.fn()}
       onSignOut={overrides.onSignOut ?? vi.fn()}
+      onToggleTheme={overrides.onToggleTheme ?? vi.fn()}
       game={overrides.game ?? null}
     />
   )
@@ -47,8 +51,8 @@ function openMenu(): void {
   fireEvent.click(hamburger())
 }
 
-/** Folds out a submenu of the open menu: 'Docs', 'Rules' or 'Actions'. */
-function openSubmenu(name: 'Docs' | 'Rules' | 'Actions'): void {
+/** Folds out a submenu of the open menu: 'Docs', 'Help' or 'Actions'. */
+function openSubmenu(name: 'Docs' | 'Help' | 'Actions'): void {
   fireEvent.click(screen.getByRole('button', { name }))
 }
 
@@ -75,52 +79,24 @@ const gameMenu = (overrides: Partial<GameMenuActions> = {}): GameMenuActions => 
 })
 
 describe('Navigation hamburger menu', () => {
-  it('keeps the site links inside one menu that starts closed, with an avatar account menu in the header', () => {
-    const onNavigate = vi.fn()
-    const onSignOut = vi.fn()
-    render(menu({ player: user, onNavigate, onSignOut }))
+  it('keeps the site links and account actions inside one menu that starts closed', () => {
+    render(menu({ player: user }))
 
     expect(hamburger().getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('navigation')).toBeNull()
-    const headerAccount = document.querySelector('.topbar-account') as HTMLElement
-    const avatarButton = within(headerAccount).getByRole('button', { name: 'cash1981' })
-    expect(avatarButton.getAttribute('aria-expanded')).toBe('false')
-    expect(avatarButton.querySelector('img.topbar-avatar')?.getAttribute('src')).toBe('/items/Spy.png')
-    expect(within(headerAccount).queryByRole('link', { name: 'cash1981' })).toBeNull()
-    expect(within(headerAccount).queryByRole('button', { name: 'Sign out' })).toBeNull()
-
-    fireEvent.click(avatarButton)
-    expect(avatarButton.getAttribute('aria-expanded')).toBe('true')
-    const accountMenu = within(headerAccount).getByRole('group', { name: 'Account' })
-    expect(accountMenu.querySelector('.account-menu-header')?.textContent).toBe('cash1981')
-    expect(within(accountMenu).queryByRole('link', { name: 'cash1981' })).toBeNull()
-    const profileLink = within(accountMenu).getByRole('link', { name: 'Profile' })
-    expect(profileLink.getAttribute('href')).toBe('/profile')
-    fireEvent.click(profileLink)
-    expect(onNavigate).toHaveBeenCalledWith('/profile')
-    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
-
-    fireEvent.click(avatarButton)
-    fireEvent.click(within(headerAccount).getByRole('button', { name: 'Sign out' }))
-    expect(onSignOut).toHaveBeenCalledOnce()
-    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
 
     openMenu()
 
     expect(hamburger().getAttribute('aria-expanded')).toBe('true')
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    expect(within(nav).getByRole('link', { name: 'FAQ' })).not.toBeNull()
-    expect(within(nav).getByRole('link', { name: 'About' })).not.toBeNull()
     expect(within(nav).getByRole('link', { name: 'Highscore' })).not.toBeNull()
     expect(within(nav).getByRole('button', { name: 'Docs' })).not.toBeNull()
-    expect(within(nav).getByRole('button', { name: 'Rules' })).not.toBeNull()
+    expect(within(nav).getByRole('button', { name: 'Help' })).not.toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Great persons' })).toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Culture cards' })).toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Wonders' })).toBeNull()
-    const sheet = document.querySelector('#main-menu-sheet') as HTMLElement
-    expect(document.querySelector('.nav-footer')).toBeNull()
-    expect(within(sheet).queryByText('cash1981')).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Sign out' }).closest('.nav-footer')).not.toBeNull()
   })
 
   it('opens and closes with the hamburger', () => {
@@ -179,7 +155,7 @@ describe('Navigation hamburger menu', () => {
     render(menu())
     openMenu()
 
-    fireEvent.pointerDown(screen.getByRole('link', { name: 'FAQ' }))
+    fireEvent.pointerDown(screen.getByRole('link', { name: 'News' }))
     expect(isOpen()).toBe(true)
 
     fireEvent.pointerDown(document.body)
@@ -201,7 +177,7 @@ describe('Navigation hamburger menu', () => {
   it('closes the menu after a rules link is chosen', () => {
     render(menu())
     openMenu()
-    openSubmenu('Rules')
+    openSubmenu('Help')
 
     // jsdom does not follow links; the click is what the menu reacts to.
     fireEvent.click(screen.getByRole('link', { name: 'Base game' }))
@@ -212,7 +188,7 @@ describe('Navigation hamburger menu', () => {
   it('does not close the menu when a submenu is toggled', () => {
     render(menu())
     openMenu()
-    const rules = screen.getByRole('button', { name: 'Rules' })
+    const rules = screen.getByRole('button', { name: 'Help' })
 
     fireEvent.click(rules)
     expect(rules.getAttribute('aria-expanded')).toBe('true')
@@ -232,16 +208,23 @@ describe('Navigation hamburger menu', () => {
 })
 
 describe('Navigation footer', () => {
-  it('omits the menu footer and theme toggle for a regular user', () => {
-    render(menu({ player: user }))
+  it('shows the theme toggle, the username and Sign out for a signed-in user, and no Admin', () => {
+    const onToggleTheme = vi.fn()
+    const onSignOut = vi.fn()
+    render(menu({ player: user, theme: 'dark', onToggleTheme, onSignOut }))
     openMenu()
 
-    const sheet = document.querySelector('#main-menu-sheet') as HTMLElement
-    expect(document.querySelector('.nav-footer')).toBeNull()
-    expect(within(sheet).queryByText('cash1981')).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: 'Sign out' })).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: 'Admin' })).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: /theme/i })).toBeNull()
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    expect(within(footer).getByText('cash1981')).not.toBeNull()
+    expect(within(footer).queryByRole('button', { name: 'Admin' })).toBeNull()
+
+    fireEvent.click(within(footer).getByRole('button', { name: 'Switch to light theme' }))
+    expect(onToggleTheme).toHaveBeenCalledOnce()
+    expect(isOpen()).toBe(false)
+
+    openMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(onSignOut).toHaveBeenCalledOnce()
   })
 
   it('offers Admin to an admin, except on the admin page itself', () => {
@@ -255,90 +238,42 @@ describe('Navigation footer', () => {
     render(menu({ player: admin, screen: 'admin' }))
     openMenu()
     expect(screen.queryByRole('button', { name: 'Admin' })).toBeNull()
-    expect(document.querySelector('.nav-footer')).toBeNull()
   })
 
-  it('shows Sign in in the header when nobody is signed in, and keeps it and theme out of the menu', () => {
+  it('says so when nobody is signed in, offers Sign in, and has no Sign out', () => {
     const onSignIn = vi.fn()
-    render(menu({ player: null, onSignIn }))
+    render(menu({ player: null, theme: 'light', onSignIn }))
+    openMenu()
 
-    const headerAccount = document.querySelector('.topbar-account') as HTMLElement
-    expect(within(headerAccount).queryByRole('button', { name: 'Sign out' })).toBeNull()
-    fireEvent.click(within(headerAccount).getByRole('button', { name: 'Sign in' }))
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    expect(within(footer).getByText('Not signed in')).not.toBeNull()
+    expect(within(footer).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    expect(within(footer).getByRole('button', { name: 'Switch to dark theme' }).textContent).toBe('Dark theme')
+
+    fireEvent.click(within(footer).getByRole('button', { name: 'Sign in' }))
     expect(onSignIn).toHaveBeenCalledOnce()
-
-    openMenu()
-    const sheet = document.querySelector('#main-menu-sheet') as HTMLElement
-    expect(document.querySelector('.nav-footer')).toBeNull()
-    expect(within(sheet).queryByText('Not signed in')).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: 'Sign in' })).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: 'Sign out' })).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: /theme/i })).toBeNull()
-  })
-
-  it('shows the player avatar when set, marks the profile link current, and closes on Escape or outside press', () => {
-    render(menu({ player: { ...user, avatarUrl: '/api/players/p1/avatar?v=1' }, screen: 'profile' }))
-    const headerAccount = document.querySelector('.topbar-account') as HTMLElement
-    const avatarButton = within(headerAccount).getByRole('button', { name: 'cash1981' })
-    const avatarImg = avatarButton.querySelector('img.topbar-avatar') as HTMLImageElement
-    expect(avatarImg.getAttribute('src')).toBe('/api/players/p1/avatar?v=1')
-    expect(avatarButton.getAttribute('aria-controls')).toBe('account-menu-sheet')
-    fireEvent.error(avatarImg)
-    expect(avatarImg.getAttribute('src')).toBe('/items/Spy.png')
-
-    avatarButton.focus()
-    fireEvent.click(avatarButton)
-    expect(within(headerAccount).getByRole('link', { name: 'Profile' }).getAttribute('aria-current')).toBe('page')
-
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
-    expect(document.activeElement).toBe(avatarButton)
-
-    fireEvent.click(avatarButton)
-    const sheet = within(headerAccount).getByRole('group', { name: 'Account' })
-    expect(sheet).not.toBeNull()
-    fireEvent.pointerDown(sheet)
-    expect(within(headerAccount).getByRole('group', { name: 'Account' })).not.toBeNull()
-    fireEvent.pointerDown(document.body)
-    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
-  })
-
-  it('closes the account menu when the hamburger menu opens and vice versa', () => {
-    render(menu({ player: user }))
-    const headerAccount = document.querySelector('.topbar-account') as HTMLElement
-    const avatarButton = within(headerAccount).getByRole('button', { name: 'cash1981' })
-
-    fireEvent.click(avatarButton)
-    expect(within(headerAccount).getByRole('group', { name: 'Account' })).not.toBeNull()
-
-    openMenu()
-    expect(isOpen()).toBe(true)
-    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
-
-    fireEvent.click(avatarButton)
     expect(isOpen()).toBe(false)
-    expect(within(headerAccount).getByRole('group', { name: 'Account' })).not.toBeNull()
   })
 })
 
-describe('Navigation Rules submenu', () => {
-  it('is a disclosure button, closed at first, named Rules', () => {
+describe('Navigation Help submenu', () => {
+  it('is a disclosure button, closed at first, named Help', () => {
     render(menu())
     openMenu()
 
-    const rules = screen.getByRole('button', { name: 'Rules' })
+    const rules = screen.getByRole('button', { name: 'Help' })
     expect(rules.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('link', { name: 'Base game' })).toBeNull()
     expect(screen.queryByText('Rules and help')).toBeNull()
   })
 
-  it('folds out inline, inside the navigation, with three labelled groups', () => {
+  it('folds out inline, inside the navigation, with labelled groups', () => {
     render(menu())
     openMenu()
-    openSubmenu('Rules')
+    openSubmenu('Help')
 
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    const submenu = within(nav).getByRole('group', { name: 'Rules' })
+    const submenu = within(nav).getByRole('group', { name: 'Help' })
     const groups = within(submenu)
       .getAllByRole('group')
       .map((group) => ({
@@ -350,8 +285,9 @@ describe('Navigation Rules submenu', () => {
 
     expect(groups).toEqual([
       { label: 'Rulebooks', links: ['Base game', 'Fame and Fortune', 'Wisdom and Warfare'] },
-      { label: 'Help', links: ['Official FAQ 2.0', 'Unofficial rules summary'] },
+      { label: 'Questions', links: ['Official FAQ 2.0', 'Unofficial rules summary'] },
       { label: 'Charts (F&F / W&W)', links: ['Overview', 'Tech overview'] },
+      { label: 'This site', links: ['FAQ', 'About'] },
     ])
     expect(within(submenu).getByText('Rulebooks')).not.toBeNull()
   })
@@ -359,7 +295,7 @@ describe('Navigation Rules submenu', () => {
   it('keeps every link on the file it pointed at before, in a new tab', () => {
     render(menu())
     openMenu()
-    openSubmenu('Rules')
+    openSubmenu('Help')
 
     const hrefs: Record<string, string> = {
       'Base game': '/help/civilization-rules.pdf',
@@ -384,24 +320,24 @@ describe('Navigation Rules submenu', () => {
     render(menu({ player: user, screen: 'game', game: gameMenu() }))
     openMenu()
 
-    openSubmenu('Rules')
+    openSubmenu('Help')
     expect(screen.getByRole('link', { name: 'Base game' })).not.toBeNull()
 
     openSubmenu('Actions')
     expect(screen.queryByRole('link', { name: 'Base game' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Rules' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Help' }).getAttribute('aria-expanded')).toBe('false')
     expect(screen.getByRole('button', { name: 'Actions' }).getAttribute('aria-expanded')).toBe('true')
   })
 
   it('starts folded again the next time the menu opens', () => {
     render(menu())
     openMenu()
-    openSubmenu('Rules')
+    openSubmenu('Help')
     fireEvent.click(closeButton())
 
     openMenu()
 
-    expect(screen.getByRole('button', { name: 'Rules' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Help' }).getAttribute('aria-expanded')).toBe('false')
   })
 })
 
@@ -541,9 +477,11 @@ describe('Navigation brand', () => {
       <Navigation
         player={null}
         screen="lobby"
+        theme="dark"
         onNavigate={vi.fn()}
         onSignIn={vi.fn()}
         onSignOut={vi.fn()}
+        onToggleTheme={vi.fn()}
       />,
     )
 
@@ -587,10 +525,10 @@ describe('Navigation Docs submenu', () => {
     openSubmenu('Docs')
     expect(screen.getByRole('button', { name: 'Culture cards' })).not.toBeNull()
 
-    openSubmenu('Rules')
+    openSubmenu('Help')
     expect(screen.queryByRole('button', { name: 'Culture cards' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Docs' }).getAttribute('aria-expanded')).toBe('false')
-    expect(screen.getByRole('button', { name: 'Rules' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Help' }).getAttribute('aria-expanded')).toBe('true')
   })
 
   it('starts folded again the next time the menu opens', () => {
@@ -743,5 +681,109 @@ describe('Navigation end game dialog', () => {
     rerender(menuElement(gameMenu({ canEnd: false })))
 
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('Navigation on a wide screen', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 1000px)' }))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('spreads the links across the bar, with no hamburger, and marks the open page', () => {
+    render(menu({ screen: 'news' }))
+
+    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull()
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(nav).getAllByRole('link').map((link) => link.textContent))
+      .toEqual(['Live', 'Turn-based', 'News', 'Highscore'])
+    expect(within(nav).getByRole('link', { name: 'News' }).getAttribute('aria-current')).toBe('page')
+    expect(within(nav).getByRole('button', { name: 'Sign in' })).not.toBeNull()
+  })
+
+  it('opens one drop-down at a time and closes it on Escape, returning the focus', () => {
+    render(menu({ player: user }))
+    const docs = screen.getByRole('button', { name: 'Docs' })
+    fireEvent.click(docs)
+    expect(screen.getByRole('button', { name: 'Wonders' })).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+    expect(screen.queryByRole('button', { name: 'Wonders' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'FAQ' })).not.toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('link', { name: 'FAQ' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help' }))
+  })
+
+  it('keeps Profile, Sign out and Admin under the username with an avatar fallback', () => {
+    const onNavigate = vi.fn()
+    render(menu({
+      player: { ...user, role: 'admin', avatarUrl: '/api/players/p1/avatar?v=1' },
+      screen: 'profile',
+      onNavigate,
+    }))
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+    const trigger = screen.getByRole('button', { name: user.username })
+    const avatar = trigger.querySelector('img.topnav-avatar') as HTMLImageElement
+    expect(avatar.getAttribute('src')).toBe('/api/players/p1/avatar?v=1')
+    fireEvent.error(avatar)
+    expect(avatar.getAttribute('src')).toBe('/items/Spy.png')
+
+    fireEvent.click(trigger)
+    const profileLink = screen.getByRole('link', { name: 'Profile' })
+    expect(profileLink.getAttribute('href')).toBe('/profile')
+    expect(profileLink.getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('button', { name: 'Admin' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Sign out' })).not.toBeNull()
+    fireEvent.click(profileLink)
+    expect(onNavigate).toHaveBeenCalledWith('/profile')
+  })
+
+  it('closes a drop-down when the focus moves out of it', () => {
+    render(menu())
+    const help = screen.getByRole('button', { name: 'Help' })
+    help.focus()
+    fireEvent.click(help)
+    screen.getByRole('link', { name: 'About' }).focus()
+    expect(screen.queryByRole('link', { name: 'About' })).not.toBeNull()
+    fireEvent.blur(document.activeElement!, { relatedTarget: screen.getByRole('button', { name: 'Sign in' }) })
+    expect(screen.queryByRole('link', { name: 'About' })).toBeNull()
+  })
+
+  it('returns the focus to the hamburger when the window narrowed with a dialog open', () => {
+    let isWide = true
+    vi.stubGlobal('matchMedia', () => ({ matches: isWide }))
+    const { rerender } = render(menu())
+    fireEvent.click(screen.getByRole('button', { name: 'Docs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Wonders' }))
+    isWide = false
+    fireEvent(window, new Event('resize'))
+    rerender(menu())
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }))
+  })
+})
+
+describe('Navigation mobile profile link and avatar', () => {
+  it('shows the avatar with fallback and navigates to /profile from the hamburger footer', () => {
+    const onNavigate = vi.fn()
+    render(menu({
+      player: { ...user, avatarUrl: '/api/players/p1/avatar?v=2' },
+      screen: 'profile',
+      onNavigate,
+    }))
+    openMenu()
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    const avatar = footer.querySelector('img.topnav-avatar') as HTMLImageElement
+    expect(avatar.getAttribute('src')).toBe('/api/players/p1/avatar?v=2')
+    fireEvent.error(avatar)
+    expect(avatar.getAttribute('src')).toBe('/items/Spy.png')
+    const profileLink = within(footer).getByRole('link', { name: 'Profile' })
+    expect(profileLink.getAttribute('href')).toBe('/profile')
+    expect(profileLink.getAttribute('aria-current')).toBe('page')
+    fireEvent.click(profileLink)
+    expect(onNavigate).toHaveBeenCalledWith('/profile')
   })
 })

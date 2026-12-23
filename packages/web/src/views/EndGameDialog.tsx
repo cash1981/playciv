@@ -17,6 +17,8 @@ interface Props {
   readonly onConfirm: (winner: string | undefined) => void
   readonly onClose: () => void
   readonly returnFocusTo?: RefObject<HTMLElement | null>
+  /** A started live game: this opens a vote, and every player has to agree (issue #473). */
+  readonly vote?: boolean
 }
 
 /** The empty value of the first option; no username can be empty. */
@@ -28,21 +30,23 @@ export function EndGameDialog({
   onConfirm,
   onClose,
   returnFocusTo,
+  vote = false,
 }: Props): React.JSX.Element {
   const [winner, setWinner] = useState(NO_WINNER)
 
   return (
     <ReferenceDialog
       titleId="end-game-title"
-      title="End game"
+      title={vote ? 'Propose to end the game' : 'End game'}
       className="end-game-dialog"
       onClose={onClose}
       {...(returnFocusTo === undefined ? {} : { returnFocusTo })}
     >
       <div className="end-game-content">
         <p className="muted">
-          Ending the game closes it for everyone and cannot be undone. Pick the winner, or choose
-          No winner.
+          {vote
+            ? 'The game ends when every player agrees. Name the winner, or choose No winner.'
+            : 'Ending the game closes it for everyone and cannot be undone. Pick the winner, or choose No winner.'}
         </p>
         <label htmlFor="end-game-winner">
           Winner
@@ -69,7 +73,7 @@ export function EndGameDialog({
             disabled={busy}
             onClick={() => onConfirm(winner === NO_WINNER ? undefined : winner)}
           >
-            End game
+            {vote ? 'Ask the others' : 'End game'}
           </button>
         </div>
       </div>

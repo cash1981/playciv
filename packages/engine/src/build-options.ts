@@ -743,6 +743,21 @@ export function buildSquareRefusal(
 }
 
 /**
+ * The squares the player's Great Person markers may be placed on (base rules p. 18): the outskirts of their cities, on any
+ * terrain but water, replacing a building, wonder or Great Person of their own that stands there. Placing is a plain move
+ * of the marker, so this only says where the board offers it.
+ */
+export function greatPersonSquaresOf(state: GameState, player: Playerhand): readonly BuildSquare[] {
+  const allowed = CATEGORY_TERRAIN.greatperson
+  if (player.color === null || allowed === undefined) return []
+  const scene = sceneOf(state)
+  return cityFootprintsOf(state, player.color.toLowerCase()).flatMap(
+    (footprint) =>
+      placedSquaresOf(scene, footprint, { name: 'Great Person', allowed }, mapOutskirts(state.board, footprint), player.playerId, undefined).squares,
+  )
+}
+
+/**
  * The empty squares in the outskirts of one of the player's cities where a building of the
  * given asset may stand, without asking whether the player has unlocked it or what it costs
  * (Jacques Cousteau's free Harbors). A square holding a building or wonder to be replaced is left out.

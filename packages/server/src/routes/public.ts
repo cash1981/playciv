@@ -45,6 +45,16 @@ export function registerPublicRoutes(app: App, context: AppContext): void {
     return c.json(await context.repo.cachedHighscore())
   })
 
+  // The admin's emails to all players, as posts (the news page). Nothing about who received them
+  app.get('/api/news', async (c) => {
+    // Newest first. The same mail sent again, to reach the rest, is one post with its first date
+    const posts = new Map<string, { id: string; title: string; markdown: string; publishedAt: string }>()
+    for (const { id, subject, markdown, createdAt } of await context.repo.sentBroadcasts()) {
+      posts.set(JSON.stringify([subject, markdown]), { id, title: subject, markdown, publishedAt: createdAt })
+    }
+    return c.json([...posts.values()].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)))
+  })
+
   app.get('/api/chat', async (c) => {
     const cutoff = Date.now() - PUBLIC_CHAT_MAX_AGE_MS
     const messages = await context.repo.chatFor(null)

@@ -39,6 +39,8 @@ vi.mock('../lib/api.js', async (importOriginal) => ({
     cleanFinishedGames: vi.fn(),
     mailSettings: vi.fn(),
     saveMailSettings: vi.fn(),
+    adminReputation: vi.fn(),
+    adminRemoveReputation: vi.fn(),
   },
 }))
 
@@ -114,6 +116,32 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('admin reputation panel (issue #473)', () => {
+  it('keeps the player chosen since a removal was asked for', async () => {
+    const account = (id: string, username: string) =>
+      ({ id, username, email: null, role: 'user', disabled: false }) as unknown as AdminUserDto
+    vi.mocked(api.adminUsers).mockResolvedValue([account('1', 'anna'), account('2', 'bo')])
+    vi.mocked(api.adminReputation).mockImplementation(async (name: string) =>
+      [{ id: `${name}-1`, kind: 'left', gameName: `${name}'s game`, at: '2026-12-22T12:00:00.000Z' }] as never)
+    let removed = (): void => {}
+    vi.mocked(api.adminRemoveReputation).mockImplementation(() => new Promise<void>((resolve) => { removed = () => resolve() }) as never)
+
+    renderView()
+    const chooser = screen.getByLabelText('Reputation of player')
+    await waitFor(() => expect(within(chooser).getByRole('option', { name: 'bo' })).toBeTruthy())
+    fireEvent.change(chooser, { target: { value: 'anna' } })
+    const panel = chooser.closest('section') as HTMLElement
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Remove' }))
+    fireEvent.change(chooser, { target: { value: 'bo' } })
+    await within(panel).findByText(/bo's game/)
+    removed()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(within(panel).queryByText(/anna's game/)).toBeNull()
+    expect(within(panel).getByText(/bo's game/)).toBeTruthy()
+    expect(api.adminReputation).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('admin revision tools', () => {
   it('does not expose revision compaction controls', () => {
     renderView()
@@ -139,7 +167,7 @@ describe('admin email broadcast form (issue #92)', () => {
           'A message',
           'Hello **everyone**',
           true,
-          { exclude: [] },
+          { exclude: [], publish: true },
         )
       },
       // The suite runs alongside the other packages; give the async send room.
@@ -148,6 +176,16 @@ describe('admin email broadcast form (issue #92)', () => {
     expect(await screen.findByText('Sent to 2 players.', undefined, { timeout: 5_000 })).toBeTruthy()
     // The body is cleared on success, ready for the next message.
     expect(bodyField().value).toBe('')
+  })
+
+  it('does not publish a send that skips addresses unless the box is ticked', () => {
+    renderView()
+    const box = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /Publish on the News page/ })
+    expect(box().checked).toBe(true)
+    fireEvent.change(screen.getByRole('textbox', { name: /Skip these addresses/ }), { target: { value: 'a@b.no' } })
+    expect(box().checked).toBe(false)
+    fireEvent.click(box())
+    expect(box().checked).toBe(true)
   })
 
   it('defaults the subject to the old wording with the current domain', () => {
@@ -178,14 +216,13 @@ describe('admin email broadcast form (issue #92)', () => {
     expect(vi.mocked(api.broadcastEmail)).not.toHaveBeenCalled()
   })
 
-  it('sends the skip list split on newlines, commas and spaces, and the limit', async () => {
+  it('sends the skip list split on newlines, commas and spaces', async () => {
     renderView()
 
     fireEvent.change(bodyField(), { target: { value: 'Body' } })
     fireEvent.change(screen.getByLabelText('Skip these addresses'), {
       target: { value: ' a@example.com,b@example.com\n\n  c@example.com d@example.com ,\n' },
     })
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '50' } })
     fireEvent.click(sendButton())
 
     await waitFor(
@@ -196,34 +233,12 @@ describe('admin email broadcast form (issue #92)', () => {
           false,
           {
             exclude: ['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'],
-            limit: 50,
+            publish: false,
           },
         )
       },
       { timeout: 5_000 },
     )
-  })
-
-  it('mentions the limit in the confirmation', () => {
-    renderView()
-
-    fireEvent.change(bodyField(), { target: { value: 'Body' } })
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '30' } })
-    fireEvent.click(sendButton())
-
-    expect(vi.mocked(window.confirm).mock.calls[0]?.[0]).toContain('at most 30')
-  })
-
-  it('will not send while the limit is not a whole number of at least 1', () => {
-    renderView()
-
-    fireEvent.change(bodyField(), { target: { value: 'Body' } })
-    for (const bad of ['0', '-3', '2.5']) {
-      fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: bad } })
-      expect(sendButton().disabled).toBe(true)
-    }
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '' } })
-    expect(sendButton().disabled).toBe(false)
   })
 
   it('keeps the message body when the run did not finish, and clears it when it did', async () => {
@@ -264,16 +279,6 @@ describe('admin email broadcast form (issue #92)', () => {
 
     expect(await screen.findByText('Sent to 5 players.', undefined, { timeout: 5_000 })).toBeTruthy()
     expect(bodyField().value).toBe('')
-  })
-
-  it('will not send a limit above 5000', () => {
-    renderView()
-
-    fireEvent.change(bodyField(), { target: { value: 'Body' } })
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '5001' } })
-    expect(sendButton().disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '5000' } })
-    expect(sendButton().disabled).toBe(false)
   })
 
   it('summarises every count, each failure, the stop reason and the sent addresses', async () => {
@@ -332,6 +337,24 @@ const user = (id: string, overrides: Partial<AdminUserDto> = {}): AdminUserDto =
 const queueButton = (): HTMLButtonElement =>
   screen.getByRole('button', { name: 'Queue it' }) as HTMLButtonElement
 const perDayField = (): HTMLInputElement => screen.getByLabelText('Per day') as HTMLInputElement
+
+describe('admin email per player', () => {
+  it('turns mail on again only after a confirmation', async () => {
+    const out = user('out', { disableEmail: true })
+    vi.mocked(api.adminUsers).mockResolvedValue([out])
+    vi.mocked(api.updateAdminUser).mockResolvedValue({ ...out, disableEmail: false })
+    renderView()
+    const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Receives email' })
+    expect(box.checked).toBe(false)
+
+    vi.mocked(window.confirm).mockReturnValueOnce(false).mockReturnValueOnce(true)
+    fireEvent.click(box)
+    expect(api.updateAdminUser).not.toHaveBeenCalled()
+    fireEvent.click(box)
+    expect(api.updateAdminUser).toHaveBeenCalledWith('out', { disableEmail: false })
+    await waitFor(() => expect(box.checked).toBe(true))
+  })
+})
 
 describe('admin broadcast queue panel', () => {
   it('queues the composer message with the per-day number and the skip list', async () => {
@@ -403,11 +426,11 @@ describe('admin broadcast queue panel', () => {
     fireEvent.click(queueButton())
     expect(vi.mocked(api.queueBroadcast)).not.toHaveBeenCalled()
 
-    for (const bad of ['0', '101', '2.5', '']) {
+    for (const bad of ['0', '301', '2.5', '']) {
       fireEvent.change(perDayField(), { target: { value: bad } })
       expect(queueButton().disabled).toBe(true)
     }
-    fireEvent.change(perDayField(), { target: { value: '100' } })
+    fireEvent.change(perDayField(), { target: { value: '300' } })
     expect(queueButton().disabled).toBe(false)
   })
 

@@ -689,7 +689,7 @@ const refuse = (step: string, reason: string): EngineError => ({ kind: 'SETUP_RE
 function held(state: GameState, playerId: string, step: string): Result<Held, EngineError> {
   const player = playerOf(state, playerId)
   if (player === undefined) return err({ kind: 'NO_ACCESS', playerId })
-  if (player.civilization === null) return err(refuse(step, 'Reveal your civilization first.'))
+  if (player.civilization === null) return err(refuse(step, 'Choose your civilization first.'))
   const setup = player.setup
   if (setup === undefined || !setup.required) return err(refuse(step, 'You have no setup to do.'))
   if (setup.finished) return err(refuse(step, 'Setup is over: you finished it or marked Start of Turn done.'))

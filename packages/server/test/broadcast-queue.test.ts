@@ -626,7 +626,7 @@ describe('broadcast queue routes', () => {
     const admin = await makeAdmin('queue-validation')
     const bad: Record<string, unknown>[] = [
       { perRun: 0 },
-      { perRun: 101 },
+      { perRun: 301 },
       { perRun: 2.5 },
       { perRun: '50' },
       { perRun: null },
@@ -747,5 +747,27 @@ describe('broadcast queue routes', () => {
 
     expect(response.status).toBe(403)
     expect(await response.text()).not.toContain('@example.com')
+  })
+
+  it('keeps a direct send for the news through D1, apart from the queue', async () => {
+    const adapter = await createD1Adapter(readMigrations())
+    try {
+      const d1 = new D1Repository(adapter.db)
+      await seed(d1, 3)
+      const notifications = notificationsFor(d1, mailer)
+      await notifications.queueBroadcast(message)
+      expect((await d1.sentBroadcasts()).map((sent) => sent.subject)).toEqual([message.subject])
+
+      await notifications.broadcast({ ...message, subject: 'Direct' })
+
+      expect((await d1.sentBroadcasts()).map((sent) => [sent.subject, sent.perRun, sent.status]))
+        .toContainEqual(['Direct', 0, 'done'])
+      expect((await d1.currentBroadcast())?.status).toBe('active')
+
+      await notifications.runQueuedBroadcast(NOW)
+      expect((await d1.sentBroadcasts()).map((sent) => sent.subject).sort()).toEqual(['Direct', message.subject].sort())
+    } finally {
+      adapter.close()
+    }
   })
 })

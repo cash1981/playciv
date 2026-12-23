@@ -336,6 +336,17 @@ function preserveWriting(baseline: GameState, current: GameState, rollbackTurn: 
 function rewind(current: GameState, baseline: GameState, rollbackTurn: number, cancelled: AssistedActionRecord | null, requestId: string): GameState {
   return keepBoardHistory({ ...preserveWriting(baseline, current, rollbackTurn),
     rev: current.rev, rng: current.rng, logSecret: current.logSecret,
+    // Votes, clocks and kicks of a live game are not gameplay: a rewind never brings back an answered vote or gives time
+    // back (issue #473)
+    ...(current.live === true
+      ? {
+          readyCheck: current.readyCheck ?? null,
+          endVote: current.endVote ?? null,
+          kick: current.kick ?? null,
+          calledOffKick: current.calledOffKick ?? null,
+          ...(current.clock === undefined ? {} : { clock: current.clock }),
+        }
+      : {}),
     itemCounter: Math.max(current.itemCounter, baseline.itemCounter),
     cancellations: cancellationHistory(current),
     log: [...baseline.log, ...current.log.slice(baseline.log.length).map((entry) => entry.id.startsWith('cancellation:') ? entry : {
@@ -458,7 +469,10 @@ function playedAfter(state: GameState, record: AssistedActionRecord): boolean {
   const index = state.assistedActions.findIndex((r) => r.id === record.id)
   // Angkor Wat's second harvest is part of the harvest's city action (ruling 201), not later play
   const pair = angkorSecondOf(state, record)
-  const own = (l: GameState['log'][number]): boolean => pair !== undefined && (l.id === pair.logId || l.assistedActionId === pair.id)
+  // The line of a Great Person kill carried out after the answers belongs to the card play
+  const killLine = record.effect.kind === 'playCard' ? record.effect.defection?.resultLogId : undefined
+  const own = (l: GameState['log'][number]): boolean =>
+    l.id === killLine || (pair !== undefined && (l.id === pair.logId || l.assistedActionId === pair.id))
   return state.assistedActions.slice(index + 1).some((r) => r.id !== pair?.id && r.beforeRevision !== record.beforeRevision) ||
     state.log.slice(at + 1).some((l) => isPlayLine(l) && !own(l) && (stamp === null || l.createdAt !== stamp))
 }
@@ -468,6 +482,14 @@ function ownerPlayedSince(state: GameState, pending: PendingLaterUndo): boolean 
   return state.log.slice(pending.afterLog).some((l) => l.playerId === pending.ownerId && isPlayLine(l)) ||
     state.assistedActions.slice(pending.afterRecords).some((r) => r.playerId === pending.ownerId) ||
     state.board.history.slice(pending.afterHistory).some((h) => h.playerId === pending.ownerId)
+}
+
+/** Who still has to answer whether what was played after a cancellation is undone too; `null` when nobody has to. */
+export function pendingAnswerOf(state: GameState): { readonly playerId: string; readonly eventId: string } | null {
+  const pending = cancellationHistory(state).pending
+  if (pending == null || ownerPlayedSince(state, pending)) return null
+  if (!state.players.some((player) => player.playerId === pending.ownerId)) return null
+  return { playerId: pending.ownerId, eventId: pending.eventId }
 }
 
 /**

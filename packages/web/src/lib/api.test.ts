@@ -79,6 +79,35 @@ describe('api request error handling', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
+  it('says the server is unavailable instead of printing an HTML error page (issue #479)', async () => {
+    respondWith(503, '<!DOCTYPE html>\n<!--[if lt IE 7]> <html class="no-js ie6 oldie"> <![endif]-->')
+
+    const caught = rejectionOf(api.game('some-game'))
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    expect(((await caught) as ApiError).message).toBe(
+      'The server is temporarily unavailable (503). Try again in a moment.',
+    )
+  })
+
+  it('tells the player to check a write before repeating it', async () => {
+    respondWith(524, '<html><body>A timeout occurred</body></html>')
+
+    const caught = await rejectionOf(api.draw('some-game', 'CIV'))
+
+    expect((caught as ApiError).message).toBe(
+      'The server is temporarily unavailable (524). Check whether your action went through before trying again.',
+    )
+  })
+
+  it('leaves HTML out of the message for any other status', async () => {
+    respondWith(500, '<html><body>Worker threw exception</body></html>', 'Internal Server Error')
+
+    const caught = await rejectionOf(api.game('some-game'))
+
+    expect((caught as ApiError).message).toBe('GET /api/games/some-game failed with 500 Internal Server Error')
+  })
+
   it('keeps the server error code and message when the body is JSON', async () => {
     respondWith(
       500,

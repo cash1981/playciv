@@ -127,6 +127,15 @@ export function SocialPolicyPanel({
     }
     return null
   }
+  // No policy is chosen before the game has started, or before the viewer has a civilization: setup asks for the starting one
+  const notYet =
+    historical !== null || view.you === null
+      ? null
+      : view.activeTurn == null
+        ? 'You choose a social policy once the game has started'
+        : view.you.civilization == null
+          ? 'You choose a social policy once you have chosen your civilization'
+          : null
   const noMutations = readOnly || view.you === null
   const slots = historical === null ? (view.you?.socialPolicySlots ?? null) : null
   const slotsText = slots === null ? null : slotsMessage(slots, view.you?.civilization?.name === 'French')
@@ -183,10 +192,16 @@ export function SocialPolicyPanel({
     <CollapsiblePanel id="social-policy" title="Social policy">
       {loadError !== null && <div className="error">{loadError}</div>}
 
-      {slotsText !== null && (
-        <p className={noFreeSlot ? 'muted' : undefined} role="status">
-          {slotsText}
+      {notYet !== null ? (
+        <p className="muted" role="status">
+          {notYet}
         </p>
+      ) : (
+        slotsText !== null && (
+          <p className={noFreeSlot ? 'muted' : undefined} role="status">
+            {slotsText}
+          </p>
+        )
       )}
 
       <div className="row">
@@ -195,7 +210,7 @@ export function SocialPolicyPanel({
             aria-label="Choose a social policy"
             value={chosenPolicy}
             onChange={(event) => setChosenPolicy(event.target.value)}
-            disabled={noMutations}
+            disabled={noMutations || notYet !== null}
             style={{ flex: 1 }}
           >
             <option value="">choose a card …</option>
@@ -220,7 +235,7 @@ export function SocialPolicyPanel({
           </button>
         </span>
         <button
-          disabled={busy || noMutations || noFreeSlot || chosenPolicy === '' || chosenPolicyBlocked}
+          disabled={busy || noMutations || notYet !== null || noFreeSlot || chosenPolicy === '' || chosenPolicyBlocked}
           title={noFreeSlot && slotsText !== null ? slotsText : undefined}
           onClick={() =>
             void run(async () => {

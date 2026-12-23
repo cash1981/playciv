@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
+// First, so the style sheets keep their order (see the file)
+import './pageStyles.js'
 import { App } from './App.js'
 import { applyPageWidth, loadDisplaySettings } from './lib/displaySettings.js'
 import './styles.css'

@@ -3,24 +3,33 @@
  * join, withdraw, end, chat.
  */
 
-import type { GamePace, GameState, HouseRule } from '@civ/engine'
+import type {
+  GamePace,
+  GameState,
+  HouseRule,
+  TimeControl,
+} from '@civ/engine'
 import {
+  REPUTATION_MINIMUMS,
   availablePlayerColors,
   canInitiateUndo,
+  counterTradeOffer,
   createGame,
+  createTradeOffer,
   endGame,
+  expireReadyCheck,
   GAME_PACES,
+  gameHasStarted,
   isGamePace,
+  isTimeControl,
   joinGame,
   mayJoinGame,
   remainingTechsForPlayer,
   revealedFeed,
   revealedTechsForAllPlayers,
   toPlayerView,
-  turnStatus,
-  counterTradeOffer,
-  createTradeOffer,
   transitionTradeOffer,
+  turnStatus,
   withdrawFromGame,
 } from '@civ/engine'
 
@@ -28,6 +37,8 @@ import type { App } from '../app.js'
 import { newId } from '../auth.js'
 import type { AppContext } from '../context.js'
 import {
+  announceChange,
+  announceChat,
   applyToGame,
   asRecord,
   authenticateOptionallyWith,
@@ -48,12 +59,14 @@ import {
   withCurrentUsernames,
 } from '../context.js'
 import { sendEngineError, sendError } from '../errors.js'
+import { GAME_GONE_REV } from '../live-changes.js'
 import {
   HOUSE_RULE_DESCRIPTION_MAX,
   HOUSE_RULE_TITLE_MAX,
   checkedRuleText,
   normalizedRuleKey,
 } from '../store/house-rules.js'
+import { recordReputation, reputationRefusal } from '../reputation.js'
 import { resultFromGame } from '../store/rating.js'
 import type { ChatMessage, GameRevision, GameRevisionMetadata } from '../store/types.js'
 
@@ -108,7 +121,7 @@ export function timelinePage(
  * "Ended this game" line stays in the log. `undefined` (the joined lines, as
  * before) when no winner was named or the line is not found.
  */
-function winnerDescription(before: GameState, after: GameState, winner: string | undefined): string | undefined {
+export function winnerDescription(before: GameState, after: GameState, winner: string | undefined): string | undefined {
   if (winner === undefined) return undefined
   const prefix = 'System: '
   return after.log
@@ -141,8 +154,18 @@ export interface GameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it; absent when anybody may. */
+  readonly minReputation?: number
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
+  /** The five below are set only for a live game (issue #473). */
+  readonly live?: boolean
+  readonly started?: boolean
+  readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
 }
 
 /** The public lobby summary. It deliberately has no viewer-specific fields. */
@@ -168,8 +191,25 @@ export interface PublicGameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it; absent when anybody may. */
+  readonly minReputation?: number
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
   readonly finishedAt: string | null
+  /** The five below are set only for a live game (issue #473). */
+  readonly live?: boolean
+  readonly started?: boolean
+  readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
+}
+
+/** `base`, or `base 2`, `base 3` …: the first that no game has. */
+function unusedName(base: string, taken: ReadonlySet<string>): string {
+  let name = base
+  for (let number = 2; taken.has(name.toLowerCase()); number += 1) name = `${base} ${number}`
+  return name
 }
 
 /** Ranks come from the same evidence the rating system uses, so the list and the ratings agree. */
@@ -194,6 +234,21 @@ export function finishedAtOf(game: GameState): string | null {
   return newest
 }
 
+/** What a list needs to know about a live game; nothing for a turn-based one. */
+function liveSummaryOf(game: GameState): Pick<GameSummary, 'live' | 'started' | 'readyDeadline' | 'kickDeadline' | 'timeControl'> {
+  return game.live === true
+    ? {
+        live: true,
+        started: gameHasStarted(game),
+        readyDeadline: game.readyCheck?.deadline ?? null,
+        kickDeadline: game.kick?.deadline ?? null,
+        timeControl: game.clock === undefined
+          ? null
+          : { bankSeconds: game.clock.bankSeconds, incrementSeconds: game.clock.incrementSeconds },
+      }
+    : {}
+}
+
 function toSummary(game: GameState, viewerId: string): GameSummary {
   return {
     id: game.id,
@@ -215,7 +270,10 @@ function toSummary(game: GameState, viewerId: string): GameSummary {
     placements: placementsOf(game),
     houseRules: game.houseRules,
     pace: game.pace ?? null,
+    ...(game.unrated === true ? { unrated: true } : {}),
+    ...(game.minReputation === undefined ? {} : { minReputation: game.minReputation }),
     finishedAt: finishedAtOf(game),
+    ...liveSummaryOf(game),
   }
 }
 
@@ -240,7 +298,10 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
     placements: placementsOf(game),
     houseRules: game.houseRules,
     pace: game.pace ?? null,
+    ...(game.unrated === true ? { unrated: true } : {}),
+    ...(game.minReputation === undefined ? {} : { minReputation: game.minReputation }),
     finishedAt: finishedAtOf(game),
+    ...liveSummaryOf(game),
   }
 }
 
@@ -301,7 +362,7 @@ function projectedRevision(revision: GameRevision, viewerId: string) {
   const projected = toPlayerView(state, viewerId)
   const view = projected.you === null
     ? projected
-    : { ...projected, you: { ...projected.you, gamenote: '', availableActions: [], buildOptions: [], cityActions: [], upgradeOptions: [], repositionableFigures: [], pendingRewards: [], conquestOffers: [], barbarianOffers: [], lootClaims: [], chineseSave: null, socialPolicySlots: null, playableCards: [], startOfTurn: null, researchRefusals: {}, setup: null } }
+    : { ...projected, you: { ...projected.you, gamenote: '', availableActions: [], buildOptions: [], cityActions: [], upgradeOptions: [], repositionableFigures: [], greatPersonSquares: [], pendingRewards: [], conquestOffers: [], barbarianOffers: [], lootClaims: [], chineseSave: null, socialPolicySlots: null, playableCards: [], startOfTurn: null, researchRefusals: {}, setup: null } }
   return {
     ...revisionSummary(revision),
     view,
@@ -461,9 +522,6 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     const color = optionalString(body, 'color')
     const invitedNames = optionalStringList(body, 'invitedUsernames')
 
-    if (name === undefined) {
-      return sendError(c, 400, 'BAD_REQUEST', 'name is required')
-    }
     // Fail closed: a malformed list must not quietly make a requested private game public.
     if (invitedNames === null) {
       return sendError(c, 400, 'BAD_REQUEST', 'invitedUsernames must be a list of usernames')
@@ -477,6 +535,25 @@ export function registerGameRoutes(app: App, context: AppContext): void {
 
     const pace = readPace(body)
     if (pace !== null && typeof pace !== 'string') return sendError(c, 400, 'BAD_REQUEST', pace.error)
+
+    const unrated = body['unrated'] ?? false
+    if (typeof unrated !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'unrated must be true or false')
+
+    const live = body['live'] ?? false
+    if (typeof live !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'live must be true or false')
+    // A live table needs no name of its own (issue #473)
+    if (name === undefined && !live) return sendError(c, 400, 'BAD_REQUEST', 'name is required')
+    const minReputation = body['minReputation'] ?? undefined
+    if (minReputation !== undefined && !live) return sendError(c, 400, 'BAD_REQUEST', 'minReputation is for live games')
+    if (minReputation !== undefined && !REPUTATION_MINIMUMS.some((minimum) => minimum === minReputation)) {
+      return sendError(c, 400, 'BAD_REQUEST', `minReputation must be one of ${REPUTATION_MINIMUMS.join(', ')}`)
+    }
+
+    const timeControl = body['timeControl']
+    if (timeControl !== undefined && !isTimeControl(timeControl)) {
+      return sendError(c, 400, 'BAD_REQUEST',
+        'timeControl takes bankSeconds (60 to 36000) and incrementSeconds (0 to 600), both whole numbers')
+    }
 
     const me = currentPlayer(c)
 
@@ -508,23 +585,29 @@ export function registerGameRoutes(app: App, context: AppContext): void {
 
     const existing = await context.repo.allGames()
     // Java had a unique index on pbf.name
-    if (existing.some((game) => game.name.toLowerCase() === name.toLowerCase())) {
+    const taken = new Set(existing.map((game) => game.name.toLowerCase()))
+    if (name !== undefined && taken.has(name.toLowerCase())) {
       return sendError(c, 409, 'GAME_EXISTS', `A game named ${name} already exists`)
     }
+    const gameName = name ?? unusedName(`${me.username.trim()}'s game`, taken)
 
     // Java: @Min(2) @Max(5) on CreateNewGameDTO.numOfPlayers
     const created = createGame({
-      name,
+      name: gameName,
       numOfPlayers,
       // The seed decides the shuffle and the itemNumbers. A random id per game
       // keeps two games with the same name from getting the same deck.
-      seed: `${name}:${newId()}`,
+      seed: `${gameName}:${newId()}`,
       // Keys the numbers in the public log for hidden techs. Random, and never sent out.
       secret: newId(),
       players: [],
       createdAt: new Date().toISOString(),
       houseRules,
       pace,
+      unrated,
+      live,
+      ...(typeof minReputation === 'number' ? { minReputation } : {}),
+      ...(timeControl !== undefined ? { timeControl } : {}),
     })
     const empty = invitedPlayerIds === undefined ? created : { ...created, invitedPlayerIds }
 
@@ -538,6 +621,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       ...(me.email !== null ? { email: me.email } : {}),
       ...(color !== undefined ? { color } : {}),
       gameCreator: true,
+      at: new Date().toISOString(),
     })
     if (!joined.ok) return sendEngineError(c, joined.error)
 
@@ -696,17 +780,37 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     const color = optionalString(asRecord(await c.req.json().catch(() => ({}))), 'color')
     const me = currentPlayer(c)
 
+    // A table's minimum never changes, so it is asked about before the seat is taken. A seat whose ready check has run
+    // out is as good as lost: taking it again is joining
+    const table = await context.repo.findGame(gameId)
+    const seated = table?.players.some((player) => player.playerId === me.id) === true
+    const deadline = table?.readyCheck?.deadline
+    const missedAt = seated && deadline != null && !table?.readyCheck?.readyPlayerIds.includes(me.id) &&
+      Date.parse(deadline) <= Date.now() ? deadline : null
+    if (table?.minReputation !== undefined && (!seated || missedAt !== null)) {
+      // An unrated table records nothing, so there is nothing to count ahead of time
+      const refusal = await reputationRefusal(context.repo, me.username, table.minReputation, context.now().toISOString(),
+        table.unrated === true ? null : missedAt)
+      if (refusal !== null) return sendError(c, 403, 'REPUTATION_TOO_LOW', refusal)
+    }
+
     return applyToGame(
       context,
       c,
       gameId,
-      (state) =>
-        joinGame(state, {
+      (state) => {
+        const at = new Date().toISOString()
+        // Seats of a ready check that ran out are free again before the newcomer is seated
+        const table = expireReadyCheck(state, { at })
+        if (!table.ok) return table
+        return joinGame(table.value, {
           playerId: me.id,
           username: me.username,
           ...(me.email !== null ? { email: me.email } : {}),
           ...(color !== undefined ? { color } : {}),
-        }),
+          at,
+        })
+      },
       undefined,
       { after: ({ after }) => context.notifications.playerJoined(after, me.id) },
     )
@@ -755,9 +859,9 @@ export function registerGameRoutes(app: App, context: AppContext): void {
         }
         const result = endGame(state, {
           playerId: me.id,
-          // The engine still carries Java's username-shaped admin escape hatch;
-          // authorization is decided above from the persisted role.
+          // The log has always said "admin" for an admin; the rights come from the persisted role, never from a name.
           username: me.role === 'admin' ? 'admin' : me.username,
+          admin: me.role === 'admin',
           ...(resolvedWinner !== undefined ? { winner: resolvedWinner } : {}),
         })
         if (
@@ -805,11 +909,27 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       return sendError(c, 403, 'NO_ACCESS', 'Only the game creator or admin can delete a game')
     }
 
-    const deleted = await context.repo.deleteGame(gameId)
+    // Deleting would wipe a loss from the standings, so a started live game is only for an admin to delete (issue #473)
+    // An admin who is playing is a player like the others here
+    const outsideAdmin = me.role === 'admin' && !game.players.some((player) => player.playerId === me.id)
+    if (game.live === true && gameHasStarted(game) && !outsideAdmin) {
+      return sendError(c, 409, 'LIVE_REFUSED', 'A live game that has started cannot be deleted')
+    }
+
+    // A live table may start between the check above and the delete, so it is deleted only as it was checked
+    const asChecked = game.live === true && !outsideAdmin ? game.rev : undefined
+    const deleted = await context.repo.deleteGame(gameId, asChecked)
     if (!deleted) {
+      if (asChecked !== undefined && (await context.repo.findGame(gameId)) !== undefined) {
+        return sendError(c, 409, 'CONFLICT', 'The game changed before it was deleted. Reload and retry.')
+      }
       return sendError(c, 404, 'GAME_NOT_FOUND', `No game with id ${gameId}`)
     }
+    // Calling a table off does not undo a ready check somebody had already let run out
+    await recordReputation(context.repo, game, { ...game, readyCheck: null }, context.now().toISOString())
     await context.notifications.gameDeleted(game)
+    // Its open pages ask again, and find it gone
+    if (game.live === true) await announceChange(context, gameId, GAME_GONE_REV)
     return c.body(null, 204)
   })
 
@@ -1034,6 +1154,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       phase: null,
     }
     await context.repo.appendChat(entry)
+    if (game.live === true) await announceChat(context, gameId)
     await context.notifications.chatPosted(game, me.id, me.username, message)
     return c.json(entry, 201)
   })

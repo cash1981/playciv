@@ -32,6 +32,7 @@ import { ConquestPrompt } from './ConquestPrompt.js'
 import { EndTurn } from './EndTurn.js'
 import { FreeTechPicker } from './FreeTechPicker.js'
 import type { Run } from './GameView.js'
+import { KillCancelPrompt } from './KillCancelPrompt.js'
 import { LaterUndoPrompt } from './LaterUndoPrompt.js'
 import { LootPanel } from './LootPanel.js'
 import { turnTitle } from './ChatOrdersPanel.js'
@@ -274,6 +275,7 @@ export function PhaseActionsPanel({
         />
 
         <LaterUndoPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+        <KillCancelPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <ConquestPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <BarbarianPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <LootPanel gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
@@ -366,6 +368,7 @@ export function PhaseActionsPanel({
                 busy={busy}
                 readOnly={readOnly}
                 run={askOutOfTurn}
+                offTurnRun={run}
                 build={build}
                 reloadCount={reloadCount}
                 historical={historical}
@@ -394,7 +397,8 @@ function PhaseBody({
   reloadCount = 0,
   historical = null,
   onAdvanced,
-}: Props & { readonly phase: TurnPhase; readonly onAdvanced: () => void }): React.JSX.Element {
+  offTurnRun,
+}: Props & { readonly phase: TurnPhase; readonly onAdvanced: () => void; readonly offTurnRun: Run }): React.JSX.Element {
   return (
     <>
       <AssistedActionGroups
@@ -418,6 +422,7 @@ function PhaseBody({
         busy={busy}
         readOnly={readOnly}
         run={run}
+        offTurnRun={offTurnRun}
       />
       {phase === 'RESEARCH' && (
         <NoResearch gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />

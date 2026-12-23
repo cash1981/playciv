@@ -9,6 +9,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { api } from '../lib/api.js'
 import type { PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { GameList } from './GameList.js'
 
@@ -127,6 +128,8 @@ describe('GameList', () => {
       game({ id: 'open', name: 'Open table' }),
       game({ id: 'closed', name: 'Closed table', private: true, mayJoin: false }),
       game({ id: 'invited', name: 'Invited table', private: true, mayJoin: true }),
+      // A live table that anybody may join, except somebody its host has refused
+      game({ id: 'refused', name: 'Refused table', mayJoin: false }),
     ]
     const joinFor = (name: string): HTMLElement | null => {
       const row = screen.getByRole('link', { name }).closest('tr')
@@ -134,14 +137,15 @@ describe('GameList', () => {
     }
 
     render(<GameList games={games} player={player} busy={false} onOpenGame={noop} onJoin={noop} />)
-    expect(names()).toEqual(['Closed table', 'Invited table', 'Open table'])
+    expect(names()).toEqual(['Closed table', 'Invited table', 'Open table', 'Refused table'])
     expect(joinFor('Open table')).not.toBeNull()
     expect(joinFor('Invited table')).not.toBeNull()
     expect(joinFor('Closed table')).toBeNull()
+    expect(joinFor('Refused table')).toBeNull()
 
     cleanup()
     render(<GameList games={games} player={null} busy={false} onOpenGame={noop} onJoin={noop} />)
-    expect(names()).toEqual(['Closed table', 'Invited table', 'Open table'])
+    expect(names()).toEqual(['Closed table', 'Invited table', 'Open table', 'Refused table'])
     const closedRow = screen.getByRole('link', { name: 'Closed table' }).closest('tr')
     expect(closedRow?.textContent).not.toContain('Sign in to join')
   })
@@ -716,3 +720,85 @@ describe('GameList expected pace (issue #448)', () => {
   })
 })
 
+
+describe('GameList live tables', () => {
+  // The phone layout is CSS, which a test DOM does not apply: this pins what the styles hang on
+  it('marks a live list and names its cells, so a phone can show cards', () => {
+    const { container } = render(
+      <GameList live games={[game({ id: 'a', name: 'Table' })]} player={player} busy={false} onOpenGame={noop} onJoin={noop} />,
+    )
+    expect(container.querySelector('.game-list.live-tables td[data-column="name"]')?.textContent).toContain('Table')
+    expect(container.querySelector('td[data-column="action"]')).not.toBeNull()
+  })
+
+  it('leaves the turn-based list a table', () => {
+    const { container } = render(
+      <GameList games={[game({ id: 'a', name: 'Table' })]} player={player} busy={false} onOpenGame={noop} onJoin={noop} />,
+    )
+    expect(container.querySelector('.live-tables')).toBeNull()
+  })
+})
+
+describe('GameList unrated games', () => {
+  it('says which games are unrated, in the list and before joining', () => {
+    render(
+      <GameList
+        games={[game({ id: 'a', name: 'Trial', unrated: true, mayJoin: true }), game({ id: 'b', name: 'Match' })]}
+        player={{ ...player, username: 'newcomer' }}
+        busy={false}
+        onOpenGame={noop}
+        onJoin={noop}
+      />,
+    )
+    expect(screen.getAllByText('Unrated')).toHaveLength(1)
+    const row = screen.getByRole('link', { name: 'Trial' }).closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: /Join/ }))
+    expect(screen.getByRole('dialog').textContent).toContain('does not count in the highscore or the rating')
+  })
+})
+
+describe('a live table that asks for a reputation (issue #473)', () => {
+  const counts = { finished: 0, overtime: 0, missedReady: 0, left: 0, kicked: 0 }
+
+  it('shows everybody’s reputation and offers no seat below the minimum', async () => {
+    const asked = vi.spyOn(api, 'reputation').mockResolvedValue({
+      anna: { score: 92, counts }, cash1981: { score: null, counts },
+    })
+    const games = [game({
+      id: 'g', name: 'Evening', live: true, minReputation: 80, players: [{ username: 'anna', color: 'Red' }],
+    })]
+    render(<GameList games={games} player={player} busy={false} onOpenGame={noop} onJoin={noop} live />)
+
+    // A player nothing is known about counts as 75
+    expect(await screen.findByText('Needs 80% reputation (yours: 75%)')).toBeDefined()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Join' }).disabled).toBe(true)
+    expect(screen.getByLabelText('Reputation of anna: 92%, Excellent')).toBeDefined()
+    expect(asked).toHaveBeenCalledWith(['anna', 'cash1981'])
+    asked.mockRestore()
+  })
+})
+
+describe('GameList creation time', () => {
+  const createdAt = new Date(Date.now() - 2 * 60_000).toISOString()
+  const list = (): void => {
+    render(<GameList
+      games={[
+        game({ id: 'running', name: 'Running', createdAt }),
+        game({ id: 'done', name: 'Done', createdAt: '2026-09-18T07:08:09.000Z', active: false }),
+      ]}
+      player={null}
+      busy={false}
+      onOpenGame={noop}
+      onJoin={noop}
+    />)
+  }
+
+  it('says how old a running turn-based game is, and keeps the date of a finished one', () => {
+    list()
+    expect(screen.getByText('2 min ago').getAttribute('datetime')).toBe(createdAt)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finished games' }))
+    expect(screen.getByText(/18\.09\.2026/).tagName).toBe('TD')
+    expect(document.querySelector('tbody time')).toBeNull()
+  })
+})

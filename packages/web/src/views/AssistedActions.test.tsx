@@ -905,7 +905,7 @@ describe('the pending card choice', () => {
     renderPanel(viewWithRewards([reward('greatPerson')]))
 
     expect(
-      screen.getByText(/Keeping a card also puts its marker next to your civilization sheet\. Drag it onto the map when you place it\./),
+      screen.getByText(/You are then asked where on the map to place it, and may keep it there instead\./),
     ).toBeTruthy()
     expect(screen.queryByText(/handled by hand/)).toBeNull()
     expect(screen.getByRole('button', { name: /Keep this card.*Isaac Newton/ })).toBeTruthy()

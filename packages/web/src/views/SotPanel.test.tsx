@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 
 import { createBoard, mapTop } from '@civ/engine'
 
@@ -12,6 +12,7 @@ import type { Run } from './GameView.js'
 import { MapPickerContext } from './mapPick.js'
 import type { MapPicker } from './mapPick.js'
 import { PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
+import { ToastRegion } from './ToastRegion.js'
 
 beforeEach(() => {
   resetPendingRequestIds()
@@ -93,7 +94,7 @@ function sotWith(overrides: Partial<StartOfTurn> = {}): StartOfTurn {
 }
 
 const viewOf = (sot: StartOfTurn | null): PlayerView =>
-  ({ rev: 6, you: { playerId: 'me', username: 'Alice', startOfTurn: sot }, opponents: [] }) as unknown as PlayerView
+  ({ rev: 6, activeTurn: { turnNumber: 1, waitingFor: [] }, you: { playerId: 'me', username: 'Alice', civilization: { name: 'Romans' }, startOfTurn: sot }, opponents: [] }) as unknown as PlayerView
 
 const run: Run = async (action) => {
   await action()
@@ -677,11 +678,26 @@ describe('scouts and cities', () => {
   })
 })
 
+describe('changing government before the game has started or a civilization is chosen', () => {
+  it('is not offered', () => {
+    const sot = sotWith({ government: { status: 'ready', reason: '', current: 'Despotism', options: [], canEnterAnarchy: true } as never })
+    renderChoices(viewOf(sot))
+    expect(screen.getByRole('region', { name: 'Change government' })).toBeTruthy()
+    cleanup()
+    renderChoices({ ...viewOf(sot), activeTurn: null })
+    expect(screen.queryByRole('region', { name: 'Change government' })).toBeNull()
+    cleanup()
+    renderChoices({ ...viewOf(sot), you: { ...viewOf(sot).you!, civilization: null } })
+    expect(screen.queryByRole('region', { name: 'Change government' })).toBeNull()
+  })
+})
+
 describe('what a new city leaves to do', () => {
   const withYou = (extra: Record<string, unknown>): PlayerView =>
     ({
       rev: 6,
-      you: { playerId: 'me', username: 'Alice', startOfTurn: sotWith(), setup: null, ...extra },
+      activeTurn: { turnNumber: 1, waitingFor: [] },
+      you: { playerId: 'me', username: 'Alice', civilization: { name: 'Romans' }, startOfTurn: sotWith(), setup: null, ...extra },
       board: { pieces: [{ id: 'army1', label: 'Red army' }] },
       opponents: [],
     }) as unknown as PlayerView
@@ -697,6 +713,17 @@ describe('what a new city leaves to do', () => {
 
   it('says nothing when no figure waits and no policy is free', () => {
     renderChoices(withYou({ repositionableFigures: [], socialPolicySlots: { maximum: 1, held: 1, free: 0 } }))
+    expect(screen.queryByRole('region', { name: 'Still to do' })).toBeNull()
+  })
+
+  it('says nothing before the game has started', () => {
+    const view = withYou({ repositionableFigures: [], socialPolicySlots: { maximum: 1, held: 0, free: 1 } })
+    renderChoices({ ...view, activeTurn: null })
+    expect(screen.queryByRole('region', { name: 'Still to do' })).toBeNull()
+  })
+
+  it('asks for no policy before the civilization is chosen', () => {
+    renderChoices(withYou({ civilization: null, repositionableFigures: [], socialPolicySlots: { maximum: 1, held: 0, free: 1 } }))
     expect(screen.queryByRole('region', { name: 'Still to do' })).toBeNull()
   })
 
@@ -880,6 +907,68 @@ describe('growing a capital into a metropolis (Agriculture)', () => {
     expect(targets.map((cell) => cell.label)).toContain('F3')
     expect(targets.map((cell) => cell.label)).not.toContain('D4')
     expect(send.mock.calls[0]?.[4]).toEqual({ direction: 'east', figureTarget: { column: 5, row: 2 } })
+  })
+
+  it('stops asking when no side is left that the figures could make room for', async () => {
+    // As below, with an enemy on C4 too: E4 is then the only side
+    const around = [[3, 2], [4, 2], [5, 2], [5, 3], [3, 4], [4, 4], [5, 4], [2, 3]] as const
+    const view = ready([
+      piece('scout', 'figures/redscout', 'figure', 4, 3),
+      ...around.map(([column, row], index) => piece(`foe-${index}`, 'figures/bluearmy', 'figure', column, row)),
+    ])
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue(view)
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    onTestFinished(() => { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') })
+    const begin = withPicker(view, (cells) => cells[0] ?? null)
+    fireEvent.click(screen.getByRole('button', { name: 'Grow your capital into a metropolis' }))
+    await waitFor(() => expect(screen.getByText(/No neighbouring outskirts square can hold/)).toBeTruthy())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect((begin.mock.calls[0]?.[0] as unknown as { cells: readonly { label: string }[] }).cells.map((cell) => cell.label)).toEqual(['E4'])
+    expect(begin).toHaveBeenCalledTimes(1)
+    expect(send).not.toHaveBeenCalled()
+    expect(scrolled).toHaveBeenCalledWith({ block: 'center' })
+  })
+
+  it('says why in a toast when the button that asked is gone, as from the tech dialog', async () => {
+    const around = [[3, 2], [4, 2], [5, 2], [5, 3], [3, 4], [4, 4], [5, 4], [2, 3]] as const
+    const view = ready([
+      piece('scout', 'figures/redscout', 'figure', 4, 3),
+      ...around.map(([column, row], index) => piece(`foe-${index}`, 'figures/bluearmy', 'figure', column, row)),
+    ])
+    render(<ToastRegion />)
+    let close = (): void => {}
+    const begin = vi.fn(async (request: { cells: readonly unknown[] }) => {
+      // The dialog the button stood in closes as the map pick starts
+      close()
+      return request.cells[0]
+    })
+    const picker: MapPicker = { begin: begin as unknown as MapPicker['begin'], cancel: vi.fn() }
+    const { unmount } = render(
+      <MapPickerContext.Provider value={picker}>
+        <StartOfTurnChoices gameId="g1" view={view} busy={false} readOnly={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+    close = () => unmount()
+    fireEvent.click(screen.getByRole('button', { name: 'Grow your capital into a metropolis' }))
+    await waitFor(() => expect(screen.getByText(/No neighbouring outskirts square can hold/)).toBeTruthy())
+  })
+
+  it('says so in the pick bar, and asks for a side again, when the figures have nowhere to go', async () => {
+    const around = [[3, 2], [4, 2], [5, 2], [5, 3], [3, 4], [4, 4], [5, 4]] as const
+    const view = ready([
+      piece('scout', 'figures/redscout', 'figure', 4, 3),
+      ...around.map(([column, row], index) => piece(`foe-${index}`, 'figures/bluearmy', 'figure', column, row)),
+    ])
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue(view)
+    let picks = 0
+    const begin = withPicker(view, (cells) => picks++ === 0 ? cells.find((cell) => cell.label === 'E4') ?? null : null)
+    fireEvent.click(screen.getByRole('button', { name: 'Grow your capital into a metropolis' }))
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(2))
+    expect((begin.mock.calls[1]?.[0] as unknown as { title: string }).title).toBe('another side. No square can take the figures on E4, so move them by hand first')
+    // The side that did not work is not offered again
+    expect((begin.mock.calls[1]?.[0] as unknown as { cells: readonly { label: string }[] }).cells.map((cell) => cell.label)).not.toContain('E4')
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('does not grow or destroy anything when figure relocation is cancelled', async () => {

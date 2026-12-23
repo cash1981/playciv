@@ -95,7 +95,7 @@ export function useDisplaySettings(): {
 }
 
 /** True while the media query matches. False where `matchMedia` does not exist. */
-function useMatchMedia(query: string): boolean {
+export function useMatchMedia(query: string): boolean {
   const read = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia(query).matches
   const [matches, setMatches] = useState<boolean>(read)
   // A resize (or a rotation) is when the query can change; this also works where a

@@ -19,8 +19,8 @@ vi.mock('./lib/api.js', () => ({
   storedToken: vi.fn(() => null),
 }))
 
-vi.mock('./views/LandingView.js', () => ({
-  LandingView: ({ player, onSignIn }: { readonly player: PlayerDto | null; readonly onSignIn: () => void }) => (
+vi.mock('./views/HomeView.js', () => ({
+  HomeView: ({ player, onSignIn }: { readonly player: PlayerDto | null; readonly onSignIn: () => void }) => (
     <div>
       <span>{player === null ? 'Lobby screen' : `Lobby screen for ${player.username}`}</span>
       {player === null && (
@@ -30,6 +30,10 @@ vi.mock('./views/LandingView.js', () => ({
       )}
     </div>
   ),
+}))
+
+vi.mock('./views/LandingView.js', () => ({
+  LandingView: ({ mode }: { readonly mode?: string }) => <div>{mode === 'live' ? 'Live lobby screen' : 'Turn-based screen'}</div>,
 }))
 
 vi.mock('./views/HighscoreView.js', () => ({
@@ -134,20 +138,14 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function clickHeaderSignIn(): void {
-  const header = document.querySelector('header.topbar') as HTMLElement
-  fireEvent.click(within(header).getByRole('button', { name: 'Sign in' }))
+function openMenuSignIn(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 }
 
-function openHeaderAccount(username = 'cash1981'): HTMLElement {
-  const header = document.querySelector('header.topbar') as HTMLElement
-  fireEvent.click(within(header).getByRole('button', { name: username }))
-  return within(header).getByRole('group', { name: 'Account' })
-}
-
-function clickHeaderSignOut(username = 'cash1981'): void {
-  const accountMenu = openHeaderAccount(username)
-  fireEvent.click(within(accountMenu).getByRole('button', { name: 'Sign out' }))
+function openMenuSignOut(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 }
 
 async function renderSignedIn(path: string, player: PlayerDto = signedInPlayer): Promise<void> {
@@ -159,11 +157,11 @@ async function renderSignedIn(path: string, player: PlayerDto = signedInPlayer):
 }
 
 describe('App sign-in dialog', () => {
-  it('opens over the lobby from the header button', () => {
+  it('opens over the lobby from the top menu', () => {
     render(<App />)
 
     expect(screen.getByText('Lobby screen')).not.toBeNull()
-    clickHeaderSignIn()
+    openMenuSignIn()
 
     expect(screen.getByRole('dialog', { name: 'Sign in' })).not.toBeNull()
     expect(screen.getByText('Lobby screen')).not.toBeNull()
@@ -185,7 +183,7 @@ describe('App sign-in dialog', () => {
     window.history.replaceState(null, '', '/highscore')
     render(<App />)
 
-    clickHeaderSignIn()
+    openMenuSignIn()
 
     expect(window.location.pathname).toBe('/highscore')
     expect(screen.getByText('Highscore screen')).not.toBeNull()
@@ -196,33 +194,24 @@ describe('App sign-in dialog', () => {
     window.history.replaceState(null, '', '/highscore')
     render(<App />)
 
-    clickHeaderSignIn()
+    openMenuSignIn()
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
 
     expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
     expect(window.location.pathname).toBe('/highscore')
     expect(screen.getByText('Highscore screen')).not.toBeNull()
 
-    const header = document.querySelector('header.topbar') as HTMLElement
-    expect(within(header).getByRole('button', { name: 'cash1981' })).not.toBeNull()
-    expect(within(header).queryByRole('button', { name: 'Sign out' })).toBeNull()
-
-    const accountMenu = openHeaderAccount('cash1981')
-    expect(accountMenu.querySelector('.account-menu-header')?.textContent).toBe('cash1981')
-    expect(within(accountMenu).getByRole('link', { name: 'Profile' })).not.toBeNull()
-    expect(within(accountMenu).getByRole('button', { name: 'Sign out' })).not.toBeNull()
-
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
-    const sheet = document.querySelector('#main-menu-sheet') as HTMLElement
-    expect(document.querySelector('.nav-footer')).toBeNull()
-    expect(within(sheet).queryByText('cash1981')).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    expect(within(footer).getByText('cash1981')).not.toBeNull()
+    expect(within(footer).getByRole('link', { name: 'Profile' })).not.toBeNull()
+    expect(within(footer).getByRole('button', { name: 'Sign out' })).not.toBeNull()
   })
 
   it('re-renders the lobby for the signed-in player', () => {
     render(<App />)
 
-    clickHeaderSignIn()
+    openMenuSignIn()
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
 
     expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
@@ -230,12 +219,12 @@ describe('App sign-in dialog', () => {
     expect(screen.getByText('Lobby screen for cash1981')).not.toBeNull()
   })
 
-  it('stays on the game page and remounts GameView as the signed-in player on sign-in', () => {
+  it('stays on the game page and remounts GameView as the signed-in player on sign-in', async () => {
     window.history.replaceState(null, '', '/game/g1')
     render(<App />)
 
-    expect(screen.getByText('game:g1:anon:mount-1')).not.toBeNull()
-    clickHeaderSignIn()
+    expect(await screen.findByText('game:g1:anon:mount-1')).not.toBeNull()
+    openMenuSignIn()
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
 
     expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
@@ -243,11 +232,11 @@ describe('App sign-in dialog', () => {
     expect(screen.getByText('game:g1:cash1981:mount-2')).not.toBeNull()
   })
 
-  it('opens the Sign in modal from GameView without leaving the game page', () => {
+  it('opens the Sign in modal from GameView without leaving the game page', async () => {
     window.history.replaceState(null, '', '/game/g1')
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in to join' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in to join' }))
     expect(screen.getByRole('dialog', { name: 'Sign in' })).not.toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
@@ -260,80 +249,74 @@ describe('App sign-in dialog', () => {
     window.history.replaceState(null, '', '/highscore')
     render(<App />)
 
-    clickHeaderSignIn()
+    openMenuSignIn()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
     expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
     expect(window.location.pathname).toBe('/highscore')
-    const header = document.querySelector('header.topbar') as HTMLElement
-    expect(within(header).getByRole('button', { name: 'Sign in' })).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeNull()
   })
 })
 
 describe('App profile navigation', () => {
-  it('navigates to /profile when clicking Profile in the account submenu', async () => {
+  it('navigates to /profile when clicking Profile in the menu', async () => {
     await renderSignedIn('/')
 
-    const accountMenu = openHeaderAccount('cash1981')
-    fireEvent.click(within(accountMenu).getByRole('link', { name: 'Profile' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    fireEvent.click(within(footer).getByRole('link', { name: 'Profile' }))
 
     expect(window.location.pathname).toBe('/profile')
     expect(screen.getByText('Profile screen for cash1981')).not.toBeNull()
     expect(document.querySelector('.app > .app-main')).not.toBeNull()
   })
 
-  it('shows the lobby for signed-out /profile and updates header avatar/username on save', async () => {
+  it('shows the lobby for signed-out /profile and updates menu avatar/username on save', async () => {
     window.history.replaceState(null, '', '/profile')
     render(<App />)
 
     expect(screen.getByText('Lobby screen')).not.toBeNull()
     expect(screen.queryByText(/Profile screen/)).toBeNull()
 
-    clickHeaderSignIn()
+    openMenuSignIn()
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
     expect(screen.getByText('Profile screen for cash1981')).not.toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Simulate profile update' }))
-    const header = document.querySelector('header.topbar') as HTMLElement
-    const avatarTrigger = within(header).getByRole('button', { name: 'renamedCash' })
-    expect(avatarTrigger).not.toBeNull()
-    expect(avatarTrigger.querySelector('img')?.getAttribute('src')).toBe('/api/players/p1/avatar?v=9')
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    expect(within(footer).getByText('renamedCash')).not.toBeNull()
+    expect(footer.querySelector('img.topnav-avatar')?.getAttribute('src')).toBe('/api/players/p1/avatar?v=9')
   })
 })
 
 describe('App sign-out keeps current page', () => {
-  it('stays on a non-lobby page after signing out from the header', async () => {
+  it('stays on a non-lobby page after signing out from the menu', async () => {
     await renderSignedIn('/highscore')
     expect(screen.getByText('Highscore screen')).not.toBeNull()
 
-    clickHeaderSignOut()
+    openMenuSignOut()
 
     expect(storeToken).toHaveBeenCalledWith(null)
     expect(window.location.pathname).toBe('/highscore')
     expect(screen.getByText('Highscore screen')).not.toBeNull()
 
-    const header = document.querySelector('header.topbar') as HTMLElement
-    expect(within(header).getByRole('button', { name: 'Sign in' })).not.toBeNull()
-    expect(within(header).queryByRole('button', { name: 'Sign out' })).toBeNull()
-
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
-    const sheet = document.querySelector('#main-menu-sheet') as HTMLElement
-    expect(document.querySelector('.nav-footer')).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: 'Sign in' })).toBeNull()
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    expect(within(footer).getByRole('button', { name: 'Sign in' })).not.toBeNull()
+    expect(within(footer).queryByRole('button', { name: 'Sign out' })).toBeNull()
   })
 
   it('stays on the game page and remounts GameView as anonymous on sign-out', async () => {
     await renderSignedIn('/game/g1')
     expect(await screen.findByText('game:g1:cash1981:mount-1')).not.toBeNull()
 
-    clickHeaderSignOut()
+    openMenuSignOut()
 
     expect(storeToken).toHaveBeenCalledWith(null)
     expect(window.location.pathname).toBe('/game/g1')
     expect(await screen.findByText('game:g1:anon:mount-2')).not.toBeNull()
-
-    const header = document.querySelector('header.topbar') as HTMLElement
-    expect(within(header).getByRole('button', { name: 'Sign in' })).not.toBeNull()
   })
 
   it('stays on the game page and remounts GameView as anonymous on onUnauthorized', async () => {
@@ -349,16 +332,16 @@ describe('App sign-out keeps current page', () => {
 
   it('leaves /admin for the lobby on sign-out, since a signed-out visitor cannot see Admin', async () => {
     await renderSignedIn('/admin', adminPlayer)
-    expect(screen.getByText('Admin screen')).not.toBeNull()
+    expect(await screen.findByText('Admin screen')).not.toBeNull()
 
-    clickHeaderSignOut('admin1')
+    openMenuSignOut()
 
     expect(window.location.pathname).toBe('/')
     expect(screen.queryByText('Admin screen')).toBeNull()
     expect(screen.getByText('Lobby screen')).not.toBeNull()
 
     loginResultPlayer = adminPlayer
-    clickHeaderSignIn()
+    openMenuSignIn()
     fireEvent.click(screen.getByRole('button', { name: 'Complete sign in' }))
 
     expect(window.location.pathname).toBe('/')
@@ -369,7 +352,7 @@ describe('App sign-out keeps current page', () => {
     await renderSignedIn('/profile')
     expect(screen.getByText('Profile screen for cash1981')).not.toBeNull()
 
-    clickHeaderSignOut()
+    openMenuSignOut()
 
     expect(window.location.pathname).toBe('/')
     expect(screen.queryByText('Profile screen for cash1981')).toBeNull()
@@ -383,14 +366,24 @@ describe('App sign-out keeps current page', () => {
     }
     window.addEventListener('civ:navigation-attempt', veto)
     try {
-      clickHeaderSignOut()
+      openMenuSignOut()
 
       expect(storeToken).not.toHaveBeenCalled()
-      expect(screen.getByText('game:g1:cash1981:mount-1')).not.toBeNull()
-      const header = document.querySelector('header.topbar') as HTMLElement
-      expect(within(header).getByRole('button', { name: 'cash1981' })).not.toBeNull()
+      expect(await screen.findByText('game:g1:cash1981:mount-1')).not.toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+      const footer = document.querySelector('.nav-footer') as HTMLElement
+      expect(within(footer).getByText('cash1981')).not.toBeNull()
     } finally {
       window.removeEventListener('civ:navigation-attempt', veto)
     }
+  })
+})
+
+describe('the two lobbies (issue #473)', () => {
+  it.each([['/live', 'Live lobby screen'], ['/turn-based', 'Turn-based screen']])('shows %s signed out', (path, text) => {
+    window.history.replaceState(null, '', path)
+    render(<App />)
+    expect(screen.getByText(text)).toBeTruthy()
+    window.history.replaceState(null, '', '/')
   })
 })

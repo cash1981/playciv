@@ -148,7 +148,7 @@ const page = (messages: readonly TimelineMessageDto[], hasMore = false): ChatPag
 
 async function renderPanel(
   view: PlayerView,
-  props: { readOnly?: boolean; autoRefresh?: boolean; isAdmin?: boolean; reloadCount?: number; run?: typeof run } = {},
+  props: { readOnly?: boolean; autoRefresh?: boolean; isAdmin?: boolean; reloadCount?: number; run?: typeof run; refreshMs?: number } = {},
 ): Promise<ReturnType<typeof render>> {
   let result: ReturnType<typeof render> | undefined
   await act(async () => {
@@ -161,6 +161,7 @@ async function renderPanel(
         run={props.run ?? run}
         reloadCount={props.reloadCount ?? 0}
         autoRefresh={props.autoRefresh ?? false}
+        {...(props.refreshMs === undefined ? {} : { refreshMs: props.refreshMs })}
         isAdmin={props.isAdmin ?? false}
         editorComponent={FakeEditor}
         authors={
@@ -268,6 +269,96 @@ describe('the timeline', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
 
     expect(rows(container)).toEqual(['text of a', 'text of bb', 'text of ccc'])
+  })
+
+  it('does not ask while the page is hidden, and catches up when it is shown', async () => {
+    vi.useFakeTimers()
+    chatPage.mockResolvedValue(page([message('a')]))
+    const setHidden = (hidden: boolean): void => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    try {
+      await renderPanel(makeView(), { autoRefresh: true })
+      setHidden(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+      expect(chatPage).toHaveBeenCalledTimes(1)
+      await act(async () => { setHidden(false) })
+      expect(chatPage).toHaveBeenCalledTimes(2)
+    } finally {
+      setHidden(false)
+    }
+  })
+
+  it('leaves a change to the board for later while hidden, also when auto refresh has stopped', async () => {
+    chatPage.mockResolvedValue(page([message('a')]))
+    const view = makeView()
+    const panel = (reloadCount: number) => (
+      <ChatOrdersPanel gameId="game" view={view} busy={false} readOnly={false} run={run} reloadCount={reloadCount}
+        autoRefresh={false} editorComponent={FakeEditor} />
+    )
+    const setHidden = (hidden: boolean): void => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    try {
+      let rerender: ((ui: React.JSX.Element) => void) | undefined
+      await act(async () => { rerender = render(panel(0)).rerender })
+      expect(chatPage).toHaveBeenCalledTimes(1)
+      setHidden(true)
+      await act(async () => { rerender?.(panel(1)) })
+      await act(async () => { rerender?.(panel(2)) })
+      expect(chatPage).toHaveBeenCalledTimes(1)
+      await act(async () => { setHidden(false) })
+      expect(chatPage).toHaveBeenCalledTimes(2)
+      // Nothing is owed any more
+      await act(async () => { setHidden(true) })
+      await act(async () => { setHidden(false) })
+      expect(chatPage).toHaveBeenCalledTimes(2)
+    } finally {
+      setHidden(false)
+    }
+  })
+
+  it('asks at once for an announced line, but leaves it for later while hidden', async () => {
+    vi.useFakeTimers()
+    chatPage.mockResolvedValue(page([message('a')]))
+    const view = makeView()
+    const panel = (announced: number) => (
+      <ChatOrdersPanel gameId="game" view={view} busy={false} readOnly={false} run={run} reloadCount={0}
+        autoRefresh refreshMs={60_000} announced={announced} editorComponent={FakeEditor} />
+    )
+    const setHidden = (hidden: boolean): void => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    try {
+      let rerender: ((ui: React.JSX.Element) => void) | undefined
+      await act(async () => { rerender = render(panel(0)).rerender })
+      expect(chatPage).toHaveBeenCalledTimes(1)
+      await act(async () => { rerender?.(panel(1)) })
+      expect(chatPage).toHaveBeenCalledTimes(2)
+      setHidden(true)
+      await act(async () => { rerender?.(panel(2)) })
+      expect(chatPage).toHaveBeenCalledTimes(2)
+      await act(async () => { setHidden(false) })
+      expect(chatPage).toHaveBeenCalledTimes(3)
+    } finally {
+      setHidden(false)
+    }
+  })
+
+  it('asks as rarely as it is told to, and soon again after a failure', async () => {
+    vi.useFakeTimers()
+    chatPage.mockResolvedValue(page([message('a')]))
+    await renderPanel(makeView(), { autoRefresh: true, refreshMs: 60_000 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_000) })
+    expect(chatPage).toHaveBeenCalledTimes(1)
+    chatPage.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    expect(chatPage).toHaveBeenCalledTimes(2)
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(chatPage).toHaveBeenCalledTimes(3)
   })
 
   it('says in the panel whether auto-refresh is on', async () => {

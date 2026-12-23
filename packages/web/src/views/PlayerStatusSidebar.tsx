@@ -67,6 +67,8 @@ interface Block {
   readonly onTurn: boolean
   readonly civilizationName: string | null
   readonly government: string
+  /** No government is chosen before the game has started, or for a player without a civilization. */
+  readonly governmentOpen: boolean
   readonly stats: PlayerStats
   /** The techs the viewer may see: the player's own, and the revealed ones of an opponent. */
   readonly techs: readonly { readonly name: string; readonly hidden: boolean }[]
@@ -454,6 +456,7 @@ function blocksOf(view: PlayerView): Block[] {
       onTurn: onTurn(view.you.username),
       civilizationName: view.you.civilization?.name ?? null,
       government: view.you.government,
+      governmentOpen: view.activeTurn != null && view.you.civilization != null,
       stats: view.you.stats,
       techs: view.you.techsChosen,
     })
@@ -466,6 +469,7 @@ function blocksOf(view: PlayerView): Block[] {
       onTurn: onTurn(opponent.username),
       civilizationName: opponent.civilization?.name ?? null,
       government: opponent.government,
+      governmentOpen: view.activeTurn != null && opponent.civilization != null,
       stats: opponent.stats,
       techs: opponent.revealedTechs,
     })
@@ -646,7 +650,8 @@ function PlayerBlock({
             className="government-select"
             aria-label={`${block.username} government`}
             value={block.government}
-            disabled={busy}
+            disabled={busy || !block.governmentOpen}
+            title={block.governmentOpen ? undefined : 'The government can be changed once the game has started and the civilization is chosen'}
             onChange={(event) =>
               void run(() =>
                 api.setPlayerGovernment(gameId, block.playerId, event.target.value as Government),

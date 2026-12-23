@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { errorMessage, isUnauthorized } from '../App.js'
 import { api } from '../lib/api.js'
 import type {
+  ReputationEventDto,
   AdminUserDto,
   BroadcastQueueDto,
   BroadcastResultDto,
@@ -12,6 +13,7 @@ import type {
   MailSettingsDto,
   PlayerDto,
 } from '../lib/api.js'
+import { ChatTimestamp } from './ChatTimestamp.js'
 import { HouseRulesAdminPanel } from './HouseRulesAdmin.js'
 import { MarkdownEditor } from './MarkdownEditor.js'
 import type { MarkdownEditorComponent } from './MarkdownEditor.js'
@@ -41,18 +43,6 @@ function parseAddressList(text: string): string[] {
     .filter((address) => address !== '')
 }
 
-/** The server accepts a limit of 1 to this; the field is invalid outside it. */
-const MAX_LIMIT = 5000
-
-/** The limit field: empty means no limit, anything but a whole number from 1 to 5000 is invalid. */
-function parseLimit(text: string): number | undefined | 'invalid' {
-  const trimmed = text.trim()
-  if (trimmed === '') return undefined
-  return /^[0-9]+$/.test(trimmed) && Number(trimmed) >= 1 && Number(trimmed) <= MAX_LIMIT
-    ? Number(trimmed)
-    : 'invalid'
-}
-
 export function AdminView({
   player,
   onUnauthorized,
@@ -71,7 +61,8 @@ export function AdminView({
   const [includeUnsubscribed, setIncludeUnsubscribed] = useState(false)
   const [sending, setSending] = useState(false)
   const [skipAddresses, setSkipAddresses] = useState('')
-  const [limitText, setLimitText] = useState('')
+  // Unset follows the skip list: a mail that leaves people out is often a trial run, so it is not published
+  const [publishChoice, setPublishChoice] = useState<boolean | null>(null)
   const [broadcastResult, setBroadcastResult] = useState<BroadcastResultDto | null>(null)
 
   /** The user being edited, and the draft values for the free-text fields. */
@@ -143,6 +134,14 @@ export function AdminView({
     }
   }
 
+  // Turning mail back on overrides a choice the player may have made with the unsubscribe link, so it is asked first
+  function setReceivesEmail(user: AdminUserDto, receives: boolean): void {
+    if (receives && !window.confirm(
+      `Send email to ${user.username} again? They may have unsubscribed, so only do this if they asked.`,
+    )) return
+    void update(user, { disableEmail: !receives }).catch(() => undefined)
+  }
+
   async function saveEdit(user: AdminUserDto): Promise<void> {
     const username = draftUsername.trim()
     const email = draftEmail.trim()
@@ -178,10 +177,10 @@ export function AdminView({
     }
   }
 
-  const limit = parseLimit(limitText)
+  const publish = publishChoice ?? parseAddressList(skipAddresses).length === 0
 
   async function sendBroadcast(): Promise<void> {
-    if (sending || emailSubject.trim() === '' || emailBody.trim() === '' || limit === 'invalid') {
+    if (sending || emailSubject.trim() === '' || emailBody.trim() === '') {
       return
     }
     const exclude = parseAddressList(skipAddresses)
@@ -190,18 +189,17 @@ export function AdminView({
       : 'every player with an email address'
     const question =
       `Send this email to ${audience}` +
-      (limit === undefined ? '' : `, at most ${limit} of them`) +
       (exclude.length === 0 ? '' : `, skipping ${exclude.length} listed addresses`) +
       '. This sends everything now and skips the queue; Resend\'s free plan allows only ' +
       '100 mails a day. Use "Send over several days" below for a normal announcement. Send now?'
-    if (!window.confirm(question)) return
+    if (!window.confirm(`${question}${publish ? ' It will also be public on the News page.' : ''}`)) return
     setSending(true)
     setError(null)
     setBroadcastResult(null)
     try {
       const result = await api.broadcastEmail(emailSubject.trim(), emailBody, includeUnsubscribed, {
         exclude,
-        ...(limit === undefined ? {} : { limit }),
+        publish,
       })
       setBroadcastResult(result)
       // Keep the message while the run is unfinished, so it can be sent again
@@ -300,6 +298,15 @@ export function AdminView({
                   />
                   Enabled
                 </label>
+                <label className="inline-label">
+                  <input
+                    type="checkbox"
+                    checked={user.disableEmail !== true}
+                    disabled={busy || editing}
+                    onChange={(event) => setReceivesEmail(user, event.target.checked)}
+                  />
+                  Receives email
+                </label>
                 <span className="spacer" style={{ flex: 1 }} />
 
                 {editing ? (
@@ -360,6 +367,10 @@ export function AdminView({
       <section className="panel">
         <h2>Send email to all players</h2>
         <p className="muted">
+          Mail can be published on the <a href="/news" target="_blank" rel="noopener">News</a> page, which anybody can
+          read, and a post cannot be removed. A queued mail is always published; for a direct send, see the box below.
+        </p>
+        <p className="muted">
           The body is written in Markdown and sent as a formatted email, with the Markdown
           source as the plain-text fallback. Every account with an email address gets its own
           copy, greeted with its username and carrying the unsubscribe link.
@@ -409,28 +420,19 @@ export function AdminView({
         </label>
 
         <label className="inline-label">
-          Send to at most
           <input
-            type="number"
-            min={1}
-            max={MAX_LIMIT}
-            step={1}
-            value={limitText}
+            type="checkbox"
+            checked={publish}
             disabled={sending}
-            placeholder="no limit"
-            onChange={(event) => setLimitText(event.target.value)}
-            style={{ width: '7rem' }}
+            onChange={(event) => setPublishChoice(event.target.checked)}
           />
-          accounts
+          Publish on the News page when sent with Send email
         </label>
-        {limit === 'invalid' && (
-          <div className="error">The limit must be a whole number from 1 to 5000.</div>
-        )}
 
         <div className="row">
           <button
             disabled={
-              sending || emailSubject.trim() === '' || emailBody.trim() === '' || limit === 'invalid'
+              sending || emailSubject.trim() === '' || emailBody.trim() === ''
             }
             onClick={() => void sendBroadcast()}
           >
@@ -450,12 +452,93 @@ export function AdminView({
         onQueued={() => setEmailBody('')}
       />
 
+      <ReputationAdminPanel usernames={users.map((user) => user.username)} onUnauthorized={onUnauthorized} />
+
       <HouseRulesAdminPanel onUnauthorized={onUnauthorized} />
 
       <MailProviderPanel onUnauthorized={onUnauthorized} />
 
       <FinishedGameCleanupPanel onUnauthorized={onUnauthorized} />
     </>
+  )
+}
+
+const REPUTATION_WORDS: Readonly<Record<ReputationEventDto['kind'], string>> = {
+  finished: 'Finished',
+  overtime: 'Finished over time',
+  missedReady: 'Missed the ready check',
+  left: 'Left the game',
+  kicked: 'Was kicked',
+}
+
+/** What a player's reputation is made of, so a mistake can be taken out (issue #473). */
+function ReputationAdminPanel({ usernames, onUnauthorized }: {
+  readonly usernames: readonly string[]
+  readonly onUnauthorized: () => void
+}): React.JSX.Element {
+  const [username, setUsername] = useState('')
+  const [events, setEvents] = useState<readonly ReputationEventDto[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // A slow answer for the player chosen before must not be shown as the next one's
+  const chosen = useRef('')
+
+  const load = async (name: string): Promise<void> => {
+    chosen.current = name
+    setEvents(null)
+    setError(null)
+    if (name === '') return
+    try {
+      const found = await api.adminReputation(name)
+      if (chosen.current === name) setEvents(found)
+    } catch (caught) {
+      if (isUnauthorized(caught)) return onUnauthorized()
+      if (chosen.current === name) setError(errorMessage(caught))
+    }
+  }
+
+  const remove = async (event: ReputationEventDto): Promise<void> => {
+    if (!window.confirm(`Remove "${REPUTATION_WORDS[event.kind]}" in ${event.gameName} from ${username}?`)) return
+    try {
+      await api.adminRemoveReputation(event.id)
+      // Another player may have been chosen while this was out: their list stays as it is
+      if (chosen.current === username) await load(username)
+    } catch (caught) {
+      if (isUnauthorized(caught)) return onUnauthorized()
+      if (chosen.current === username) setError(errorMessage(caught))
+    }
+  }
+
+  return (
+    <section className="panel">
+      <h2>Reputation</h2>
+      <p className="muted">Removing an entry works the player&rsquo;s percentage out again.</p>
+      <label className="inline-label">
+        Player
+        <select
+          aria-label="Reputation of player"
+          value={username}
+          onChange={(event) => {
+            setUsername(event.target.value)
+            void load(event.target.value)
+          }}
+        >
+          <option value="">Choose a player</option>
+          {usernames.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+      </label>
+      {error !== null && <div className="error">{error}</div>}
+      {events !== null && events.length === 0 && <p className="muted">Nothing recorded.</p>}
+      {events !== null && events.length > 0 && (
+        <ul>
+          {[...events].reverse().map((event) => (
+            <li key={event.id}>
+              {REPUTATION_WORDS[event.kind]} · {event.gameName} · <ChatTimestamp createdAt={event.at} />{' '}
+              <button type="button" className="small danger" onClick={() => void remove(event)}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -688,9 +771,9 @@ function BroadcastSummary({ result }: { readonly result: BroadcastResultDto }): 
 }
 
 const PER_DAY_DEFAULT = '50'
-const PER_DAY_MAX = 100
+const PER_DAY_MAX = 300
 
-/** The "Per day" field: a whole number from 1 to 100, or `'invalid'`. */
+/** The "Per day" field: a whole number from 1 to 300, or `'invalid'`. */
 function parsePerDay(text: string): number | 'invalid' {
   const trimmed = text.trim()
   return /^[0-9]+$/.test(trimmed) && Number(trimmed) >= 1 && Number(trimmed) <= PER_DAY_MAX
@@ -789,7 +872,7 @@ function BroadcastQueuePanel({
       !window.confirm(
         `Queue this email for about ${recipients} players, ${perDay} a day? ` +
           `It will take about ${days} ${days === 1 ? 'day' : 'days'}, ` +
-          'and the recipients are fixed now.',
+          'and the recipients are fixed now. It is public on the News page at once.',
       )
     ) {
       return
@@ -860,7 +943,7 @@ function BroadcastQueuePanel({
   }
 
   async function cancel(): Promise<void> {
-    if (!window.confirm('Cancel this queue? Recipients still pending will not be sent.')) return
+    if (!window.confirm('Cancel this queue? Recipients still pending will not be sent. If nothing has gone out, it is also removed from News.')) return
     await act(async () => {
       const answer = await api.cancelBroadcastQueue()
       setQueue(answer.queue)

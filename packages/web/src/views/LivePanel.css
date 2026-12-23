@@ -1,0 +1,72 @@
+.live-panel {
+  border-color: var(--accent);
+}
+
+.live-ready-list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+
+.live-ready-list li {
+  margin-bottom: 0.5rem;
+}
+
+.live-refuse {
+  margin-left: 0.5rem;
+}
+
+.live-big-button {
+  min-height: 2.75rem;
+  padding-inline: 1.5rem;
+}
+
+.live-clocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.live-clocks li {
+  display: flex;
+  flex: 1 1 7rem;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.6rem;
+}
+
+.live-clocks li.running {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.live-clock-name {
+  overflow-wrap: anywhere;
+}
+
+.live-clock-time {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.live-clocks li.out .live-clock-time {
+  color: var(--bad);
+}
+
+.live-clock-note {
+  margin: 0.5rem 0 0;
+}
+
+.live-kick {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+div.live-kick p {
+  margin: 0.5rem 0 0;
+}
