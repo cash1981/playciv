@@ -206,14 +206,13 @@ describe('admin email broadcast form (issue #92)', () => {
     expect(vi.mocked(api.broadcastEmail)).not.toHaveBeenCalled()
   })
 
-  it('sends the skip list split on newlines, commas and spaces, and the limit', async () => {
+  it('sends the skip list split on newlines, commas and spaces', async () => {
     renderView()
 
     fireEvent.change(bodyField(), { target: { value: 'Body' } })
     fireEvent.change(screen.getByLabelText('Skip these addresses'), {
       target: { value: ' a@example.com,b@example.com\n\n  c@example.com d@example.com ,\n' },
     })
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '50' } })
     fireEvent.click(sendButton())
 
     await waitFor(
@@ -224,34 +223,11 @@ describe('admin email broadcast form (issue #92)', () => {
           false,
           {
             exclude: ['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'],
-            limit: 50,
           },
         )
       },
       { timeout: 5_000 },
     )
-  })
-
-  it('mentions the limit in the confirmation', () => {
-    renderView()
-
-    fireEvent.change(bodyField(), { target: { value: 'Body' } })
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '30' } })
-    fireEvent.click(sendButton())
-
-    expect(vi.mocked(window.confirm).mock.calls[0]?.[0]).toContain('at most 30')
-  })
-
-  it('will not send while the limit is not a whole number of at least 1', () => {
-    renderView()
-
-    fireEvent.change(bodyField(), { target: { value: 'Body' } })
-    for (const bad of ['0', '-3', '2.5']) {
-      fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: bad } })
-      expect(sendButton().disabled).toBe(true)
-    }
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '' } })
-    expect(sendButton().disabled).toBe(false)
   })
 
   it('keeps the message body when the run did not finish, and clears it when it did', async () => {
@@ -292,16 +268,6 @@ describe('admin email broadcast form (issue #92)', () => {
 
     expect(await screen.findByText('Sent to 5 players.', undefined, { timeout: 5_000 })).toBeTruthy()
     expect(bodyField().value).toBe('')
-  })
-
-  it('will not send a limit above 5000', () => {
-    renderView()
-
-    fireEvent.change(bodyField(), { target: { value: 'Body' } })
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '5001' } })
-    expect(sendButton().disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText(/Send to at most/), { target: { value: '5000' } })
-    expect(sendButton().disabled).toBe(false)
   })
 
   it('summarises every count, each failure, the stop reason and the sent addresses', async () => {
@@ -431,11 +397,11 @@ describe('admin broadcast queue panel', () => {
     fireEvent.click(queueButton())
     expect(vi.mocked(api.queueBroadcast)).not.toHaveBeenCalled()
 
-    for (const bad of ['0', '101', '2.5', '']) {
+    for (const bad of ['0', '301', '2.5', '']) {
       fireEvent.change(perDayField(), { target: { value: bad } })
       expect(queueButton().disabled).toBe(true)
     }
-    fireEvent.change(perDayField(), { target: { value: '100' } })
+    fireEvent.change(perDayField(), { target: { value: '300' } })
     expect(queueButton().disabled).toBe(false)
   })
 

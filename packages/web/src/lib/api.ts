@@ -709,20 +709,19 @@ export const api = {
     put<MailSettingsDto>('/api/admin/mail-settings', changes),
   /**
    * Issue #92. Sends one personalised mail per eligible account. `exclude`
-   * skips addresses already mailed; `limit` caps how many are attempted.
+   * skips addresses already mailed.
    */
   broadcastEmail: (
     subject: string,
     markdown: string,
     includeUnsubscribed: boolean,
-    options: { readonly exclude?: readonly string[]; readonly limit?: number } = {},
+    options: { readonly exclude?: readonly string[] } = {},
   ) =>
     post<BroadcastResultDto>('/api/admin/email/broadcast', {
       subject,
       markdown,
       includeUnsubscribed,
       ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
-      ...(options.limit === undefined ? {} : { limit: options.limit }),
     }),
   /** Queues the message for the daily job instead of sending it now. */
   queueBroadcast: (

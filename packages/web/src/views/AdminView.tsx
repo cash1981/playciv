@@ -43,18 +43,6 @@ function parseAddressList(text: string): string[] {
     .filter((address) => address !== '')
 }
 
-/** The server accepts a limit of 1 to this; the field is invalid outside it. */
-const MAX_LIMIT = 5000
-
-/** The limit field: empty means no limit, anything but a whole number from 1 to 5000 is invalid. */
-function parseLimit(text: string): number | undefined | 'invalid' {
-  const trimmed = text.trim()
-  if (trimmed === '') return undefined
-  return /^[0-9]+$/.test(trimmed) && Number(trimmed) >= 1 && Number(trimmed) <= MAX_LIMIT
-    ? Number(trimmed)
-    : 'invalid'
-}
-
 export function AdminView({
   player,
   onUnauthorized,
@@ -73,7 +61,6 @@ export function AdminView({
   const [includeUnsubscribed, setIncludeUnsubscribed] = useState(false)
   const [sending, setSending] = useState(false)
   const [skipAddresses, setSkipAddresses] = useState('')
-  const [limitText, setLimitText] = useState('')
   const [broadcastResult, setBroadcastResult] = useState<BroadcastResultDto | null>(null)
 
   /** The user being edited, and the draft values for the free-text fields. */
@@ -180,10 +167,8 @@ export function AdminView({
     }
   }
 
-  const limit = parseLimit(limitText)
-
   async function sendBroadcast(): Promise<void> {
-    if (sending || emailSubject.trim() === '' || emailBody.trim() === '' || limit === 'invalid') {
+    if (sending || emailSubject.trim() === '' || emailBody.trim() === '') {
       return
     }
     const exclude = parseAddressList(skipAddresses)
@@ -192,7 +177,6 @@ export function AdminView({
       : 'every player with an email address'
     const question =
       `Send this email to ${audience}` +
-      (limit === undefined ? '' : `, at most ${limit} of them`) +
       (exclude.length === 0 ? '' : `, skipping ${exclude.length} listed addresses`) +
       '. This sends everything now and skips the queue; Resend\'s free plan allows only ' +
       '100 mails a day. Use "Send over several days" below for a normal announcement. Send now?'
@@ -203,7 +187,6 @@ export function AdminView({
     try {
       const result = await api.broadcastEmail(emailSubject.trim(), emailBody, includeUnsubscribed, {
         exclude,
-        ...(limit === undefined ? {} : { limit }),
       })
       setBroadcastResult(result)
       // Keep the message while the run is unfinished, so it can be sent again
@@ -410,29 +393,10 @@ export function AdminView({
           />
         </label>
 
-        <label className="inline-label">
-          Send to at most
-          <input
-            type="number"
-            min={1}
-            max={MAX_LIMIT}
-            step={1}
-            value={limitText}
-            disabled={sending}
-            placeholder="no limit"
-            onChange={(event) => setLimitText(event.target.value)}
-            style={{ width: '7rem' }}
-          />
-          accounts
-        </label>
-        {limit === 'invalid' && (
-          <div className="error">The limit must be a whole number from 1 to 5000.</div>
-        )}
-
         <div className="row">
           <button
             disabled={
-              sending || emailSubject.trim() === '' || emailBody.trim() === '' || limit === 'invalid'
+              sending || emailSubject.trim() === '' || emailBody.trim() === ''
             }
             onClick={() => void sendBroadcast()}
           >
@@ -771,9 +735,9 @@ function BroadcastSummary({ result }: { readonly result: BroadcastResultDto }): 
 }
 
 const PER_DAY_DEFAULT = '50'
-const PER_DAY_MAX = 100
+const PER_DAY_MAX = 300
 
-/** The "Per day" field: a whole number from 1 to 100, or `'invalid'`. */
+/** The "Per day" field: a whole number from 1 to 300, or `'invalid'`. */
 function parsePerDay(text: string): number | 'invalid' {
   const trimmed = text.trim()
   return /^[0-9]+$/.test(trimmed) && Number(trimmed) >= 1 && Number(trimmed) <= PER_DAY_MAX

@@ -89,8 +89,6 @@ export interface BroadcastOptions {
   readonly includeUnsubscribed: boolean
   /** Addresses to leave out, typically `sentTo` from an earlier run. Case-insensitive. */
   readonly exclude?: readonly string[]
-  /** Attempt at most this many eligible accounts; the rest are `deferred`. */
-  readonly limit?: number
 }
 
 export interface BroadcastResult {
@@ -103,7 +101,7 @@ export interface BroadcastResult {
     readonly excluded: number
   }
   readonly failed: readonly { readonly email: string; readonly reason: string }[]
-  /** Eligible but not attempted: the limit, the quota, the request budget or a stop. */
+  /** Eligible but not attempted: the quota, the request budget or a stop. */
   readonly deferred: number
   readonly stopReason: string | null
 }
@@ -639,9 +637,8 @@ export function createNotifications(config: NotificationsConfig): Notifications 
         console.error(`Broadcast to ${entry.id} failed: ${entry.reason.toLowerCase()}`)
       }
 
-      const attempted = options.limit === undefined ? eligible : eligible.slice(0, options.limit)
       const outcome = await sendInBatches(
-        attempted,
+        eligible,
         broadcastMailBuilder(options.subject, options.markdown),
         startedAt,
       )
@@ -655,7 +652,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
         skipped,
         failed,
         deferred:
-          eligible.length - attempted.length + outcome.unsent.length + outcome.indeterminate.length,
+          outcome.unsent.length + outcome.indeterminate.length,
         stopReason: outcome.stopReason,
       }
     },

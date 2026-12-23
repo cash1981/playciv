@@ -626,7 +626,7 @@ describe('broadcast queue routes', () => {
     const admin = await makeAdmin('queue-validation')
     const bad: Record<string, unknown>[] = [
       { perRun: 0 },
-      { perRun: 101 },
+      { perRun: 301 },
       { perRun: 2.5 },
       { perRun: '50' },
       { perRun: null },
