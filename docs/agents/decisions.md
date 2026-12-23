@@ -1730,6 +1730,13 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   "<host>'s game", with a number when that is taken. Turn-based games are still named by their creator.
 - **Phone layout** (human 2026-12-22, mobile first): up to 600 px a live table in the lobby is a card with its
   buttons last and no header row, so there is no sorting there. The turn-based lobby keeps its table.
+- **An idle unstarted table lasts an hour** (human 2026-12-23): one that has not started, and where nothing has happened
+  for 60 minutes (no join, ready press, other log line or chat message; an open page is not activity), is
+  deleted, by a cron every five minutes on Cloudflare and a timer on the Node server. A running ready check finishes
+  first, started games are never touched, and nobody is mailed. A missed ready check still counts for reputation.
+  `table-expiry` and `scheduled` tests.
+- **Age in the lists** (human 2026-12-23): running games, live and turn-based, say how long ago they were created
+  ("2 min ago"), with the date and time in the tooltip; finished games keep the date. `timeAgo` and `HomeView` tests.
 - **Ready check.** A live game does not start when the last seat is taken. Everybody has 60 seconds to confirm; after the
   deadline the silent players lose their seats and the table is open again (the creator keeps it when nobody answered).
   Nothing runs on a timer: any signed-in client may ask to expire a check, and a join expires a stale one first. A seat

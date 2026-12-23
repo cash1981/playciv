@@ -22,6 +22,7 @@ import {
   CHAT_MESSAGE,
   changedMessage,
   createNotifications,
+  expireIdleTables,
   liveSocketGameId,
   runDailyBroadcast,
   runDailyTurnReminders,
@@ -123,14 +124,26 @@ export default {
     return app.fetch(request, env, ctx)
   },
   /**
-   * Separate daily crons keep each job within its D1/provider budget.
-   * At 16:00 UTC remind idle turn holders; at 17:00 send the next batch of the
+   * Separate crons keep each job within its D1/provider budget.
+   * Every five minutes delete idle live tables that have not started. At
+   * 16:00 UTC remind idle turn holders; at 17:00 send the next batch of the
    * queued admin broadcast. It builds the same repository and mailer as
    * `fetch`; there is no request to carry them, so nothing else is shared.
    * `runDailyBroadcast` catches and logs its own errors.
    */
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     const repo = new D1Repository(env.DB)
+    if (controller.cron === '*/5 * * * *') {
+      const deleted = await expireIdleTables({
+        repo,
+        liveChanges: {
+          changed: (gameId, rev) => tell(env, gameId, changedMessage(rev)),
+          chatted: (gameId) => tell(env, gameId, CHAT_MESSAGE),
+        },
+      }, new Date(controller.scheduledTime))
+      if (deleted > 0) console.log('Deleted idle live tables', deleted)
+      return
+    }
     const mail = buildMail(env, repo)
     if (controller.cron === '0 16 * * *') {
       const result = await runDailyTurnReminders({
@@ -140,6 +153,10 @@ export default {
         ...(env.APP_ORIGIN !== undefined ? { appOrigin: env.APP_ORIGIN } : {}),
       }, new Date(controller.scheduledTime))
       console.log('Daily turn reminders', result)
+      return
+    }
+    if (controller.cron !== '0 17 * * *') {
+      console.error('No job for this cron', controller.cron)
       return
     }
     const notifications = createNotifications({

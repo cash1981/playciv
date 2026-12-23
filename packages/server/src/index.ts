@@ -37,6 +37,7 @@ import { createNodeLiveHub } from './live-node.js'
 import { buildMail } from './mail-failover.js'
 import { DEFAULT_APP_ORIGIN } from './notifications.js'
 import { JsonFileRepository } from './store/json-file.js'
+import { expireIdleTables } from './table-expiry.js'
 
 const port = Number(process.env['PORT'] ?? 8787)
 const host = process.env['HOST'] ?? '0.0.0.0'
@@ -83,10 +84,17 @@ const app = createApp({
 const server = serve({ fetch: app.fetch, port, hostname: host })
 liveHub.attach(server, (gameId) => repo.isActiveLiveGame(gameId))
 
+// Production does this with a cron (see packages/worker)
+const tableExpiry = setInterval(() => {
+  expireIdleTables({ repo, liveChanges: liveHub }, new Date())
+    .catch((error: unknown) => console.error('Expiring live tables failed', error))
+}, 60_000)
+
 // Flush pending changes before the process dies
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     void (async () => {
+      clearInterval(tableExpiry)
       liveHub.close()
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
       await repo.flush()

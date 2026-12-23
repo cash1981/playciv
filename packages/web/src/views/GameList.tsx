@@ -38,6 +38,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GAME_PACE_INFO, isGamePace } from '@civ/engine'
 import type { GamePace, HouseRule, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
+import { TimeAgo } from './TimeAgo.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
 import { PaceIcon } from './PaceBadge.js'
 import { SortableTable } from './SortableTable.js'
@@ -297,7 +298,8 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
       // A migrated game has no timestamp, so it sorts under the empty string
       // and renders a blank cell (`formatTimestamp` returns '').
       sortValue: (game) => game.createdAt ?? '',
-      render: (game) => formatTimestamp(game.createdAt),
+      // A running game shows its age; a finished one keeps the date, next to when it ended
+      render: (game) => options.withAction ? <TimeAgo value={game.createdAt} /> : formatTimestamp(game.createdAt),
     },
     ...(options.withAction
       ? []

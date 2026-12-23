@@ -2201,9 +2201,19 @@ ul.history > li {
   }
 
   .live-tables .data-table td:empty,
-  .live-tables .data-table td[data-column='index'],
-  .live-tables .data-table td[data-column='created'] {
+  .live-tables .data-table td[data-column='index'] {
     display: none;
+  }
+
+  /* Alone: a browser without :has() drops the whole selector list it is in */
+  .live-tables .data-table td[data-column='created']:not(:has(time)) {
+    display: none;
+  }
+
+  /* A running table says how old it is; a finished one shows only when it ended */
+  .live-tables .data-table td[data-column='created']::before {
+    content: 'Created ';
+    color: var(--muted);
   }
 
   .live-tables .data-table td[data-column='name'] {
