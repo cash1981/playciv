@@ -886,7 +886,7 @@ not part of Start of Turn).
 - The viewer's setup is private; opponents and spectators see only the public setup lines.
 - The Start of Turn tab shows no "Still to do" before the game starts, and asks for no social policy before the
   civilization is chosen: the starting policy is asked for by setup. The Social policy panel is disabled and says why
-  in both cases, and no government change is offered in either case.
+  in both cases, and no government change is offered in either case, also not in the board's status blocks.
 
 Source: `engine/src/setup.ts`, `assisted-setup.ts`, `turn.ts`.
 

@@ -377,12 +377,26 @@ describe('SocialPolicyPanel before a policy can be chosen', () => {
     ['no civilization is chosen', { you: { ...slotsView(free).you, civilization: null } }, 'You choose a social policy once you have chosen your civilization'],
   ])('offers nothing while %s', async (_, change, message) => {
     vi.spyOn(api, 'socialPolicies').mockResolvedValue([policy('Rationalism', 'Natural Religion')])
-    render(panelWith({ ...slotsView(free), ...change } as unknown as PlayerView))
+    const { rerender } = render(panelWith(slotsView(free)))
     await screen.findByRole('option', { name: 'Rationalism' })
+    // A policy picked while it was allowed, so only the block keeps Choose disabled
+    fireEvent.change(screen.getByRole('combobox', { name: 'Choose a social policy' }), { target: { value: 'Rationalism' } })
+    expect((screen.getByRole('button', { name: 'Choose' }) as HTMLButtonElement).disabled).toBe(false)
+    rerender(panelWith({ ...slotsView(free), ...change } as unknown as PlayerView))
     expect(screen.getByText(message)).toBeTruthy()
     expect(screen.queryByText(/You may adopt/)).toBeNull()
     expect((screen.getByRole('combobox', { name: 'Choose a social policy' }) as HTMLSelectElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Choose' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('SocialPolicyPanel held policies while blocked', () => {
+  it('can still be revealed and removed', async () => {
+    const held = { ...policy('Rationalism', 'Natural Religion'), hidden: true }
+    vi.spyOn(api, 'socialPolicies').mockResolvedValue([held])
+    render(panelWith({ ...view([held]), activeTurn: null } as PlayerView))
+    expect(((await screen.findByRole('button', { name: /Reveal/ })) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: /Remove/ }) as HTMLButtonElement).disabled).toBe(false)
   })
 })
 
