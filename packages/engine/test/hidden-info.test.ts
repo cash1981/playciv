@@ -207,8 +207,19 @@ describe('toPlayerView', () => {
       expect(projected).not.toHaveProperty('items')
       for (const item of hand) {
         expect(serialised).not.toContain(item.id)
-        expect(serialised).not.toContain(`"itemNumber":${item.itemNumber}`)
         expect(serialised).not.toContain(revealAll(item))
+      }
+      // Each card of the five categories is its number and, for a culture card, its level: nothing else (the civ is not one)
+      const cards = projected?.handCards ?? []
+      expect(cards.map((card) => card.itemNumber)).toEqual(
+        hand.filter((item) => item.kind !== 'civ').map((item) => item.itemNumber).sort((a, b) => a - b),
+      )
+      for (const card of cards) {
+        expect(Object.keys(card).sort()).toEqual(card.category === 'cultureCards' ? ['category', 'cultureLevel', 'itemNumber'] : ['category', 'itemNumber'])
+      }
+      expect(cards.flatMap((card) => (card.cultureLevel === undefined ? [] : [card.cultureLevel])).sort()).toEqual([1, 2, 3])
+      for (const key of ['cultureCards', 'huts', 'villages', 'greatPersons', 'units'] as const) {
+        expect(cards.filter((card) => card.category === key)).toHaveLength(expected[key])
       }
     }
   })

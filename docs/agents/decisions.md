@@ -23,8 +23,16 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
 ## Privacy, projections and logs
 
 - **Log paging** (#410): live game responses carry only the newest 30 log lines (`log`, which the page does not read), replays keep their full logs; `/log/public` and `/log/private` return one page (`?page=&size=`, default 30, newest first, with the total) when `page` is given, otherwise the whole list. The Log panel pages on the server.
-- Only owners receive private hands, notes and logs; opponents see counts and revealed information.
+- Only owners receive private hands, notes and logs; opponents see counts, card numbers and revealed information.
 - Great Person placement exposes an anonymous slot, not the card name.
+- **Numbers and levels on face-down cards** (human, 2026-12-24): "Other players' hands" writes each card's item number on
+  it, and a culture card's level (1 to 3). The view carries only those (`OpaquePlayerhand.handCards`), ordered by number:
+  no id and nothing about the card. A number is random per game, and a culture card's back shows its level. A few public
+  lines name no number (a built unit), so the hand is where others learn it. A card that has been shown (a unit that
+  fought, a revealed card) and is face down in a hand again can be recognised by its number, as the log already allows.
+  Which units are in a battlehand stays hidden: the list is the whole hand either way. Own culture cards say their level
+  too. Tests:
+  `engine/test/hidden-info.test.ts`, `draw-action.test.ts`, `assisted-units.test.ts`.
 - Public totals (coins, combat, culture limits) are derived from revealed information only, even for the owner, so a total
   cannot leak private research.
 - Undo descriptions must not reveal more than the original public action.
@@ -34,8 +42,9 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
 - **Item numbers** (human): a count shuffled once per game, so a number says nothing about catalogue order or deck position;
   later items continue from the end and existing games keep their numbers. Hidden tech and policy lines use a keyed
   per-player permutation, so the same card has a different number for each player.
-- **Renumbering:** a card that goes back into a shuffled deck (reshuffled discard, undone draw or build) gets a new number,
-  so a public discard cannot be matched to a later hidden draw. The number is a keyed permutation of the item counter, not
+- **Renumbering:** a card that goes back into a shuffled deck (reshuffled discard, undone draw or build, cancellation rewind) gets a new number,
+  so a public discard cannot be matched to a later hidden draw, and so does every other card of that deck, so the new
+  number range does not single it out (a game in play before 2026-12-24 keeps the numbers it has until then). The number is a keyed permutation of the item counter, not
   the next count, because players see the counter and could predict it. A reward choice keeps the cards it discarded, so
   renumbering does not rewrite the Revealed and Discarded history; older records are named only while the card is still in
   the pile.
@@ -761,8 +770,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     who fights in it (human 2026-12-09; not before a battle, unlike Gustavus); "before drawing" is not enforced, as the battlehand
     stays after a battle and cannot tell a stale hand from a drawn one. The public line names type and item number only, the player's own log the card. An undo vote and a cancel
     card put the cards back in their decks (renumbered and shuffled twice); the vote is refused once a built unit has been revealed (as the
-    Reveal of the battlehand does), is in the battlehand or an arena, or has left the hand. A cancel renumbers the drawn cards of every cancelled play
-    that drew unit cards (`renumberReturnedUnits`: the three cards, Gustavus Adolphus, Orville Wright). The web always sends units; a play without them (API only) just logs the card.
+    Reveal of the battlehand does), is in the battlehand or an arena, or has left the hand. A cancel rewind renumbers every deck it puts
+    cards back into, which covers the cards of every cancelled play. The web always sends units; a play without them (API only) just logs the card.
   - **Exchange of Ideas, Knowledge Shared and Think Tank** (#352; `culture-tech-exchange.ts`, human 2026-12-10: the other player
     gets a free tech like Thomas Edison's): "Start of Turn: Choose another player. Learn a level I (I or II, III or less) tech of
     your choice belonging to that player for free. That player then learns [...] one belonging to you for free." The play names the

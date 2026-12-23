@@ -12,7 +12,7 @@ import { itemPaymentIds, joinList, kremlinItemChoices, paymentFailureText, spend
 import type { ResourcePaymentChoice, SpendChoice } from './assisted-resources.js'
 import { GIFT_CARD, giftRecipientName, giftRecipientsOf } from './culture-gift.js'
 import { shuffleSheetTwice } from './assisted-culture.js'
-import { renumberReturnedUnits } from './culture-unit-cards.js'
+import { deckWith } from './item-number.js'
 import { isGreatPersonBlockaded, pieceColorOf } from './blockade.js'
 import { reconcileGreatPersonBlockades } from './great-person-blockade.js'
 import type { EngineError } from './errors.js'
@@ -390,13 +390,18 @@ function pay(state: GameState, costs: readonly Item[], revealed: ReadonlySet<str
   }
 }
 
-/** A deck the rewind put back in an older order is shuffled twice, so nobody can read the order. */
+/**
+ * A deck the rewind put back in an older order is numbered anew and shuffled twice, so nobody can read the order or match
+ * a number: the rewind restores the old numbers, also of cards that have been in a hand since.
+ */
 function reshuffleChanged(state: GameState, before: GameState): GameState {
   let next = state
   const sheets = new Set([...before.items, ...state.items].map((i) => i.sheetName))
   for (const sheet of sheets) {
     const deck = (game: GameState) => game.items.filter((i) => i.sheetName === sheet).map((i) => i.id).join(',')
-    if (deck(before) !== deck(next)) next = shuffleSheetTwice(next, sheet)
+    if (deck(before) === deck(next)) continue
+    const rest: GameState = { ...next, items: next.items.filter((i) => i.sheetName !== sheet) }
+    next = shuffleSheetTwice({ ...rest, ...deckWith(rest, next.items.filter((i) => i.sheetName === sheet)) }, sheet)
   }
   return next
 }
@@ -656,9 +661,7 @@ export function applyCancellation(
   if (!kept.ok) return err(kept.error)
   const paid = spendReaction(kept.value, input.playerId, reaction.value)
   if (!paid.ok) return err(paid.error)
-  // The unit cards the cancelled plays drew are back in their decks: renumbered first, so the holder cannot match a number to a later draw
-  const renumbered = renumberReturnedUnits(paid.value.state, state.assistedActions.slice(baseline.assistedActions.length))
-  const next = reshuffleChanged(renumbered, state)
+  const next = reshuffleChanged(paid.value.state, state)
   return finish(eventLog(next, input.requestId, `${actor.username} cancelled "${text}" with ${reactionName(reaction.value)}${withSpy(paid.value.said)}. Everything played after it is undone; orders and notes are kept.${abilityNote}${coinsReturned(gifted)}`, input.playerId),
     eventOf(reaction.value, 'cancel', record.logId), rewound.board.history.length)
 }
@@ -715,8 +718,7 @@ export function answerLaterUndo(state: GameState, input: LaterUndoAnswer, baseli
   if (!kept.ok) return err(kept.error)
   const paid = spendReaction(kept.value, event.playerId, reactionOf(event))
   if (!paid.ok) return err(paid.error)
-  const renumbered = renumberReturnedUnits(paid.value.state, state.assistedActions.slice(baseline.assistedActions.length))
-  const next = eventLog(reshuffleChanged(renumbered, state), input.requestId,
+  const next = eventLog(reshuffleChanged(paid.value.state, state), input.requestId,
     `${owner.username} chose to undo everything played after the cancelled "${text}". The lines stay in the log, marked Undone, and the board history keeps the moves and their undoing; orders and notes are kept.`, input.playerId)
   const keptHistoryIds = next.board.history.slice(rewound.board.history.length).map((entry) => entry.id)
   const { keptHistoryIds: _earlier, ...bare } = event

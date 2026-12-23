@@ -10,6 +10,7 @@ import { endBattleTurn, initiateBattle, placeUnitInArena } from '../src/actions/
 import { draw, drawUnitsForBattle, revealAndDiscardBattlehand } from '../src/actions/draw.js'
 import { tradeToPlayer } from '../src/actions/player.js'
 import { itemName, revealAll } from '../src/item.js'
+import { deckWith } from '../src/item-number.js'
 import { unwrap } from '../src/result.js'
 import type { GameState } from '../src/state.js'
 import { findPlayer, toPlayerView } from '../src/state.js'
@@ -85,5 +86,23 @@ describe('the battle hand', () => {
     const placed = added(before, after).find((entry) => entry.publicLog.includes('into the arena'))
     expect(placed?.publicLog).toContain(`item number #${unit.itemNumber}`)
     expect(placed?.privateLog).toBe(placed?.publicLog)
+  })
+})
+
+describe('a card that goes back into its deck', () => {
+  it('has the whole deck numbered anew, so its number does not single it out', () => {
+    const drawn = unwrap(draw(firstCivGame(), { playerId: CASH1981, sheetName: 'INFANTRY' }))
+    const card = findPlayer(drawn, CASH1981)!.items[0]!
+    const without = { ...drawn, players: drawn.players.map((player) => ({ ...player, items: [] })) }
+    const back = { ...without, ...deckWith(without, [card]) }
+
+    const infantry = back.items.filter((item) => item.sheetName === 'INFANTRY')
+    expect(infantry.length).toBeGreaterThan(1)
+    // All in the renumbered range and all different
+    expect(infantry.every((item) => item.itemNumber >= 100_000)).toBe(true)
+    expect(new Set(infantry.map((item) => item.itemNumber)).size).toBe(infantry.length)
+    // Other decks are left alone
+    const others = (items: GameState['items']) => items.filter((item) => item.sheetName !== 'INFANTRY').map((item) => item.itemNumber)
+    expect(others(back.items)).toEqual(others(drawn.items))
   })
 })

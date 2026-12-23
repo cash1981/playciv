@@ -42,6 +42,7 @@ import { pressOnce } from './AssistedActions.js'
 import type { Run } from './GameView.js'
 import { ChoiceDialog } from './ChoiceDialog.js'
 import { ActionCardThumb } from './ActionCardThumb.js'
+import { cultureLevelOf } from './ItemCard.js'
 import { HelpHint } from './HelpHint.js'
 import { useMapPicker } from './mapPick.js'
 import type { CardRoutePreview, MapPicker } from './mapPick.js'
@@ -1803,6 +1804,7 @@ export function PlayableCardList({
       <ul className="playable-cards">
         {cards.map((card) => {
           const thumb = view.you?.items?.find((item) => item.id === card.itemId)
+          const level = thumb === undefined ? null : cultureLevelOf(thumb)
           return (
           <li key={card.itemId} className={`playable-card${thumb === undefined ? '' : ' has-card'}`}>
             <ActionCardThumb item={thumb} decorative help={card.description} />
@@ -1817,6 +1819,7 @@ export function PlayableCardList({
               {card.name}
             </button>{' '}
             <span className="tag">{timingLabel(card.timings)}</span>
+            {level !== null && <> <span className="tag">Level {level}</span></>}
             <PlayCardControl
               card={card}
               gameId={gameId}
