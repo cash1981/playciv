@@ -134,6 +134,14 @@ export function AdminView({
     }
   }
 
+  // Turning mail back on overrides a choice the player may have made with the unsubscribe link, so it is asked first
+  function setReceivesEmail(user: AdminUserDto, receives: boolean): void {
+    if (receives && !window.confirm(
+      `Send email to ${user.username} again? They may have unsubscribed, so only do this if they asked.`,
+    )) return
+    void update(user, { disableEmail: !receives }).catch(() => undefined)
+  }
+
   async function saveEdit(user: AdminUserDto): Promise<void> {
     const username = draftUsername.trim()
     const email = draftEmail.trim()
@@ -289,6 +297,15 @@ export function AdminView({
                     onChange={(event) => void update(user, { disabled: !event.target.checked })}
                   />
                   Enabled
+                </label>
+                <label className="inline-label">
+                  <input
+                    type="checkbox"
+                    checked={user.disableEmail !== true}
+                    disabled={busy || editing}
+                    onChange={(event) => setReceivesEmail(user, event.target.checked)}
+                  />
+                  Receives email
                 </label>
                 <span className="spacer" style={{ flex: 1 }} />
 

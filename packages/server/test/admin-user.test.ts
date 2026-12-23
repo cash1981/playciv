@@ -153,6 +153,22 @@ describe('account access', () => {
     expect(await repo.findPlayerById(target.id)).toBeUndefined()
   })
 
+  it('an admin can turn email on again for a player who turned it off', async () => {
+    const admin = await makeAdmin('mail-admin')
+    const target = await register('quiet-one')
+    await repo.updatePlayer(target.id, { disableEmail: true })
+    const patch = (disableEmail: unknown) => inject(app, {
+      method: 'PATCH',
+      url: `/api/admin/users/${target.id}`,
+      headers: bearer(admin.token),
+      payload: { disableEmail },
+    })
+
+    expect((await patch('no')).status).toBe(400)
+    expect((await patch(false)).status).toBe(200)
+    expect((await repo.findPlayerById(target.id))?.disableEmail).toBe(false)
+  })
+
   it('an admin role can end a game without being its creator', async () => {
     const creator = await register('game-owner')
     const admin = await makeAdmin('role-based-admin')

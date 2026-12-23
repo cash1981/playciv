@@ -137,6 +137,12 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
     }
     const disabled = disabledValue as boolean | undefined
 
+    const disableEmailValue = body['disableEmail']
+    if (disableEmailValue !== undefined && typeof disableEmailValue !== 'boolean') {
+      return sendError(c, 400, 'BAD_REQUEST', 'disableEmail must be a boolean')
+    }
+    const disableEmail = disableEmailValue as boolean | undefined
+
     let email: string | null | undefined
     if (hasField(body, 'email')) {
       if (body['email'] === null) email = null
@@ -162,7 +168,10 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
       username = trimmed
     }
 
-    if (role === undefined && disabled === undefined && email === undefined && username === undefined) {
+    if (
+      role === undefined && disabled === undefined && email === undefined && username === undefined &&
+      disableEmail === undefined
+    ) {
       return sendError(c, 400, 'BAD_REQUEST', 'At least one user field is required')
     }
 
@@ -186,6 +195,7 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
       ...(email !== undefined ? { email } : {}),
       ...(role !== undefined ? { role } : {}),
       ...(disabled !== undefined ? { disabled } : {}),
+      ...(disableEmail !== undefined ? { disableEmail } : {}),
     }
     const updated = await context.repo.updatePlayer(target.id, changes)
     if (updated === undefined) {

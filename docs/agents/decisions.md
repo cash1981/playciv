@@ -1605,6 +1605,8 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
 - **Top menu** (human 2026-12-23): from 1000px the links are spread across the top bar (Docs, Help, Actions and the
   account are drop-downs); narrower screens have the hamburger, grouped Play, Read and Account. The newest news post is
   also shown under the lobby chat on the front page.
+- **Admin email opt-in** (human 2026-12-23): the user list has "Receives email" per player. Turning it on asks first, as
+  the player may have unsubscribed. An already queued mail keeps the recipients it was queued with.
 - Idle-turn reminders target a holder waiting over 72 hours, once per unchanged activity version; opening the game does not
   reset activity.
 - **Mail failover (#384):** Resend and Mailjet both send through one mailer. Per call it follows the admin's default

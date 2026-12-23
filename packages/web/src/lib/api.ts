@@ -182,6 +182,7 @@ export interface AdminUserUpdate {
   readonly email?: string | null
   readonly role?: 'user' | 'admin'
   readonly disabled?: boolean
+  readonly disableEmail?: boolean
 }
 
 export type MailProviderName = 'resend' | 'mailjet'
