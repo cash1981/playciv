@@ -10,14 +10,23 @@ import { findBoardAsset, mapTop, placePiece, slotOrigin, SQUARE_SIZE, unwrap } f
 import type { GameState } from '@civ/engine'
 
 import { createTestApp } from '../src/app.js'
+import type { OutgoingEmail } from '../src/mail.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
 import { inject } from './helpers.js'
 
 let app: App
 let repo: JsonFileRepository
+let sent: OutgoingEmail[]
+let now: Date
 
 beforeEach(async () => {
-  const created = await createTestApp()
+  sent = []
+  now = new Date('2026-12-23T12:00:00.000Z')
+  const created = await createTestApp({
+    mailer: { send: async (email) => { sent.push(email) } },
+    appOrigin: 'https://playciv.app',
+    now: () => now,
+  })
   app = created.app
   repo = created.repo
 })
@@ -86,6 +95,11 @@ describe('a Great Person kill over HTTP', () => {
     await repo.saveGame(state)
     for (const phase of ['TRADE', 'CM']) await post(attackerToken, `/api/games/${gameId}/turns/done`, { phase })
 
+    // Joining used the held game mail; opening the game re-arms it
+    now = new Date(now.getTime() + 1000)
+    for (const token of tokens) await view(gameId, token)
+    sent.length = 0
+
     const played = await post(attackerToken, `/api/games/${gameId}/actions`, {
       action: 'playCard',
       requestId: 'strike',
@@ -99,6 +113,12 @@ describe('a Great Person kill over HTTP', () => {
     expect(JSON.stringify(open)).not.toContain('Mark Twain')
     expect((await view(gameId, ownerToken)).pendingKills[0]?.yours).toBe(true)
 
+    // Only the player who must vote is mailed, with nothing the table does not already see
+    expect(sent.map((mail) => [mail.to, mail.subject])).toEqual([[`${owner.username}@example.com`, 'Your vote is needed']])
+    expect(sent[0]?.text).toContain(`${attacker.username} played Mass Defection against ${owner.username}'s artist great person`)
+    expect(sent[0]?.text).toContain(`https://playciv.app/game/${gameId}`)
+    expect(sent[0]?.text).not.toContain('Mark Twain')
+
     const url = `/api/games/${gameId}/kills/strike/pass`
     expect((await post(attackerToken, url, { rev: open.rev })).status).not.toBe(200)
     expect((await post(ownerToken, url, { rev: open.rev - 1 })).status).toBe(409)
@@ -108,5 +128,6 @@ describe('a Great Person kill over HTTP', () => {
     expect(after.board.pieces.some((piece) => piece.id === marker.id)).toBe(false)
     expect(after.items.at(-1)?.id).toBe(twain.id)
     expect((await view(gameId, attackerToken)).pendingKills).toEqual([])
+    expect(sent).toHaveLength(1)
   })
 })
