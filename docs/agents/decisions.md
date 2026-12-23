@@ -603,7 +603,8 @@ rule.
   discard an invalid card faceup with a public line and draw again. The kept card stays hidden.
 - **Turn focus and warning:** the header names the player furthest behind; ties go to the turn holder. A phase-tab action, a
   board figure move or an explore asks "It is not your turn…" when that player is someone else; navigation, Cancel, hints
-  and End turn never ask, and the engine allows all of it. The engine's turn holder is unchanged and still drives the lobby
+  and End turn never ask, and neither does a Defection card while it is ready (`anyPlayersMovement`), since it is legal
+  out of turn. The engine allows all of it. The engine's turn holder is unchanged and still drives the lobby
   and the out-of-turn Draw question.
 - **Page layout** (human): board, Your actions, Your cards, then the rest, with the piece palette below the board
   (unconfirmed). The Chat and History shortcuts are removed on purpose.
@@ -719,6 +720,13 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     Defection) squares of one of the player's own figures or cities, counted along rows and columns as if the figure could walk
     there: water, huts, buildings and other figures do not matter (`card-reach.ts`, shared with the cards that need "within N
     squares", Sabotage and Catastrophe). Wholesale Defection has no limit. Own figures never count.
+  - **When** (game owner, 2026-12-23): all three are played in **every** player's Movement phase, not only the owner's own,
+    whatever phase the owner is in (also after finishing the turn). Players work through their phases on their own, so this
+    means some active player's open phase is Movement; with nobody there the card is `wrong-phase`. Ready cards are listed
+    under every phase tab (`anyPlayersMovement`), and the public line says "(movement)". Every other rule of the cards is
+    unchanged, and other Movement cards (Sabotage, Roaming Horde and the rest) stay in the owner's own Movement.
+  - **A figure in a battle can be struck** (game owner, 2026-12-23): another player may have started a battle before a third
+    player had time to respond, so the strike is still allowed. The battle itself goes on unchanged (limitations.md).
   - Defection kills one figure (an army or a scout, chosen by the player when a stack is struck). Mass and Wholesale Defection
     kill a Great Person or up to two figures in the square, as the card text says (Wholesale Defection does not take a whole
     group). They must be of one player, because the card names one target; that player's United Nations consent applies. The figures

@@ -1766,6 +1766,8 @@ interface ListProps {
   readonly busy: boolean
   readonly readOnly: boolean
   readonly run: Run
+  /** For cards that are legal out of turn (`anyPlayersMovement`): `run` without the "not your turn" question. */
+  readonly offTurnRun?: Run
 }
 
 /**
@@ -1780,6 +1782,7 @@ export function PlayableCardList({
   busy,
   readOnly,
   run,
+  offTurnRun = run,
 }: ListProps): React.JSX.Element | null {
   if (view.you === null) return null
   const cards = (view.you.playableCards ?? []).filter(
@@ -1787,6 +1790,8 @@ export function PlayableCardList({
       card.status === 'ready' &&
       (card.timings.includes(phase) ||
         card.timings.includes('ANY') ||
+        // Defection cards are ready in any player's movement, whichever phase this player is in
+        card.anyPlayersMovement === true ||
         // A battle card is ready while a battle is on (or, for Gustavus, before one), in every phase tab
         card.timings.includes('BATTLE')),
   )
@@ -1818,7 +1823,7 @@ export function PlayableCardList({
               view={view}
               busy={busy}
               readOnly={readOnly}
-              run={run}
+              run={card.anyPlayersMovement === true ? offTurnRun : run}
             />
             </div>
           </li>
