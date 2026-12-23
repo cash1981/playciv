@@ -87,6 +87,17 @@ function renderView(): void {
   )
 }
 
+/** Sections load when first opened, so a test opens the one it is about. */
+function openTab(...names: string[]): void {
+  for (const name of names) fireEvent.click(screen.getByRole('tab', { name }))
+}
+
+function renderEmail(delivery: 'Now' | 'Over several days' = 'Now'): void {
+  renderView()
+  openTab('Email')
+  fireEvent.click(screen.getByRole('radio', { name: delivery }))
+}
+
 const subjectField = (): HTMLInputElement =>
   screen.getByLabelText('Subject') as HTMLInputElement
 const bodyField = (): HTMLTextAreaElement =>
@@ -127,6 +138,7 @@ describe('admin reputation panel (issue #473)', () => {
     vi.mocked(api.adminRemoveReputation).mockImplementation(() => new Promise<void>((resolve) => { removed = () => resolve() }) as never)
 
     renderView()
+    openTab('Reputation')
     const chooser = screen.getByLabelText('Reputation of player')
     await waitFor(() => expect(within(chooser).getByRole('option', { name: 'bo' })).toBeTruthy())
     fireEvent.change(chooser, { target: { value: 'anna' } })
@@ -153,7 +165,7 @@ describe('admin revision tools', () => {
 
 describe('admin email broadcast form (issue #92)', () => {
   it('sends the subject, body and checkbox and shows the result', async () => {
-    renderView()
+    renderEmail()
 
     // Padded subject: the trim is what reaches the API.
     fireEvent.change(subjectField(), { target: { value: '  A message  ' } })
@@ -179,8 +191,8 @@ describe('admin email broadcast form (issue #92)', () => {
   })
 
   it('does not publish a send that skips addresses unless the box is ticked', () => {
-    renderView()
-    const box = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /Publish on the News page/ })
+    renderEmail()
+    const box = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Publish on the News page' })
     expect(box().checked).toBe(true)
     fireEvent.change(screen.getByRole('textbox', { name: /Skip these addresses/ }), { target: { value: 'a@b.no' } })
     expect(box().checked).toBe(false)
@@ -189,12 +201,12 @@ describe('admin email broadcast form (issue #92)', () => {
   })
 
   it('defaults the subject to the old wording with the current domain', () => {
-    renderView()
+    renderEmail()
     expect(subjectField().value).toBe('Message from cash at playciv.app')
   })
 
   it('keeps the send button disabled until there is a subject and a body', () => {
-    renderView()
+    renderEmail()
 
     // Default subject, empty body.
     expect(sendButton().disabled).toBe(true)
@@ -208,7 +220,7 @@ describe('admin email broadcast form (issue #92)', () => {
 
   it('does not send when the confirmation is declined', () => {
     vi.mocked(window.confirm).mockReturnValue(false)
-    renderView()
+    renderEmail()
 
     fireEvent.change(bodyField(), { target: { value: 'Body' } })
     fireEvent.click(sendButton())
@@ -217,7 +229,7 @@ describe('admin email broadcast form (issue #92)', () => {
   })
 
   it('sends the skip list split on newlines, commas and spaces', async () => {
-    renderView()
+    renderEmail()
 
     fireEvent.change(bodyField(), { target: { value: 'Body' } })
     fireEvent.change(screen.getByLabelText('Skip these addresses'), {
@@ -250,7 +262,7 @@ describe('admin email broadcast form (issue #92)', () => {
       deferred: 50,
       stopReason: 'Stopped after 45 seconds',
     })
-    renderView()
+    renderEmail()
 
     fireEvent.change(bodyField(), { target: { value: 'Body' } })
     fireEvent.click(sendButton())
@@ -272,7 +284,7 @@ describe('admin email broadcast form (issue #92)', () => {
       deferred: 0,
       stopReason: null,
     })
-    renderView()
+    renderEmail()
 
     fireEvent.change(bodyField(), { target: { value: 'Body' } })
     fireEvent.click(sendButton())
@@ -290,7 +302,7 @@ describe('admin email broadcast form (issue #92)', () => {
       deferred: 14,
       stopReason: 'Daily email quota exceeded',
     })
-    renderView()
+    renderEmail()
 
     fireEvent.change(bodyField(), { target: { value: 'Body' } })
     fireEvent.click(sendButton())
@@ -363,7 +375,7 @@ describe('admin broadcast queue panel', () => {
       skipped: { noAddress: 1, unsubscribed: 2, excluded: 3 },
       rejected: [{ email: 'bad', reason: 'Not a valid email address' }],
     })
-    renderView()
+    renderEmail('Over several days')
 
     fireEvent.change(subjectField(), { target: { value: '  Queued  ' } })
     fireEvent.change(bodyField(), { target: { value: 'Hello' } })
@@ -390,7 +402,7 @@ describe('admin broadcast queue panel', () => {
   })
 
   it('defaults to 50 a day', () => {
-    renderView()
+    renderEmail('Over several days')
     expect(perDayField().value).toBe('50')
   })
 
@@ -401,7 +413,7 @@ describe('admin broadcast queue panel', () => {
       user('out', { disableEmail: true }),
       user('skipped', { email: 'skipped@example.com' }),
     ])
-    renderView()
+    renderEmail('Over several days')
     // Wait for the user list to load before counting from it.
     await screen.findByText(/Page 1/, undefined, { timeout: 5_000 })
 
@@ -420,7 +432,7 @@ describe('admin broadcast queue panel', () => {
 
   it('does not queue when the confirmation is declined, or per day is out of range', () => {
     vi.mocked(window.confirm).mockReturnValue(false)
-    renderView()
+    renderEmail('Over several days')
     fireEvent.change(bodyField(), { target: { value: 'Body' } })
 
     fireEvent.click(queueButton())
@@ -443,7 +455,7 @@ describe('admin broadcast queue panel', () => {
         stuck: ['stuck1@example.com', 'stuck2@example.com'],
       }),
     })
-    renderView()
+    renderEmail('Over several days')
 
     expect(await screen.findByText('Sent: 50', undefined, { timeout: 5_000 })).toBeTruthy()
     const text = document.body.textContent ?? ''
@@ -464,7 +476,7 @@ describe('admin broadcast queue panel', () => {
     vi.mocked(api.broadcastQueue).mockResolvedValue({
       queue: queueDto({ status: 'done', counts: { pending: 0, sending: 0, sent: 100, failed: 0 } }),
     })
-    renderView()
+    renderEmail('Over several days')
 
     expect(await screen.findByText('Sent: 100', undefined, { timeout: 5_000 })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Send next batch now' })).toBeNull()
@@ -485,7 +497,7 @@ describe('admin broadcast queue panel', () => {
       },
       queue: queueDto({ counts: { pending: 50, sending: 0, sent: 50, failed: 0 } }),
     })
-    renderView()
+    renderEmail('Over several days')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Send next batch now' }, { timeout: 5_000 }))
 
@@ -499,7 +511,7 @@ describe('admin broadcast queue panel', () => {
   it('cancels the queue after a confirmation', async () => {
     vi.mocked(api.broadcastQueue).mockResolvedValue({ queue: queueDto() })
     vi.mocked(api.cancelBroadcastQueue).mockResolvedValue({ queue: queueDto({ status: 'cancelled' }) })
-    renderView()
+    renderEmail('Over several days')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 5_000 }))
 
@@ -511,7 +523,7 @@ describe('admin broadcast queue panel', () => {
   it('does not cancel when the confirmation is declined', async () => {
     vi.mocked(api.broadcastQueue).mockResolvedValue({ queue: queueDto() })
     vi.mocked(window.confirm).mockReturnValue(false)
-    renderView()
+    renderEmail('Over several days')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 5_000 }))
 
@@ -521,7 +533,7 @@ describe('admin broadcast queue panel', () => {
   it('does not send the next batch when the confirmation is declined', async () => {
     vi.mocked(api.broadcastQueue).mockResolvedValue({ queue: queueDto() })
     vi.mocked(window.confirm).mockReturnValue(false)
-    renderView()
+    renderEmail('Over several days')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Send next batch now' }, { timeout: 5_000 }))
 
@@ -536,7 +548,7 @@ describe('admin broadcast queue panel', () => {
       released: 2,
       queue: queueDto({ counts: { pending: 2, sending: 0, sent: 98, failed: 0 }, stuck: [] }),
     })
-    renderView()
+    renderEmail('Over several days')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Release stuck rows' }, { timeout: 5_000 }))
 
@@ -556,7 +568,7 @@ describe('admin broadcast queue panel', () => {
     vi.mocked(api.releaseStuckBroadcastQueue).mockRejectedValue(
       new ApiError(409, 'RUN_IN_PROGRESS', 'A run started less than five minutes ago; wait and try again'),
     )
-    renderView()
+    renderEmail('Over several days')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Release stuck rows' }, { timeout: 5_000 }))
 
@@ -583,7 +595,7 @@ describe('admin broadcast queue panel', () => {
       },
       queue: queueDto({ counts: { pending: 50, sending: 50, sent: 0, failed: 0 }, stuck: ['a@example.com'] }),
     })
-    renderView()
+    renderEmail('Over several days')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Send next batch now' }, { timeout: 5_000 }))
 
@@ -596,7 +608,7 @@ describe('admin broadcast queue panel', () => {
       queue: queueDto({ counts: { pending: 0, sending: 1, sent: 99, failed: 0 }, stuck: ['a@example.com'] }),
     })
     vi.mocked(window.confirm).mockReturnValue(false)
-    renderView()
+    renderEmail('Over several days')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Release stuck rows' }, { timeout: 5_000 }))
 
@@ -607,7 +619,7 @@ describe('admin broadcast queue panel', () => {
     vi.mocked(api.broadcastQueue).mockResolvedValue({
       queue: queueDto({ status: 'cancelled', counts: { pending: 0, sending: 1, sent: 99, failed: 0 }, stuck: ['a@example.com'] }),
     })
-    renderView()
+    renderEmail('Over several days')
 
     expect(await screen.findByText('Stuck: 1', undefined, { timeout: 5_000 })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Release stuck rows' })).toBeNull()
@@ -618,7 +630,7 @@ describe('admin broadcast queue panel', () => {
     // chain started on mount would fire inside the advance below.
     vi.useFakeTimers()
     try {
-      renderView()
+      renderEmail('Over several days')
       await vi.advanceTimersByTimeAsync(0)
       expect(vi.mocked(api.broadcastQueue)).toHaveBeenCalledTimes(1)
 
@@ -651,6 +663,7 @@ describe('clean up finished games panel', () => {
   it('reads nothing until asked, then shows each game, its size and the total', async () => {
     vi.mocked(api.cleanupPreview).mockResolvedValue(preview())
     renderView()
+    openTab('Games', 'Clean up')
     await screen.findByText('Clean up finished games', undefined, { timeout: 5_000 })
     expect(vi.mocked(api.cleanupPreview)).not.toHaveBeenCalled()
 
@@ -667,6 +680,7 @@ describe('clean up finished games panel', () => {
 
   it('says what is kept and what is lost, how the size may not drop, and how to undo', async () => {
     renderView()
+    openTab('Games', 'Clean up')
     const panel = (await screen.findByText('Clean up finished games', undefined, { timeout: 5_000 })).closest('section')
     const text = panel?.textContent ?? ''
     expect(text).toContain('final board, the log and the chat stay')
@@ -687,6 +701,7 @@ describe('clean up finished games panel', () => {
       remaining: 0,
     })
     renderView()
+    openTab('Games', 'Clean up')
     await openList()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clean up Big game' }))
@@ -714,6 +729,7 @@ describe('clean up finished games panel', () => {
       remaining: 1,
     })
     renderView()
+    openTab('Games', 'Clean up')
     await openList()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clean up all' }))
@@ -735,6 +751,7 @@ describe('clean up finished games panel', () => {
     vi.mocked(api.cleanupPreview).mockResolvedValue(preview())
     vi.mocked(window.confirm).mockReturnValue(false)
     renderView()
+    openTab('Games', 'Clean up')
     await openList()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clean up Big game' }))
@@ -750,6 +767,7 @@ describe('clean up finished games panel', () => {
       new ApiError(409, 'GAME_ACTIVE', 'The game is still running; only finished games can be cleaned up'),
     )
     renderView()
+    openTab('Games', 'Clean up')
     await openList()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clean up Small game' }))
@@ -765,6 +783,7 @@ describe('clean up finished games panel', () => {
   it('says so when no finished game has anything to clean', async () => {
     vi.mocked(api.cleanupPreview).mockResolvedValue(emptyPreview)
     renderView()
+    openTab('Games', 'Clean up')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Show what can be cleaned' }, { timeout: 5_000 }))
 
@@ -785,6 +804,7 @@ describe('mail provider card (issue #384)', () => {
 
   it('shows the default provider, the limit and today\'s counts', async () => {
     renderView()
+    openTab('Email', 'Mail provider')
 
     expect((await providerSelect()).value).toBe('resend')
     expect(limitInput().value).toBe('100')
@@ -799,6 +819,7 @@ describe('mail provider card (issue #384)', () => {
       mailSettings({ defaultProvider: 'mailjet', dailyLimit: 200, usage: { resend: 42, mailjet: 3 } }),
     )
     renderView()
+    openTab('Email', 'Mail provider')
     const select = await providerSelect()
 
     fireEvent.change(select, { target: { value: 'mailjet' } })
@@ -817,6 +838,7 @@ describe('mail provider card (issue #384)', () => {
 
   it('keeps Save off until something changed, and when the limit is not a whole number from 1 to 10000', async () => {
     renderView()
+    openTab('Email', 'Mail provider')
     await providerSelect()
     expect(saveButton().disabled).toBe(true)
 
@@ -836,6 +858,7 @@ describe('mail provider card (issue #384)', () => {
       new ApiError(400, 'BAD_REQUEST', 'dailyLimit must be an integer from 1 to 10000'),
     )
     renderView()
+    openTab('Email', 'Mail provider')
     await providerSelect()
 
     fireEvent.change(limitInput(), { target: { value: '150' } })
@@ -850,6 +873,7 @@ describe('mail provider card (issue #384)', () => {
       mailSettings({ configured: { resend: true, mailjet: false } }),
     )
     renderView()
+    openTab('Email', 'Mail provider')
     await providerSelect()
 
     const card = screen.getByRole('heading', { name: 'Mail provider' }).closest('section') as HTMLElement
@@ -859,6 +883,7 @@ describe('mail provider card (issue #384)', () => {
 
   it('uses full-width stacked fields with touch-sized controls, so a phone needs no sideways scrolling', async () => {
     renderView()
+    openTab('Email', 'Mail provider')
     const select = await providerSelect()
 
     // Stacked labels (not `inline-label`, which is a no-wrap row) and a 44px-or-more target.
@@ -897,6 +922,7 @@ describe('admin house rules (issue #402)', () => {
 
   async function panel(): Promise<HTMLElement> {
     renderView()
+    openTab('Games')
     await screen.findByRole('list', { name: 'House rule catalog' })
     return screen.getByRole('region', { name: 'House rules' })
   }
@@ -1070,5 +1096,94 @@ describe('admin house rules (issue #402)', () => {
     const alert = await screen.findByText('title must be 1-60 characters')
     expect(alert.closest('section')?.querySelector('h2')?.textContent).toBe('House rules')
     await waitFor(() => expect(api.adminHouseRules).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('admin tabs (issue #484)', () => {
+  const selected = (): (string | null)[] =>
+    screen.getAllByRole('tab', { selected: true }).map((tab) => tab.textContent)
+
+  it('shows one section at a time and loads each when it is first opened', async () => {
+    renderView()
+    expect(selected()).toEqual(['Users', 'Accounts'])
+    for (const read of [api.broadcastQueue, api.mailSettings, api.adminHouseRules, api.houseRuleUsage]) {
+      expect(read).not.toHaveBeenCalled()
+    }
+
+    openTab('Email')
+    expect(selected()).toEqual(['Email', 'Write'])
+    expect(api.broadcastQueue).toHaveBeenCalledTimes(1)
+    expect(api.mailSettings).not.toHaveBeenCalled()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+
+    openTab('Mail provider')
+    expect(api.mailSettings).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Queue it' })).toBeNull()
+
+    openTab('Games')
+    expect(api.adminHouseRules).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the draft, and the section chosen in an area, across tab changes', () => {
+    renderEmail()
+    fireEvent.change(bodyField(), { target: { value: 'Draft' } })
+    openTab('Mail provider', 'Users', 'Email')
+    expect(selected()).toEqual(['Email', 'Mail provider'])
+    openTab('Write')
+
+    expect(bodyField().value).toBe('Draft')
+    expect(api.broadcastQueue).toHaveBeenCalledTimes(1)
+    expect((screen.getByRole('radio', { name: 'Now' }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('offers one email form that queues unless "Now" is chosen', () => {
+    renderView()
+    openTab('Email')
+
+    expect(screen.getByRole('button', { name: 'Queue it' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send email' })).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: 'Now' }))
+    expect(screen.getByRole('button', { name: 'Send email' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Queue it' })).toBeNull()
+    expect(screen.queryByLabelText('Per day')).toBeNull()
+  })
+
+  it('queues what was typed for "Now", and drops that send\'s summary only once queued', async () => {
+    vi.mocked(api.broadcastEmail).mockResolvedValue({
+      sent: 100,
+      sentTo: ['a@example.com'],
+      skipped: { noAddress: 0, unsubscribed: 0, excluded: 0 },
+      failed: [],
+      deferred: 50,
+      stopReason: 'Daily email quota exceeded',
+    })
+    vi.mocked(api.queueBroadcast)
+      .mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Database busy'))
+      .mockResolvedValue({ queue: queueDto(), skipped: { noAddress: 0, unsubscribed: 0, excluded: 1 }, rejected: [] })
+    renderEmail()
+    fireEvent.change(subjectField(), { target: { value: 'News' } })
+    fireEvent.change(bodyField(), { target: { value: 'Hello' } })
+    fireEvent.click(sendButton())
+    await screen.findByText('Sent to 100 players.')
+
+    fireEvent.change(screen.getByLabelText('Skip these addresses'), { target: { value: 'a@example.com' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Over several days' }))
+    fireEvent.click(queueButton())
+    await screen.findByText('Database busy')
+    expect(screen.getByText('Sent to 100 players.')).toBeTruthy()
+
+    fireEvent.click(queueButton())
+    await screen.findByText(/Queued for 100 players/)
+    expect(api.queueBroadcast).toHaveBeenLastCalledWith('News', 'Hello', false, {
+      perRun: 50,
+      exclude: ['a@example.com'],
+    })
+    expect(screen.queryByText('Sent to 100 players.')).toBeNull()
+  })
+
+  it('moves between tabs with the arrow keys', () => {
+    renderView()
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Users' }), { key: 'ArrowRight' })
+    expect(selected()).toEqual(['Email', 'Write'])
   })
 })
