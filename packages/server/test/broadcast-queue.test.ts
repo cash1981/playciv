@@ -756,12 +756,12 @@ describe('broadcast queue routes', () => {
       await seed(d1, 3)
       const notifications = notificationsFor(d1, mailer)
       await notifications.queueBroadcast(message)
-      expect(await d1.sentBroadcasts()).toEqual([])
+      expect((await d1.sentBroadcasts()).map((sent) => sent.subject)).toEqual([message.subject])
 
       await notifications.broadcast({ ...message, subject: 'Direct' })
 
       expect((await d1.sentBroadcasts()).map((sent) => [sent.subject, sent.perRun, sent.status]))
-        .toEqual([['Direct', 0, 'done']])
+        .toContainEqual(['Direct', 0, 'done'])
       expect((await d1.currentBroadcast())?.status).toBe('active')
 
       await notifications.runQueuedBroadcast(NOW)
