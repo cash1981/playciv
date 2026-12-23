@@ -328,6 +328,10 @@ describe('collecting the cities when Trade starts', () => {
     expect(playerOf(state).stats.trade).toBe(8)
     const secondTurn = playerOf(state).playerTurns.find((turn) => turn.turnNumber === 2)
     expect(secondTurn?.tradeCollected).toBe(3)
+    // The line ends on the number the dial shows, with the city trade added after the reset
+    expect(state.log.map((entry) => entry.publicLog)).toContain(
+      `Turn 1 - ${playerOf(state).username} lost 2 (5) trade: after research, trade is set to their coins, then gained 3 (8) from their cities`,
+    )
   })
 
   it('leaves the current trade alone when an older Start of Turn is reopened', () => {

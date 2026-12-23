@@ -74,6 +74,10 @@ function writeFloatingCorner(corner: FloatingCorner): void {
   } catch {}
 }
 
+/** Whether the main pointer is a finger, so typing is on an on-screen keyboard. */
+const isTouchPointer = (): boolean =>
+  typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+
 function useFloatingChat(): {
   readonly floating: boolean
   readonly setFloating: (next: boolean) => void
@@ -869,6 +873,9 @@ export function ChatOrdersPanel({
                 // In the popup Enter sends and Shift+Enter is a new line. Captured, so the editor does not break the
                 // line first. Only from the text itself: Enter on a button keeps pressing the button.
                 if (!floating || event.key !== 'Enter' || event.shiftKey) return
+                // A touch keyboard has no Shift+Enter, so Return stays a new line there and the Send button sends.
+                // Ctrl/Cmd+Enter from a keyboard attached to it still sends, through `onKeyDown`.
+                if (isTouchPointer()) return
                 // Enter that picks an input method's word is not a send. Safari reports it only as key code 229.
                 if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
                 if ((event.target as Element).closest('textarea, [contenteditable="true"]') === null) return

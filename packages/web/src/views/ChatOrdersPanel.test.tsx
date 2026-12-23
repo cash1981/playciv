@@ -1356,6 +1356,23 @@ describe('floating chat (#436)', () => {
     expect(sendChat).toHaveBeenCalledExactlyOnceWith('game', 'from the popup')
   })
 
+  it('keeps Return as a new line on a touch device, where there is no Shift+Enter', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    await renderPanel(makeView())
+    await click(screen.getByRole('button', { name: 'Pop out' }))
+    await type('Chat message', 'first line')
+    const box = screen.getByLabelText('Chat message')
+
+    let kept = false
+    await act(async () => { kept = fireEvent.keyDown(box, { key: 'Enter' }) })
+    // Not prevented, so the box breaks the line itself
+    expect(kept).toBe(true)
+    expect(sendChat).not.toHaveBeenCalled()
+
+    await click(screen.getByRole('button', { name: 'Send' }))
+    expect(sendChat).toHaveBeenCalledExactlyOnceWith('game', 'first line')
+  })
+
   it('clears the box after an Enter that beats the editor\'s own report of the typing', async () => {
     const values: string[] = []
     const LateEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(function LateEditor(props, ref) {

@@ -237,8 +237,15 @@ describe('The Hanging Gardens', () => {
     expect(drawn.assistedActions.at(-1)?.phase).toBe('SOT')
     expect(status(drawn, FREE).status).toBe('used')
 
-    // The army stays while its free unit does
-    expect(() => undoByVote(drawn, 'req-1')).toThrow()
+    // The army stays while its free unit does: the vote passes and the reversal is refused
+    const line = drawn.log.find((candidate) => candidate.assistedActionId === 'req-1')
+    if (line === undefined) throw new Error('no log line for the army')
+    let asked = unwrap(initiateUndo(drawn, { logId: line.id, playerId: CASH1981 }))
+    for (const playerId of [KARANDRAS1, ITCHI]) asked = unwrap(vote(asked, { logId: line.id, playerId, vote: true, at: AT }))
+    const refused = unwrapErr(vote(asked, { logId: line.id, playerId: CHUL, vote: true, at: AT }))
+    expect(refused.kind === 'ASSISTED_UNDO_BLOCKED' && refused.reason).toBe(
+      'Military Tradition gave a free unit for this army. Undo the free unit first.',
+    )
     expect(figures(undoByVote(undoByVote(drawn, 'req-2'), 'req-1'), 'army')).toHaveLength(0)
   })
 

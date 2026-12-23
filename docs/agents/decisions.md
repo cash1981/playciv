@@ -102,7 +102,7 @@ Worker migrations.
   `.nav-sheet`, and `.board-focus`), steps behind Focus mode and modal backdrops (`z-index: 15` under `body:has(.board-focus, .ds-backdrop, .reference-backdrop)`),
   lifts clear of `.route-bar`, and counts only newly polled chat messages from other players while collapsed. `Ctrl+Enter` / `Cmd+Enter`
   submits the composer; in the floating window plain `Enter` does too and `Shift+Enter` is a new line (human
-  2026-12-23). Arrow keys in the floating window (or already handled) never nudge the selected piece; the paged trade-deal
+  2026-12-23). On a touch device (`pointer: coarse`) Return stays a new line there and Send sends. Arrow keys in the floating window (or already handled) never nudge the selected piece; the paged trade-deal
   turn survives Pop out / Dock; on phones and short landscape the sheet stands on `.route-bar`, leaving Move / Cancel visible.
 
 Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `packages/web/src/views/ChatOrdersPanel.tsx`.
@@ -1324,7 +1324,7 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   21 or 26 trade (level V was 27, from the old client's tooltips; 26 is the rulebook's), less the discounts. One tech per
   Research phase; Notre-Dame's second is the exception. Trade is checked, not spent: it still drops to coins when the next
   turn starts, and each player whose trade changes then gets a public log line with the amount and the new total
-  (human 2026-12-23). A free tech usable now needs no trade and is not the phase's research; one grant covers one hidden tech, matched one to one so
+  (human 2026-12-23), followed by any city trade collected ahead so the line ends on what the dial shows. A free tech usable now needs no trade and is not the phase's research; one grant covers one hidden tech, matched one to one so
   that the order of choosing or revealing does not lose or add a free tech. A reveal spends the grant that leaves the most
   other hidden free techs covered; on a tie the narrowest, and one of a single level before one of any level. A tech
   researched with trade takes no grant they need.
