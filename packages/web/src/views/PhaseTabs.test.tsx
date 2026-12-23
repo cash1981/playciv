@@ -386,6 +386,30 @@ describe('the phase tabs', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
+  it('does not ask "not your turn" for a card that is ready in any player\'s movement', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const play = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as never)
+    const behind = viewIn('CM')
+    ;(behind.activeTurn as { waitingFor: unknown }).waitingFor = [
+      { username: 'Bob', phase: 'SOT' },
+      { username: 'Alice', phase: 'CM' },
+    ]
+    ;(behind.you as unknown as { playableCards: unknown }).playableCards = [
+      {
+        itemId: 'd1', name: 'Defection', kind: 'culture', description: 'Movement: Kill the chosen figure.', inEffect: false,
+        timings: ['MOVEMENT'], targets: { kind: 'none' }, prompt: '', resources: [], automatic: null, passive: false,
+        discards: true, coinSources: [], substituteResources: [], status: 'ready', reason: 'Ready.', anyPlayersMovement: true,
+      },
+    ]
+    renderPanel(behind)
+    const list = screen.getByRole('region', { name: 'Cards you can play' })
+    fireEvent.click(within(list).getByRole('button', { name: /^Play/ }))
+    const second = within(list).queryByRole('button', { name: 'Confirm play' })
+    if (second !== null) fireEvent.click(second)
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(1))
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
   it('puts focus on the panel when the control that had it goes away', () => {
     const { rerender } = renderPanel(viewIn('CM'))
     const again = (view: PlayerView) =>

@@ -603,7 +603,8 @@ rule.
   discard an invalid card faceup with a public line and draw again. The kept card stays hidden.
 - **Turn focus and warning:** the header names the player furthest behind; ties go to the turn holder. A phase-tab action, a
   board figure move or an explore asks "It is not your turn…" when that player is someone else; navigation, Cancel, hints
-  and End turn never ask, and the engine allows all of it. The engine's turn holder is unchanged and still drives the lobby
+  and End turn never ask, and neither does a Defection card while it is ready (`anyPlayersMovement`), since it is legal
+  out of turn. The engine allows all of it. The engine's turn holder is unchanged and still drives the lobby
   and the out-of-turn Draw question.
 - **Page layout** (human): board, Your actions, Your cards, then the rest, with the piece palette below the board
   (unconfirmed). The Chat and History shortcuts are removed on purpose.

@@ -368,6 +368,7 @@ export function PhaseActionsPanel({
                 busy={busy}
                 readOnly={readOnly}
                 run={askOutOfTurn}
+                offTurnRun={run}
                 build={build}
                 reloadCount={reloadCount}
                 historical={historical}
@@ -396,7 +397,8 @@ function PhaseBody({
   reloadCount = 0,
   historical = null,
   onAdvanced,
-}: Props & { readonly phase: TurnPhase; readonly onAdvanced: () => void }): React.JSX.Element {
+  offTurnRun,
+}: Props & { readonly phase: TurnPhase; readonly onAdvanced: () => void; readonly offTurnRun: Run }): React.JSX.Element {
   return (
     <>
       <AssistedActionGroups
@@ -420,6 +422,7 @@ function PhaseBody({
         busy={busy}
         readOnly={readOnly}
         run={run}
+        offTurnRun={offTurnRun}
       />
       {phase === 'RESEARCH' && (
         <NoResearch gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />

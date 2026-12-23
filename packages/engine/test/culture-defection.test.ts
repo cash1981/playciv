@@ -548,6 +548,8 @@ describe('the phase a Defection card can be played in', () => {
     const state = finish(finish(nobodyMoving(), BLUE, 'RESEARCH'), RED, 'CM')
     const { itemId, state: held } = withCardInHand(state, 'Defection', BLUE)
     expect(listed(held, itemId)).toMatchObject({ status: 'ready' })
+    const played = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
+    expect(played.log.at(-1)?.publicLog).toContain('(movement)')
   })
 
   it('is refused when no player is in Movement, whether they are before or past it', () => {
