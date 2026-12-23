@@ -92,7 +92,8 @@ Worker migrations.
   Research would pull the game back.
 - Only the timeline is height-capped: a cap on the thread let the composer overflow and hide Send. Guarded by
   `ChatOrdersPanel.test.tsx`.
-- **Floating chat (#436):** off by default in Display settings (`floatingChat`), with a Pop out / Dock button on Chat. It keeps the
+- **Floating chat (#436):** off by default (`floatingChat`, stored per browser in `localStorage` and controlled under
+  Profile → Settings; preserved by Board Display settings' Reset to defaults), with a Pop out / Dock button on Chat for everyone. It keeps the
   single mounted `ChatOrdersPanel` instance (leaving `PanelStack` tabs while floating), opens as a full-width bottom sheet on phones,
   preserves draft and private note across transitions, moves focus across Pop out/Dock/collapse/expand, re-binds its scroll
   `ResizeObserver` when switching modes, supports corner flip and `Esc` collapse (yielding to `defaultPrevented`, `[aria-modal="true"]`,
@@ -142,9 +143,11 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
   Visible investment labels are abbreviations (EftA, Infra, MIC, PE); tooltips and accessible names use the full names.
 - **Board layout settings:** Display settings also has a Layout group. Every setting has an Auto that is the layout from before
   it existed, and settings saved earlier load as Auto, so a browser that never touches them sees no change.
-  - *Page width* (60-100 % of the window) sets `--app-max-width` on the document, also at startup (`main.tsx`); Auto is
-    `min(94vw, 2200px)`. The value is `max(1200px, N vw)`, so a window narrower than 1200px is unchanged. Turning Auto off keeps
-    the width on screen (94 %, but at most 2200px, as a percentage).
+  - *Page width* (60-100 % of the window) lives under Profile → Settings (saved per browser in `localStorage`, preserved by
+    Board Display settings' Reset to defaults; signed-out visitors get Auto unless already saved in that browser). It sets
+    `--app-max-width` on the document, also at startup (`main.tsx`); Auto is `min(94vw, 2200px)`. The value is
+    `max(1200px, N vw)`, so a window narrower than 1200px is unchanged. Turning Auto off keeps the width on screen (94 %,
+    but at most 2200px, as a percentage).
   - *Board height* (50-100 % of the window height) sets `--board-max-height` on `.board-main`, read by the board box and the
     status sidebar beside it; Auto is 80vh. The phone rules (700px and below, short landscape) set their own height and never
     read it.
@@ -1548,11 +1551,21 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
 - **Sign in in a dialog:** Sign in (top menu or lobby) opens sign-in, register and forgot password in a modal over the
   current page; it does not navigate. After a successful sign-in or registration the dialog closes and the visitor stays
   on the same page and URL, which fetches its data again as the signed-in player. Signing out (or a 401 session
-  expiry) likewise keeps the visitor on the current page and URL, except `/admin`, which a signed-out visitor cannot
+  expiry) likewise keeps the visitor on the current page and URL, except `/admin` and `/profile`, which a signed-out visitor cannot
   see: it goes to the lobby at `/`. `GameView` remounts and scopes its in-flight requests and toast cleanup to `(gameId, viewerId)` (and `LogPanel` invalidates its
   request epoch on unmount) so no private hand, historical revision, draft, or toast leaks across viewer changes. Source:
   `packages/web/src/App.tsx`, `views/LoginView.tsx`, `views/GameView.tsx`, `views/LogPanel.tsx`; tests in `App.test.tsx`,
   `views/LoginView.test.tsx`, `views/ReferenceDialog.test.tsx`, `views/GameView.test.tsx`, and `views/LogPanel.test.tsx`.
+- **User profile (#124):** Private authenticated `/profile` page with four sections: `Public` (avatar, optional display name,
+  bio), `Settings` (per-browser theme, page width, and floating chat), `Notifications` (`disableEmail` and opt-in public
+  new-game emails), and `Credentials` (self-service username, email, and password updates). Avatar binaries live in a
+  separate `player_avatar` table (`0012_user_profile.sql`, PNG/JPEG/WebP up to 100 KB, default `/items/Spy.png`, served with
+  `nosniff` and `default-src 'none'` CSP) so normal player queries never read image blobs. Wrong current password returns
+  `403 INVALID_PASSWORD` (never `401`) so typos do not sign the user out. Username renames are atomic and case-insensitively
+  unique (`Repository.renamePlayer`), reserve `'admin'` for non-admins, and reflect across lobby, live views, `/state`,
+  revisions, `/end`, and `/undo/mine` via read-time hydration without mutating stored `GameState`. Lobby and in-game views
+  continue showing canonical `username`. Public new-game emails (`notifications.gameCreated`) are opt-in and bounded to
+  `NEW_GAME_REQUEST_BUDGET = 5` batches to stay within Cloudflare Workers' subrequest limit.
 - Idle-turn reminders target a holder waiting over 72 hours, once per unchanged activity version; opening the game does not
   reset activity.
 - **Mail failover (#384):** Resend and Mailjet both send through one mailer. Per call it follows the admin's default

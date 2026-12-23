@@ -8,6 +8,93 @@
  * overlay of its own. Only theme variables are used, so both themes work.
  */
 
+.topbar-account {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.topbar-avatar-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.topbar-avatar-trigger:hover,
+.topbar-avatar-trigger[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+
+.topbar-avatar-trigger:focus-visible {
+  outline-offset: 2px;
+}
+
+.topbar-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.account-menu-sheet {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 50;
+  min-width: 12rem;
+  max-width: calc(100vw - 2rem);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 0.5rem 1.2rem rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+
+.account-menu-header {
+  display: flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.account-menu-title {
+  font-family: var(--display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-menu-row:last-child {
+  box-shadow: none;
+}
+
+.account-menu-row[aria-current='page'] {
+  font-weight: 600;
+}
+
+.topbar-auth {
+  flex: none;
+  white-space: nowrap;
+}
+
 .main-menu {
   position: relative;
   min-width: 0;
@@ -200,11 +287,6 @@
 .nav-pill {
   min-height: 2rem;
   padding: 0 0.8rem;
-  font-size: 13px;
-}
-
-.nav-user {
-  margin-left: auto;
   font-size: 13px;
 }
 

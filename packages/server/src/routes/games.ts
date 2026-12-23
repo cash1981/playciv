@@ -35,6 +35,7 @@ import {
   createGameRevision,
   currentPlayer,
   gameEndedResponse,
+  hydrateGameUsernames,
   isLockedForViewer,
   liveView,
   optionalNumber,
@@ -44,6 +45,7 @@ import {
   settleBlockades,
   requireString,
   stampLog,
+  withCurrentUsernames,
 } from '../context.js'
 import { sendEngineError, sendError } from '../errors.js'
 import {
@@ -267,6 +269,16 @@ function clampInt(raw: string | undefined, fallback: number, min: number, max: n
   return Math.min(Math.max(value, min), max)
 }
 
+function withCurrentActor(
+  actor: GameRevisionMetadata['actor'],
+  usernames: ReadonlyMap<string, string>,
+): GameRevisionMetadata['actor'] {
+  const current = usernames.get(actor.playerId)
+  return current === undefined || current === actor.username
+    ? actor
+    : { ...actor, username: current }
+}
+
 function revisionSummary(revision: GameRevisionMetadata) {
   return {
     gameId: revision.gameId,
@@ -404,12 +416,15 @@ export function registerGameRoutes(app: App, context: AppContext): void {
   const optionalAuth = authenticateOptionallyWith(context)
 
   app.get('/api/games', auth, async (c) => {
-    const games = await context.repo.allGames()
+    const [games, usernames] = await Promise.all([
+      context.repo.allGames(),
+      context.repo.playerUsernames(),
+    ])
     const me = currentPlayer(c).id
     return c.json(
       [...games]
         .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
-        .map((game) => toSummary(game, me)),
+        .map((game) => toSummary(withCurrentUsernames(game, usernames), me)),
     )
   })
 
@@ -539,6 +554,8 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (!saved) return sendError(c, 409, 'CONFLICT', 'Game id already exists')
     if (invitedPlayerIds !== undefined) {
       await context.notifications.playersInvited(stamped, me.username, me.id)
+    } else {
+      await context.notifications.gameCreated(stamped, me.username, me.id)
     }
     return c.json(toSummary(stamped, me.id), 201)
   })
@@ -556,7 +573,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       await context.notifications.gameOpened(game, viewer.id)
     }
     // A save from before the per-card blockade marks has none: draw them first (seeded, so the next write stores the same pick)
-    return c.json(liveView(settleBlockades(game), viewer?.id ?? ''))
+    return c.json(liveView(await hydrateGameUsernames(context.repo, settleBlockades(game)), viewer?.id ?? ''))
   })
 
   app.get('/api/games/:gameId/rev', optionalAuth, async (c) => {
@@ -591,7 +608,18 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       }
       revisions = await context.repo.listGameRevisionSummaries(gameId)
     }
-    return c.json(revisions.map((revision) => revisionSummary(revision)))
+    const actorIds = revisions
+      .map((revision) => revision.actor.playerId)
+      .filter((id) => id !== '')
+    const usernames = await context.repo.playerUsernames(actorIds)
+    return c.json(
+      revisions.map((revision) =>
+        revisionSummary({
+          ...revision,
+          actor: withCurrentActor(revision.actor, usernames),
+        }),
+      ),
+    )
   })
 
   /**
@@ -648,7 +676,18 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (revision === undefined) {
       return sendError(c, 404, 'REVISION_NOT_FOUND', `No revision ${number} for game ${gameId}`)
     }
-    return c.json(projectedRevision(revision, viewerId))
+    const ids = [
+      ...revision.state.players.map((seat) => seat.playerId),
+      ...revision.state.withdrawnPlayers.map((seat) => seat.playerId),
+      ...(revision.actor.playerId !== '' ? [revision.actor.playerId] : []),
+    ]
+    const usernames = await context.repo.playerUsernames(ids)
+    const hydratedRevision: GameRevision = {
+      ...revision,
+      actor: withCurrentActor(revision.actor, usernames),
+      state: withCurrentUsernames(revision.state, usernames),
+    }
+    return c.json(projectedRevision(hydratedRevision, viewerId))
   })
 
   /** Java: `GameResource.joinGame`. */
@@ -681,24 +720,72 @@ export function registerGameRoutes(app: App, context: AppContext): void {
   app.post('/api/games/:gameId/end', auth, async (c) => {
     const gameId = c.req.param('gameId')
     const winner = optionalString(asRecord(await c.req.json().catch(() => ({}))), 'winner')
+    const winnerAccount =
+      winner !== undefined ? await context.repo.findPlayerByUsername(winner) : undefined
     const me = currentPlayer(c)
+    let resolvedWinner = winner
+    let winnerLabel = winner
 
     return applyToGame(
       context,
       c,
       gameId,
-      (state) =>
-        endGame(state, {
+      (state) => {
+        if (me.role !== 'admin') {
+          const actorSeat = state.players.find((player) => player.playerId === me.id)
+          if (actorSeat === undefined) {
+            return { ok: false, error: { kind: 'PLAYER_NOT_FOUND', playerId: me.id } }
+          }
+          if (!actorSeat.gameCreator) {
+            return { ok: false, error: { kind: 'ONLY_GAME_CREATOR_CAN_END_GAME', playerId: me.id } }
+          }
+        }
+        resolvedWinner = winner
+        winnerLabel = winner
+        if (
+          winner !== undefined &&
+          !state.players.some((player) => player.username === winner) &&
+          winnerAccount !== undefined
+        ) {
+          const seat = state.players.find((player) => player.playerId === winnerAccount.id)
+          if (seat !== undefined) {
+            resolvedWinner = seat.username
+            winnerLabel = winnerAccount.username
+          }
+        }
+        const result = endGame(state, {
           playerId: me.id,
           // The engine still carries Java's username-shaped admin escape hatch;
-          // authorization is decided here from the persisted role.
+          // authorization is decided above from the persisted role.
           username: me.role === 'admin' ? 'admin' : me.username,
-          ...(winner !== undefined ? { winner } : {}),
-        }),
+          ...(resolvedWinner !== undefined ? { winner: resolvedWinner } : {}),
+        })
+        if (
+          result.ok &&
+          resolvedWinner !== undefined &&
+          winnerLabel !== undefined &&
+          resolvedWinner !== winnerLabel
+        ) {
+          const oldWinnerLine = `System: ${resolvedWinner} won the game! Congratulations!`
+          const newWinnerLine = `System: ${winnerLabel} won the game! Congratulations!`
+          return {
+            ok: true,
+            value: {
+              ...result.value,
+              log: result.value.log.map((entry, index) =>
+                index >= state.log.length && entry.publicLog === oldWinnerLine
+                  ? { ...entry, publicLog: newWinnerLine }
+                  : entry,
+              ),
+            },
+          }
+        }
+        return result
+      },
       undefined,
       {
         after: ({ after }) => context.notifications.gameEnded(after),
-        publicDescription: ({ before, after }) => winnerDescription(before, after, winner),
+        publicDescription: ({ before, after }) => winnerDescription(before, after, winnerLabel),
       },
     )
   })
@@ -980,6 +1067,6 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     }
     const viewerId = currentPlayer(c).id
     await context.notifications.gameOpened(game, viewerId)
-    return c.json(toPlayerView(settleBlockades(game), viewerId))
+    return c.json(toPlayerView(await hydrateGameUsernames(context.repo, settleBlockades(game)), viewerId))
   })
 }

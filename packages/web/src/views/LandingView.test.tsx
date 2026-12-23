@@ -297,4 +297,10 @@ describe('LandingView', () => {
     await act(async () => { finishReload([]) })
     await waitFor(() => expect(busy.result.current).toBe(false))
   })
+
+  it('does not render the removed Sign in to create, join or chat button when signed out', async () => {
+    render(<LandingView player={null} onOpenGame={() => {}} onSignIn={() => {}} />)
+    await waitFor(() => expect(apiMocks.publicGames).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: /Sign in to create, join or chat/i })).toBeNull()
+  })
 })

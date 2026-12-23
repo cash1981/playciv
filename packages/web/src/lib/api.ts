@@ -166,6 +166,18 @@ export interface PlayerDto {
   readonly email: string | null
   readonly role: 'user' | 'admin'
   readonly disabled: boolean
+  readonly disableEmail?: boolean
+  readonly notifyNewGames?: boolean
+  readonly name?: string
+  readonly bio?: string
+  readonly avatarUrl?: string | null
+}
+
+export interface ProfileUpdate {
+  readonly name?: string
+  readonly bio?: string
+  readonly disableEmail?: boolean
+  readonly notifyNewGames?: boolean
 }
 
 export interface AdminUserDto extends PlayerDto {
@@ -629,6 +641,15 @@ export const api = {
       newpassword: newPassword,
     }),
   me: () => get<PlayerDto>('/api/auth/me'),
+  updateProfile: (changes: ProfileUpdate) => patch<PlayerDto>('/api/auth/me', changes),
+  uploadAvatar: (dataUrl: string) => put<PlayerDto>('/api/auth/me/avatar', { dataUrl }),
+  deleteAvatar: () => del<PlayerDto>('/api/auth/me/avatar'),
+  updateUsername: (username: string, currentPassword: string) =>
+    put<PlayerDto>('/api/auth/me/username', { username, currentPassword }),
+  updateEmail: (email: string, currentPassword: string) =>
+    put<PlayerDto>('/api/auth/me/email', { email, currentPassword }),
+  updatePassword: (currentPassword: string, newPassword: string) =>
+    put<{ readonly ok: true }>('/api/auth/me/password', { currentPassword, newPassword }),
 
   adminUsers: () => get<AdminUserDto[]>('/api/admin/users'),
   updateAdminUser: (userId: string, changes: AdminUserUpdate) =>

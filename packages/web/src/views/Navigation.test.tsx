@@ -14,29 +14,25 @@ afterEach(() => {
 const user = { id: 'p1', username: 'cash1981', email: null, role: 'user' as const, disabled: false }
 const admin = { id: 'a1', username: 'admin', email: null, role: 'admin' as const, disabled: false }
 
-type Player = typeof user | typeof admin | null
+type Player = (typeof user | typeof admin) & { readonly avatarUrl?: string | null } | null
 
 function menu(
   overrides: {
     player?: Player
-    screen?: 'lobby' | 'admin' | 'highscore' | 'faq' | 'about' | 'game'
-    theme?: 'dark' | 'light'
+    screen?: 'lobby' | 'admin' | 'profile' | 'highscore' | 'faq' | 'about' | 'game'
     game?: GameMenuActions | null
     onNavigate?: (path: string) => void
     onSignIn?: () => void
     onSignOut?: () => void
-    onToggleTheme?: () => void
   } = {},
 ): React.JSX.Element {
   return (
     <Navigation
       player={overrides.player === undefined ? null : overrides.player}
       screen={overrides.screen ?? 'lobby'}
-      theme={overrides.theme ?? 'dark'}
       onNavigate={overrides.onNavigate ?? vi.fn()}
       onSignIn={overrides.onSignIn ?? vi.fn()}
       onSignOut={overrides.onSignOut ?? vi.fn()}
-      onToggleTheme={overrides.onToggleTheme ?? vi.fn()}
       game={overrides.game ?? null}
     />
   )
@@ -79,12 +75,35 @@ const gameMenu = (overrides: Partial<GameMenuActions> = {}): GameMenuActions => 
 })
 
 describe('Navigation hamburger menu', () => {
-  it('keeps the site links and account actions inside one menu that starts closed', () => {
-    render(menu({ player: user }))
+  it('keeps the site links inside one menu that starts closed, with an avatar account menu in the header', () => {
+    const onNavigate = vi.fn()
+    const onSignOut = vi.fn()
+    render(menu({ player: user, onNavigate, onSignOut }))
 
     expect(hamburger().getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('navigation')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+    const headerAccount = document.querySelector('.topbar-account') as HTMLElement
+    const avatarButton = within(headerAccount).getByRole('button', { name: 'cash1981' })
+    expect(avatarButton.getAttribute('aria-expanded')).toBe('false')
+    expect(avatarButton.querySelector('img.topbar-avatar')?.getAttribute('src')).toBe('/items/Spy.png')
+    expect(within(headerAccount).queryByRole('link', { name: 'cash1981' })).toBeNull()
+    expect(within(headerAccount).queryByRole('button', { name: 'Sign out' })).toBeNull()
+
+    fireEvent.click(avatarButton)
+    expect(avatarButton.getAttribute('aria-expanded')).toBe('true')
+    const accountMenu = within(headerAccount).getByRole('group', { name: 'Account' })
+    expect(accountMenu.querySelector('.account-menu-header')?.textContent).toBe('cash1981')
+    expect(within(accountMenu).queryByRole('link', { name: 'cash1981' })).toBeNull()
+    const profileLink = within(accountMenu).getByRole('link', { name: 'Profile' })
+    expect(profileLink.getAttribute('href')).toBe('/profile')
+    fireEvent.click(profileLink)
+    expect(onNavigate).toHaveBeenCalledWith('/profile')
+    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
+
+    fireEvent.click(avatarButton)
+    fireEvent.click(within(headerAccount).getByRole('button', { name: 'Sign out' }))
+    expect(onSignOut).toHaveBeenCalledOnce()
+    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
 
     openMenu()
 
@@ -98,7 +117,10 @@ describe('Navigation hamburger menu', () => {
     expect(within(nav).queryByRole('button', { name: 'Great persons' })).toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Culture cards' })).toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Wonders' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Sign out' }).closest('.nav-footer')).not.toBeNull()
+    const sheet = document.querySelector('#main-menu-sheet') as HTMLElement
+    expect(document.querySelector('.nav-footer')).toBeNull()
+    expect(within(sheet).queryByText('cash1981')).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Sign out' })).toBeNull()
   })
 
   it('opens and closes with the hamburger', () => {
@@ -210,23 +232,16 @@ describe('Navigation hamburger menu', () => {
 })
 
 describe('Navigation footer', () => {
-  it('shows the theme toggle, the username and Sign out for a signed-in user, and no Admin', () => {
-    const onToggleTheme = vi.fn()
-    const onSignOut = vi.fn()
-    render(menu({ player: user, theme: 'dark', onToggleTheme, onSignOut }))
+  it('omits the menu footer and theme toggle for a regular user', () => {
+    render(menu({ player: user }))
     openMenu()
 
-    const footer = document.querySelector('.nav-footer') as HTMLElement
-    expect(within(footer).getByText('cash1981')).not.toBeNull()
-    expect(within(footer).queryByRole('button', { name: 'Admin' })).toBeNull()
-
-    fireEvent.click(within(footer).getByRole('button', { name: 'Switch to light theme' }))
-    expect(onToggleTheme).toHaveBeenCalledOnce()
-    expect(isOpen()).toBe(false)
-
-    openMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-    expect(onSignOut).toHaveBeenCalledOnce()
+    const sheet = document.querySelector('#main-menu-sheet') as HTMLElement
+    expect(document.querySelector('.nav-footer')).toBeNull()
+    expect(within(sheet).queryByText('cash1981')).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Admin' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: /theme/i })).toBeNull()
   })
 
   it('offers Admin to an admin, except on the admin page itself', () => {
@@ -240,21 +255,69 @@ describe('Navigation footer', () => {
     render(menu({ player: admin, screen: 'admin' }))
     openMenu()
     expect(screen.queryByRole('button', { name: 'Admin' })).toBeNull()
+    expect(document.querySelector('.nav-footer')).toBeNull()
   })
 
-  it('says so when nobody is signed in, offers Sign in, and has no Sign out', () => {
+  it('shows Sign in in the header when nobody is signed in, and keeps it and theme out of the menu', () => {
     const onSignIn = vi.fn()
-    render(menu({ player: null, theme: 'light', onSignIn }))
-    openMenu()
+    render(menu({ player: null, onSignIn }))
 
-    const footer = document.querySelector('.nav-footer') as HTMLElement
-    expect(within(footer).getByText('Not signed in')).not.toBeNull()
-    expect(within(footer).queryByRole('button', { name: 'Sign out' })).toBeNull()
-    expect(within(footer).getByRole('button', { name: 'Switch to dark theme' }).textContent).toBe('Dark theme')
-
-    fireEvent.click(within(footer).getByRole('button', { name: 'Sign in' }))
+    const headerAccount = document.querySelector('.topbar-account') as HTMLElement
+    expect(within(headerAccount).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    fireEvent.click(within(headerAccount).getByRole('button', { name: 'Sign in' }))
     expect(onSignIn).toHaveBeenCalledOnce()
+
+    openMenu()
+    const sheet = document.querySelector('#main-menu-sheet') as HTMLElement
+    expect(document.querySelector('.nav-footer')).toBeNull()
+    expect(within(sheet).queryByText('Not signed in')).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Sign in' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: /theme/i })).toBeNull()
+  })
+
+  it('shows the player avatar when set, marks the profile link current, and closes on Escape or outside press', () => {
+    render(menu({ player: { ...user, avatarUrl: '/api/players/p1/avatar?v=1' }, screen: 'profile' }))
+    const headerAccount = document.querySelector('.topbar-account') as HTMLElement
+    const avatarButton = within(headerAccount).getByRole('button', { name: 'cash1981' })
+    const avatarImg = avatarButton.querySelector('img.topbar-avatar') as HTMLImageElement
+    expect(avatarImg.getAttribute('src')).toBe('/api/players/p1/avatar?v=1')
+    expect(avatarButton.getAttribute('aria-controls')).toBe('account-menu-sheet')
+    fireEvent.error(avatarImg)
+    expect(avatarImg.getAttribute('src')).toBe('/items/Spy.png')
+
+    avatarButton.focus()
+    fireEvent.click(avatarButton)
+    expect(within(headerAccount).getByRole('link', { name: 'Profile' }).getAttribute('aria-current')).toBe('page')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
+    expect(document.activeElement).toBe(avatarButton)
+
+    fireEvent.click(avatarButton)
+    const sheet = within(headerAccount).getByRole('group', { name: 'Account' })
+    expect(sheet).not.toBeNull()
+    fireEvent.pointerDown(sheet)
+    expect(within(headerAccount).getByRole('group', { name: 'Account' })).not.toBeNull()
+    fireEvent.pointerDown(document.body)
+    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
+  })
+
+  it('closes the account menu when the hamburger menu opens and vice versa', () => {
+    render(menu({ player: user }))
+    const headerAccount = document.querySelector('.topbar-account') as HTMLElement
+    const avatarButton = within(headerAccount).getByRole('button', { name: 'cash1981' })
+
+    fireEvent.click(avatarButton)
+    expect(within(headerAccount).getByRole('group', { name: 'Account' })).not.toBeNull()
+
+    openMenu()
+    expect(isOpen()).toBe(true)
+    expect(within(headerAccount).queryByRole('group', { name: 'Account' })).toBeNull()
+
+    fireEvent.click(avatarButton)
     expect(isOpen()).toBe(false)
+    expect(within(headerAccount).getByRole('group', { name: 'Account' })).not.toBeNull()
   })
 })
 
@@ -478,11 +541,9 @@ describe('Navigation brand', () => {
       <Navigation
         player={null}
         screen="lobby"
-        theme="dark"
         onNavigate={vi.fn()}
         onSignIn={vi.fn()}
         onSignOut={vi.fn()}
-        onToggleTheme={vi.fn()}
       />,
     )
 

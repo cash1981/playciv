@@ -13,6 +13,7 @@ import type { App } from '../src/app.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestApp } from '../src/app.js'
+import { MailError } from '../src/mail.js'
 import type { Mailer, OutgoingEmail } from '../src/mail.js'
 import {
   IN_GAME_COOLDOWN_MS,
@@ -763,5 +764,248 @@ describe('battle turn', () => {
     })
     expect(response.status).toBe(200)
     expect(mailer.attempts).toBe(1)
+  })
+})
+
+describe('New-game notifications (issue #124)', () => {
+  it('emails only enabled, non-unsubscribed, opted-in players except the creator for public games', async () => {
+    const creator = await register('Creator')
+    const optedIn = await register('OptedIn')
+    await register('DefaultOff')
+    const unsubscribed = await register('Unsubscribed')
+    const disabled = await register('Disabled')
+    const noEmail = await register('NoEmail')
+    const malformedEmail = await register('MalformedEmail')
+
+    await repo.updatePlayer(creator.id, { notifyNewGames: true })
+    await repo.updatePlayer(optedIn.id, { notifyNewGames: true })
+    await repo.updatePlayer(unsubscribed.id, { notifyNewGames: true, disableEmail: true })
+    await repo.updatePlayer(disabled.id, { notifyNewGames: true, disabled: true })
+    await repo.updatePlayer(noEmail.id, { notifyNewGames: true, email: null })
+    await repo.updatePlayer(malformedEmail.id, { notifyNewGames: true, email: 'not-an-email' })
+
+    const response = await inject(app, {
+      method: 'POST',
+      url: '/api/games',
+      headers: bearer(creator.token),
+      payload: {
+        name: 'Fresh Match',
+        numOfPlayers: 4,
+        houseRules: [{ title: 'No rushes', description: 'Wait until turn 3' }],
+      },
+    })
+    expect(response.status).toBe(201)
+
+    const mails = mailer.subjects('New game: Fresh Match')
+    expect(mails).toHaveLength(1)
+    const mail = mails[0]!
+    expect(mail.to).toBe('OptedIn@example.com')
+    expect(mail.text).toContain('Creator created a new 4-player game: Fresh Match.')
+    expect(mail.text).toContain('House rules: No rushes.')
+    expect(mail.text).toContain('https://playciv.app/')
+    expect(mail.text).toContain('https://playciv.app/profile')
+    expect(mail.text).toContain(`/api/admin/email/notification/${optedIn.id}/stop`)
+  })
+
+  it('does not email non-invited opted-in players for private games', async () => {
+    const creator = await register('Creator')
+    await register('Invited')
+    const bystander = await register('Bystander')
+    await repo.updatePlayer(bystander.id, { notifyNewGames: true })
+
+    const response = await inject(app, {
+      method: 'POST',
+      url: '/api/games',
+      headers: bearer(creator.token),
+      payload: {
+        name: 'Secret Match',
+        numOfPlayers: 2,
+        invitedUsernames: ['Invited'],
+      },
+    })
+    expect(response.status).toBe(201)
+
+    expect(mailer.subjects('New game: Secret Match')).toHaveLength(0)
+    expect(mailer.subjects('You are invited to Secret Match').map((m) => m.to)).toEqual([
+      'Invited@example.com',
+    ])
+  })
+
+  it('does not fail game creation when the mailer throws', async () => {
+    const creator = await register('Creator')
+    const optedIn = await register('OptedIn')
+    await repo.updatePlayer(optedIn.id, { notifyNewGames: true })
+    mailer.fail = true
+
+    const response = await inject(app, {
+      method: 'POST',
+      url: '/api/games',
+      headers: bearer(creator.token),
+      payload: { name: 'Still Created', numOfPlayers: 2 },
+    })
+    expect(response.status).toBe(201)
+    expect(mailer.attempts).toBe(1)
+  })
+
+  it('uses sendBatch when the mailer supports batching', async () => {
+    const batches: OutgoingEmail[][] = []
+    const batchMailer: Mailer = {
+      async send() {
+        throw new Error('should use sendBatch')
+      },
+      async sendBatch(emails) {
+        batches.push([...emails])
+      },
+    }
+    const batched = await createTestApp({
+      mailer: batchMailer,
+      appOrigin: 'https://playciv.app',
+      now: () => now,
+    })
+    const creatorResp = await inject(batched.app, {
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'Maker', password: 'hemmelig', email: 'maker@example.com', securityAnswer: 'writing' },
+    })
+    const { token } = (await creatorResp.json()) as { token: string }
+    for (const username of ['One', 'Two']) {
+      const reg = await inject(batched.app, {
+        method: 'POST',
+        url: '/api/auth/register',
+        payload: { username, password: 'hemmelig', email: `${username}@example.com`, securityAnswer: 'writing' },
+      })
+      const body = (await reg.json()) as { player: { id: string } }
+      await batched.repo.updatePlayer(body.player.id, { notifyNewGames: true })
+    }
+
+    const response = await inject(batched.app, {
+      method: 'POST',
+      url: '/api/games',
+      headers: bearer(token),
+      payload: { name: 'Batch Match', numOfPlayers: 3 },
+    })
+    expect(response.status).toBe(201)
+    expect(batches).toHaveLength(1)
+    expect(batches[0]!.map((m) => m.to).sort()).toEqual(['One@example.com', 'Two@example.com'])
+  })
+
+  it('logs incomplete batch outcome without failing game creation when sendBatch returns 429', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rateLimitedMailer: Mailer = {
+      async send() {
+        throw new Error('should use sendBatch')
+      },
+      async sendBatch() {
+        throw new MailError('rate limited', 429, 'too many requests')
+      },
+    }
+    const limited = await createTestApp({
+      mailer: rateLimitedMailer,
+      appOrigin: 'https://playciv.app',
+      now: () => now,
+    })
+    const creatorResp = await inject(limited.app, {
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'Maker', password: 'hemmelig', email: 'maker@example.com', securityAnswer: 'writing' },
+    })
+    const { token } = (await creatorResp.json()) as { token: string }
+    const optedResp = await inject(limited.app, {
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'Opted', password: 'hemmelig', email: 'opted@example.com', securityAnswer: 'writing' },
+    })
+    const opted = (await optedResp.json()) as { player: { id: string } }
+    await limited.repo.updatePlayer(opted.player.id, { notifyNewGames: true })
+
+    try {
+      const response = await inject(limited.app, {
+        method: 'POST',
+        url: '/api/games',
+        headers: bearer(token),
+        payload: { name: 'Rate Limited Match', numOfPlayers: 2 },
+      })
+      expect(response.status).toBe(201)
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('incomplete'),
+        expect.objectContaining({
+          sent: 0,
+          unsent: 1,
+          stopReason: expect.stringContaining('429'),
+        }),
+      )
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('omits the House rules line when a public game has no house rules', async () => {
+    const creator = await register('PlainCreator')
+    const opted = await register('PlainOpted')
+    await repo.updatePlayer(opted.id, { notifyNewGames: true })
+
+    const response = await inject(app, {
+      method: 'POST',
+      url: '/api/games',
+      headers: bearer(creator.token),
+      payload: { name: 'Plain Match', numOfPlayers: 2 },
+    })
+    expect(response.status).toBe(201)
+    expect(mailer.sent).toHaveLength(1)
+    expect(mailer.sent[0]!.text).not.toContain('House rules:')
+  })
+
+  it('caps new-game notifications at NEW_GAME_REQUEST_BUDGET (5 batches)', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const batches: OutgoingEmail[][] = []
+    const batchMailer: Mailer = {
+      async send() {
+        throw new Error('should use sendBatch')
+      },
+      async sendBatch(emails) {
+        batches.push([...emails])
+      },
+    }
+    const capped = await createTestApp({
+      mailer: batchMailer,
+      appOrigin: 'https://playciv.app',
+      now: () => now,
+    })
+    const creatorResp = await inject(capped.app, {
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'Maker', password: 'hemmelig', email: 'maker@example.com', securityAnswer: 'writing' },
+    })
+    const { token } = (await creatorResp.json()) as { token: string }
+    for (let i = 0; i < 520; i++) {
+      await capped.repo.createPlayer({
+        id: `opted-${i}`,
+        username: `Opted${i}`,
+        email: `opted-${i}@example.com`,
+        passwordHash: 'hash',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        notifyNewGames: true,
+      })
+    }
+
+    try {
+      const response = await inject(capped.app, {
+        method: 'POST',
+        url: '/api/games',
+        headers: bearer(token),
+        payload: { name: 'Huge Broadcast', numOfPlayers: 2 },
+      })
+      expect(response.status).toBe(201)
+      expect(batches).toHaveLength(5)
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('incomplete'),
+        expect.objectContaining({
+          sent: 500,
+          unsent: 20,
+        }),
+      )
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 })

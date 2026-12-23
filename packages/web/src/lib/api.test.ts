@@ -477,3 +477,68 @@ describe('api requests and the global spinner', () => {
     expect(busy.result.current).toBe(false)
   })
 })
+
+describe('profile and credential endpoints', () => {
+  const lastCall = (fetchMock: ReturnType<typeof vi.fn>): { path: unknown; method: unknown; body: unknown } => {
+    const [path, init] = fetchMock.mock.calls[0] as [unknown, { method?: string; body?: string } | undefined]
+    return { path, method: init?.method, body: init?.body === undefined ? undefined : JSON.parse(init.body) }
+  }
+
+  it('sends the right methods, paths, and bodies and keeps the token on 403 INVALID_PASSWORD', async () => {
+    const profile = respondWith(200, '{"id":"p1","username":"Alice"}')
+    await api.updateProfile({ name: 'Cash', bio: 'Hello', disableEmail: true, notifyNewGames: false })
+    expect(lastCall(profile)).toEqual({
+      path: '/api/auth/me',
+      method: 'PATCH',
+      body: { name: 'Cash', bio: 'Hello', disableEmail: true, notifyNewGames: false },
+    })
+
+    const upload = respondWith(200, '{"id":"p1","username":"Alice"}')
+    await api.uploadAvatar('data:image/png;base64,AAAA')
+    expect(lastCall(upload)).toEqual({
+      path: '/api/auth/me/avatar',
+      method: 'PUT',
+      body: { dataUrl: 'data:image/png;base64,AAAA' },
+    })
+
+    const remove = respondWith(200, '{"id":"p1","username":"Alice"}')
+    await api.deleteAvatar()
+    expect(lastCall(remove)).toEqual({
+      path: '/api/auth/me/avatar',
+      method: 'DELETE',
+      body: undefined,
+    })
+
+    const rename = respondWith(200, '{"id":"p1","username":"AliceNew"}')
+    await api.updateUsername('AliceNew', 'secret')
+    expect(lastCall(rename)).toEqual({
+      path: '/api/auth/me/username',
+      method: 'PUT',
+      body: { username: 'AliceNew', currentPassword: 'secret' },
+    })
+
+    const email = respondWith(200, '{"id":"p1","username":"AliceNew"}')
+    await api.updateEmail('new@example.com', 'secret')
+    expect(lastCall(email)).toEqual({
+      path: '/api/auth/me/email',
+      method: 'PUT',
+      body: { email: 'new@example.com', currentPassword: 'secret' },
+    })
+
+    const password = respondWith(200, '{"ok":true}')
+    await api.updatePassword('oldpass', 'newpass')
+    expect(lastCall(password)).toEqual({
+      path: '/api/auth/me/password',
+      method: 'PUT',
+      body: { currentPassword: 'oldpass', newPassword: 'newpass' },
+    })
+
+    localStorage.setItem('civ.token', 'keep-me')
+    respondWith(403, '{"error":"INVALID_PASSWORD","message":"Current password is incorrect"}')
+    const err = await rejectionOf(api.updatePassword('wrong', 'newpass'))
+    expect(err).toBeInstanceOf(ApiError)
+    expect((err as ApiError).status).toBe(403)
+    expect((err as ApiError).code).toBe('INVALID_PASSWORD')
+    expect(localStorage.getItem('civ.token')).toBe('keep-me')
+  })
+})

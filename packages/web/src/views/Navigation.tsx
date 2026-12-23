@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { PlayerDto } from '../lib/api.js'
-import type { Theme } from '../theme.js'
+import { DEFAULT_AVATAR_URL, fallbackToDefaultAvatar } from '../lib/avatar.js'
 import { CultureCardsDialog } from './CultureCardsDialog.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { GreatPersonsDialog } from './GreatPersonsDialog.js'
@@ -70,12 +70,10 @@ export interface GameMenuActions {
 
 interface NavigationProps {
   readonly player: PlayerDto | null
-  readonly screen: 'lobby' | 'admin' | 'highscore' | 'faq' | 'about' | 'game'
-  readonly theme: Theme
+  readonly screen: 'lobby' | 'admin' | 'profile' | 'highscore' | 'faq' | 'about' | 'game'
   readonly onNavigate: (path: string) => void
   readonly onSignIn: () => void
   readonly onSignOut: () => void
-  readonly onToggleTheme: () => void
   /** Set only while a game page is showing — see `GameMenuActions`. */
   readonly game?: GameMenuActions | null
 }
@@ -83,15 +81,13 @@ interface NavigationProps {
 export function Navigation({
   player,
   screen,
-  theme,
   onNavigate,
   onSignIn,
   onSignOut,
-  onToggleTheme,
   game = null,
 }: NavigationProps): React.JSX.Element {
-  const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const [open, setOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
   // One submenu open at a time keeps the sheet short on a phone.
   const [submenu, setSubmenu] = useState<Submenu | null>(null)
   // The dialogs live outside the menu so they survive it closing.
@@ -102,6 +98,8 @@ export function Navigation({
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const accountMenuRef = useRef<HTMLDivElement>(null)
+  const accountButtonRef = useRef<HTMLButtonElement>(null)
 
   const closeMenu = (): void => {
     setOpen(false)
@@ -146,6 +144,31 @@ export function Navigation({
     if (control !== null && !control.hasAttribute('aria-expanded')) closeMenu()
   }
 
+  // Account menu vanishes when signing out; it must not come back open on sign-in.
+  useEffect(() => {
+    if (player === null) setAccountOpen(false)
+  }, [player])
+
+  useEffect(() => {
+    if (!accountOpen) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setAccountOpen(false)
+      accountButtonRef.current?.focus()
+    }
+    const onPointerDown = (event: Event): void => {
+      if (event.target instanceof Node && accountMenuRef.current?.contains(event.target)) return
+      setAccountOpen(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [accountOpen])
+
   // Actions vanishes when the game page goes away; it must not come back folded out.
   useEffect(() => {
     if (game === null) setSubmenu((current) => (current === 'actions' ? null : current))
@@ -160,8 +183,69 @@ export function Navigation({
         <strong>Civilization</strong>
         <span className="muted">playciv</span>
       </a>
-      {player !== null && <span className="muted brand-user">Logged in as {player.username}</span>}
       <span className="brand-spacer" />
+      <div className="topbar-account" ref={accountMenuRef}>
+        {player === null ? (
+          <button type="button" className="nav-pill topbar-auth" onClick={onSignIn}>
+            Sign in
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="topbar-avatar-trigger"
+              ref={accountButtonRef}
+              aria-label={player.username}
+              title={player.username}
+              aria-expanded={accountOpen}
+              aria-controls="account-menu-sheet"
+              onClick={() => {
+                const next = !accountOpen
+                setAccountOpen(next)
+                if (next) {
+                  setOpen(false)
+                  setSubmenu(null)
+                }
+              }}
+            >
+              <img
+                className="topbar-avatar"
+                src={player.avatarUrl ?? DEFAULT_AVATAR_URL}
+                alt=""
+                onError={fallbackToDefaultAvatar}
+              />
+            </button>
+            {accountOpen && (
+              <div className="account-menu-sheet" id="account-menu-sheet" role="group" aria-label="Account">
+                <div className="account-menu-header">
+                  <span className="account-menu-title">{player.username}</span>
+                </div>
+                <a
+                  className="nav-row account-menu-row"
+                  href="/profile"
+                  aria-current={screen === 'profile' ? 'page' : undefined}
+                  onClick={(event) => {
+                    setAccountOpen(false)
+                    navigate(event, '/profile', onNavigate)
+                  }}
+                >
+                  Profile
+                </a>
+                <button
+                  type="button"
+                  className="nav-row account-menu-row"
+                  onClick={() => {
+                    setAccountOpen(false)
+                    onSignOut()
+                  }}
+                >
+                  Sign out
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
       <div className="main-menu" ref={menuRef}>
         <button
           type="button"
@@ -170,8 +254,12 @@ export function Navigation({
           aria-label="Menu"
           aria-expanded={open}
           onClick={() => {
-            if (open) closeMenu()
-            else setOpen(true)
+            if (open) {
+              closeMenu()
+            } else {
+              setAccountOpen(false)
+              setOpen(true)
+            }
           }}
         >
           <span className="hamburger-icon" aria-hidden="true">
@@ -309,31 +397,13 @@ export function Navigation({
                 </div>
               )}
 
-              <div className="nav-footer">
-                <button type="button" className="nav-pill" onClick={onToggleTheme} aria-label={`Switch to ${nextTheme} theme`}>
-                  {theme === 'dark' ? 'Light theme' : 'Dark theme'}
-                </button>
-                {player !== null && player.role === 'admin' && screen !== 'admin' && (
+              {player !== null && player.role === 'admin' && screen !== 'admin' && (
+                <div className="nav-footer">
                   <button type="button" className="nav-pill" onClick={() => onNavigate('/admin')}>
                     Admin
                   </button>
-                )}
-                {player === null ? (
-                  <>
-                    <span className="nav-user muted">Not signed in</span>
-                    <button type="button" className="nav-pill" onClick={onSignIn}>
-                      Sign in
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span className="nav-user muted">{player.username}</span>
-                    <button type="button" className="nav-pill" onClick={onSignOut}>
-                      Sign out
-                    </button>
-                  </>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         )}

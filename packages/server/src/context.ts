@@ -271,7 +271,7 @@ export async function applyToGame(
       const retryState = game.logSecret === '' ? { ...game, logSecret: newId() } : game
       const retry = action(retryState)
       if (retry.ok && retry.value === retryState) {
-        return c.json(liveView(settleBlockades(game), currentPlayer(c).id))
+        return c.json(liveView(await hydrateGameUsernames(context.repo, settleBlockades(game)), currentPlayer(c).id))
       }
     }
     return sendError(
@@ -321,7 +321,7 @@ export async function applyToGame(
   )
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
-    return c.json(liveView(given, currentPlayer(c).id))
+    return c.json(liveView(await hydrateGameUsernames(context.repo, given), currentPlayer(c).id))
   }
 
   // Private notes do not create replay checkpoints, but they still advance the
@@ -391,7 +391,7 @@ export async function applyToGame(
     }
   }
 
-  return c.json(liveView(stamped, currentPlayer(c).id))
+  return c.json(liveView(await hydrateGameUsernames(context.repo, stamped), currentPlayer(c).id))
 }
 
 /** Reads a game and answers with the player's view, changing nothing. */
@@ -405,7 +405,47 @@ export async function readGame(
   if (game === undefined) {
     return sendError(c, 404, 'GAME_NOT_FOUND', `No game with id ${gameId}`)
   }
-  return c.json(project(game, c.get('player')?.id ?? ''))
+  const hydrated = await hydrateGameUsernames(context.repo, game)
+  return c.json(project(hydrated, c.get('player')?.id ?? ''))
+}
+
+/**
+ * Projects each seat's current account username (and matching `winner`) onto
+ * a `GameState` without mutating stored state, so game lists and views stay
+ * up to date after a username change (issue #124).
+ */
+export function withCurrentUsernames(
+  state: GameState,
+  usernamesById: ReadonlyMap<string, string>,
+): GameState {
+  let changed = false
+  const oldWinner = state.winner
+  let winner = oldWinner
+  const players = state.players.map((seat) => {
+    const current = usernamesById.get(seat.playerId)
+    if (current === undefined || current === seat.username) return seat
+    changed = true
+    if (oldWinner !== null && seat.username === oldWinner) winner = current
+    return { ...seat, username: current }
+  })
+  const withdrawnPlayers = state.withdrawnPlayers.map((seat) => {
+    const current = usernamesById.get(seat.playerId)
+    if (current === undefined || current === seat.username) return seat
+    changed = true
+    return { ...seat, username: current }
+  })
+  if (!changed) return state
+  return { ...state, players, withdrawnPlayers, winner }
+}
+
+export async function hydrateGameUsernames(
+  repo: Repository,
+  state: GameState,
+): Promise<GameState> {
+  const ids = [...state.players, ...state.withdrawnPlayers].map((seat) => seat.playerId)
+  if (ids.length === 0) return state
+  const usernames = await repo.playerUsernames(ids)
+  return withCurrentUsernames(state, usernames)
 }
 
 /**

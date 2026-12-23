@@ -320,8 +320,17 @@ label > textarea {
      --app-max-width is the Display settings "Page width", set on the document
      (see `applyPageWidth`); Auto leaves it unset and this is the value. */
   max-width: var(--app-max-width, max(1200px, min(94vw, 2200px)));
+  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0 auto;
   padding: 1rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-main {
+  flex: 1 0 auto;
+  min-width: 0;
 }
 
 /* --- Site backdrop ---------------------------------------------------------
@@ -442,17 +451,6 @@ label > textarea {
   font-size: 0.8rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-}
-
-/* Sits beside the brand link, not inside it; keeps the username's own casing. */
-.topbar .brand-user {
-  margin-left: 0.6rem;
-  font-size: 0.8rem;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
 }
 
 .topbar .spacer {
@@ -1830,15 +1828,17 @@ ul.history > li {
   }
 
   .topbar {
-    align-items: stretch;
-    gap: 0.6rem;
+    align-items: center;
+    gap: 0.5rem;
   }
 
-  /* Brand and hamburger share one row on a phone; the brand takes what is left. */
+  /* Brand, account controls and hamburger share the topbar on a phone; names truncate. */
   .brand {
     flex: 1 1 0;
     min-width: 0;
     align-self: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .brand-spacer {

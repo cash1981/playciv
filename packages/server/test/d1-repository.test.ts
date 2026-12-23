@@ -59,6 +59,9 @@ describe('D1Repository', () => {
     expect(found?.role).toBe('admin')
     expect(found?.disabled).toBe(false)
     expect(found?.disableEmail).toBe(false)
+    expect(found?.notifyNewGames).toBe(false)
+    expect(found?.name).toBeNull()
+    expect(found?.bio).toBeNull()
 
     expect((await repo.findPlayerByUsername('alice'))?.id).toBe('p1')
     expect((await repo.findPlayerByUsername('ALICE'))?.id).toBe('p1')
@@ -80,11 +83,22 @@ describe('D1Repository', () => {
       email: 'a@example.com',
       disabled: true,
       disableEmail: true,
+      notifyNewGames: true,
+      name: 'Alicia Display',
+      bio: 'Loves Civ',
     })
     expect(updated?.username).toBe('Alicia')
     expect(updated?.email).toBe('a@example.com')
     expect(updated?.disabled).toBe(true)
     expect(updated?.disableEmail).toBe(true)
+    expect(updated?.notifyNewGames).toBe(true)
+    expect(updated?.name).toBe('Alicia Display')
+    expect(updated?.bio).toBe('Loves Civ')
+
+    const cleared = await repo.updatePlayer('p1', { name: null, bio: null, notifyNewGames: false })
+    expect(cleared?.name).toBeNull()
+    expect(cleared?.bio).toBeNull()
+    expect(cleared?.notifyNewGames).toBe(false)
 
     await repo.updatePlayerPassword('p1', 'new:hash')
     expect((await repo.findPlayerById('p1'))?.passwordHash).toBe('new:hash')
@@ -94,6 +108,138 @@ describe('D1Repository', () => {
     expect(await repo.deletePlayer('p1')).toBe(true)
     expect(await repo.deletePlayer('p1')).toBe(false)
     expect(await repo.findPlayerById('p1')).toBeUndefined()
+  })
+
+  it('stores, reads, clears, and cascades deletion of player avatars', async () => {
+    await adapter.db.prepare('PRAGMA foreign_keys = ON').run()
+    expect(
+      await repo.savePlayerAvatar({
+        playerId: 'missing',
+        contentType: 'image/png',
+        data: 'AAAA',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+    ).toBeUndefined()
+    expect(await repo.findPlayerAvatar('missing')).toBeUndefined()
+    expect(await repo.deletePlayerAvatar('missing')).toBeUndefined()
+
+    await repo.createPlayer({
+      id: 'p1',
+      username: 'Alice',
+      email: 'alice@example.com',
+      passwordHash: 'hash',
+      createdAt: '2020-01-01T00:00:00.000Z',
+      name: 'Alice Display',
+      bio: 'Keep me',
+    })
+    expect((await repo.findPlayerById('p1'))?.avatarUpdatedAt).toBeNull()
+    expect(await repo.findPlayerAvatar('p1')).toBeUndefined()
+
+    const saved = await repo.savePlayerAvatar({
+      playerId: 'p1',
+      contentType: 'image/png',
+      data: 'AAAA',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    })
+    expect(saved?.avatarUpdatedAt).toBe('2026-01-01T00:00:00.000Z')
+    expect(await repo.findPlayerAvatar('p1')).toEqual({
+      playerId: 'p1',
+      contentType: 'image/png',
+      data: 'AAAA',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    })
+
+    // Overwriting replaces bytes and timestamp without disturbing other columns.
+    const overwritten = await repo.savePlayerAvatar({
+      playerId: 'p1',
+      contentType: 'image/jpeg',
+      data: 'CCCC',
+      updatedAt: '2026-01-01T00:00:01.000Z',
+    })
+    expect(overwritten?.avatarUpdatedAt).toBe('2026-01-01T00:00:01.000Z')
+    expect(overwritten?.name).toBe('Alice Display')
+    expect(overwritten?.bio).toBe('Keep me')
+    expect(overwritten?.email).toBe('alice@example.com')
+    expect(await repo.findPlayerAvatar('p1')).toEqual({
+      playerId: 'p1',
+      contentType: 'image/jpeg',
+      data: 'CCCC',
+      updatedAt: '2026-01-01T00:00:01.000Z',
+    })
+
+    // Unrelated updatePlayer keeps avatar_updated_at intact.
+    const renamed = await repo.updatePlayer('p1', { bio: 'Updated bio' })
+    expect(renamed?.avatarUpdatedAt).toBe('2026-01-01T00:00:01.000Z')
+    expect(renamed?.name).toBe('Alice Display')
+
+    expect([...(await repo.playerUsernames())]).toEqual([['p1', 'Alice']])
+    expect([...(await repo.playerUsernames(['p1', 'p1', 'missing']))]).toEqual([['p1', 'Alice']])
+    expect((await repo.playerUsernames([])).size).toBe(0)
+
+    const cleared = await repo.deletePlayerAvatar('p1')
+    expect(cleared?.avatarUpdatedAt).toBeNull()
+    expect(await repo.findPlayerAvatar('p1')).toBeUndefined()
+
+    await repo.savePlayerAvatar({
+      playerId: 'p1',
+      contentType: 'image/png',
+      data: 'BBBB',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    })
+    await adapter.db.prepare('PRAGMA foreign_keys = OFF').run()
+    expect(await repo.deletePlayer('p1')).toBe(true)
+    expect(await repo.findPlayerAvatar('p1')).toBeUndefined()
+  })
+
+  it('renames atomically, rejects case-insensitive conflicts, and bumps highscore_generation once', async () => {
+    await repo.createPlayer({
+      id: 'p1',
+      username: 'Alice',
+      email: null,
+      passwordHash: 'hash',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    })
+    await repo.createPlayer({
+      id: 'p2',
+      username: 'Bob',
+      email: null,
+      passwordHash: 'hash',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    })
+
+    const before = await adapter.db
+      .prepare(`SELECT version FROM highscore_generation WHERE id = 1`)
+      .first<{ version: number }>()
+    expect(await repo.renamePlayer('p1', 'bob')).toEqual({ status: 'conflict' })
+    expect(await repo.renamePlayer('missing', 'Ghost')).toEqual({ status: 'not-found' })
+
+    const caseFix = await repo.renamePlayer('p1', 'alice')
+    expect(caseFix.status).toBe('ok')
+    if (caseFix.status === 'ok') expect(caseFix.player.username).toBe('alice')
+
+    const after = await adapter.db
+      .prepare(`SELECT version FROM highscore_generation WHERE id = 1`)
+      .first<{ version: number }>()
+    expect(after?.version).toBe((before?.version ?? 0) + 1)
+  })
+
+  it('chunks playerUsernames queries past 80 IDs', async () => {
+    const ids: string[] = []
+    for (let i = 0; i < 85; i++) {
+      const id = `bulk-${i}`
+      ids.push(id)
+      await repo.createPlayer({
+        id,
+        username: `User${i}`,
+        email: null,
+        passwordHash: 'hash',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      })
+    }
+    const map = await repo.playerUsernames(ids)
+    expect(map.size).toBe(85)
+    expect(map.get('bulk-0')).toBe('User0')
+    expect(map.get('bulk-84')).toBe('User84')
   })
 
   it('matches usernames with Unicode case, like the JSON repository', async () => {

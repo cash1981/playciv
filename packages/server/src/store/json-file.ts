@@ -62,6 +62,7 @@ import type {
   MailSettings,
   MailState,
   PlayerUpdate,
+  RenamePlayerResult,
   Repository,
   RevisionCompaction,
   RevisionCompactionUsage,
@@ -71,6 +72,7 @@ import type {
   StoredBroadcastRecipient,
   StoredChatRow,
   StoredPlayer,
+  StoredPlayerAvatar,
   UserRole,
 } from './types.js'
 
@@ -104,6 +106,8 @@ interface Snapshot {
   /** House rules (issue #402). A file from before them has neither; the catalog then starts from the seed. */
   readonly houseRuleCatalog?: readonly HouseRuleCatalogEntry[]
   readonly houseRuleUse?: readonly HouseRuleUseRow[]
+  /** Player avatar images (issue #124), stored apart from `players`. */
+  readonly avatars?: readonly StoredPlayerAvatar[]
 }
 
 /** Days of mail counts kept in the file; only today's matters, a few more help when debugging. */
@@ -155,6 +159,7 @@ export interface JsonFileRepositoryOptions {
 
 export class JsonFileRepository implements Repository {
   private readonly players = new Map<string, StoredPlayer>()
+  private readonly avatars = new Map<string, StoredPlayerAvatar>()
   private readonly activity = new Map<string, GameActivity>()
   private readonly now: () => Date
   private readonly games = new Map<string, GameState>()
@@ -209,6 +214,10 @@ export class JsonFileRepository implements Repository {
         role: player.role === 'admin' ? 'admin' : 'user',
         disabled: player.disabled === true,
         disableEmail: player.disableEmail === true,
+        name: player.name ?? null,
+        bio: player.bio ?? null,
+        avatarUpdatedAt: player.avatarUpdatedAt ?? null,
+        notifyNewGames: player.notifyNewGames === true,
       })
     }
     if (normalizedPlayers) this.scheduleWrite()
@@ -260,6 +269,7 @@ export class JsonFileRepository implements Repository {
     for (const recipient of snapshot.broadcastRecipients ?? []) {
       this.broadcastRecipients.set(this.recipientKey(recipient.broadcastId, recipient.playerId), recipient)
     }
+    for (const avatar of snapshot.avatars ?? []) this.avatars.set(avatar.playerId, avatar)
   }
 
   async createPlayer(player: StoredPlayer): Promise<void> {
@@ -269,6 +279,10 @@ export class JsonFileRepository implements Repository {
       role: player.role === 'admin' ? 'admin' : 'user',
       disabled: player.disabled === true,
       disableEmail: player.disableEmail === true,
+      name: player.name ?? null,
+      bio: player.bio ?? null,
+      avatarUpdatedAt: player.avatarUpdatedAt ?? null,
+      notifyNewGames: player.notifyNewGames === true,
     })
     this.scheduleWrite()
   }
@@ -289,6 +303,19 @@ export class JsonFileRepository implements Repository {
     return [...this.players.values()]
   }
 
+  async playerUsernames(ids?: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const map = new Map<string, string>()
+    if (ids === undefined) {
+      for (const player of this.players.values()) map.set(player.id, player.username)
+      return map
+    }
+    for (const id of new Set(ids)) {
+      const player = this.players.get(id)
+      if (player !== undefined) map.set(player.id, player.username)
+    }
+    return map
+  }
+
   async updatePlayerPassword(id: string, passwordHash: string): Promise<void> {
     const player = this.players.get(id)
     if (player === undefined) return
@@ -299,17 +326,62 @@ export class JsonFileRepository implements Repository {
   async updatePlayer(id: string, changes: PlayerUpdate): Promise<StoredPlayer | undefined> {
     const player = this.players.get(id)
     if (player === undefined) return undefined
-    const updated = { ...player, ...changes }
+    const defined: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(changes)) {
+      if (value !== undefined) defined[key] = value
+    }
+    const updated: StoredPlayer = { ...player, ...(defined as PlayerUpdate) }
     this.players.set(id, updated)
     if (changes.username !== undefined) this.invalidateHighscore()
     this.scheduleWrite()
     return updated
   }
 
+  async renamePlayer(id: string, username: string): Promise<RenamePlayerResult> {
+    const player = this.players.get(id)
+    if (player === undefined) return { status: 'not-found' }
+    const lower = username.toLowerCase()
+    for (const other of this.players.values()) {
+      if (other.id !== id && other.username.toLowerCase() === lower) {
+        return { status: 'conflict' }
+      }
+    }
+    const updated: StoredPlayer = { ...player, username }
+    this.players.set(id, updated)
+    this.invalidateHighscore()
+    this.scheduleWrite()
+    return { status: 'ok', player: updated }
+  }
+
   async deletePlayer(id: string): Promise<boolean> {
     const deleted = this.players.delete(id)
+    this.avatars.delete(id)
     if (deleted) { this.invalidateHighscore(); this.scheduleWrite() }
     return deleted
+  }
+
+  async findPlayerAvatar(playerId: string): Promise<StoredPlayerAvatar | undefined> {
+    return this.avatars.get(playerId)
+  }
+
+  async savePlayerAvatar(avatar: StoredPlayerAvatar): Promise<StoredPlayer | undefined> {
+    const player = this.players.get(avatar.playerId)
+    if (player === undefined) return undefined
+    this.avatars.set(avatar.playerId, avatar)
+    const updated: StoredPlayer = { ...player, avatarUpdatedAt: avatar.updatedAt }
+    this.players.set(avatar.playerId, updated)
+    this.scheduleWrite()
+    return updated
+  }
+
+  async deletePlayerAvatar(playerId: string): Promise<StoredPlayer | undefined> {
+    const player = this.players.get(playerId)
+    if (player === undefined) return undefined
+    this.avatars.delete(playerId)
+    const updated: StoredPlayer = { ...player, avatarUpdatedAt: null }
+    this.players.set(playerId, updated)
+    this.scheduleWrite()
+    return updated
   }
 
   private recordActivity(game: GameState): void {
@@ -1082,6 +1154,7 @@ export class JsonFileRepository implements Repository {
       mailUsage: Object.fromEntries(this.mailUsage),
       houseRuleCatalog: [...this.houseRuleCatalog.values()],
       houseRuleUse: this.houseRuleUse,
+      avatars: [...this.avatars.values()],
       ...(this.highscoreCache === undefined ? {} : { highscore: this.highscoreCache }),
     }
 

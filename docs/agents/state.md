@@ -33,16 +33,18 @@ deployment reports do not establish present health.
   or culture card asks first.
 - Panel tabs (#423): Display settings > Panel layout (Auto, Stacked, Tabs) turns the panels under Your actions into a row of
   tabs; Auto is tabs on a wide window and the stack at 900px and below. Builds on the board layout settings (PR 392).
-- Floating chat (#436): Display settings > Floating chat (off by default) or Pop out in the Chat header moves the same Chat view
+- Floating chat (#436): Profile > Settings > Floating chat (off by default, saved per browser) or Pop out in the Chat header moves the same Chat view
   into a collapsible corner window (full-width bottom sheet on phones) with corner flip, Esc collapse, unread badge, and Ctrl/Cmd+Enter send.
+- User profile (#124): private `/profile` page opened from the header avatar menu with `Public` (avatar, name, bio), `Settings` (theme, page width, floating chat — saved per browser), `Notifications` (`disableEmail`, opt-in public new-game emails), and `Credentials` (change username, email, password). Lobby and in-game views continue showing canonical `username` with live rename hydration.
 - Player status sidebar (#342): a per-player overview with icons sits beside the
   map and edits every status value (government select included). It replaced the
   old Player status table; the Coins panel is what is left of that panel.
 - Display settings (#342): a gear in the Board header opens sliders for map zoom,
   status icon size, status panel width and icons per row plus a Show labels switch (on by
-  default), saved per browser, plus a Layout group (page width, board height, fit
-  height too; Auto is the old layout) and an unsaved Focus mode that fills the
-  window with the board. The sidebar can be minimised under the map.
+  default), saved per browser, plus a Layout group (board height, fit height too;
+  Auto is the old layout) and an unsaved Focus mode that fills the window with the
+  board. Theme, page width, and floating chat live in Profile > Settings. The sidebar
+  can be minimised under the map.
 - Tech resource abilities (#327): every tech on the issue's checklist has an assisted button with undo. The parts
   that stay manual (Bureaucracy's policy switch, judging that an army ended its move for Combustion) are in
   limitations.md. Shared resource-payment selectors offer only usable held tokens

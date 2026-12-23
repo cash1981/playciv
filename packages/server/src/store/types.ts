@@ -40,6 +40,23 @@ export interface StoredPlayer {
    * default; the legacy `player` documents already carry this field.
    */
   readonly disableEmail?: boolean
+  /** Optional display name (issue #124); null/undefined defaults to `username`. */
+  readonly name?: string | null
+  /** Optional player bio (issue #124); null/undefined means unset. */
+  readonly bio?: string | null
+  /** Set whenever a row exists in `player_avatar` (issue #124); used to bust image cache. */
+  readonly avatarUpdatedAt?: string | null
+  /** Opt-in email when a new public game is created (issue #124); off by default. */
+  readonly notifyNewGames?: boolean
+}
+
+/** Image bytes stored apart from `player`, so listing accounts never loads them. */
+export interface StoredPlayerAvatar {
+  readonly playerId: string
+  readonly contentType: string
+  /** Base64-encoded image bytes. */
+  readonly data: string
+  readonly updatedAt: string
 }
 
 export interface PlayerUpdate {
@@ -48,6 +65,9 @@ export interface PlayerUpdate {
   readonly role?: UserRole
   readonly disabled?: boolean
   readonly disableEmail?: boolean
+  readonly name?: string | null
+  readonly bio?: string | null
+  readonly notifyNewGames?: boolean
 }
 
 /** What a timeline row is: someone talking, a turn order, or a line from the system. */
@@ -266,6 +286,11 @@ export interface TurnReminderCandidate {
   readonly activityAt: number
 }
 
+export type RenamePlayerResult =
+  | { readonly status: 'ok'; readonly player: StoredPlayer }
+  | { readonly status: 'conflict' }
+  | { readonly status: 'not-found' }
+
 export interface Repository {
   /** Releases only a definite rejected attempt, and never a newer state claim. */
   releaseTurnReminder(candidate: TurnReminderCandidate): Promise<void>
@@ -278,10 +303,21 @@ export interface Repository {
   findPlayerById(id: string): Promise<StoredPlayer | undefined>
   findPlayerByUsername(username: string): Promise<StoredPlayer | undefined>
   allPlayers(): Promise<readonly StoredPlayer[]>
+  /**
+   * Maps player IDs to their current canonical `username` (all players when
+   * `ids` is omitted), so game lists and views reflect username renames
+   * without rewriting stored game states.
+   */
+  playerUsernames(ids?: readonly string[]): Promise<ReadonlyMap<string, string>>
   /** Rewrites the stored hash, used to upgrade a legacy SHA-1 account on login. */
   updatePlayerPassword(id: string, passwordHash: string): Promise<void>
   updatePlayer(id: string, changes: PlayerUpdate): Promise<StoredPlayer | undefined>
+  /** Atomically renames a player if no other account holds the name case-insensitively. */
+  renamePlayer(id: string, username: string): Promise<RenamePlayerResult>
   deletePlayer(id: string): Promise<boolean>
+  findPlayerAvatar(playerId: string): Promise<StoredPlayerAvatar | undefined>
+  savePlayerAvatar(avatar: StoredPlayerAvatar): Promise<StoredPlayer | undefined>
+  deletePlayerAvatar(playerId: string): Promise<StoredPlayer | undefined>
 
   /** Overwrites the live game. The next revision of the game is a keyframe. */
   saveGame(game: GameState): Promise<void>

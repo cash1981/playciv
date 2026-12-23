@@ -8,9 +8,11 @@
 
 import type { App } from '../app.js'
 import { hashPassword, isSecurityAnswer, needsUpgrade, newId, verifyPassword } from '../auth.js'
+import { decodeBase64, parseAvatarDataUrl } from '../avatar.js'
 import type { AppContext } from '../context.js'
 import { asRecord, authenticateWith, currentPlayer, requireString } from '../context.js'
 import { sendError } from '../errors.js'
+import { PLAUSIBLE_EMAIL } from '../notifications.js'
 import type { StoredPlayer } from '../store/types.js'
 
 /** The same shape the old client's `ng-pattern` accepted. */
@@ -20,6 +22,11 @@ const INVALID_RESET_HTML =
   '<html>This password reset link is invalid or has expired. ' +
   'Please request a new one.</html>'
 
+/** Bounds for user profile fields (issue #124). */
+export const PROFILE_NAME_MAX = 80
+export const PROFILE_BIO_MAX = 500
+const PROFILE_EMAIL_MAX = 254
+
 /** The player as the client sees it. The password hash never leaves the server. */
 export interface PlayerDto {
   readonly id: string
@@ -27,8 +34,16 @@ export interface PlayerDto {
   readonly email: string | null
   readonly role: 'user' | 'admin'
   readonly disabled: boolean
-  /** Opted out of notification email. Set through the unsubscribe link. */
+  /** Opted out of notification email. Set through the unsubscribe link or profile page. */
   readonly disableEmail: boolean
+  /** Opted in to emails when a new public game is created (issue #124). */
+  readonly notifyNewGames: boolean
+  /** Display name; defaults to `username` when unset. */
+  readonly name: string
+  /** Optional bio text. */
+  readonly bio: string
+  /** Versioned URL for the player's avatar image, or `null` when unset. */
+  readonly avatarUrl: string | null
 }
 
 export const toPlayerDto = (player: StoredPlayer): PlayerDto => ({
@@ -38,6 +53,13 @@ export const toPlayerDto = (player: StoredPlayer): PlayerDto => ({
   role: player.role ?? 'user',
   disabled: player.disabled === true,
   disableEmail: player.disableEmail === true,
+  notifyNewGames: player.notifyNewGames === true,
+  name: player.name ?? player.username,
+  bio: player.bio ?? '',
+  avatarUrl:
+    player.avatarUpdatedAt !== undefined && player.avatarUpdatedAt !== null
+      ? `/api/players/${encodeURIComponent(player.id)}/avatar?v=${encodeURIComponent(player.avatarUpdatedAt)}`
+      : null,
 })
 
 export function registerAuthRoutes(app: App, context: AppContext): void {
@@ -139,6 +161,230 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
   })
 
   app.get('/api/auth/me', authenticate, async (c) => c.json(toPlayerDto(currentPlayer(c))))
+
+  /**
+   * Updates the signed-in player's own profile and notification preferences
+   * (issue #124). Account identity and privilege fields are ignored.
+   */
+  app.patch('/api/auth/me', authenticate, async (c) => {
+    const me = currentPlayer(c)
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const changes: {
+      name?: string | null
+      bio?: string | null
+      notifyNewGames?: boolean
+      disableEmail?: boolean
+    } = {}
+    let hasChanges = false
+
+    if (Object.hasOwn(body, 'name')) {
+      const rawName = body['name']
+      if (typeof rawName !== 'string') {
+        return sendError(c, 400, 'BAD_REQUEST', 'name must be a string')
+      }
+      const trimmed = rawName.trim()
+      if (/[\r\n]/.test(trimmed)) {
+        return sendError(c, 400, 'BAD_REQUEST', 'name must be a single line')
+      }
+      if (trimmed.length > PROFILE_NAME_MAX) {
+        return sendError(c, 400, 'BAD_REQUEST', `name must be at most ${PROFILE_NAME_MAX} characters`)
+      }
+      changes.name = trimmed === '' || trimmed === me.username ? null : trimmed
+      hasChanges = true
+    }
+
+    if (Object.hasOwn(body, 'bio')) {
+      const rawBio = body['bio']
+      if (typeof rawBio !== 'string') {
+        return sendError(c, 400, 'BAD_REQUEST', 'bio must be a string')
+      }
+      const normalized = rawBio.replace(/\r\n?/g, '\n').trim()
+      if (normalized.length > PROFILE_BIO_MAX) {
+        return sendError(c, 400, 'BAD_REQUEST', `bio must be at most ${PROFILE_BIO_MAX} characters`)
+      }
+      changes.bio = normalized === '' ? null : normalized
+      hasChanges = true
+    }
+
+    if (Object.hasOwn(body, 'notifyNewGames')) {
+      const value = body['notifyNewGames']
+      if (typeof value !== 'boolean') {
+        return sendError(c, 400, 'BAD_REQUEST', 'notifyNewGames must be a boolean')
+      }
+      changes.notifyNewGames = value
+      hasChanges = true
+    }
+
+    if (Object.hasOwn(body, 'disableEmail')) {
+      const value = body['disableEmail']
+      if (typeof value !== 'boolean') {
+        return sendError(c, 400, 'BAD_REQUEST', 'disableEmail must be a boolean')
+      }
+      changes.disableEmail = value
+      hasChanges = true
+    }
+
+    if (!hasChanges) {
+      return c.json(toPlayerDto(me))
+    }
+
+    const updated = await context.repo.updatePlayer(me.id, changes)
+    if (updated === undefined) {
+      return sendError(c, 404, 'USER_NOT_FOUND', 'Account not found')
+    }
+    return c.json(toPlayerDto(updated))
+  })
+
+  app.put('/api/auth/me/avatar', authenticate, async (c) => {
+    const me = currentPlayer(c)
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const dataUrl = body['dataUrl']
+    if (typeof dataUrl !== 'string') {
+      return sendError(c, 400, 'BAD_REQUEST', 'dataUrl is required')
+    }
+
+    const parsed = parseAvatarDataUrl(dataUrl)
+    if (!parsed.ok) {
+      return sendError(c, 400, 'BAD_REQUEST', parsed.message)
+    }
+
+    const updated = await context.repo.savePlayerAvatar({
+      playerId: me.id,
+      contentType: parsed.contentType,
+      data: parsed.data,
+      updatedAt: `${context.now().toISOString()}-${newId().slice(0, 8)}`,
+    })
+    if (updated === undefined) {
+      return sendError(c, 404, 'USER_NOT_FOUND', 'Account not found')
+    }
+    return c.json(toPlayerDto(updated))
+  })
+
+  app.delete('/api/auth/me/avatar', authenticate, async (c) => {
+    const me = currentPlayer(c)
+    const updated = await context.repo.deletePlayerAvatar(me.id)
+    if (updated === undefined) {
+      return sendError(c, 404, 'USER_NOT_FOUND', 'Account not found')
+    }
+    return c.json(toPlayerDto(updated))
+  })
+
+  app.get('/api/players/:playerId/avatar', async (c) => {
+    const playerId = c.req.param('playerId')
+    const player = await context.repo.findPlayerById(playerId)
+    if (player === undefined || player.disabled === true) {
+      return c.body(null, 404)
+    }
+    const avatar = await context.repo.findPlayerAvatar(playerId)
+    if (avatar === undefined) {
+      return c.body(null, 404)
+    }
+
+    const bytes = decodeBase64(avatar.data)
+    const isCurrentVersion = c.req.query('v') === avatar.updatedAt
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'content-type': avatar.contentType,
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'",
+        // Versioned URLs are immutable; old CDN entries may linger briefly after deletion or disable.
+        'cache-control': isCurrentVersion
+          ? 'public, max-age=31536000, immutable'
+          : 'public, max-age=60',
+      },
+    })
+  })
+
+  app.put('/api/auth/me/username', authenticate, async (c) => {
+    const me = currentPlayer(c)
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const rawUsername = body['username']
+    const currentPassword = body['currentPassword']
+
+    if (typeof currentPassword !== 'string' || currentPassword === '') {
+      return sendError(c, 400, 'BAD_REQUEST', 'currentPassword is required')
+    }
+    if (typeof rawUsername !== 'string') {
+      return sendError(c, 400, 'BAD_REQUEST', 'username must be a string')
+    }
+    const trimmed = rawUsername.trim()
+    if (trimmed === '') {
+      return sendError(c, 400, 'BAD_REQUEST', 'username must not be empty')
+    }
+    if (/[\r\n]/.test(trimmed)) {
+      return sendError(c, 400, 'BAD_REQUEST', 'username must be a single line')
+    }
+    if (trimmed.length > PROFILE_NAME_MAX) {
+      return sendError(c, 400, 'BAD_REQUEST', `username must be at most ${PROFILE_NAME_MAX} characters`)
+    }
+    if (trimmed.toLowerCase() === 'admin' && me.role !== 'admin') {
+      return sendError(c, 400, 'BAD_REQUEST', 'Username "admin" is reserved')
+    }
+    if (!(await verifyPassword(currentPassword, me.passwordHash))) {
+      return sendError(c, 403, 'INVALID_PASSWORD', 'Current password is incorrect')
+    }
+
+    const renamed = await context.repo.renamePlayer(me.id, trimmed)
+    if (renamed.status === 'conflict') {
+      return sendError(c, 409, 'USERNAME_TAKEN', `Username ${trimmed} is already in use`)
+    }
+    if (renamed.status === 'not-found') {
+      return sendError(c, 404, 'USER_NOT_FOUND', 'Account not found')
+    }
+    return c.json(toPlayerDto(renamed.player))
+  })
+
+  app.put('/api/auth/me/email', authenticate, async (c) => {
+    const me = currentPlayer(c)
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const rawEmail = body['email']
+    const currentPassword = body['currentPassword']
+
+    if (typeof currentPassword !== 'string' || currentPassword === '') {
+      return sendError(c, 400, 'BAD_REQUEST', 'currentPassword is required')
+    }
+    if (typeof rawEmail !== 'string') {
+      return sendError(c, 400, 'BAD_REQUEST', 'email must be a string')
+    }
+    const trimmed = rawEmail.trim()
+    if (trimmed !== '' && (trimmed.length > PROFILE_EMAIL_MAX || !PLAUSIBLE_EMAIL.test(trimmed))) {
+      return sendError(c, 400, 'BAD_REQUEST', 'email is not a valid address')
+    }
+    if (!(await verifyPassword(currentPassword, me.passwordHash))) {
+      return sendError(c, 403, 'INVALID_PASSWORD', 'Current password is incorrect')
+    }
+
+    const updated = await context.repo.updatePlayer(me.id, { email: trimmed === '' ? null : trimmed })
+    if (updated === undefined) {
+      return sendError(c, 404, 'USER_NOT_FOUND', 'Account not found')
+    }
+    return c.json(toPlayerDto(updated))
+  })
+
+  app.put('/api/auth/me/password', authenticate, async (c) => {
+    const me = currentPlayer(c)
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const currentPassword = body['currentPassword']
+    const newPassword = body['newPassword']
+
+    if (typeof currentPassword !== 'string' || currentPassword === '') {
+      return sendError(c, 400, 'BAD_REQUEST', 'currentPassword is required')
+    }
+    if (typeof newPassword !== 'string') {
+      return sendError(c, 400, 'BAD_REQUEST', 'newPassword must be a string')
+    }
+    if (newPassword.length < 4) {
+      return sendError(c, 400, 'BAD_REQUEST', 'password must be at least 4 characters')
+    }
+    if (!(await verifyPassword(currentPassword, me.passwordHash))) {
+      return sendError(c, 403, 'INVALID_PASSWORD', 'Current password is incorrect')
+    }
+
+    const passwordHash = await hashPassword(newPassword)
+    await context.repo.updatePlayerPassword(me.id, passwordHash)
+    return c.json({ ok: true })
+  })
 
   /**
    * Java `AuthResource.newPassword` / `PlayerAction.newPassword(ForgotpassDTO)`.

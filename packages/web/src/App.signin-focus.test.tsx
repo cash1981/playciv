@@ -26,19 +26,20 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-// The real LoginView (a ReferenceDialog) opened from the menu: closing it must
-// hand focus back to the Menu button, not drop it to document.body.
-describe('Sign in dialog opened from the menu', () => {
-  it('returns focus to the Menu button when it is closed', () => {
+// The real LoginView (a ReferenceDialog) opened from the header: closing it must
+// hand focus back to the Sign in button that opened it.
+describe('Sign in dialog opened from the header', () => {
+  it('returns focus to the header Sign in button when it is closed', () => {
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    const signInButton = screen.getByRole('button', { name: 'Sign in' })
+    signInButton.focus()
+    fireEvent.click(signInButton)
     expect(screen.getByRole('dialog', { name: 'Sign in' })).not.toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
     expect(screen.queryByRole('dialog', { name: 'Sign in' })).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }))
+    expect(document.activeElement).toBe(signInButton)
   })
 })

@@ -116,11 +116,6 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
         <p className="muted">
           Browse active and finished games, compare the highscore and follow the lobby chat.
         </p>
-        {player === null && (
-          <button className="primary" onClick={onSignIn}>
-            Sign in to create, join or chat
-          </button>
-        )}
       </section>
 
       {error !== null && <div className="error">{error}</div>}

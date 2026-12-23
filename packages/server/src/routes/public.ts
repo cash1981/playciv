@@ -6,6 +6,7 @@
 import type { Context } from 'hono'
 
 import type { App } from '../app.js'
+import { withCurrentUsernames } from '../context.js'
 import type { AppContext, Variables } from '../context.js'
 import { toPublicSummary } from './games.js'
 
@@ -28,12 +29,15 @@ const PUBLIC_CHAT_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000
 
 export function registerPublicRoutes(app: App, context: AppContext): void {
   app.get('/api/public/games', async (c) => {
-    const games = await context.repo.allGames()
-    const viewerId = await optionalViewerId(c, context)
+    const [games, usernames, viewerId] = await Promise.all([
+      context.repo.allGames(),
+      context.repo.playerUsernames(),
+      optionalViewerId(c, context),
+    ])
     return c.json(
       [...games]
         .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
-        .map((game) => toPublicSummary(game, viewerId)),
+        .map((game) => toPublicSummary(withCurrentUsernames(game, usernames), viewerId)),
     )
   })
 

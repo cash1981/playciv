@@ -150,8 +150,12 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Player status sidebar:** the per-source Coins counters can only be edited in the Coins panel below the map (the sidebar
   shows the read-only total), so that panel cannot be retired. With an editor open, tapping another stat saves the open one
   first; the editor row closes and the grid shifts, so that tap can miss and a second tap may be needed.
-- **Display settings** are per browser: two tabs do not sync, and the tab that saves last overwrites all three values. Auto
-  zoom still uses the old fitting steps.
+- **Display settings** are per browser (`localStorage`), syncing across open tabs via `storage` events (last write wins).
+  Theme, Page width, and Floating chat live under Profile → Settings; signed-out visitors cannot open `/profile`, though Chat
+  keeps its Pop out / Dock button for everyone. Auto zoom still uses the old fitting steps.
+- **User profile / username rename:** Historical chat messages and log text lines keep the username written at the time,
+  and highscores/ratings remain keyed by `username` rather than `playerId`. Public profiles (`/profile/:username`) and
+  showing avatars outside `/profile` and the header are deferred to later slices.
 - **Group travel:** which figures drop out as the selection shrinks follows the order on the square after the tapped one; tap
   another figure to start from it. A group's Undo also takes back a token or relic collected in the same move, which a Redo
   does not give again (as for one figure). The cost of a group exploration (1 movement for each figure) is the human's decision,
