@@ -338,6 +338,24 @@ const queueButton = (): HTMLButtonElement =>
   screen.getByRole('button', { name: 'Queue it' }) as HTMLButtonElement
 const perDayField = (): HTMLInputElement => screen.getByLabelText('Per day') as HTMLInputElement
 
+describe('admin email per player', () => {
+  it('turns mail on again only after a confirmation', async () => {
+    const out = user('out', { disableEmail: true })
+    vi.mocked(api.adminUsers).mockResolvedValue([out])
+    vi.mocked(api.updateAdminUser).mockResolvedValue({ ...out, disableEmail: false })
+    renderView()
+    const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Receives email' })
+    expect(box.checked).toBe(false)
+
+    vi.mocked(window.confirm).mockReturnValueOnce(false).mockReturnValueOnce(true)
+    fireEvent.click(box)
+    expect(api.updateAdminUser).not.toHaveBeenCalled()
+    fireEvent.click(box)
+    expect(api.updateAdminUser).toHaveBeenCalledWith('out', { disableEmail: false })
+    await waitFor(() => expect(box.checked).toBe(true))
+  })
+})
+
 describe('admin broadcast queue panel', () => {
   it('queues the composer message with the per-day number and the skip list', async () => {
     vi.mocked(api.queueBroadcast).mockResolvedValue({

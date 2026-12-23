@@ -994,8 +994,8 @@ export class JsonFileRepository implements Repository {
 
   async sentBroadcasts(): Promise<readonly StoredBroadcast[]> {
     return [...this.broadcasts.values()]
-      .filter((broadcast) => broadcast.perRun === 0 ||
-        this.recipientsOf(broadcast.id).some((recipient) => recipient.status === 'sent'))
+      .filter((broadcast) => broadcast.perRun === 0 || broadcast.status === 'active' ||
+        this.recipientsOf(broadcast.id).some((recipient) => recipient.status === 'sent' || recipient.status === 'sending'))
       .reverse()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
