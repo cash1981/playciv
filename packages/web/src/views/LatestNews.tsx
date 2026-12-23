@@ -8,17 +8,34 @@ import type { NewsPostDto } from '../lib/api.js'
 const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 const MAX_LENGTH = 220
 
-/** The first words of a post as plain text: the Markdown marks are taken out, the words of a link are kept. */
+const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+
+function decodeEntity(whole: string, name: string): string {
+  if (!name.startsWith('#')) return ENTITIES[name] ?? whole
+  const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1))
+  return code <= 0x10ffff ? String.fromCodePoint(code) : whole
+}
+
+/**
+ * The first words of a post as plain text: the Markdown marks are taken out, the words of a link are kept. Only
+ * marks that come in pairs around words are removed, so a name such as Field_marshall stays as it is.
+ */
 export function excerpt(markdown: string): string {
   const text = markdown
     .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<((?:https?:\/\/|mailto:)[^>\s]+|[^<>\s@]+@[^<>\s]+)>/g, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s*(#{1,6}|[-*+]|>)\s+/gm, '')
-    .replace(/[*_`~]|\\$/gm, '')
+    .replace(/(\*\*|~~|`)(?=\S)(.*?\S)\1/g, '$2')
+    .replace(/(?<![\w\\])(__|\*|_)(?=\S)(.*?[^\s\\])\1(?!\w)/g, '$2')
+    .replace(/\\$/gm, '')
+    .replace(/\\([\\`*_{}[\]()#+\-.!~>])/g, '$1')
+    .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, decodeEntity)
     .replace(/\s+/g, ' ')
     .trim()
   if (text.length <= MAX_LENGTH) return text
-  return `${text.slice(0, text.lastIndexOf(' ', MAX_LENGTH))} …`
+  const space = text.lastIndexOf(' ', MAX_LENGTH)
+  return `${text.slice(0, space > 0 ? space : MAX_LENGTH)} …`
 }
 
 export function LatestNews({ onNavigate }: { readonly onNavigate: (path: string) => void }): React.JSX.Element | null {

@@ -26,6 +26,12 @@ describe('LatestNews', () => {
     expect(onNavigate).toHaveBeenCalledWith('/news')
   })
 
+  it('leaves underscores in names, unwraps autolinks, reads entities and cuts a single long word', () => {
+    expect(excerpt('Hi Field_marshall and a_b_c, **bold** and _it_, mail <a@playciv.app>&nbsp;&amp; go'))
+      .toBe('Hi Field_marshall and a_b_c, bold and it, mail a@playciv.app & go')
+    expect(excerpt('x'.repeat(300))).toBe(`${'x'.repeat(220)} …`)
+  })
+
   it('cuts a long post between words and keeps the words of a link', () => {
     expect(excerpt('See [the site](https://playciv.app/).\\\nBye')).toBe('See the site. Bye')
     const cut = excerpt('word '.repeat(100))

@@ -39,6 +39,19 @@ describe('NewsView', () => {
     expect(screen.getByRole('heading', { name: 'Old heading' })).toBeTruthy()
   })
 
+  it('scrolls to a post chosen in the index only once it has unfolded', async () => {
+    vi.spyOn(api, 'news').mockResolvedValue([
+      { id: 'b', title: 'Newest', markdown: 'new', publishedAt: '2026-12-23T12:00:00.000Z' },
+      { id: 'a', title: 'Older', markdown: '## Old heading', publishedAt: '2026-10-24T12:00:00.000Z' },
+    ])
+    let unfolded = false
+    Element.prototype.scrollIntoView = () => { unfolded = screen.queryByRole('heading', { name: 'Old heading' }) !== null }
+    render(<NewsView />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }))
+    expect(unfolded).toBe(true)
+    delete (Element.prototype as Partial<Element>).scrollIntoView
+  })
+
   it('says so when there is none, and when it cannot be loaded', async () => {
     vi.spyOn(api, 'news').mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('down'))
     render(<NewsView />)

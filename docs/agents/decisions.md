@@ -1600,6 +1600,8 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
 - **News** (human 2026-12-23): `/news` is public and shows every email sent to all players as a post. A direct send is
   stored in the `broadcast` table as `done` with `per_run` 0, so it is not a queue. A queued one appears once a mail is
   out; the same subject and text sent again is one post. Direct sends from before this were not stored.
+  A direct send has a "Publish on the News page" box, off by default when addresses are skipped; a queued mail is
+  always published.
 - **Top menu** (human 2026-12-23): from 1000px the links are spread across the top bar (Docs, Help, Actions and the
   account are drop-downs); narrower screens have the hamburger, grouped Play, Read and Account. The newest news post is
   also shown under the lobby chat on the front page.

@@ -115,6 +115,10 @@ export function Navigation({
   const barRef = useRef<HTMLElement>(null)
   const docsRef = useRef<HTMLButtonElement>(null)
   const actionsRef = useRef<HTMLButtonElement>(null)
+  // Where a dialog hands the focus back. Read when it closes, as the layout may have changed since it opened:
+  // only one of the two openers is mounted at a time.
+  const [docsOpener] = useState(() => ({ get current() { return docsRef.current ?? menuButtonRef.current } }))
+  const [actionsOpener] = useState(() => ({ get current() { return actionsRef.current ?? menuButtonRef.current } }))
 
   // Going between the two layouts (a rotated tablet) starts them closed
   useEffect(() => {
@@ -287,7 +291,16 @@ export function Navigation({
     rows: React.ReactNode,
     ref?: React.RefObject<HTMLButtonElement | null>,
   ): React.JSX.Element => (
-    <div className="topnav-item">
+    <div
+      className="topnav-item"
+      onBlur={(event) => {
+        // No new target (a press that focuses nothing, as in Safari) is left to the outside-press handler
+        const next = event.relatedTarget
+        if (next instanceof Node && !event.currentTarget.contains(next)) {
+          setSubmenu((open) => (open === name ? null : open))
+        }
+      }}
+    >
       <button
         type="button"
         ref={ref}
@@ -473,19 +486,19 @@ export function Navigation({
       )}
       {referenceDialog === 'great-persons' && (
         <GreatPersonsDialog
-          returnFocusTo={wide ? docsRef : menuButtonRef}
+          returnFocusTo={docsOpener}
           onClose={() => setReferenceDialog(null)}
         />
       )}
       {referenceDialog === 'culture-cards' && (
         <CultureCardsDialog
-          returnFocusTo={wide ? docsRef : menuButtonRef}
+          returnFocusTo={docsOpener}
           onClose={() => setReferenceDialog(null)}
         />
       )}
       {referenceDialog === 'wonders' && (
         <WondersDialog
-          returnFocusTo={wide ? docsRef : menuButtonRef}
+          returnFocusTo={docsOpener}
           onClose={() => setReferenceDialog(null)}
         />
       )}
@@ -494,7 +507,7 @@ export function Navigation({
           players={game.endPlayers}
           vote={game.endByVote === true}
           busy={game.endDisabled}
-          returnFocusTo={wide ? actionsRef : menuButtonRef}
+          returnFocusTo={actionsOpener}
           onClose={() => setShowEndGame(false)}
           onConfirm={(winner) => {
             setShowEndGame(false)

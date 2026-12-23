@@ -61,6 +61,8 @@ export function AdminView({
   const [includeUnsubscribed, setIncludeUnsubscribed] = useState(false)
   const [sending, setSending] = useState(false)
   const [skipAddresses, setSkipAddresses] = useState('')
+  // Unset follows the skip list: a mail that leaves people out is often a trial run, so it is not published
+  const [publishChoice, setPublishChoice] = useState<boolean | null>(null)
   const [broadcastResult, setBroadcastResult] = useState<BroadcastResultDto | null>(null)
 
   /** The user being edited, and the draft values for the free-text fields. */
@@ -167,6 +169,8 @@ export function AdminView({
     }
   }
 
+  const publish = publishChoice ?? parseAddressList(skipAddresses).length === 0
+
   async function sendBroadcast(): Promise<void> {
     if (sending || emailSubject.trim() === '' || emailBody.trim() === '') {
       return
@@ -180,13 +184,14 @@ export function AdminView({
       (exclude.length === 0 ? '' : `, skipping ${exclude.length} listed addresses`) +
       '. This sends everything now and skips the queue; Resend\'s free plan allows only ' +
       '100 mails a day. Use "Send over several days" below for a normal announcement. Send now?'
-    if (!window.confirm(question)) return
+    if (!window.confirm(`${question}${publish ? ' It will also be public on the News page.' : ''}`)) return
     setSending(true)
     setError(null)
     setBroadcastResult(null)
     try {
       const result = await api.broadcastEmail(emailSubject.trim(), emailBody, includeUnsubscribed, {
         exclude,
+        publish,
       })
       setBroadcastResult(result)
       // Keep the message while the run is unfinished, so it can be sent again
@@ -345,7 +350,8 @@ export function AdminView({
       <section className="panel">
         <h2>Send email to all players</h2>
         <p className="muted">
-          What you send or queue here is also published on the <a href="/news">News</a> page, which anybody can read.
+          Mail can be published on the <a href="/news" target="_blank" rel="noopener">News</a> page, which anybody can
+          read, and a post cannot be removed. A queued mail is always published; for a direct send, see the box below.
         </p>
         <p className="muted">
           The body is written in Markdown and sent as a formatted email, with the Markdown
@@ -394,6 +400,16 @@ export function AdminView({
             placeholder="One per line, or separated by commas or spaces"
             onChange={(event) => setSkipAddresses(event.target.value)}
           />
+        </label>
+
+        <label className="inline-label">
+          <input
+            type="checkbox"
+            checked={publish}
+            disabled={sending}
+            onChange={(event) => setPublishChoice(event.target.checked)}
+          />
+          Publish on the News page when sent with Send email
         </label>
 
         <div className="row">

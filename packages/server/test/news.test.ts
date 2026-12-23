@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { createTestApp } from '../src/app.js'
+import { createNotifications } from '../src/notifications.js'
 import { inject } from './helpers.js'
 
 describe('GET /api/news', () => {
@@ -39,5 +40,21 @@ describe('GET /api/news', () => {
     expect(posts.map((post) => [post.title, post.publishedAt.slice(0, 10)]))
       .toEqual([['Direct', '2026-12-02'], ['Queued', '2026-12-01']])
     expect(JSON.stringify(posts)).not.toContain('reader@example.com')
+  })
+
+  it('keeps a direct send off the news when asked to', async () => {
+    const { app, repo } = await createTestApp({ mailer: { send: async () => undefined } })
+    await inject(app, {
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'reader', password: 'secret', email: 'reader@example.com', securityAnswer: 'writing' },
+    })
+    const notifications = createNotifications({ repo, mailer: { send: async () => undefined } })
+    const mail = { subject: 'S', markdown: 'm', includeUnsubscribed: false }
+
+    expect((await notifications.broadcast({ ...mail, publish: false })).sent).toBe(1)
+    expect(await repo.sentBroadcasts()).toEqual([])
+    await notifications.broadcast(mail)
+    expect(await repo.sentBroadcasts()).toHaveLength(1)
   })
 })

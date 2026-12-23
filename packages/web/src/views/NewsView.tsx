@@ -29,10 +29,17 @@ export function NewsView(): React.JSX.Element {
       return after
     })
 
+  // An object, so choosing the same post again scrolls again
+  const [target, setTarget] = useState<{ readonly id: string } | null>(null)
   const jumpTo = (id: string): void => {
     unfold(id, true)
-    document.getElementById(`news-${id}`)?.scrollIntoView?.({ block: 'start' })
+    setTarget({ id })
   }
+
+  // After the render, so the post has its full height when the page scrolls to it
+  useEffect(() => {
+    if (target !== null) document.getElementById(`news-${target.id}`)?.scrollIntoView?.({ block: 'start' })
+  }, [target])
 
   useEffect(() => {
     let current = true

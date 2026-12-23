@@ -167,7 +167,7 @@ describe('admin email broadcast form (issue #92)', () => {
           'A message',
           'Hello **everyone**',
           true,
-          { exclude: [] },
+          { exclude: [], publish: true },
         )
       },
       // The suite runs alongside the other packages; give the async send room.
@@ -176,6 +176,16 @@ describe('admin email broadcast form (issue #92)', () => {
     expect(await screen.findByText('Sent to 2 players.', undefined, { timeout: 5_000 })).toBeTruthy()
     // The body is cleared on success, ready for the next message.
     expect(bodyField().value).toBe('')
+  })
+
+  it('does not publish a send that skips addresses unless the box is ticked', () => {
+    renderView()
+    const box = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /Publish on the News page/ })
+    expect(box().checked).toBe(true)
+    fireEvent.change(screen.getByRole('textbox', { name: /Skip these addresses/ }), { target: { value: 'a@b.no' } })
+    expect(box().checked).toBe(false)
+    fireEvent.click(box())
+    expect(box().checked).toBe(true)
   })
 
   it('defaults the subject to the old wording with the current domain', () => {
@@ -223,6 +233,7 @@ describe('admin email broadcast form (issue #92)', () => {
           false,
           {
             exclude: ['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'],
+            publish: false,
           },
         )
       },

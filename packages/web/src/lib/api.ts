@@ -723,13 +723,14 @@ export const api = {
     subject: string,
     markdown: string,
     includeUnsubscribed: boolean,
-    options: { readonly exclude?: readonly string[] } = {},
+    options: { readonly exclude?: readonly string[]; readonly publish?: boolean } = {},
   ) =>
     post<BroadcastResultDto>('/api/admin/email/broadcast', {
       subject,
       markdown,
       includeUnsubscribed,
       ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
+      ...(options.publish === undefined ? {} : { publish: options.publish }),
     }),
   /** Queues the message for the daily job instead of sending it now. */
   queueBroadcast: (

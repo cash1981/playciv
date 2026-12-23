@@ -89,6 +89,8 @@ export interface BroadcastOptions {
   readonly includeUnsubscribed: boolean
   /** Addresses to leave out, typically `sentTo` from an earlier run. Case-insensitive. */
   readonly exclude?: readonly string[]
+  /** False keeps the mail off the public news page. Published when left out. */
+  readonly publish?: boolean
 }
 
 export interface BroadcastResult {
@@ -647,7 +649,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
       }
 
       // Kept for the news page. The mails are out, so failing to store them must not fail the request
-      if (outcome.sent.length > 0) {
+      if (options.publish !== false && outcome.sent.length > 0) {
         try {
           await repo.createBroadcast({
             id: newId(),

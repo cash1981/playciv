@@ -723,4 +723,29 @@ describe('Navigation on a wide screen', () => {
     expect(screen.getByRole('button', { name: 'Admin' })).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Sign out' })).not.toBeNull()
   })
+
+  it('closes a drop-down when the focus moves out of it', () => {
+    render(menu())
+    const help = screen.getByRole('button', { name: 'Help' })
+    help.focus()
+    fireEvent.click(help)
+    screen.getByRole('link', { name: 'About' }).focus()
+    expect(screen.queryByRole('link', { name: 'About' })).not.toBeNull()
+    fireEvent.blur(document.activeElement!, { relatedTarget: screen.getByRole('button', { name: 'Sign in' }) })
+    expect(screen.queryByRole('link', { name: 'About' })).toBeNull()
+  })
+
+  it('returns the focus to the hamburger when the window narrowed with a dialog open', () => {
+    let isWide = true
+    vi.stubGlobal('matchMedia', () => ({ matches: isWide }))
+    const { rerender } = render(menu())
+    fireEvent.click(screen.getByRole('button', { name: 'Docs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Wonders' }))
+    isWide = false
+    fireEvent(window, new Event('resize'))
+    rerender(menu())
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }))
+  })
 })
