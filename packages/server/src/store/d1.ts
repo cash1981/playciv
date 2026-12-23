@@ -62,6 +62,8 @@ import type {
   StoredBroadcastRecipient,
   StoredChatRow,
   StoredPlayer,
+  StoredReputationEvent,
+  PresencePlace,
 } from './types.js'
 
 export interface D1Result<T = unknown> {
@@ -320,7 +322,39 @@ export class D1Repository implements Repository {
     return this.findPlayerById(id)
   }
 
+  async addReputationEvents(events: readonly StoredReputationEvent[]): Promise<void> {
+    if (events.length === 0) return
+    await this.db.batch(events.map((event) => this.db
+      .prepare(`INSERT OR IGNORE INTO reputation_event (id, player_id, game_id, game_name, kind, at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(event.id, event.playerId, event.gameId, event.gameName, event.kind, event.at)))
+  }
+
+  async reputationEventsFor(
+    usernames: readonly string[],
+  ): Promise<readonly (StoredReputationEvent & { readonly username: string })[]> {
+    if (usernames.length === 0) return []
+    const rows = await this.db
+      .prepare(`SELECT e.id, e.player_id AS playerId, e.game_id AS gameId, e.game_name AS gameName, e.kind, e.at, p.username
+        FROM player p JOIN reputation_event e ON e.player_id = p.id
+        WHERE p.username_lower IN (${usernames.map(() => '?').join(', ')}) ORDER BY e.at`)
+      // The indexed column, so the public lookup does not read every player
+      .bind(...usernames.map((name) => name.toLowerCase()))
+      .all<StoredReputationEvent & { username: string }>()
+    return rows.results
+  }
+
+  async deleteReputationEvent(id: string): Promise<boolean> {
+    const result = await this.db.prepare(`DELETE FROM reputation_event WHERE id = ?`).bind(id).run()
+    return changes(result) > 0
+  }
+
   async deletePlayer(id: string): Promise<boolean> {
+    try {
+      await this.db.prepare(`DELETE FROM reputation_event WHERE player_id = ?`).bind(id).run()
+    } catch (error) {
+      // Before migration 0011 there is no table, and nothing to remove
+      console.error('Reputation events could not be removed', error)
+    }
     const result = await this.db.prepare(`DELETE FROM player WHERE id = ?`).bind(id).run()
     return changes(result) > 0
   }
@@ -346,7 +380,7 @@ export class D1Repository implements Repository {
     const rows = await this.db.prepare(`UPDATE game SET reminder_checked_at_ms = ? WHERE id IN
       (SELECT id FROM game WHERE active = 1 AND activity_at_ms < ?
        AND (reminder_version IS NULL OR reminder_version <> activity_version)
-       AND (${started}) ORDER BY reminder_checked_at_ms ASC, id ASC LIMIT ?)
+       AND json_extract(state, '$.live') IS NOT 1 AND (${started}) ORDER BY reminder_checked_at_ms ASC, id ASC LIMIT ?)
       RETURNING id, activity_version, activity_at_ms`)
       .bind(now.getTime(), now.getTime() - waitMs, limit).all<{
         id: string; activity_version: number; activity_at_ms: number
@@ -796,16 +830,61 @@ export class D1Repository implements Repository {
     return row?.rev
   }
 
+  async activeLiveGames(): Promise<readonly GameState[]> {
+    const rows = await this.db
+      .prepare(`SELECT state FROM game WHERE active = 1 AND json_extract(state, '$.live') = 1`)
+      .all<GameStateRow>()
+    return rows.results.map((row) => parseGame(row.state))
+  }
+
+  async isActiveLiveGame(id: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT 1 AS found FROM game WHERE id = ? AND active = 1 AND json_extract(state, '$.live') = 1`)
+      .bind(id)
+      .first<{ found: number }>()
+    return row != null
+  }
+
+  async countActiveTurnBasedGames(): Promise<number> {
+    const row = await this.db
+      .prepare(`SELECT COUNT(*) AS games FROM game WHERE active = 1 AND json_extract(state, '$.live') IS NULL`)
+      .first<{ games: number }>()
+    return row?.games ?? 0
+  }
+
+  async recordPresence(playerId: string, place: PresencePlace, at: Date): Promise<void> {
+    await this.db
+      .prepare(`INSERT INTO presence (player_id, seen_at_ms, place) VALUES (?, ?, ?)
+        ON CONFLICT(player_id) DO UPDATE SET seen_at_ms = excluded.seen_at_ms, place = excluded.place`)
+      .bind(playerId, at.getTime(), place)
+      .run()
+  }
+
+  async countPresence(since: Date): Promise<{ online: number; inLiveLobby: number }> {
+    const row = await this.db
+      .prepare(`SELECT COUNT(*) AS online, COALESCE(SUM(p.place = 'live'), 0) AS lobby
+        FROM presence p JOIN player u ON u.id = p.player_id
+        WHERE p.seen_at_ms >= ? AND u.disabled = 0`)
+      .bind(since.getTime())
+      .first<{ online: number; lobby: number }>()
+    return { online: row?.online ?? 0, inLiveLobby: row?.lobby ?? 0 }
+  }
+
   async allGames(): Promise<readonly GameState[]> {
     const rows = await this.db.prepare(`SELECT state FROM game`).all<GameStateRow>()
     return rows.results.map((row) => parseGame(row.state))
   }
 
-  async deleteGame(id: string): Promise<boolean> {
+  async deleteGame(id: string, expectedRevision?: number): Promise<boolean> {
+    // One transaction, the game row last: the history and the mail stamps go only when the game does
+    const bound = expectedRevision === undefined ? [] : [id, expectedRevision]
+    const still = expectedRevision === undefined ? '' : ' AND EXISTS (SELECT 1 FROM game WHERE id = ? AND rev = ?)'
     const results = await this.db.batch([
-      this.db.prepare(`DELETE FROM game_revision WHERE game_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM game_mail WHERE game_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM game WHERE id = ?`).bind(id),
+      this.db.prepare(`DELETE FROM game_revision WHERE game_id = ?${still}`).bind(id, ...bound),
+      this.db.prepare(`DELETE FROM game_mail WHERE game_id = ?${still}`).bind(id, ...bound),
+      expectedRevision === undefined
+        ? this.db.prepare(`DELETE FROM game WHERE id = ?`).bind(id)
+        : this.db.prepare(`DELETE FROM game WHERE id = ? AND rev = ?`).bind(id, expectedRevision),
     ])
     const game = results[2]
     return game !== undefined && changes(game) > 0
@@ -1507,9 +1586,11 @@ export class D1Repository implements Repository {
     }
     for (const row of newGames.results) {
       const game = parseGame(row.state)
+      if (game.unrated === true) continue
       summaries.push({
         numOfPlayers: game.numOfPlayers,
         winner: row.winner,
+        ...(game.winners === undefined ? {} : { winners: game.winners }),
         players: game.players.map((player) => ({
           username: player.username,
           civName: player.civilization?.name ?? null,
@@ -1541,7 +1622,8 @@ export class D1Repository implements Repository {
         participants: JSON.parse(row.participants) as RatedGame['participants'],
       }))
       for (const row of live.results) {
-        const result = resultFromGame(parseGame(row.state))
+        const game = parseGame(row.state)
+        const result = game.unrated === true ? null : resultFromGame(game)
         if (result !== null) results.push(result)
       }
       const response = ratedHighscore(games, players, results)

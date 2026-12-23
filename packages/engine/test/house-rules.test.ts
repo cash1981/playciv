@@ -54,6 +54,6 @@ describe('house rules', () => {
   it('joining and ending the game leave the rules as they were', () => {
     const joined = unwrap(joinGame(base(RULES), { playerId: 'b', username: 'B' }))
     expect(joined.houseRules).toEqual(RULES)
-    expect(unwrap(endGame(joined, { playerId: 'a', username: 'admin' })).houseRules).toEqual(RULES)
+    expect(unwrap(endGame(joined, { playerId: 'a', username: 'admin', admin: true })).houseRules).toEqual(RULES)
   })
 })

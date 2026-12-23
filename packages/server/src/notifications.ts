@@ -511,6 +511,8 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     },
 
     async turnHolderChanged(before: GameState, after: GameState, actorId?: string): Promise<void> {
+      // A live game is played at the table: its page says whose turn it is (issue #473)
+      if (after.live === true) return
       const holder = turnHolder(after)
       if (holder === undefined || holder.playerId === turnHolder(before)?.playerId) return
       // Nobody is mailed about their own button press
@@ -531,6 +533,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     },
 
     async battleTurnChanged(after: GameState, endedByPlayerId: string): Promise<void> {
+      if (after.live === true) return
       const battle = after.battle
       if (battle === null) return
       const recipientId = battle[battle.turn].playerId
@@ -548,6 +551,8 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     async killVotesOpened(before: GameState, after: GameState, actorId: string): Promise<void> {
       // Every question is one of an assisted action, so most writes stop here
       if (before.assistedActions === after.assistedActions) return
+      // At a live table the page asks: no game mail (issue #473)
+      if (after.live === true) return
       for (const { playerId } of after.players) {
         if (playerId === actorId) continue
         const known = new Set(pendingKillsView(before, playerId).filter((kill) => kill.yours).map((kill) => kill.recordId))
@@ -585,6 +590,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
       authorUsername: string,
       message: string,
     ): Promise<void> {
+      if (game.live === true) return
       const body =
         `${authorUsername} wrote in the chat: ${message}.\n` +
         `Login to ${gameLink(game.id)} to see the chat`

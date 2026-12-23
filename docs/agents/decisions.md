@@ -195,6 +195,14 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
 Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actions/player.ts`; tests
 `white-figures.test.ts`, `undo-civ-reveal.test.ts`, `player-action.test.ts`.
 
+- **A card asking for a square says so** (2026-12-22): while a card waits for a square on the map, a bar at the top of the
+  page names what to tap and offers **Cancel selection**. Without it, the second question of a two-step pick (Agriculture:
+  where the figures go) looked like nothing had happened. `GameView.mapPick.test.tsx`.
+- **The metropolis shows before the figures are asked about** (human 2026-12-22): Agriculture outlines both city
+  squares on the map once the side is tapped, and the second question names what has to move. The engine still takes
+  side and destination in one action, so cancelling the second question cancels the growth.
+  The tech card's dialog closes when the pick starts: it lay over the map and took the taps meant for a square.
+
 ## Coins, wonders and blockade
 
 - Wonder ownership and bonuses do not depend on the piece staying in the shared Wonders area. Disabling a wonder (by hand,
@@ -850,6 +858,10 @@ not part of Start of Turn).
   none hidden, since the draw count must not leak a hidden policy. The public line names no card. Undo is the vote, never
   solo, so a draw cannot be re-rolled.
 - **Starting trade:** the trade icons in the capital's outskirts, plus The Great Lighthouse's bonus once Egypt has placed it, capped at the track; turn 1's Trade collection adds more.
+- **Civ cards at the start** (human 2026-12-22, a house ruling): when a game starts, turn-based or live, every player
+  without a civilization is dealt up to two civ cards and keeps one with **Choose civ**, which discards the other. The
+  base rulebook deals one at random and lets players choose only if all agree; the human chose two after being told. The
+  page takes the player to the cards. Games already started are not dealt anything. `deal-civs.test.ts`.
 - **Government:** forced by the civilization; the Greeks start in Democracy. Existing Greek players are not migrated.
 - **Egypt's wonder** is placed on an empty legal square of the capital's outskirts.
 - **Gate:** Start of Turn cannot be marked done until the steps are done, and the other End turn buttons are disabled
@@ -1688,3 +1700,119 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   `houseRules`), and the game header next to the game name.
 - Source: `packages/engine/src/game-pace.ts`, `packages/engine/src/state.ts` (`GameState.pace`, `PlayerView.pace`),
   `packages/server/src/routes/games.ts` (`readPace`), `packages/web/src/views/PaceBadge.tsx`.
+
+## Live games (#473)
+
+- **A separate kind of game.** `GameState.live` is fixed at creation and absent on a turn-based game, whose state and views
+  carry no live field at all. Live and turn-based games are listed on separate pages (`/live`, `/turn-based`); `/` is a
+  front page with the two choices, who is online and the running live games.
+- **No name** (human 2026-12-22, as on Board Game Arena): the form asks for none. The server names a live table
+  "<host>'s game", with a number when that is taken. Turn-based games are still named by their creator.
+- **Phone layout** (human 2026-12-22, mobile first): up to 600 px a live table in the lobby is a card with its
+  buttons last and no header row, so there is no sorting there. The turn-based lobby keeps its table.
+- **Ready check.** A live game does not start when the last seat is taken. Everybody has 60 seconds to confirm; after the
+  deadline the silent players lose their seats and the table is open again (the creator keeps it when nobody answered).
+  Nothing runs on a timer: any signed-in client may ask to expire a check, and a join expires a stale one first. A seat
+  holding nothing is dropped, one holding cards waits for a successor like any withdrawn seat.
+- **The host may refuse a player** (human 2026-12-22, for bad reputation) until the game starts, in the ready check or
+  before the table is full. The seat is freed as after a missed ready check, but costs no reputation. That account cannot
+  take a seat at that table again: its view says so (`refusedYou`, `mayJoin: false`), and nobody else is told who was
+  refused: the public line only says that the player is no longer at the table, and the history records it as "System", not
+  under the host's name. There is no separate accept: the game cannot start until the host presses ready. The host keeps the usual 60
+  seconds to do either. `live-games` and `LivePanel` tests.
+- **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
+  winner). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
+  player agrees, and one vote against closes the proposal. Withdrawing is refused (leaving is its own action), also after the end, and deleting is for
+  an admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Admin
+  means the account's role, never its name. An answer to an end proposal names the winner it saw, so it cannot land on
+  a proposal that replaced it. Deleting a live table that has not started is refused if it changed since it was read. Before the
+  start the creator may call the table off, without a winner. Turn-based games are unchanged.
+- **Votes, clocks and kicks are not gameplay.** A cancellation rewind keeps the current ready check, end vote, clock and
+  kick, so time is never given back.
+- **Clock** (#473, "Express 60+1" from #433): chosen at creation, a starting bank plus time for each phase a player marks
+  done for the first time; default 60 min + 1 min. Only the player the game waits for spends time: whoever has to answer
+  about a cancelled action, else the side to act in a battle (the barbarians' controller for them), else the turn holder.
+  It lives in `GameState` so it is saved with the action under the same `rev` guard, and `applyToGame` charges it.
+- **No pause** (human 2026-12-22): the clocks of a live game cannot be stopped, not even when everybody agrees.
+- **A phase marked ahead** of the table gives its time when the table reaches that turn, not before.
+- **Kick:** nothing happens at 0:00. Another player may then start a 30-second countdown, called off when the game stops
+  waiting for that same thing (the late player ends the phase or battle turn). If they take that back themselves within two
+  minutes while still out of time, the same countdown goes on where it stopped. There is no timer: the countdown is
+  completed by a player's client or by the next request that would change the game, which is then refused. A private note
+  changes no game, so it is still saved after the deadline and leaves the countdown to whatever comes next.
+- **In a battle** the sides are waited for in turn, so the same wait comes round again. When the other side's move
+  brings it back, the called-off kick is forgotten; only the late player's own take-back resumes it.
+- **A lost game** (human 2026-12-21): a completed kick, or leaving a started live game, ends it at once. That player loses
+  and all the others win: each gets a highscore win, and in the rating they share first place with the loser behind them.
+  `winners` and `forfeit` record it; `winner` holds the names joined for display. Continuing to play is a later step.
+- **Presence** is one row per player, written by a heartbeat every two minutes while the page is visible (each is a
+  database write, and the Free plan counts them); a player counts as online for 300 seconds. "In the lobby" means on `/live` or at a live table that has not started. Signed-out visitors are
+  not counted, and only the two totals are public, never names.
+- **Refresh** (kept low for the Workers Free plan): a live game is polled regardless of the auto-refresh switch, every
+  3 seconds, every 5 after 30 quiet seconds, every 10 after 2 quiet minutes and every 15 while the page is hidden. It
+  stays at 3 during a ready check or kick countdown, and for the player whose running clock has a minute or less, until it
+  has been out for five minutes. A change,
+  or showing the page again, makes it fast again. The live lobby is refreshed every 10 seconds and the front page every 20.
+  A hidden turn-based game is not polled; it is checked when shown again. The chat timeline is not polled on a hidden page
+  either, and a line announced to a hidden page is fetched when it is shown. The server sends its own time with a live view, and the page measures the difference when the view arrives, so
+  the countdown ignores the device clock. The live lobby fetches the whole list when a running table drops out of it.
+- **Sockets** (human 2026-12-22): a live game page keeps a WebSocket to `/api/games/:id/socket`. Every saved change to
+  a live game (not a private note) sends `{ "type": "changed", "rev": n }`, and every new chat, order or done row of its
+  timeline sends `{ "type": "chat" }`. Nothing else travels: the page then asks as before, so no hidden information goes
+  this way and no sign-in is needed. While the socket is open the chat timeline too is asked for only every 60 seconds
+  (every 10 without one, or after a failed load), and
+  the page checks only every 60 seconds (10 when urgent); without one it polls as above. A socket layer that fails never
+  fails the action, and an action waits at most 1 second for each announcement. A change that fails to load is asked for
+  again at the pace used without a socket; one announced while the page's own action is out waits for that action's reload. Only a live game
+  that is on has sockets, and one that says anything but a ping is closed. On Cloudflare each game has a Durable Object (`GameRoom`, SQLite class, hibernating sockets, so it
+  stays on the Free plan); the Node server does the same with `ws`. At most 100 sockets a game. Turn-based games and the
+  lobby still poll. The first deploy creates the Durable Object class (migration `v1` in `wrangler.jsonc`).
+  `live-socket`, `liveSocket`, `polling` and `GameView` tests.
+- **No game mail at the table:** a live game sends no "your turn", battle turn, chat or Great Person
+  kill vote mail, and no daily reminder. Invitations, joins and the
+  end of the game are mailed as for any game.
+- **Alerts:** a seated player is told by a short tone and a mark in the tab title when the ready check waits for them,
+  when the game waits for them (the running clock) and when they are being kicked. The ready check and the kick are
+  repeated until answered. What is already so when the page opens makes no sound at once.
+  The turn tone also sounds when the player's own action hands them the turn. Sound is on unless switched
+  off, per browser, and the switch says when the browser has not allowed it yet.
+- **Reputation** (human 2026-12-22, "inspired by Board Game Arena", their news article 304): a percentage, 100 is
+  "Perfect", only from live rated games. Events are stored and the score worked out from them. Start 75; finished +1;
+  finished after the clock had ever run out 0; missed ready check -4; left or kicked -10, the first ever 0, -20 within 30
+  days of the previous one. A vote to end without a winner records nothing. Unlike BGA, penalties count in full for 180
+  days, half until 365, then not at all (#473), and there are no thumbs. "New" until the first event. A host may ask for
+  50, 65, 75, 80 or 90 to join; a new player counts as 75; a missed ready check is dated at its deadline, however late
+  somebody sees it; the host is not held to it. An admin can remove an event.
+  Recording never fails a game action. The FAQ tells players the same. `reputation` and `ReputationBadge` tests.
+  It is shown where one chooses whom to play with (lobby, waiting table, ready check), not on the clocks during play
+  (human 2026-12-22).
+- **Small things on the game page:** the chips that say what each player has done are left out while the game waits for
+  players (they all read "Done"), and the replay bar says "Live" once, with the button only while looking at the past.
+  `GameView` tests.
+- **Editor formatting bar:** Crepe's top bar never redrew after rendering once while read-only, which every action causes.
+  `patches/@milkdown__crepe@7.22.1.patch` fixes it; keep it when upgrading Crepe unless `MarkdownEditor.topbar` passes
+  without it.
+- **House rule, not FFG:** none of this changes a game rule.
+
+Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/routes/live.ts`, `packages/web/src/views/LivePanel.tsx`,
+`views/HomeView.tsx`, `lib/presence.ts`, `lib/reputation.ts`, `views/ReputationBadge.tsx`, `engine/src/reputation.ts`, `server/src/reputation.ts`, `lib/polling.ts`, `lib/liveSocket.ts`, `server/src/live-changes.ts`, `live-node.ts`, `worker/src/game-room.ts`, `lib/alertSound.ts`, `lib/liveAlerts.ts`; tests named `polling`, `liveAlerts`, `AlertSoundSwitch`, `live-games`, `live-clock`, `LivePanel` and `HomeView`.
+
+## Web bundle
+
+- **Pages downloaded when opened:** the game, admin and FAQ pages are separate files (`views/LazyPages.tsx`), so the
+  front page does not wait for the board; before, one file passed Vite's 500 kB warning. "Loading …" shows while one
+  arrives. If it cannot (a new build removed the old files, or the connection dropped), the page says so and offers a
+  reload instead of going blank.
+- **Styles stay in one file, in a fixed order** (`pageStyles.ts`): a style sheet that came with its page would apply
+  after the site's rules instead of before. Add a new style sheet to that list; `pageStyles.test.ts` fails otherwise.
+
+## Unrated games
+
+- Asked for by the human 2026-12-22, for trying things out. Chosen when a game is created, live or turn-based, and never
+  changed afterwards, so a result cannot be taken out of the highscore once it is known. Rated unless chosen.
+- An unrated game counts nowhere in the highscore: no wins, games played, civilization wins or rating. Everything else is
+  as in a rated game, including the winner's name in the title and the list, and the end-of-game mail.
+- `GameState.unrated` is set only on such a game, so existing saves and views are unchanged and no migration is needed.
+- The lobby list, the front page, the Join dialog and the game header say "Unrated". House rule, not FFG.
+
+Source: `packages/engine/src/create-game.ts`, `packages/server/src/store/{json-file,d1}.ts`; tests named `unrated-games`.

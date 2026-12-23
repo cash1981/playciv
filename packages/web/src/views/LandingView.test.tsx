@@ -4,12 +4,15 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { useIsBusy } from '../lib/activity.js'
+import { ApiError } from '../lib/api.js'
 import type { PlayerDto } from '../lib/api.js'
 import { LandingView } from './LandingView.js'
 
 const apiMocks = vi.hoisted(() => ({
   publicGames: vi.fn(async () => []),
+  status: vi.fn(async () => ({ liveGames: [], serverNow: '2026-12-22T12:00:00.000Z' })),
   lobbyChat: vi.fn(async () => []),
+  sendLobbyChat: vi.fn(),
   highscore: vi.fn(async () => ({ players: [] })),
   createGame: vi.fn(async () => ({ id: 'created' })),
   houseRuleCatalog: vi.fn(async () => [
@@ -20,7 +23,7 @@ const apiMocks = vi.hoisted(() => ({
     ['anna', 'annika', 'bob'].filter((name) => name.includes(query)).map((username) => ({ username }))),
 }))
 
-vi.mock('../lib/api.js', () => ({ api: apiMocks }))
+vi.mock('../lib/api.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/api.js')>()), api: apiMocks }))
 const gameListProps = vi.hoisted(() => ({ games: [] as unknown[] }))
 vi.mock('./GameList.js', () => ({
   GameList: (props: { games: unknown[] }) => {
@@ -29,7 +32,17 @@ vi.mock('./GameList.js', () => ({
   },
 }))
 vi.mock('./HighscoreView.js', () => ({ HighscoreView: () => null }))
-vi.mock('./LobbyChat.js', () => ({ LobbyChat: () => null }))
+const chat = vi.hoisted(() => ({
+  messages: [] as readonly { message: string }[],
+  send: (_text: string): Promise<void> => Promise.resolve(),
+}))
+vi.mock('./LobbyChat.js', () => ({
+  LobbyChat: (props: { messages: readonly { message: string }[]; onSend: (text: string) => Promise<void> }) => {
+    chat.messages = props.messages
+    chat.send = props.onSend
+    return null
+  },
+}))
 
 const player: PlayerDto = {
   id: 'creator', username: 'Creator', email: null, role: 'user', disabled: false,
@@ -38,6 +51,33 @@ const player: PlayerDto = {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+describe('the live lobby chat (issue #473)', () => {
+  it('keeps the draft when the session has run out: sending fails, and sign-in is asked for', async () => {
+    apiMocks.sendLobbyChat.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'Sign in'))
+    const onSignIn = vi.fn()
+    render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={onSignIn} />)
+    // The chat box clears its text only when this resolves
+    await act(async () => { await expect(chat.send('hello')).rejects.toThrow('Sign in') })
+    expect(onSignIn).toHaveBeenCalledTimes(1)
+  })
+
+  it('is fetched with the tables, so those waiting see each other', async () => {
+    vi.useFakeTimers()
+    try {
+      apiMocks.lobbyChat.mockResolvedValueOnce([])
+      apiMocks.lobbyChat.mockResolvedValue([{ id: 'c1', username: 'bo', message: 'anyone?', createdAt: null }] as never)
+      render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(chat.messages).toHaveLength(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      expect(chat.messages.map((entry) => entry.message)).toEqual(['anyone?'])
+    } finally {
+      vi.useRealTimers()
+      apiMocks.lobbyChat.mockImplementation(async () => [])
+    }
+  })
 })
 
 describe('LandingView house rules (issue #402)', () => {
@@ -296,5 +336,124 @@ describe('LandingView', () => {
 
     await act(async () => { finishReload([]) })
     await waitFor(() => expect(busy.result.current).toBe(false))
+  })
+})
+
+describe('LandingView live mode (issue #473)', () => {
+  it('asks for a reputation when the host chooses one', async () => {
+    apiMocks.createGame.mockClear()
+    render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Reputation needed'), { target: { value: '80' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      '', 4, 'Green', undefined, undefined, null, true, expect.anything(), false, 80))
+  })
+
+  it('lists only live games and creates a live one without a pace', async () => {
+    apiMocks.publicGames.mockResolvedValueOnce([{ id: 'slow' }, { id: 'fast', live: true }] as never)
+    render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Live games' })).toBeTruthy()
+    await waitFor(() => expect(gameListProps.games).toEqual([{ id: 'fast', live: true }]))
+    expect(screen.queryByLabelText('Expected pace')).toBeNull()
+    expect(screen.queryByLabelText('Game name')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      '', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 3600, incrementSeconds: 60 }))
+  })
+
+  it('takes a custom time per player and will not create with a silly one (issue #473)', async () => {
+    apiMocks.publicGames.mockResolvedValueOnce([])
+    apiMocks.createGame.mockClear()
+    render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Time per player'), { target: { value: 'custom' } })
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '0' } })
+    expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText('Extra seconds per phase'), { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      '', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 600, incrementSeconds: 5 }))
+  })
+
+  it('looks for new tables every 10 seconds, not while hidden, and at once when shown', async () => {
+    const setHidden = (hidden: boolean): void => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    vi.useFakeTimers()
+    try {
+      apiMocks.status.mockClear()
+      render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+      const after = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+      await after(9_999)
+      expect(apiMocks.status).not.toHaveBeenCalled()
+      await after(1)
+      expect(apiMocks.status).toHaveBeenCalledTimes(1)
+      setHidden(true)
+      await after(30_000)
+      expect(apiMocks.status).toHaveBeenCalledTimes(1)
+      await act(async () => { setHidden(false) })
+      expect(apiMocks.status).toHaveBeenCalledTimes(2)
+    } finally {
+      setHidden(false)
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a live game that finishes while the lobby is open, by fetching the whole list', async () => {
+    const running = { id: 'g1', live: true, active: true }
+    apiMocks.publicGames
+      .mockReset()
+      .mockResolvedValue([])
+      .mockResolvedValueOnce([running] as never)
+      .mockResolvedValueOnce([{ ...running, active: false }] as never)
+    vi.useFakeTimers()
+    try {
+      render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+      // The list is on the page before the first look for news
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(gameListProps.games).toEqual([running])
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      expect(gameListProps.games).toEqual([{ ...running, active: false }])
+      expect(apiMocks.publicGames).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['live', 'turn'] as const)('creates an unrated %s game when chosen', async (mode) => {
+    apiMocks.publicGames.mockResolvedValueOnce([])
+    render(<LandingView mode={mode} player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    if (mode === 'turn') fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Trial' } })
+    fireEvent.click(screen.getByLabelText('Unrated game'))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      mode === 'live' ? '' : 'Trial', 4, 'Green', undefined, undefined, null, mode === 'live',
+      mode === 'live' ? { bankSeconds: 3600, incrementSeconds: 60 } : undefined, true))
+  })
+
+  it('keeps the invitees, house rules and pace of an unrated private game', async () => {
+    apiMocks.publicGames.mockResolvedValueOnce([])
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Trial' } })
+    fireEvent.change(screen.getByLabelText('Number of players'), { target: { value: '2' } })
+    fireEvent.click(screen.getByLabelText('Unrated game'))
+    fireEvent.click(screen.getByLabelText('Private game'))
+    fireEvent.change(screen.getByLabelText('Invite player'), { target: { value: 'bo' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'bob' }))
+    fireEvent.change(screen.getByLabelText('Expected pace'), { target: { value: 'fast' } })
+    fireEvent.click(screen.getByRole('button', { name: /^House rules:/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+      'Trial', 2, 'Green', ['bob'], [{ catalogId: 'c1' }], 'fast', false, undefined, true))
+  })
+
+  it('keeps live games out of the turn-based list', async () => {
+    apiMocks.publicGames.mockResolvedValueOnce([{ id: 'slow' }, { id: 'fast', live: true }] as never)
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    await waitFor(() => expect(gameListProps.games).toEqual([{ id: 'slow' }]))
   })
 })

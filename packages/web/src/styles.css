@@ -459,6 +459,23 @@ label > textarea {
   flex: 1;
 }
 
+/* A phone has no room for the name beside the brand: it was drawn over it. It gets its own line, under the brand and
+   the menu button. */
+@media (max-width: 600px) {
+  .topbar .brand-user {
+    order: 1;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+/* The narrowest phones have no room for the small "playciv" either: the menu button lay over it. */
+@media (max-width: 360px) {
+  .brand .muted {
+    display: none;
+  }
+}
+
 /* Pushes the hamburger trigger to the far edge of the topbar, at every
    width — a distinct class from `.spacer` above on purpose, since the
    `max-width: 900px` block below hides `.topbar .spacer` (that one only
@@ -1305,6 +1322,29 @@ ul.list.vote-needed {
   touch-action: manipulation;
 }
 
+/* What the first step of a two-step pick put down: solid and framed, and never in the way of a tap. */
+.board-pick-placed {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  border: 3px solid var(--text);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel);
+  pointer-events: none;
+}
+
+.board-pick-placed.tall {
+  align-items: center;
+  writing-mode: vertical-rl;
+}
+
 .board-pick-cell:hover {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
@@ -2129,6 +2169,94 @@ ul.history > li {
 .games-filter input[type='search'] {
   flex: 1 1 12rem;
   min-width: 8rem;
+}
+
+/* A live table on a phone is a card, not a row of a table that scrolls sideways (#473). */
+@media (max-width: 600px) {
+  .live-tables .data-table,
+  .live-tables .data-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .live-tables .data-table thead {
+    display: none;
+  }
+
+  .live-tables .data-table tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .live-tables .data-table td {
+    display: block;
+    padding: 0 0.25rem;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .live-tables .data-table td:empty,
+  .live-tables .data-table td[data-column='index'],
+  .live-tables .data-table td[data-column='created'] {
+    display: none;
+  }
+
+  .live-tables .data-table td[data-column='name'] {
+    order: -1;
+  }
+
+  .live-tables .data-table td[data-column='name'] > a {
+    font-weight: 600;
+  }
+
+  .live-tables .data-table td .rules-under-name {
+    justify-content: flex-start;
+  }
+
+  /* The header row is gone, so the cells that do not explain themselves are labelled */
+  .live-tables .data-table td[data-column='players-count']::after {
+    content: ' seats';
+  }
+
+  .live-tables .data-table td[data-column='finished']::before {
+    content: 'Finished ';
+    color: var(--muted);
+  }
+
+  .live-tables .data-table td[data-column='players']::before {
+    content: 'Players';
+    display: block;
+    color: var(--muted);
+  }
+
+  .live-tables .data-table td[data-column='placements']::before {
+    content: 'Winner and placements';
+    display: block;
+    color: var(--muted);
+  }
+
+  /* The button last, across the card */
+  .live-tables .data-table td[data-column='action'] {
+    order: 1;
+  }
+
+  /* With house rules there are two buttons, Join and View: they share the width */
+  .live-tables .data-table td[data-column='action'] .game-actions {
+    display: flex;
+  }
+
+  .live-tables .data-table td[data-column='action'] .game-actions button {
+    flex: 1 1 8rem;
+  }
+
+  .live-tables .data-table td[data-column='action'] button {
+    width: 100%;
+  }
 }
 
 .games-filter input[type='checkbox'] {

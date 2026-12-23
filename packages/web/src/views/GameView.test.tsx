@@ -16,6 +16,7 @@ import type { GameMenuActions } from './Navigation.js'
 import { BOARD_PANEL_ID } from './PhaseSummary.js'
 import type { PickSquares } from './BoardView.js'
 import {
+  GlobalReplayBar,
   AUTO_REFRESH_MS,
   ArenaUnitCard,
   BattlePanel,
@@ -69,9 +70,14 @@ vi.mock('./BoardView.js', () => ({
   ),
 }))
 // Only the panel is replaced; the helpers GameView uses stay real
+const chatProps = vi.hoisted(() => ({ announced: 0, refreshMs: undefined as number | undefined }))
 vi.mock('./ChatOrdersPanel.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ChatOrdersPanel.js')>()),
-  ChatOrdersPanel: () => <section><h2>Chat</h2></section>,
+  ChatOrdersPanel: (props: { announced?: number; refreshMs?: number }) => {
+    chatProps.announced = props.announced ?? 0
+    chatProps.refreshMs = props.refreshMs
+    return <section><h2>Chat</h2></section>
+  },
 }))
 vi.mock('./LogPanel.js', () => ({ LogPanel: () => <section><h2>Log</h2></section> }))
 vi.mock('./OpponentHandPanel.js', () => ({ OpponentHandPanel: () => <section><h2>Other players' hands</h2></section> }))
@@ -214,6 +220,303 @@ describe('game auto-refresh', () => {
     })
     await waitFor(() => expect(loadGame).toHaveBeenCalledWith('game-1', true))
     localStorage.setItem('civ.autoRefresh', 'false')
+  })
+
+  // Issue #473: a live game is followed without the switch, and less often while nothing happens
+  it('polls a live game at its own pace, and fast again after a change', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.useFakeTimers()
+    try {
+      let rev = 1
+      vi.spyOn(api, 'game').mockImplementation(async () => orderView({ rev, live: true, started: true }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      const gameRev = vi.spyOn(api, 'gameRev').mockImplementation(async () => ({ rev }))
+      const after = async (ms: number): Promise<number> => {
+        gameRev.mockClear()
+        await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+        return gameRev.mock.calls.length
+      }
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await after(0)
+      expect(await after(30_000)).toBe(10)
+      expect(await after(30_000)).toBe(6)
+      rev = 2
+      await after(5_000)
+      expect(await after(9_000)).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('counts the live clocks by the server’s time, whatever the device says', async () => {
+    // The device is an hour ahead of the server
+    const serverNow = new Date(Date.now() - 3_600_000).toISOString()
+    const clock = { bankSeconds: 3600, incrementSeconds: 60, leftMs: { viewer: 600_000 }, running: 'viewer', since: serverNow }
+    vi.spyOn(api, 'game').mockResolvedValue(Object.assign(orderView({ live: true, started: true, clock }), { serverNow }))
+    vi.spyOn(api, 'revisions').mockResolvedValue([])
+    render(
+      <GameView
+        gameId="game-1"
+        player={{ username: 'viewer' } as unknown as PlayerDto}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    // Without the difference the hour would be taken from the ten minutes left
+    expect((await screen.findByLabelText('Clocks')).textContent).toMatch(/viewer(New)?(10:00|9:5)/)
+  })
+
+  it('asks at once when the socket announces a change, and hardly otherwise', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.useFakeTimers()
+    const sockets: EventTarget[] = []
+    vi.stubGlobal('WebSocket', class extends EventTarget {
+      static readonly OPEN = 1
+      readonly readyState = 1
+      constructor() {
+        super()
+        sockets.push(this)
+      }
+
+      send(): void { this.dispatchEvent(new MessageEvent('message', { data: 'pong' })) }
+      close(): void {}
+    })
+    try {
+      let rev = 1
+      vi.spyOn(api, 'game').mockImplementation(async () => orderView({ rev, live: true, started: true }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      const gameRev = vi.spyOn(api, 'gameRev').mockImplementation(async () => ({ rev }))
+      const after = async (ms: number, act_?: () => void): Promise<number> => {
+        gameRev.mockClear()
+        await act(async () => {
+          act_?.()
+          await vi.advanceTimersByTimeAsync(ms)
+        })
+        return gameRev.mock.calls.length
+      }
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await after(0)
+      expect(sockets).toHaveLength(1)
+      // Opening asks once, for what happened before there was a socket
+      expect(await after(0, () => sockets[0]?.dispatchEvent(new Event('open')))).toBe(1)
+      expect(await after(59_000)).toBe(0)
+
+      // A chat line is not a change of the game: the timeline alone is told, and it asks rarely by itself
+      const heardChat = chatProps.announced
+      expect(await after(0, () => sockets[0]?.dispatchEvent(new MessageEvent('message', { data: '{"type":"chat"}' })))).toBe(0)
+      expect(chatProps.announced).toBe(heardChat + 1)
+      expect(chatProps.refreshMs).toBe(60_000)
+
+      const hears = (value: number) => () => {
+        sockets[0]?.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'changed', rev: value }) }))
+      }
+      // The revision the page already has is its own change, announced back
+      expect(await after(0, hears(1))).toBe(0)
+      rev = 2
+      expect(await after(0, hears(2))).toBe(1)
+      // The new revision restarts the polling, not the socket
+      expect(sockets).toHaveLength(1)
+
+      // A load that fails is tried again soon, not left for the safety poll
+      rev = 3
+      vi.mocked(api.game).mockRejectedValueOnce(new Error('offline'))
+      expect(await after(0, hears(3))).toBe(1)
+      expect(await after(3_000)).toBe(1)
+      expect(await after(50_000)).toBe(0)
+
+      // Without the socket the page polls as before
+      await after(0, () => sockets[0]?.dispatchEvent(new Event('close')))
+      expect(await after(30_000)).toBeGreaterThan(5)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
+  // The viewer's clock is nearly out by the server's time, while the device clock is an hour behind it
+  it('keeps polling every 3 seconds while the viewer is running out of time', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    vi.useFakeTimers()
+    try {
+      const serverNow = Date.now() + 3_600_000
+      const view = orderView({
+        rev: 1,
+        live: true,
+        started: true,
+        clock: {
+          bankSeconds: 600,
+          incrementSeconds: 0,
+          leftMs: { viewer: 30_000 },
+          running: 'viewer',
+          since: new Date(serverNow).toISOString(),
+        },
+      })
+      vi.spyOn(api, 'game').mockResolvedValue({ ...view, you: { ...view.you!, username: 'viewer' }, serverNow: new Date(serverNow).toISOString() } as PlayerView)
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      const gameRev = vi.spyOn(api, 'gameRev').mockResolvedValue({ rev: 1 })
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(gameRev).toHaveBeenCalledTimes(20)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('marks the browser tab when a poll finds that it is the viewer’s turn', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    document.title = 'Civilization'
+    vi.useFakeTimers()
+    try {
+      let rev = 1
+      vi.spyOn(api, 'game').mockImplementation(async () => orderView({
+        rev,
+        live: true,
+        started: true,
+        you: { ...you(), username: 'viewer' } as PlayerView['you'],
+        clock: {
+          bankSeconds: 600,
+          incrementSeconds: 0,
+          leftMs: {},
+          running: rev === 1 ? 'someone-else' : 'viewer',
+          since: null,
+        },
+      }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      vi.spyOn(api, 'gameRev').mockImplementation(async () => ({ rev }))
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(document.title).toBe('Civilization')
+      rev = 2
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+      expect(document.title).toBe('● Your turn · Civilization')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks nothing of the viewer for a turn found in the history', async () => {
+    localStorage.setItem('civ.autoRefresh', 'false')
+    document.title = 'Civilization'
+    const withClock = (rev: number, running: string): PlayerView => orderView({
+      rev,
+      live: true,
+      started: true,
+      you: { ...you(), username: 'viewer' } as PlayerView['you'],
+      clock: { bankSeconds: 600, incrementSeconds: 0, leftMs: {}, running, since: null },
+    })
+    vi.spyOn(api, 'game').mockResolvedValue(withClock(2, 'someone-else'))
+    vi.spyOn(api, 'revisions').mockResolvedValue([
+      { revision: 1, actor: { username: 'alice' }, publicDescription: 'Game created' },
+      { revision: 2, actor: { username: 'bob' }, publicDescription: 'bob joined' },
+    ] as unknown as GameRevisionSummary[])
+    const revision = vi.spyOn(api, 'revision').mockResolvedValue(
+      { revision: 1, view: withClock(1, 'viewer'), publicLog: [], privateLog: [] } as unknown as GameRevisionView,
+    )
+
+    render(
+      <GameView
+        gameId="game-1"
+        player={{ username: 'viewer' } as unknown as PlayerDto}
+        onUnauthorized={vi.fn()}
+        onDeleted={vi.fn()}
+        onWithdrawn={vi.fn()}
+        onEnded={vi.fn()}
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '◀ Back' }))
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Forward ▶' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(revision).toHaveBeenCalled()
+    expect(document.title).toBe('Civilization')
+  })
+
+  it('says in the header that a game is unrated, and nothing on a rated one', async () => {
+    const view = await renderOrder(orderView({ unrated: true }))
+    expect(screen.getByText('Unrated')).toBeTruthy()
+    view.unmount()
+    await renderOrder(orderView())
+    expect(screen.queryByText('Unrated')).toBeNull()
+  })
+
+  it('does not poll a turn-based game while the page is hidden, and checks when it is shown', async () => {
+    localStorage.setItem('civ.autoRefresh', 'true')
+    vi.useFakeTimers()
+    const setHidden = (hidden: boolean): void => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    try {
+      vi.spyOn(api, 'game').mockResolvedValue(orderView({ rev: 1 }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      const gameRev = vi.spyOn(api, 'gameRev').mockResolvedValue({ rev: 1 })
+
+      render(
+        <GameView
+          gameId="game-1"
+          player={{ username: 'viewer' } as unknown as PlayerDto}
+          onUnauthorized={vi.fn()}
+          onDeleted={vi.fn()}
+          onWithdrawn={vi.fn()}
+          onEnded={vi.fn()}
+        />,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      setHidden(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(gameRev).not.toHaveBeenCalled()
+      await act(async () => {
+        setHidden(false)
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(gameRev).toHaveBeenCalledTimes(1)
+    } finally {
+      setHidden(false)
+      vi.useRealTimers()
+      localStorage.setItem('civ.autoRefresh', 'false')
+    }
   })
 
   it('checks only the marker and skips a full reload when unchanged', async () => {
@@ -1664,6 +1967,30 @@ describe('the game page (issue #215)', () => {
       expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Turn 4')
     })
 
+    it('calls nobody done while the game waits for players', async () => {
+      await renderGame({ ...chatView('Bob'), activeTurn: null } as unknown as PlayerView)
+
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Waiting for players')
+      expect(screen.queryByRole('list', { name: 'Turn progress' })).toBeNull()
+    })
+
+    it('says Live once in the replay bar, and offers the way back only from the past', () => {
+      const actor = { id: 'p1', username: 'Alice' }
+      const revisions = [0, 1].map((revision) =>
+        ({ revision, publicDescription: 'moved', actor, createdAt: '2026-12-22T12:00:00.000Z', logIds: [] }) as unknown as GameRevisionSummary)
+      const onLive = vi.fn()
+      const bar = (selected: number | null) => (
+        <GlobalReplayBar revisions={revisions} selectedRevision={selected} busy={false} onRevision={vi.fn()} onLive={onLive} />
+      )
+      const view = render(bar(null))
+      expect(screen.getAllByText('Live')).toHaveLength(1)
+      expect(screen.queryByRole('button', { name: 'Live' })).toBeNull()
+      view.rerender(bar(0))
+      expect(screen.getByText('Revision 0')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Live' }))
+      expect(onLive).toHaveBeenCalledTimes(1)
+    })
+
     describe('an ended game', () => {
       const ended = (winner: string | null): PlayerView =>
         ({ ...chatView('Bob'), active: false, winner }) as unknown as PlayerView
@@ -2858,5 +3185,41 @@ describe('GameView in-game join button (issue #430)', () => {
 
     await waitFor(() => expect(screen.getByText('Game is already full')).toBeTruthy())
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Join' })).toBeNull())
+  })
+})
+
+describe('gameMenuGate for a live game (issue #473)', () => {
+  const started = { live: true, started: true, active: true }
+  const you = (gameCreator: boolean) => ({ gameCreator }) as never
+
+  it('once it has started, ends by a vote or by leaving, which is a loss: nobody deletes or ends it alone', () => {
+    for (const creator of [true, false]) {
+      expect(gameMenuGate({ ...started, you: you(creator) }, false, false)).toMatchObject({
+        canWithdraw: true, leaves: true, canDelete: false, canEnd: true, endByVote: true,
+      })
+    }
+  })
+
+  it('lets the creator call off a table that has not started', () => {
+    const gate = gameMenuGate({ live: true, started: false, active: true, you: you(true) }, false, false)
+    expect(gate).toMatchObject({ canWithdraw: true, canDelete: true, canEnd: true })
+    expect(gate?.endByVote).toBeUndefined()
+  })
+
+  it('holds an admin who is playing to the same, also after the game has ended', () => {
+    expect(gameMenuGate({ ...started, you: you(false) }, true, false)).toMatchObject({ canDelete: false, endByVote: true })
+    expect(gameMenuGate({ ...started, active: false, you: you(true) }, true, false))
+      .toMatchObject({ canDelete: false, canWithdraw: false })
+  })
+
+  it('hides End game while a vote is open', () => {
+    const endVote = { proposedBy: 'bo', winner: null, agreed: ['bo'] }
+    expect(gameMenuGate({ ...started, endVote, you: you(true) }, false, false)?.canEnd).toBe(false)
+  })
+
+  it('lets an admin who is not playing end and delete it directly', () => {
+    const gate = gameMenuGate({ ...started, you: null }, true, false)
+    expect(gate).toMatchObject({ canDelete: true, canEnd: true })
+    expect(gate?.endByVote).toBeUndefined()
   })
 })

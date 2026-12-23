@@ -45,6 +45,12 @@ import type { SortableColumn } from './SortableTable.js'
 import { HouseRulesReadDialog } from './HouseRulesView.js'
 import { Tabs } from './Tabs.js'
 import './HouseRules.css'
+import { REPUTATION_START } from '@civ/engine'
+import type { Reputation } from '@civ/engine'
+
+import { useReputations } from '../lib/reputation.js'
+import { ReputationBadge } from './ReputationBadge.js'
+import { timeControlLabel } from './timeControl.js'
 
 /** The width at which the table's Rules column gives way to a chip under the name (the site's phone breakpoint). */
 const NARROW_QUERY = '(max-width: 600px)'
@@ -148,6 +154,8 @@ interface Props {
   readonly busy: boolean
   readonly onOpenGame: (gameId: string) => void
   readonly onJoin: (gameId: string, color: string) => void
+  /** Live tables: shown as cards on a phone (issue #473). */
+  readonly live?: boolean
 }
 
 /** Case-insensitive substring over the name, the titles of the house rules and every player. */
@@ -163,6 +171,7 @@ function matchesQuery(game: PublicGameSummary, query: string): boolean {
 
 function actionCell(
   game: PublicGameSummary,
+  myScore: number | null,
   player: PlayerDto | null,
   busy: boolean,
   onOpenGame: (gameId: string) => void,
@@ -189,8 +198,8 @@ function actionCell(
       </span>
     )
   const full = game.players.length >= game.numOfPlayers
-  // A private game (issue #348) is listed for everyone, but only the invited can join it, so others get no Join.
-  const closed = game.private === true && game.mayJoin === false
+  // A private game (issue #348) takes only the invited, and a live table not those its host has refused: no Join.
+  const closed = game.mayJoin === false
 
   if (player !== null) {
     if (game.youAreIn) {
@@ -200,14 +209,15 @@ function actionCell(
         </button>
       )
     }
-    // Listed, but nothing to press: only the invited can join a private game.
+    // Listed, but nothing to press: this viewer may not take a seat.
     if (game.active && !full && closed) return null
     if (game.active && !full) {
       return withView(
         <button
           type="button"
           className="small success"
-          disabled={busy || game.availableColors.length === 0}
+          disabled={busy || game.availableColors.length === 0 ||
+            (game.minReputation !== undefined && myScore !== null && myScore < game.minReputation)}
           onClick={(event) => onRequestJoin(game, event.currentTarget)}
         >
           Join
@@ -241,6 +251,10 @@ interface ColumnOptions {
   readonly numbers: ReadonlyMap<string, number>
   /** A phone has no room for the Rules column: the chip goes under the name. */
   readonly narrow: boolean
+  /** By username; empty outside the live lobby. */
+  readonly reputations: Readonly<Record<string, Reputation>>
+  /** The viewer's score where a table asks for one; `null` while it is not known. */
+  readonly myScore: number | null
 }
 
 /**
@@ -258,6 +272,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
       header: 'Action',
       render: (game) => actionCell(
         game,
+        options.myScore,
         options.player,
         options.busy,
         options.onOpenGame,
@@ -323,6 +338,14 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
           >
             {game.name}
           </a>
+          {game.timeControl != null && <div className="muted list-time-control">{timeControlLabel(game.timeControl)}</div>}
+          {game.unrated === true && <div className="muted">Unrated</div>}
+          {game.active && game.minReputation !== undefined && (
+            <div className="muted">
+              Needs {game.minReputation}% reputation
+              {options.myScore !== null && options.myScore < game.minReputation && !game.youAreIn && ` (yours: ${options.myScore}%)`}
+            </div>
+          )}
           {options.narrow && (rules.length > 0 || pace !== null) && (
             <div className="rules-under-name">
               {rules.length > 0 && (
@@ -383,14 +406,23 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
       key: 'players',
       header: 'Players',
       // No trailing `<br />`: the separator goes between a username and the
-      // next one, so the cell has no blank last line.
+      // next one, so the cell has no blank last line. A live table's players are
+      // blocks instead: an opened reputation is a block of its own, and a
+      // `<br />` after it would leave a blank line.
       render: (game) =>
-        game.players.map((entry, index) => (
-          <span key={entry.username}>
-            {index > 0 && <br />}
-            {entry.username}
-          </span>
-        )),
+        game.players.map((entry, index) =>
+          game.live === true && game.active ? (
+            <div key={entry.username}>
+              {entry.username}
+              <ReputationBadge name={entry.username} reputation={options.reputations[entry.username]} />
+            </div>
+          ) : (
+            <span key={entry.username}>
+              {index > 0 && <br />}
+              {entry.username}
+            </span>
+          ),
+        ),
     },
   )
 
@@ -414,7 +446,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
   return columns
 }
 
-export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): React.JSX.Element {
+export function GameList({ games, player, busy, onOpenGame, onJoin, live = false }: Props): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('active')
   const [query, setQuery] = useState('')
   const [onlyMine, setOnlyMine] = useState(false)
@@ -425,6 +457,13 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
   const [viewingRulesGameId, setViewingRulesGameId] = useState<string | null>(null)
   const viewRulesButtonRef = useRef<HTMLElement | null>(null)
   const narrow = useNarrowScreen()
+  // The viewer's own is asked for too: a table may want more than they have
+  const reputations = useReputations(live
+    ? [...(player === null ? [] : [player.username]),
+        ...games.filter((game) => game.active).flatMap((game) => game.players.map((seat) => seat.username))]
+    : [])
+  const mine = player === null ? undefined : reputations[player.username]
+  const myScore = mine === undefined ? null : mine.score ?? REPUTATION_START
   const numbers = useMemo(() => gameNumbers(games), [games])
   const viewingRulesGame = viewingRulesGameId === null
     ? null
@@ -501,8 +540,10 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       onViewRules: viewRules,
       numbers,
       narrow,
+      reputations,
+      myScore,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow, reputations, myScore],
   )
   const finishedColumns = useMemo(
     () => columnsFor({
@@ -514,12 +555,14 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
       onViewRules: viewRules,
       numbers,
       narrow,
+      reputations,
+      myScore,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow, reputations, myScore],
   )
 
   return (
-    <div className="game-list">
+    <div className={live ? 'game-list live-tables' : 'game-list'}>
       <div className="games-filter">
         <input
           type="search"
@@ -568,6 +611,7 @@ export function GameList({ games, player, busy, onOpenGame, onJoin }: Props): Re
           gameName={joiningGame.name}
           houseRules={rulesOf(joiningGame)}
           pace={paceOf(joiningGame)}
+          unrated={joiningGame.unrated === true}
           availableColors={joiningGame.availableColors}
           selectedColor={selectedJoiningColor}
           busy={busy}

@@ -57,6 +57,7 @@ export function statusFor(error: EngineError): number {
     case 'WITHDRAWN_PLAYER_COLOR_MISMATCH':
       return 400
     case 'BOARD_ASSET_LIMIT_REACHED':
+    case 'LIVE_REFUSED':
     case 'BATTLE_ALREADY_ACTIVE':
     case 'CHINESE_SAVE_UNAVAILABLE':
     case 'END_BATTLE_UNDO_AZTEC_SPENT':

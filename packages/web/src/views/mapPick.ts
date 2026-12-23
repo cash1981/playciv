@@ -19,6 +19,14 @@ export interface MapPickRequest {
   readonly cells: readonly PickableSquare[]
   /** A sentence for one cell's button, in place of the Build picker's "Place …" text. */
   readonly describeCell?: (cell: PickableSquare) => string
+  /** What an earlier step of the same choice already put down, drawn on the map while this one is picked. */
+  readonly placed?: PlacedPreview
+}
+
+/** Squares something is about to take, outlined together under one name. */
+export interface PlacedPreview {
+  readonly label: string
+  readonly cells: readonly Cell[]
 }
 
 /** A route a card move would take, drawn on the map like a travel preview: the squares entered and the waypoints among them. */

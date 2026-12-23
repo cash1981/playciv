@@ -62,6 +62,9 @@ import type {
   UpgradeFamilyOption,
   WaitingFor,
   WinnerEntry,
+  TimeControl,
+  Reputation,
+  ReputationKind,
 } from '@civ/engine'
 
 import { beginActivity } from './activity.js'
@@ -338,7 +341,7 @@ export interface GameSummary {
   readonly youAreIn: boolean
   /** A private game (issue #348): only invited players can join. */
   readonly private?: boolean
-  /** False for a private game the viewer is not invited to. Absent means they may. */
+  /** False for a private game the viewer is not invited to, and a live table that refused them. Absent means they may. */
   readonly mayJoin?: boolean
   readonly availableColors: readonly string[]
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
@@ -346,8 +349,18 @@ export interface GameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace?: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it. */
+  readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
+  /** The five below are set only for a live game (issue #473). */
+  readonly live?: boolean
+  readonly started?: boolean
+  readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
 }
 
 export interface PublicGameSummary {
@@ -363,7 +376,7 @@ export interface PublicGameSummary {
   readonly youAreIn: boolean
   /** A private game (issue #348): only invited players can join. */
   readonly private?: boolean
-  /** False for a private game the viewer is not invited to. Absent means they may. */
+  /** False for a private game the viewer is not invited to, and a live table that refused them. Absent means they may. */
   readonly mayJoin?: boolean
   readonly availableColors: readonly string[]
   readonly placements: readonly { readonly username: string; readonly rank: number }[]
@@ -371,8 +384,30 @@ export interface PublicGameSummary {
   readonly houseRules: readonly HouseRule[]
   /** Expected play pace (issue #448): public metadata, `null` when unspecified. */
   readonly pace?: GamePace | null
+  /** Set only for a game that counts nowhere in the highscore. */
+  readonly unrated?: boolean
+  /** The reputation a live game asks of who joins it. */
+  readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
   readonly finishedAt?: string | null
+  /** The five below are set only for a live game (issue #473). */
+  readonly live?: boolean
+  readonly started?: boolean
+  readonly readyDeadline?: string | null
+  readonly kickDeadline?: string | null
+  readonly timeControl?: TimeControl | null
+}
+
+export type PresencePlace = 'live' | 'site'
+
+/** What the front page shows about the site right now (issue #473). The counts are `null` when unknown. */
+export interface SiteStatusDto {
+  readonly serverNow: string
+  readonly online: number | null
+  readonly inLiveLobby: number | null
+  readonly turnBasedGames: number
+  /** Live games still on, newest first. */
+  readonly liveGames: readonly PublicGameSummary[]
 }
 
 export interface LogEntryDto {
@@ -632,6 +667,14 @@ export interface AuthResponse {
   readonly player: PlayerDto
 }
 
+export interface ReputationEventDto {
+  readonly id: string
+  readonly gameId: string
+  readonly gameName: string
+  readonly kind: ReputationKind
+  readonly at: string
+}
+
 export const api = {
   register: (username: string, password: string, email: string, securityAnswer: string) =>
     post<AuthResponse>('/api/auth/register', { username, password, email, securityAnswer }),
@@ -731,15 +774,45 @@ export const api = {
     invitedUsernames?: readonly string[],
     houseRules?: readonly HouseRuleInput[],
     pace?: GamePace | null,
+    live?: boolean,
+    timeControl?: TimeControl,
+    unrated?: boolean,
+    minReputation?: number,
   ) =>
     post<GameSummary>('/api/games', {
-      name,
+      // Left out for a live game, which the server names itself
+      ...(name === '' ? {} : { name }),
       numOfPlayers,
       ...(color === undefined ? {} : { color }),
       ...(invitedUsernames === undefined ? {} : { invitedUsernames }),
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
       ...(pace === undefined || pace === null ? {} : { pace }),
+      ...(live === true ? { live } : {}),
+      ...(timeControl === undefined ? {} : { timeControl }),
+      ...(unrated === true ? { unrated } : {}),
+      ...(minReputation === undefined ? {} : { minReputation }),
     }),
+  /** Public. A name with nothing known about it is "New". */
+  reputation: (usernames: readonly string[]) =>
+    get<Readonly<Record<string, Reputation>>>(
+      `/api/reputation?${usernames.map((name) => `player=${encodeURIComponent(name)}`).join('&')}`),
+  adminReputation: (username: string) =>
+    get<ReputationEventDto[]>(`/api/admin/reputation?player=${encodeURIComponent(username)}`),
+  adminRemoveReputation: (eventId: string) => del<void>(`/api/admin/reputation/${encodeURIComponent(eventId)}`),
+  status: () => get<SiteStatusDto>('/api/public/status'),
+  /** Not through `post`: a heartbeat must not show the global spinner. */
+  presence: (place: PresencePlace) => send<void>('POST', '/api/presence', { place }),
+  readyUp: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready`),
+  // Asked by a timer, not by the player, so neither brings up the "Working…" overlay
+  expireReady: (gameId: string) => send<PlayerView>('POST', `/api/games/${gameId}/ready/expire`, {}),
+  refusePlayer: (gameId: string, username: string) => post<PlayerView>(`/api/games/${gameId}/refuse`, { username }),
+  startKick: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/kick`),
+  completeKick: (gameId: string) => send<PlayerView>('POST', `/api/games/${gameId}/kick/complete`, {}),
+  leaveGame: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/leave`),
+  proposeEnd: (gameId: string, winner?: string) =>
+    post<PlayerView>(`/api/games/${gameId}/end-vote`, winner === undefined ? {} : { winner }),
+  answerEnd: (gameId: string, agree: boolean, winner: string | null) =>
+    post<PlayerView>(`/api/games/${gameId}/end-vote/answer`, { agree, winner }),
   houseRuleCatalog: () => get<HouseRuleCatalogDto[]>('/api/house-rules/catalog'),
   /**
    * `background` marks an auto-refresh poll: the server must not count it as the

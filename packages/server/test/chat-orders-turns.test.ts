@@ -24,7 +24,7 @@ import type { Mailer, OutgoingEmail } from '../src/mail.js'
 import { IN_GAME_COOLDOWN_MS, createNotifications } from '../src/notifications.js'
 import type { JsonFileRepository } from '../src/store/json-file.js'
 import type { ChatMessage } from '../src/store/types.js'
-import { bearer, inject } from './helpers.js'
+import { bearer, inject, withoutDealtCivs } from './helpers.js'
 
 class FakeMailer implements Mailer {
   readonly sent: OutgoingEmail[] = []
@@ -391,7 +391,8 @@ describe('the mail in the setup stage (#374)', () => {
   async function reveal(table: Table, seat: number, civ: string): Promise<void> {
     const who = table.seats[seat]
     if (who === undefined) throw new Error(`no seat ${seat}`)
-    const state = await loadGame(table.gameId)
+    // Without the cards dealt at the start: the named one may be among them
+    const state = withoutDealtCivs(await loadGame(table.gameId))
     const card = state.items.find((item) => item.kind === 'civ' && item.name === civ)
     if (card === undefined) throw new Error(`no ${civ} card`)
     const handed: GameState = {

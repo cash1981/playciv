@@ -29,7 +29,7 @@ import {
 import type { CoinSources, GameState } from '@civ/engine'
 import { createTestApp } from '../src/app.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
-import { dropStartMarker, inject } from './helpers.js'
+import { dropStartMarker, inject, returnDealtCivs } from './helpers.js'
 
 let app: App
 let repo: JsonFileRepository
@@ -92,6 +92,7 @@ async function startedGame(
 
   // The tests that use this start from an empty board; the marker has its own test in chat-orders-turns.test.ts
   await dropStartMarker(repo, gameId)
+  await returnDealtCivs(repo, gameId)
   const state = await repo.findGame(gameId)
   const starterName = state?.players.find((player) => player.yourTurn)?.username
   const starter = starterName === `${name}-a` ? creator : other
@@ -605,6 +606,7 @@ describe('draws', () => {
       payload: {},
     })
 
+    await returnDealtCivs(repo, gameId)
     await queueToken(gameId, 'hut', 'Wheat')
     const state = await repo.findGame(gameId)
     const starter = state?.players.find((player) => player.yourTurn)
@@ -1123,6 +1125,30 @@ describe('tech pyramid repositioning (#168 follow-up)', () => {
 })
 
 describe('hidden information over HTTP', () => {
+  it('deals two civ cards to each player when the table fills, seen by their owner alone', async () => {
+    const creator = await register('cash1981')
+    const gameId = await createGame(creator, 'Utdeling', 2)
+    const other = await register('Karandras1')
+    await inject(app, { method: 'POST', url: `/api/games/${gameId}/join`, headers: bearer(other), payload: {} })
+
+    // Not a search of the whole text: every response lists all card actions, and some are named after a civ.
+    const carries = (value: unknown, name: string): boolean =>
+      typeof value === 'string'
+        ? value === name || value.includes(`Civ : ${name}`)
+        : typeof value === 'object' && value !== null && Object.values(value).some((child) => carries(child, name))
+    const state = await repo.findGame(gameId)
+    for (const [token, mine, theirs] of [[creator, 'cash1981', 'Karandras1'], [other, 'Karandras1', 'cash1981']] as const) {
+      const response = await inject(app, { method: 'GET', url: `/api/games/${gameId}`, headers: bearer(token) })
+      const body: unknown = await response.json()
+      const names = (username: string): string[] =>
+        (state?.players.find((player) => player.username === username)?.items ?? [])
+          .flatMap((item) => (item.kind === 'civ' ? [item.name] : []))
+      expect(names(mine)).toHaveLength(2)
+      for (const name of names(mine)) expect(carries(body, name)).toBe(true)
+      for (const name of names(theirs)) expect(carries(body, name)).toBe(false)
+    }
+  })
+
   it('an opponent sees the number of cards, not their contents', async () => {
     const creator = await register('cash1981')
     const gameId = await createGame(creator, 'Skjultspill', 2)
@@ -1134,6 +1160,7 @@ describe('hidden information over HTTP', () => {
       payload: {},
     })
 
+    await returnDealtCivs(repo, gameId)
     const state = await repo.findGame(gameId)
     const starter = state?.players.find((player) => player.yourTurn)
     const starterToken = starter?.username === 'cash1981' ? creator : other
@@ -2679,6 +2706,7 @@ describe('undo of a civilization reveal', () => {
       })
       expect(join.status).toBe(200)
     }
+    await returnDealtCivs(repo, gameId)
     let state = await repo.findGame(gameId)
     const starterName = (state === undefined ? null : activeTurnStatus(state))?.username as string
     const starter = tokens[starterName] as string
@@ -2761,6 +2789,7 @@ describe('a whole round', () => {
     }
 
     // The turn holder is seat 1, whoever that is, so find out
+    await returnDealtCivs(repo, gameId)
     let state = await repo.findGame(gameId)
     const starterName = (state === undefined ? null : activeTurnStatus(state))?.username as string
     const starter = tokens[starterName] as string

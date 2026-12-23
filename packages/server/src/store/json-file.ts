@@ -71,7 +71,9 @@ import type {
   StoredBroadcastRecipient,
   StoredChatRow,
   StoredPlayer,
+  StoredReputationEvent,
   UserRole,
+  PresencePlace,
 } from './types.js'
 
 type SnapshotPlayer = Omit<StoredPlayer, 'role' | 'disabled'> & {
@@ -104,6 +106,7 @@ interface Snapshot {
   /** House rules (issue #402). A file from before them has neither; the catalog then starts from the seed. */
   readonly houseRuleCatalog?: readonly HouseRuleCatalogEntry[]
   readonly houseRuleUse?: readonly HouseRuleUseRow[]
+  readonly reputation?: readonly StoredReputationEvent[]
 }
 
 /** Days of mail counts kept in the file; only today's matters, a few more help when debugging. */
@@ -162,6 +165,8 @@ export class JsonFileRepository implements Repository {
   private readonly gameMail = new Map<string, GameMailStamps>()
   private readonly broadcasts = new Map<string, StoredBroadcast>()
   private readonly broadcastRecipients = new Map<string, StoredBroadcastRecipient>()
+  /** Not written to the file: nobody is online across a restart. */
+  private readonly presence = new Map<string, { readonly seenAt: number; readonly place: PresencePlace }>()
   private mailSettings: MailSettings = DEFAULT_MAIL_SETTINGS
   /** UTC day to the mails sent that day, per provider. */
   private readonly mailUsage = new Map<string, Record<MailProvider, number>>()
@@ -169,6 +174,7 @@ export class JsonFileRepository implements Repository {
     SEED_HOUSE_RULE_CATALOG.map((entry) => [entry.id, entry]),
   )
   private houseRuleUse: HouseRuleUseRow[] = []
+  private readonly reputation = new Map<string, StoredReputationEvent>()
   private chat: ChatMessage[] = []
   private highscoreCache: HighscoreResult | undefined
   private highscoreGeneration = 0
@@ -200,6 +206,7 @@ export class JsonFileRepository implements Repository {
     }
 
     const snapshot = JSON.parse(raw) as Snapshot
+    for (const event of snapshot.reputation ?? []) this.reputation.set(event.id, event)
     for (const [id, activity] of Object.entries(snapshot.activity ?? {})) this.activity.set(id, activity)
     let normalizedPlayers = false
     for (const player of snapshot.players) {
@@ -306,7 +313,30 @@ export class JsonFileRepository implements Repository {
     return updated
   }
 
+  async addReputationEvents(events: readonly StoredReputationEvent[]): Promise<void> {
+    for (const event of events) if (!this.reputation.has(event.id)) this.reputation.set(event.id, event)
+    if (events.length > 0) this.scheduleWrite()
+  }
+
+  async reputationEventsFor(
+    usernames: readonly string[],
+  ): Promise<readonly (StoredReputationEvent & { readonly username: string })[]> {
+    return [...this.reputation.values()]
+      .flatMap((event) => {
+        const username = this.players.get(event.playerId)?.username
+        return username !== undefined && usernames.includes(username) ? [{ ...event, username }] : []
+      })
+      .sort((left, right) => left.at.localeCompare(right.at))
+  }
+
+  async deleteReputationEvent(id: string): Promise<boolean> {
+    const deleted = this.reputation.delete(id)
+    if (deleted) this.scheduleWrite()
+    return deleted
+  }
+
   async deletePlayer(id: string): Promise<boolean> {
+    for (const event of this.reputation.values()) if (event.playerId === id) this.reputation.delete(event.id)
     const deleted = this.players.delete(id)
     if (deleted) { this.invalidateHighscore(); this.scheduleWrite() }
     return deleted
@@ -333,7 +363,8 @@ export class JsonFileRepository implements Repository {
   async idleTurnCandidates(now: Date, waitMs: number, limit: number): Promise<readonly TurnReminderCandidate[]> {
     const eligible: TurnReminderCandidate[] = []
     for (const game of this.games.values()) {
-      if (!game.active || !gameHasStarted(game)) continue
+      // A live game is played at the table: no reminder is mailed about it
+      if (!game.active || game.live === true || !gameHasStarted(game)) continue
       let activity = this.activity.get(game.id)
       if (activity === undefined) {
         activity = { version: 0, activityAt: now.getTime() }
@@ -580,11 +611,35 @@ export class JsonFileRepository implements Repository {
     return this.games.get(id)?.rev
   }
 
+  async activeLiveGames(): Promise<readonly GameState[]> {
+    return (await this.allGames()).filter((game) => game.active && game.live === true)
+  }
+
+  async isActiveLiveGame(id: string): Promise<boolean> {
+    const game = this.games.get(id)
+    return game?.active === true && game.live === true
+  }
+
+  async countActiveTurnBasedGames(): Promise<number> {
+    return (await this.allGames()).filter((game) => game.active && game.live !== true).length
+  }
+
+  async recordPresence(playerId: string, place: PresencePlace, at: Date): Promise<void> {
+    this.presence.set(playerId, { seenAt: at.getTime(), place })
+  }
+
+  async countPresence(since: Date): Promise<{ online: number; inLiveLobby: number }> {
+    const here = [...this.presence].filter(([id, entry]) =>
+      entry.seenAt >= since.getTime() && this.players.get(id) !== undefined && this.players.get(id)?.disabled !== true)
+    return { online: here.length, inLiveLobby: here.filter(([, entry]) => entry.place === 'live').length }
+  }
+
   async allGames(): Promise<readonly GameState[]> {
     return [...this.games.values()]
   }
 
-  async deleteGame(id: string): Promise<boolean> {
+  async deleteGame(id: string, expectedRevision?: number): Promise<boolean> {
+    if (expectedRevision !== undefined && this.games.get(id)?.rev !== expectedRevision) return false
     this.activity.delete(id)
     const deleted = this.games.delete(id)
     // Like D1, drop the mail stamps whether or not the game row existed.
@@ -807,10 +862,11 @@ export class JsonFileRepository implements Repository {
   async finishedGamesForHighscore(): Promise<readonly FinishedGame[]> {
     const summaries: FinishedGame[] = []
     for (const game of this.games.values()) {
-      if (game.active || game.winner === null || game.winner === '') continue
+      if (game.unrated === true || game.active || game.winner === null || game.winner === '') continue
       summaries.push({
         numOfPlayers: game.numOfPlayers,
         winner: game.winner,
+        ...(game.winners === undefined ? {} : { winners: game.winners }),
         players: game.players.map((player) => ({
           username: player.username,
           civName: player.civilization?.name ?? null,
@@ -826,7 +882,10 @@ export class JsonFileRepository implements Repository {
       const generation = this.highscoreGeneration
       const games = await this.finishedGamesForHighscore()
       const players = await this.allPlayers()
-      const results = [...this.games.values()].map(resultFromGame).filter((result) => result !== null)
+      const results = [...this.games.values()]
+        .filter((game) => game.unrated !== true)
+        .map(resultFromGame)
+        .filter((result) => result !== null)
       const response = ratedHighscore(games, players, results)
       if (generation !== this.highscoreGeneration) continue
       this.highscoreCache = response
@@ -1082,6 +1141,7 @@ export class JsonFileRepository implements Repository {
       mailUsage: Object.fromEntries(this.mailUsage),
       houseRuleCatalog: [...this.houseRuleCatalog.values()],
       houseRuleUse: this.houseRuleUse,
+      reputation: [...this.reputation.values()],
       ...(this.highscoreCache === undefined ? {} : { highscore: this.highscoreCache }),
     }
 

@@ -14,6 +14,7 @@ import { TURN_PHASE_LABEL } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
 import { api } from '../lib/api.js'
+import { whenVisible } from '../lib/polling.js'
 import type { ActiveTurnStatus, PlayerView, TimelineMessageDto } from '../lib/api.js'
 import {
   DISPLAY_SETTINGS_EVENT,
@@ -360,6 +361,10 @@ interface Props {
   readonly run: (action: () => Promise<PlayerView | unknown>) => Promise<void>
   readonly reloadCount: number
   readonly autoRefresh: boolean
+  /** How often it refreshes by itself; a live game with a socket is told of new lines and asks rarely. */
+  readonly refreshMs?: number
+  /** Changes when a new line has been announced. */
+  readonly announced?: number
   /** An admin may post chat in any game, seated or not. */
   readonly isAdmin?: boolean
   readonly authors?: ReadonlyMap<string, ChatAuthor>
@@ -375,6 +380,8 @@ export function ChatOrdersPanel({
   run,
   reloadCount,
   autoRefresh,
+  refreshMs = TIMELINE_REFRESH_MS,
+  announced = 0,
   isAdmin = false,
   authors,
   editorComponent: EditorComponent = MarkdownEditor,
@@ -460,15 +467,44 @@ export function ChatOrdersPanel({
     }
   }, [gameId])
 
+  // What a hidden page was told of and has not fetched: it is asked for when the page is shown
+  const owed = useRef(false)
+  const loadedWith = useRef<typeof load | null>(null)
   useEffect(() => {
+    // Another game loads at once. A change to the board under a hidden page can wait
+    if (loadedWith.current === load && document.visibilityState === 'hidden') {
+      owed.current = true
+      return
+    }
+    loadedWith.current = load
     void load()
   }, [load, reloadCount])
 
+  const heard = useRef(announced)
+  useEffect(() => {
+    if (announced === heard.current) return
+    heard.current = announced
+    if (document.visibilityState === 'hidden') owed.current = true
+    else void load()
+  }, [announced, load])
+
+  // Shown again: once, whether it is the refresh that catches up or something that waited (also after the game ended)
+  useEffect(() => whenVisible(() => {
+    if (!autoRefresh && !owed.current) return
+    owed.current = false
+    void load()
+  }), [autoRefresh, load])
+
+  // A load that failed is soon tried again, also where the panel otherwise asks rarely
+  const every = loadError === null ? refreshMs : TIMELINE_REFRESH_MS
   useEffect(() => {
     if (!autoRefresh) return
-    const id = setInterval(() => { void load() }, TIMELINE_REFRESH_MS)
+    // A hidden page is not asked about
+    const id = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void load()
+    }, every)
     return () => clearInterval(id)
-  }, [autoRefresh, load])
+  }, [autoRefresh, load, every])
 
   const loadMore = async (): Promise<void> => {
     const oldest = messages[0]

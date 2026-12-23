@@ -11,7 +11,7 @@
  * against Cloudflare D1 (production, on the Worker).
  */
 
-import type { FinishedGame, GameState, HighscoreResult, TurnPhase } from '@civ/engine'
+import type { FinishedGame, GameState, HighscoreResult, TurnPhase, ReputationKind } from '@civ/engine'
 import { TURN_PHASES } from '@civ/engine'
 
 import type {
@@ -266,7 +266,35 @@ export interface TurnReminderCandidate {
   readonly activityAt: number
 }
 
+/** Where a player is on the site: waiting in the live lobby, or anywhere else. */
+export type PresencePlace = 'live' | 'site'
+
+/** One thing a live game said about a player (issue #473). The id makes recording it twice harmless. */
+export interface StoredReputationEvent {
+  readonly id: string
+  readonly playerId: string
+  readonly gameId: string
+  readonly gameName: string
+  readonly kind: ReputationKind
+  readonly at: string
+}
+
 export interface Repository {
+  /** Records what a live game said; an id already there is left as it is. */
+  addReputationEvents(events: readonly StoredReputationEvent[]): Promise<void>
+  /** Every event of those players, oldest first. Names nobody has give nothing. */
+  reputationEventsFor(usernames: readonly string[]): Promise<readonly (StoredReputationEvent & { readonly username: string })[]>
+  deleteReputationEvent(id: string): Promise<boolean>
+
+  /** One row per player, overwritten: who has the site open (issue #473). */
+  recordPresence(playerId: string, place: PresencePlace, at: Date): Promise<void>
+  /** Enabled accounts heard from at or after `since`, and how many of them are in the live lobby. */
+  countPresence(since: Date): Promise<{ online: number; inLiveLobby: number }>
+  /** The live games still on, without loading the turn-based ones. */
+  activeLiveGames(): Promise<readonly GameState[]>
+  /** Whether that game is a live game still on, without loading it. */
+  isActiveLiveGame(id: string): Promise<boolean>
+  countActiveTurnBasedGames(): Promise<number>
   /** Releases only a definite rejected attempt, and never a newer state claim. */
   releaseTurnReminder(candidate: TurnReminderCandidate): Promise<void>
   /** Bounded, fair scan; legacy games begin their idle clock on first observation. */
@@ -341,7 +369,8 @@ export interface Repository {
   findGameRevisionCounter(gameId: string): Promise<number | undefined>
   findGame(id: string): Promise<GameState | undefined>
   allGames(): Promise<readonly GameState[]>
-  deleteGame(id: string): Promise<boolean>
+  /** With `expectedRevision`, deletes only a game still at it. False when nothing was deleted. */
+  deleteGame(id: string, expectedRevision?: number): Promise<boolean>
   /**
    * Every finished game (`active = 0`) with how many revisions it holds and how
    * much the cleanup would free, largest first. `gameId` narrows it to one

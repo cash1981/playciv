@@ -14,6 +14,7 @@ interface Props {
   readonly gameName: string
   readonly houseRules?: readonly HouseRule[]
   readonly pace?: GamePace | null
+  readonly unrated?: boolean
   readonly availableColors: readonly string[]
   readonly selectedColor: string
   readonly busy: boolean
@@ -27,6 +28,7 @@ export function JoinGameDialog({
   gameName,
   houseRules = [],
   pace = null,
+  unrated = false,
   availableColors,
   selectedColor,
   busy,
@@ -49,6 +51,7 @@ export function JoinGameDialog({
             <PaceBadge pace={pace} showDescription />
           </div>
         )}
+        {unrated && <p><strong>Unrated:</strong> this game does not count in the highscore or the rating.</p>}
         {houseRules.length > 0 && (
           <section className="join-house-rules" aria-label="House rules of this game">
             <h3>House rules</h3>

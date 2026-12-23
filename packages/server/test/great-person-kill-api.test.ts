@@ -66,7 +66,10 @@ const put = (state: GameState, playerId: string, assetId: string, column: number
 }
 
 describe('a Great Person kill over HTTP', () => {
-  it('asks the owner, hides the card until they answer, then kills the marker and discards it', async () => {
+  it.each([
+    { table: 'turn-based', live: false },
+    { table: 'live', live: true },
+  ])('$table: asks the owner, hides the card until they answer, then kills the marker and discards it', async ({ live }) => {
     const tokens = [await register('kill-a'), await register('kill-b')]
     const created = await inject(app, { method: 'POST', url: '/api/games', headers: bearer(tokens[0] as string), payload: { name: 'kill', numOfPlayers: 2 } })
     const gameId = (await created.json() as { id: string }).id
@@ -86,6 +89,7 @@ describe('a Great Person kill over HTTP', () => {
     const defection = state.items.find((item) => item.kind !== 'greatperson' && 'name' in item && item.name === 'Mass Defection')!
     state = {
       ...state,
+      live,
       items: state.items.filter((item) => item.id !== twain.id && item.id !== defection.id),
       players: state.players.map((player) => ({
         ...player,
@@ -113,11 +117,14 @@ describe('a Great Person kill over HTTP', () => {
     expect(JSON.stringify(open)).not.toContain('Mark Twain')
     expect((await view(gameId, ownerToken)).pendingKills[0]?.yours).toBe(true)
 
+    // A live table gets no game mail: the page asks
+    expect(sent.map((mail) => [mail.to, mail.subject])).toEqual(live ? [] : [[`${owner.username}@example.com`, 'Your vote is needed']])
     // Only the player who must vote is mailed, with nothing the table does not already see
-    expect(sent.map((mail) => [mail.to, mail.subject])).toEqual([[`${owner.username}@example.com`, 'Your vote is needed']])
-    expect(sent[0]?.text).toContain(`${attacker.username} played Mass Defection against ${owner.username}'s artist great person`)
-    expect(sent[0]?.text).toContain(`https://playciv.app/game/${gameId}`)
-    expect(sent[0]?.text).not.toContain('Mark Twain')
+    for (const mail of sent) {
+      expect(mail.text).toContain(`${attacker.username} played Mass Defection against ${owner.username}'s artist great person`)
+      expect(mail.text).toContain(`https://playciv.app/game/${gameId}`)
+      expect(mail.text).not.toContain('Mark Twain')
+    }
 
     const url = `/api/games/${gameId}/kills/strike/pass`
     expect((await post(attackerToken, url, { rev: open.rev })).status).not.toBe(200)
@@ -128,6 +135,6 @@ describe('a Great Person kill over HTTP', () => {
     expect(after.board.pieces.some((piece) => piece.id === marker.id)).toBe(false)
     expect(after.items.at(-1)?.id).toBe(twain.id)
     expect((await view(gameId, attackerToken)).pendingKills).toEqual([])
-    expect(sent).toHaveLength(1)
+    expect(sent).toHaveLength(live ? 0 : 1)
   })
 })

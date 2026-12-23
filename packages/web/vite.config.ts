@@ -33,7 +33,8 @@ export default defineConfig(({ command }) => ({
     port: 5173,
     // API calls go to the server, so the client avoids CORS and absolute URLs
     proxy: {
-      '/api': { target: 'http://127.0.0.1:8787', changeOrigin: true },
+      // `ws`: the live game's socket goes the same way
+      '/api': { target: 'http://127.0.0.1:8787', changeOrigin: true, ws: true },
     },
   },
 }))

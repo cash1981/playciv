@@ -313,6 +313,29 @@ function takeFromDeck(
   return appendItemLog(withHand, 'ITEM', player.username, player.playerId, drawn)
 }
 
+/** How many civilization cards each player is dealt when the game starts, to choose one of (the human's ruling). */
+export const CIVS_DEALT = 2
+
+/**
+ * Deals every player who has not chosen a civilization up to {@link CIVS_DEALT} civ cards, in seat order. The cards are
+ * hidden like any draw; choosing one (revealing it) discards the other. The deck is shuffled when the game is made, so
+ * its first civ card is a random one and no randomness is used here. No turn check: the game start deals for everybody.
+ */
+export function dealStartingCivs(state: GameState): GameState {
+  let next = state
+  for (const { playerId } of state.players) {
+    for (;;) {
+      const player = findPlayer(next, playerId)
+      if (player === undefined || player.civilization !== null) break
+      if (player.items.filter((item) => item.kind === 'civ').length >= CIVS_DEALT) break
+      const index = next.items.findIndex((item) => item.kind === 'civ')
+      if (index < 0) break
+      next = takeFromDeck(next, player, index)
+    }
+  }
+  return next
+}
+
 /**
  * A drawn exploration tile lands on the board straight away.
  *

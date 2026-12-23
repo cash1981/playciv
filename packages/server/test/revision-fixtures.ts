@@ -26,6 +26,7 @@ import type { EngineError, GameState, Result, SheetName } from '@civ/engine'
 
 import { createGameRevision, stampLog } from '../src/context.js'
 import type { GameRevision } from '../src/store/types.js'
+import { withoutDealtCivs } from './helpers.js'
 
 export interface RecordedStep {
   /** The live game before the action, as the route loaded it. */
@@ -106,7 +107,8 @@ export function startGame(options: { players?: number; name?: string } = {}): Ga
     if (!joined.ok) throw new Error(`joinGame failed: ${joined.error.kind}`)
     state = stampLog(joined.value, '2026-10-01T00:00:00.000Z')
   }
-  return state
+  // The recorded game is about storage: a civ card dealt at the start and revealed would stop it in setup
+  return withoutDealtCivs(state)
 }
 
 export function playRecordedGame(options: PlayOptions): RecordedGame {

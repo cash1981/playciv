@@ -1,12 +1,16 @@
-/** The public lobby: games, highscore and the read-only lobby chat. */
+/**
+ * The lobby of one kind of play (issue #473): its games, a form for a new one and the lobby chat. Live and turn-based
+ * games are never mixed in one list.
+ */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isGamePace } from '@civ/engine'
-import type { GamePace } from '@civ/engine'
+import { REPUTATION_MINIMUMS, GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isGamePace } from '@civ/engine'
+import type { GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
+import { whenVisible } from '../lib/polling.js'
 import type { ChatMessageDto, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { GameList } from './GameList.js'
 import { HouseRulesDialog, NO_HOUSE_RULES, houseRuleCount, houseRulesSummary, toHouseRuleInputs } from './HouseRulesDialog.js'
@@ -16,15 +20,28 @@ import { InvitePicker } from './InvitePicker.js'
 import { HelpHint } from './HelpHint.js'
 import { LobbyChat } from './LobbyChat.js'
 import { PaceIcon } from './PaceBadge.js'
+import { TIME_PRESETS, timeControlLabel } from './timeControl.js'
 import './LandingView.css'
 
 interface Props {
   readonly player: PlayerDto | null
   readonly onOpenGame: (gameId: string) => void
   readonly onSignIn: () => void
+  readonly mode?: 'live' | 'turn'
 }
 
-export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.Element {
+/** The limits the server enforces; it is asked before the button is pressed so that the reason is visible. */
+const isWholeTimeControl = (control: TimeControl | undefined): boolean =>
+  control !== undefined && Number.isInteger(control.bankSeconds) && Number.isInteger(control.incrementSeconds) &&
+  control.bankSeconds >= 60 && control.bankSeconds <= 36_000 &&
+  control.incrementSeconds >= 0 && control.incrementSeconds <= 600
+
+/** How often the live lobby looks for new tables and seats. */
+export const LIVE_LOBBY_REFRESH_MS = 10_000
+
+export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Props): React.JSX.Element {
+  const live = mode === 'live'
+
   const [games, setGames] = useState<readonly PublicGameSummary[]>([])
   const [chat, setChat] = useState<readonly ChatMessageDto[]>([])
   const [name, setName] = useState('')
@@ -34,6 +51,17 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
   const [invited, setInvited] = useState<readonly string[]>([])
   const [houseRules, setHouseRules] = useState<HouseRulesSelection>(NO_HOUSE_RULES)
   const [pace, setPace] = useState<GamePace | null>(null)
+  const [unrated, setUnrated] = useState(false)
+  // A live game's clock: one of the presets, or the two numbers typed for a custom one
+  const [timeChoice, setTimeChoice] = useState('0')
+  const [bankMinutes, setBankMinutes] = useState('60')
+  const [extraSeconds, setExtraSeconds] = useState('60')
+  const timeControl = timeChoice === 'custom'
+    ? { bankSeconds: Number(bankMinutes) * 60, incrementSeconds: Number(extraSeconds) }
+    : TIME_PRESETS[Number(timeChoice)]
+  const badTime = live && !isWholeTimeControl(timeControl)
+  // The reputation a live table asks of who joins it; anybody may join without one
+  const [minReputation, setMinReputation] = useState<number | undefined>(undefined)
   const [rulesOpen, setRulesOpen] = useState(false)
   const rulesButtonRef = useRef<HTMLButtonElement | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -46,6 +74,8 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
   const viewerId = player?.id ?? null
   const viewerRef = useRef(viewerId)
   viewerRef.current = viewerId
+  const gamesRef = useRef(games)
+  gamesRef.current = games
 
   const reload = useCallback(async () => {
     const askedAs = viewerRef.current
@@ -67,6 +97,41 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
     void reload()
   }, [reload, viewerId])
 
+  // Only the running live games and the chat are fetched again, so watching the lobby does not load every game each time
+  useEffect(() => {
+    if (!live) return undefined
+    const refresh = async (): Promise<void> => {
+      if (document.visibilityState === 'hidden') return
+      const askedAs = viewerRef.current
+      try {
+        // The chat goes with it, so those waiting see each other. It failing does not hold the tables back
+        const [status, nextChat] = await Promise.all([api.status(), api.lobbyChat().catch(() => null)])
+        if (viewerRef.current !== askedAs) return
+        if (nextChat !== null) setChat(nextChat)
+        const running = new Set(status.liveGames.map((game) => game.id))
+        // A table no longer running has finished or been called off: only the whole list says which, and how it went
+        if (gamesRef.current.some((game) => game.live === true && game.active && !running.has(game.id))) await reload()
+        else setGames((current) => [...status.liveGames, ...current.filter((game) => game.live === true && !game.active)])
+        // A table whose ready check ran out with nobody watching it is opened again
+        const stale = viewerId === null ? [] : status.liveGames.filter((game) =>
+          game.readyDeadline != null && Date.parse(game.readyDeadline) < Date.parse(status.serverNow))
+        for (const game of stale) await api.expireReady(game.id)
+        // And a kick that ran out with everybody gone is completed
+        const kicked = viewerId === null ? [] : status.liveGames.filter((game) =>
+          game.kickDeadline != null && Date.parse(game.kickDeadline) < Date.parse(status.serverNow))
+        for (const game of kicked) await api.completeKick(game.id)
+      } catch {
+        // The next round tries again; the page keeps what it has
+      }
+    }
+    const timer = setInterval(() => { void refresh() }, LIVE_LOBBY_REFRESH_MS)
+    const unsubscribe = whenVisible(() => { void refresh() })
+    return () => {
+      clearInterval(timer)
+      unsubscribe()
+    }
+  }, [live, viewerId, reload])
+
   const run = useCallback(
     async (action: () => Promise<unknown>): Promise<void> => {
       setBusy(true)
@@ -75,8 +140,8 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
         await action()
         await reload()
       } catch (caught) {
-        if (isUnauthorized(caught)) return onSignIn()
-        setError(errorMessage(caught))
+        if (isUnauthorized(caught)) onSignIn()
+        else setError(errorMessage(caught))
         // Re-throw so a caller that owns its own input (the chat box) knows the
         // action failed and can keep the text instead of clearing it.
         throw caught
@@ -110,11 +175,11 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
   return (
     <>
       <section className="landing-intro">
-        <h1>
-          Play Civilization <span className="beta-badge">Beta</span>
-        </h1>
+        <h1>{live ? 'Live games' : 'Turn-based games'}</h1>
         <p className="muted">
-          Browse active and finished games, compare the highscore and follow the lobby chat.
+          {live
+            ? 'Everybody plays in one sitting, each with a clock. A game starts when the table is full and everybody is ready. It ends when everybody agrees, or when somebody leaves or is kicked.'
+            : 'Play your turn when it suits you. Browse active and finished games, compare the highscore and follow the lobby chat.'}
         </p>
         {player === null && (
           <button className="primary" onClick={onSignIn}>
@@ -130,11 +195,12 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
       <section className="panel">
         <h2>Active and finished games</h2>
         <GameList
-          games={games}
+          games={games.filter((game) => (game.live === true) === live)}
           player={player}
           busy={busy}
           onOpenGame={onOpenGame}
           onJoin={joinGame}
+          live={live}
         />
       </section>
 
@@ -146,34 +212,49 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
             onSubmit={(event) => {
               event.preventDefault()
               void run(async () => {
+                // A live table has no name of its own: the server names it after the host
+                const gameName = live ? '' : name
                 // The rules and pace are the last arguments, so a game without them is requested exactly as before
                 const hasRules = houseRuleCount(houseRules) > 0
                 const invitedArg = isPrivate ? invited : undefined
                 const rulesArg = hasRules ? toHouseRuleInputs(houseRules) : undefined
                 const created =
-                  pace !== null
-                    ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg, pace)
+                  // A table with a minimum, or an unrated game, passes every argument; the others are requested as before
+                  live && minReputation !== undefined
+                    ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, null, true, timeControl,
+                      unrated, minReputation)
+                    : unrated
+                    ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, live ? null : pace, live,
+                      live ? timeControl : undefined, true)
+                    : live
+                    ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, null, true, timeControl)
+                    : pace !== null
+                    ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, pace)
                     : hasRules
-                      ? await api.createGame(name, numOfPlayers, color, invitedArg, rulesArg)
+                      ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg)
                       : isPrivate
-                        ? await api.createGame(name, numOfPlayers, color, invited)
-                        : await api.createGame(name, numOfPlayers, color)
+                        ? await api.createGame(gameName, numOfPlayers, color, invited)
+                        : await api.createGame(gameName, numOfPlayers, color)
                 setName('')
                 setInvited([])
                 setHouseRules(NO_HOUSE_RULES)
                 setPace(null)
+                setUnrated(false)
+                setMinReputation(undefined)
                 onOpenGame(created.id)
               }).catch(() => undefined)
             }}
           >
             <div className="row">
-              <input
-                aria-label="Game name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Game name"
-                required
-              />
+              {!live && (
+                <input
+                  aria-label="Game name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Game name"
+                  required
+                />
+              )}
               <select
                 aria-label="Player color"
                 value={color}
@@ -195,6 +276,13 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
               >
                 {[2, 3, 4, 5].map((count) => <option key={count} value={count}>{count} players</option>)}
               </select>
+              <label
+                className="inline-label private-game-label"
+                title="The game counts nowhere in the highscore or the rating. Good for trying things out."
+              >
+                Unrated game
+                <input type="checkbox" checked={unrated} onChange={(event) => setUnrated(event.target.checked)} />
+              </label>
               <label className="inline-label private-game-label">
                 Private game
                 <input
@@ -210,7 +298,52 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
               </div>
             </div>
             <div className="row">
-              <span className="pace-control">
+              {live && (
+                <span className="time-control">
+                  <label className="inline-label">
+                    Time per player
+                    <select
+                      aria-label="Time per player"
+                      value={timeChoice}
+                      onChange={(event) => setTimeChoice(event.target.value)}
+                    >
+                      {TIME_PRESETS.map((preset, index) => (
+                        <option key={preset.bankSeconds} value={String(index)}>{timeControlLabel(preset)}</option>
+                      ))}
+                      <option value="custom">Custom</option>
+                    </select>
+                  </label>
+                  <label className="inline-label">
+                    Reputation needed
+                    <select
+                      aria-label="Reputation needed"
+                      value={minReputation ?? ''}
+                      onChange={(event) =>
+                        setMinReputation(event.target.value === '' ? undefined : Number(event.target.value))}
+                    >
+                      <option value="">Anyone</option>
+                      {REPUTATION_MINIMUMS.map((minimum) => (
+                        <option key={minimum} value={minimum}>{minimum}% or more</option>
+                      ))}
+                    </select>
+                  </label>
+                  {timeChoice === 'custom' && (
+                    <>
+                      <label className="inline-label">
+                        Minutes
+                        <input type="number" inputMode="numeric" min={1} max={600} value={bankMinutes}
+                          onChange={(event) => setBankMinutes(event.target.value)} />
+                      </label>
+                      <label className="inline-label">
+                        Extra seconds per phase
+                        <input type="number" inputMode="numeric" min={0} max={600} value={extraSeconds}
+                          onChange={(event) => setExtraSeconds(event.target.value)} />
+                      </label>
+                    </>
+                  )}
+                </span>
+              )}
+              {!live && <span className="pace-control">
                 <label className="inline-label pace-select-label">
                   Expected pace
                   <select
@@ -245,7 +378,7 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
                     </li>
                   </ul>
                 </HelpHint>
-              </span>
+              </span>}
               <button
                 ref={rulesButtonRef}
                 type="button"
@@ -259,7 +392,7 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
               <button
                 className="primary"
                 type="submit"
-                disabled={busy || name.trim() === '' || (isPrivate && invited.length !== numOfPlayers - 1)}
+                disabled={busy || (!live && name.trim() === '') || badTime || (isPrivate && invited.length !== numOfPlayers - 1)}
               >
                 Create
               </button>
@@ -279,7 +412,7 @@ export function LandingView({ player, onOpenGame, onSignIn }: Props): React.JSX.
         </section>
       )}
 
-      <HighscoreView />
+      {!live && <HighscoreView />}
 
       <section className="panel">
         <h2>Lobby chat</h2>

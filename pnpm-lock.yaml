@@ -167,6 +167,9 @@ overrides:
   undici@7.29.1: 7.30.1
   katex@0.16.47: 0.18.10
 
+patchedDependencies:
+  '@milkdown/crepe@7.22.1': d27dfd4a7c40c43d58497c31bcb0ccdb93defe5fcbb1b55fc1249e73bb2cd518
+
 importers:
 
   .:
@@ -210,6 +213,9 @@ importers:
       openskill:
         specifier: ^5.0.1
         version: 5.0.1(supports-color@10.2.2)
+      ws:
+        specifier: 8.21.3
+        version: 8.21.3
     devDependencies:
       '@types/node':
         specifier: ^24.13.3
@@ -231,7 +237,7 @@ importers:
         version: link:../engine
       '@milkdown/crepe':
         specifier: ^7.22.1
-        version: 7.22.1(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.4)(supports-color@10.2.2)(typescript@5.9.3)
+        version: 7.22.1(patch_hash=d27dfd4a7c40c43d58497c31bcb0ccdb93defe5fcbb1b55fc1249e73bb2cd518)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.4)(supports-color@10.2.2)(typescript@5.9.3)
       '@milkdown/kit':
         specifier: ^7.22.1
         version: 7.22.1(@codemirror/language@6.12.4)(@codemirror/state@6.7.5)(@codemirror/view@6.43.12)(supports-color@10.2.2)(typescript@5.9.3)
@@ -285,6 +291,9 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vitest:
+        specifier: ^5.0.5
+        version: 5.0.5(@types/node@24.13.3)(jsdom@26.1.0(supports-color@10.2.2))(vite@7.3.8(@types/node@24.13.3)(tsx@4.23.13))
 
 packages:
 
@@ -3853,7 +3862,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@milkdown/crepe@7.22.1(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.4)(supports-color@10.2.2)(typescript@5.9.3)':
+  '@milkdown/crepe@7.22.1(patch_hash=d27dfd4a7c40c43d58497c31bcb0ccdb93defe5fcbb1b55fc1249e73bb2cd518)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.4)(supports-color@10.2.2)(typescript@5.9.3)':
     dependencies:
       '@codemirror/commands': 6.11.1
       '@codemirror/language': 6.12.4

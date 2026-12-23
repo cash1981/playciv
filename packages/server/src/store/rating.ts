@@ -1,4 +1,4 @@
-import { coinSourcesOf, cultureMarkerLevelOf, highscore, rankByEvidence, totalCoins } from '@civ/engine'
+import { coinSourcesOf, cultureMarkerLevelOf, highscore, rankByEvidence, rankForfeit, totalCoins } from '@civ/engine'
 import type { FinishedGame, GameState, HighscoreResult, PlacementEvidence, RatedGame } from '@civ/engine'
 import { ordinal, rate, rating } from 'openskill'
 
@@ -37,6 +37,14 @@ export function ratedHighscore(
 /** Fresh games retain public coin counters; historical games use the legacy extractor. */
 export function resultFromGame(game: GameState): RatedGame | null {
   if (game.active || game.winner === null || game.winner === '') return null
+  // Lost by a kick or by leaving: the winners share first place, whatever the board says (issue #473)
+  if (game.forfeit !== undefined && game.winners !== undefined) {
+    return {
+      id: `game:${game.id}`,
+      sortKey: game.createdAt ?? '',
+      participants: rankForfeit(game.winners, game.forfeit.username),
+    }
+  }
   const evidence: PlacementEvidence[] = game.players.map((player) => {
     return {
       username: player.username,

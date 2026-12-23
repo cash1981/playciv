@@ -144,6 +144,34 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   between players. Only a catalog rule's web addresses become links; a player's own wording is plain text.
 - Production deployment, D1 migration and scheduled-mail status must be checked in the target environment.
 
+## Live games
+
+- No system notification or web push yet (#473), and no continuing after a kick.
+- Apply migration `0011_reputation.sql` with the deploy. Until then nothing is recorded and no reputation is shown.
+- Reputation is looked up by name, and a game keeps the name a player joined with: after an admin renames an account, the
+  tables it already sits at show New (or the score of whoever takes the old name). Joining is checked correctly.
+- A reputation event lost to a database error is not retried. Two accounts can raise each other by ending games at once;
+  a finished game is worth one point. An admin ending a game and naming a winner counts as finished.
+- Alerts work only while the game page is open. A locked phone or a discarded tab gets none, a silenced phone may play no
+  sound, and after a reload the browser allows no sound until the page has been clicked.
+- The clock follows the turn holder and the battle turn, which players move by hand: moving the start player marker or a
+  forgotten battle turn can put the wrong clock on. Kicking is a player's choice for that reason: a player can be made to
+  wait (by a cancellation's question, or a moved marker) and then be kicked if their time is already used up. Work after a
+  battle (loot) runs on the turn holder's clock.
+- A kick shaken off by marking a phase done is brought back only if the late player reopens it within two minutes. Reopening
+  later needs a new kick: a slow way to drag a game. Without the limit, an honest late correction would lose the game at once.
+- A player who disappears while the game is not waiting for them cannot be kicked until it is.
+- A kick countdown that runs out with every client closed is completed by the next visitor of the live lobby.
+- Apply migration `0010_presence.sql` with the deploy. Until then the site works, without the online and lobby counts.
+- Where a socket cannot be had, a quiet live game can be 10 seconds behind (15 while hidden), so a kick may be seen that
+  late. Browsers may slow a long-hidden page's timers further, and a phone that sleeps can miss the ready check.
+- The live lobby, the front page and turn-based games still poll. The Durable Object side has only been run locally
+  (`wrangler dev`) until the first deploy.
+- A socket that still answers pings while announcements fail (a used-up Durable Object quota, perhaps) leaves a page on
+  the 60 second safety poll. Anybody can open the 100 sockets of a game, which puts its players back on polling.
+- The front page and the live lobby parse the full state of each running live game on every refresh, and index every active
+  game to count the turn-based ones.
+
 ## Scope
 
 - No tournaments or websockets; refresh polls.

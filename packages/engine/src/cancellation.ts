@@ -336,6 +336,17 @@ function preserveWriting(baseline: GameState, current: GameState, rollbackTurn: 
 function rewind(current: GameState, baseline: GameState, rollbackTurn: number, cancelled: AssistedActionRecord | null, requestId: string): GameState {
   return keepBoardHistory({ ...preserveWriting(baseline, current, rollbackTurn),
     rev: current.rev, rng: current.rng, logSecret: current.logSecret,
+    // Votes, clocks and kicks of a live game are not gameplay: a rewind never brings back an answered vote or gives time
+    // back (issue #473)
+    ...(current.live === true
+      ? {
+          readyCheck: current.readyCheck ?? null,
+          endVote: current.endVote ?? null,
+          kick: current.kick ?? null,
+          calledOffKick: current.calledOffKick ?? null,
+          ...(current.clock === undefined ? {} : { clock: current.clock }),
+        }
+      : {}),
     itemCounter: Math.max(current.itemCounter, baseline.itemCounter),
     cancellations: cancellationHistory(current),
     log: [...baseline.log, ...current.log.slice(baseline.log.length).map((entry) => entry.id.startsWith('cancellation:') ? entry : {
@@ -471,6 +482,14 @@ function ownerPlayedSince(state: GameState, pending: PendingLaterUndo): boolean 
   return state.log.slice(pending.afterLog).some((l) => l.playerId === pending.ownerId && isPlayLine(l)) ||
     state.assistedActions.slice(pending.afterRecords).some((r) => r.playerId === pending.ownerId) ||
     state.board.history.slice(pending.afterHistory).some((h) => h.playerId === pending.ownerId)
+}
+
+/** Who still has to answer whether what was played after a cancellation is undone too; `null` when nobody has to. */
+export function pendingAnswerOf(state: GameState): { readonly playerId: string; readonly eventId: string } | null {
+  const pending = cancellationHistory(state).pending
+  if (pending == null || ownerPlayedSince(state, pending)) return null
+  if (!state.players.some((player) => player.playerId === pending.ownerId)) return null
+  return { playerId: pending.ownerId, eventId: pending.eventId }
 }
 
 /**

@@ -478,7 +478,7 @@ describe('endGame', () => {
   })
 
   it('admin can end a game without being in it', () => {
-    const state = unwrap(endGame(firstCivGame(), { playerId: 'admin-id', username: 'admin' }))
+    const state = unwrap(endGame(firstCivGame(), { playerId: 'admin-id', username: 'admin', admin: true }))
     expect(state.active).toBe(false)
   })
 
