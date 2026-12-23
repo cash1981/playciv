@@ -530,8 +530,9 @@ export function createNotifications(config: NotificationsConfig): Notifications 
           if (player.disabled === true) continue
           if (player.notifyNewGames !== true) continue
           if (player.disableEmail === true) continue
-          if (player.email === null || player.email.trim() === '' || !PLAUSIBLE_EMAIL.test(player.email)) continue
-          recipients.push({ id: player.id, username: player.username, email: player.email })
+          const email = player.email?.trim() ?? ''
+          if (email === '' || !PLAUSIBLE_EMAIL.test(email)) continue
+          recipients.push({ id: player.id, username: player.username, email })
         }
         if (recipients.length === 0) return
 

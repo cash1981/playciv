@@ -10,7 +10,7 @@ import type { Context } from 'hono'
 import type { App } from '../app.js'
 import {
   applyToGame, asRecord, authenticateOptionallyWith, authenticateWith, completeOverdueKick, currentPlayer,
-  optionalString, withCurrentUsernames,
+  optionalString, resolveStoredSeatUsername, rewriteWinnerLogLine, withCurrentUsernames,
 } from '../context.js'
 import type { AppContext, Variables } from '../context.js'
 import { sendError } from '../errors.js'
@@ -19,16 +19,6 @@ import { toPublicSummary, winnerDescription } from './games.js'
 
 /** The client sends a heartbeat every two minutes; two missed ones and the player no longer counts as online. */
 export const PRESENCE_WINDOW_MS = 300_000
-
-const resolveSeatUsername = (
-  state: GameState,
-  requested: string,
-  account: StoredPlayer | undefined,
-): string => {
-  if (state.players.some((player) => player.username === requested)) return requested
-  if (account === undefined) return requested
-  return state.players.find((player) => player.playerId === account.id)?.username ?? requested
-}
 
 type Action = (state: GameState) => { ok: true; value: GameState } | { ok: false; error: EngineError }
 
@@ -59,37 +49,18 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
     return applyToGame(context, c, c.req.param('gameId'),
       (state) => refusePlayer(state, {
         playerId,
-        username: resolveSeatUsername(state, username, targetAccount),
+        username: resolveStoredSeatUsername(state, username, targetAccount).seatUsername,
         at: new Date().toISOString(),
       }),
       undefined, { actor: { id: '', username: 'System' } })
   })
 
-  const rewriteWinnerLogLine = (
-    before: GameState,
-    result: { ok: true; value: GameState } | { ok: false; error: EngineError },
-    winnerAccount: StoredPlayer | undefined,
-  ): { ok: true; value: GameState } | { ok: false; error: EngineError } => {
-    if (!result.ok || !before.active || result.value.active || winnerAccount === undefined) return result
-    const seatWinner = result.value.winner
-    if (seatWinner === null || seatWinner === winnerAccount.username) return result
-    if (!result.value.players.some((player) => player.playerId === winnerAccount.id && player.username === seatWinner)) {
-      return result
-    }
-    const oldWinnerLine = `System: ${seatWinner} won the game! Congratulations!`
-    const newWinnerLine = `System: ${winnerAccount.username} won the game! Congratulations!`
-    return {
-      ok: true,
-      value: {
-        ...result.value,
-        log: result.value.log.map((entry, index) =>
-          index >= before.log.length && entry.publicLog === oldWinnerLine
-            ? { ...entry, publicLog: newWinnerLine }
-            : entry,
-        ),
-      },
-    }
-  }
+  const winnerLabelFor = (after: GameState, winnerAccount: StoredPlayer | undefined): string | undefined =>
+    winnerAccount !== undefined &&
+    after.winner !== null &&
+    after.players.some((player) => player.playerId === winnerAccount.id && player.username === after.winner)
+      ? winnerAccount.username
+      : (after.winner ?? undefined)
 
   const vote = (
     c: Context<{ Variables: Variables }>,
@@ -101,23 +72,29 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
       context,
       c,
       gameId,
-      (state) => rewriteWinnerLogLine(state, action(state), winnerAccount),
+      (state) => {
+        const result = action(state)
+        if (!result.ok) return result
+        return {
+          ok: true,
+          value: rewriteWinnerLogLine(
+            state,
+            result.value,
+            result.value.winner ?? undefined,
+            winnerLabelFor(result.value, winnerAccount),
+          ),
+        }
+      },
       undefined,
       {
         skipSaveWhenUnchanged: true,
         after: async ({ before, after }) => {
           if (before.active && !after.active) await context.notifications.gameEnded(after)
         },
-        publicDescription: ({ before, after }) => {
-          if (!before.active || after.active) return undefined
-          const winnerLabel =
-            winnerAccount !== undefined &&
-            after.winner !== null &&
-            after.players.some((player) => player.playerId === winnerAccount.id && player.username === after.winner)
-              ? winnerAccount.username
-              : (after.winner ?? undefined)
-          return winnerDescription(before, after, winnerLabel)
-        },
+        publicDescription: ({ before, after }) =>
+          before.active && !after.active
+            ? winnerDescription(before, after, winnerLabelFor(after, winnerAccount))
+            : undefined,
       },
     )
 
@@ -126,7 +103,8 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
     const winnerAccount = winner !== undefined ? await context.repo.findPlayerByUsername(winner) : undefined
     const playerId = currentPlayer(c).id
     return vote(c, c.req.param('gameId'), (state) => {
-      const resolvedWinner = winner !== undefined ? resolveSeatUsername(state, winner, winnerAccount) : undefined
+      const resolvedWinner =
+        winner !== undefined ? resolveStoredSeatUsername(state, winner, winnerAccount).seatUsername : undefined
       return proposeEndGame(state, { playerId, ...(resolvedWinner !== undefined ? { winner: resolvedWinner } : {}) })
     }, winnerAccount)
   })
@@ -142,7 +120,7 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
     return vote(c, c.req.param('gameId'), (state) => answerEndGame(state, {
       playerId,
       agree,
-      winner: winner === null ? null : resolveSeatUsername(state, winner, winnerAccount),
+      winner: winner === null ? null : resolveStoredSeatUsername(state, winner, winnerAccount).seatUsername,
     }), winnerAccount)
   })
 

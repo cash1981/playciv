@@ -53,6 +53,8 @@ import {
   optionalString,
   optionalStringList,
   readGame,
+  resolveStoredSeatUsername,
+  rewriteWinnerLogLine,
   settleBlockades,
   requireString,
   stampLog,
@@ -846,16 +848,10 @@ export function registerGameRoutes(app: App, context: AppContext): void {
         }
         resolvedWinner = winner
         winnerLabel = winner
-        if (
-          winner !== undefined &&
-          !state.players.some((player) => player.username === winner) &&
-          winnerAccount !== undefined
-        ) {
-          const seat = state.players.find((player) => player.playerId === winnerAccount.id)
-          if (seat !== undefined) {
-            resolvedWinner = seat.username
-            winnerLabel = winnerAccount.username
-          }
+        if (winner !== undefined) {
+          const resolved = resolveStoredSeatUsername(state, winner, winnerAccount)
+          resolvedWinner = resolved.seatUsername
+          winnerLabel = resolved.displayLabel
         }
         const result = endGame(state, {
           playerId: me.id,
@@ -864,27 +860,11 @@ export function registerGameRoutes(app: App, context: AppContext): void {
           admin: me.role === 'admin',
           ...(resolvedWinner !== undefined ? { winner: resolvedWinner } : {}),
         })
-        if (
-          result.ok &&
-          resolvedWinner !== undefined &&
-          winnerLabel !== undefined &&
-          resolvedWinner !== winnerLabel
-        ) {
-          const oldWinnerLine = `System: ${resolvedWinner} won the game! Congratulations!`
-          const newWinnerLine = `System: ${winnerLabel} won the game! Congratulations!`
-          return {
-            ok: true,
-            value: {
-              ...result.value,
-              log: result.value.log.map((entry, index) =>
-                index >= state.log.length && entry.publicLog === oldWinnerLine
-                  ? { ...entry, publicLog: newWinnerLine }
-                  : entry,
-              ),
-            },
-          }
+        if (!result.ok) return result
+        return {
+          ok: true,
+          value: rewriteWinnerLogLine(state, result.value, resolvedWinner, winnerLabel),
         }
-        return result
       },
       undefined,
       {

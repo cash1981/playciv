@@ -207,6 +207,8 @@
 }
 
 .nav-user {
+  margin-left: auto;
+  font-size: 13px;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;

@@ -982,6 +982,126 @@ describe('User credentials API', () => {
     expect(liveInput.winner).toBe('Alice, Bob')
     expect(liveInput.endVote.winner).toBe('Bob')
   })
+
+  it('resolves rename-and-reuse swaps by playerId instead of stale seat username', async () => {
+    const alice = await register('Alice')
+    const bob = await register('Bob')
+
+    const created = await inject(app, {
+      method: 'POST',
+      url: '/api/games',
+      headers: bearer(alice.token),
+      payload: { name: 'Swap End Match', numOfPlayers: 2 },
+    })
+    expect(created.status).toBe(201)
+    const { id } = await created.json<{ id: string }>()
+    expect(
+      (
+        await inject(app, {
+          method: 'POST',
+          url: `/api/games/${id}/join`,
+          headers: bearer(bob.token),
+          payload: { color: 'Blue' },
+        })
+      ).status,
+    ).toBe(200)
+
+    // Alice -> Carol frees "Alice"; Bob -> Alice takes the freed name.
+    expect(
+      (
+        await inject(app, {
+          method: 'PUT',
+          url: '/api/auth/me/username',
+          headers: bearer(alice.token),
+          payload: { username: 'Carol', currentPassword: 'hemmelig' },
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (
+        await inject(app, {
+          method: 'PUT',
+          url: '/api/auth/me/username',
+          headers: bearer(bob.token),
+          payload: { username: 'Alice', currentPassword: 'hemmelig' },
+        })
+      ).status,
+    ).toBe(200)
+
+    const ended = await inject(app, {
+      method: 'POST',
+      url: `/api/games/${id}/end`,
+      headers: bearer(alice.token),
+      payload: { winner: 'Alice' },
+    })
+    expect(ended.status).toBe(200)
+    expect((await ended.json<{ winner: string | null }>()).winner).toBe('Alice')
+
+    const stored = await repo.findGame(id)
+    expect(stored?.winner).toBe('Bob')
+
+    const publicLog = await (
+      await inject(app, { url: `/api/games/${id}/log/public`, headers: bearer(alice.token) })
+    ).json<{ message: string }[]>()
+    expect(publicLog.some((entry) => entry.message === 'System: Alice won the game! Congratulations!')).toBe(true)
+
+    const revisions = await (
+      await inject(app, { url: `/api/games/${id}/revisions`, headers: bearer(alice.token) })
+    ).json<{ publicDescription: string }[]>()
+    expect(revisions[revisions.length - 1]?.publicDescription).toBe('Alice won the game! Congratulations!')
+
+    // Live refuse swap: Carol (p1) and Alice (p2) join -> Carol->Dave, Alice->Carol -> refuse "Carol" targets p2.
+    const liveCreated = await inject(app, {
+      method: 'POST',
+      url: '/api/games',
+      headers: bearer(alice.token),
+      payload: { name: 'Swap Refuse Table', numOfPlayers: 2, live: true },
+    })
+    expect(liveCreated.status).toBe(201)
+    const { id: liveId } = await liveCreated.json<{ id: string }>()
+    expect(
+      (
+        await inject(app, {
+          method: 'POST',
+          url: `/api/games/${liveId}/join`,
+          headers: bearer(bob.token),
+          payload: { color: 'Blue' },
+        })
+      ).status,
+    ).toBe(200)
+
+    expect(
+      (
+        await inject(app, {
+          method: 'PUT',
+          url: '/api/auth/me/username',
+          headers: bearer(alice.token),
+          payload: { username: 'Dave', currentPassword: 'hemmelig' },
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (
+        await inject(app, {
+          method: 'PUT',
+          url: '/api/auth/me/username',
+          headers: bearer(bob.token),
+          payload: { username: 'Carol', currentPassword: 'hemmelig' },
+        })
+      ).status,
+    ).toBe(200)
+
+    const refused = await inject(app, {
+      method: 'POST',
+      url: `/api/games/${liveId}/refuse`,
+      headers: bearer(alice.token),
+      payload: { username: 'Carol' },
+    })
+    expect(refused.status).toBe(200)
+    const liveStored = await repo.findGame(liveId)
+    expect(liveStored?.players.map((p) => p.playerId)).toEqual([alice.player.id])
+    expect(liveStored?.refusedPlayerIds).toContain(bob.player.id)
+  })
 })
 
 describe('Profile persistence and privacy', () => {

@@ -509,6 +509,7 @@ export function withCurrentUsernames(
     const current = usernamesById.get(seat.playerId)
     if (current === undefined || current === seat.username) return seat
     changed = true
+    if (!renamedByOld.has(seat.username)) renamedByOld.set(seat.username, current)
     return { ...seat, username: current }
   })
   if (!changed) return state
@@ -545,6 +546,57 @@ export async function hydrateGameUsernames(
   if (ids.length === 0) return state
   const usernames = await repo.playerUsernames(ids)
   return withCurrentUsernames(state, usernames)
+}
+
+/**
+ * Resolves a requested current username back to its stored seat username.
+ * Checks the account's `playerId` first so a rename-and-reuse swap resolves
+ * to the current holder rather than a stale seat carrying the old name.
+ */
+export function resolveStoredSeatUsername(
+  state: GameState,
+  requested: string,
+  account: StoredPlayer | undefined,
+): { readonly seatUsername: string; readonly displayLabel: string } {
+  if (account !== undefined) {
+    const seatById = state.players.find((player) => player.playerId === account.id)
+    if (seatById !== undefined) {
+      return { seatUsername: seatById.username, displayLabel: account.username }
+    }
+  }
+  return { seatUsername: requested, displayLabel: requested }
+}
+
+/**
+ * Rewrites a newly appended `System: <old> won the game! Congratulations!`
+ * log line to the winner's current username while keeping `state.winner`
+ * aligned with the stored seat username.
+ */
+export function rewriteWinnerLogLine(
+  before: GameState,
+  after: GameState,
+  seatWinner: string | undefined,
+  winnerLabel: string | undefined,
+): GameState {
+  if (
+    !before.active ||
+    after.active ||
+    seatWinner === undefined ||
+    winnerLabel === undefined ||
+    seatWinner === winnerLabel
+  ) {
+    return after
+  }
+  const oldWinnerLine = `System: ${seatWinner} won the game! Congratulations!`
+  const newWinnerLine = `System: ${winnerLabel} won the game! Congratulations!`
+  return {
+    ...after,
+    log: after.log.map((entry, index) =>
+      index >= before.log.length && entry.publicLog === oldWinnerLine
+        ? { ...entry, publicLog: newWinnerLine }
+        : entry,
+    ),
+  }
 }
 
 /**

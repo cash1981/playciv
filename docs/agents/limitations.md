@@ -86,6 +86,10 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Trade offer retries:** the chat panel keeps one request id per offer until a send succeeds. If the server stored an offer
   but the response was lost and the player never retried, sending the same words later returns the old outcome.
 
+- **Great Person placement:** the squares are offered only to a page that was open when the marker arrived; after a reload,
+  or with no city, the marker is dragged out by hand.
+  An offer that a Build or a replay interrupts is not made again.
+
 ### Cancellation
 
 - What counts as play after a cancelled action is read from the log (and the owner's records and board changes for a lapsed
@@ -140,6 +144,37 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   between players. Only a catalog rule's web addresses become links; a player's own wording is plain text.
 - Production deployment, D1 migration and scheduled-mail status must be checked in the target environment.
 
+## Live games
+
+- No system notification or web push yet (#473), and no continuing after a kick.
+- Apply migration `0011_reputation.sql` with the deploy. Until then nothing is recorded and no reputation is shown.
+- Reputation is looked up by name, and a game keeps the name a player joined with: after an admin renames an account, the
+  tables it already sits at show New (or the score of whoever takes the old name). Joining is checked correctly.
+- A reputation event lost to a database error is not retried. Two accounts can raise each other by ending games at once;
+  a finished game is worth one point. An admin ending a game and naming a winner counts as finished.
+- Alerts work only while the game page is open. A locked phone or a discarded tab gets none, a silenced phone may play no
+  sound, and after a reload the browser allows no sound until the page has been clicked.
+- The clock follows the turn holder and the battle turn, which players move by hand: moving the start player marker or a
+  forgotten battle turn can put the wrong clock on. Kicking is a player's choice for that reason: a player can be made to
+  wait (by a cancellation's question, or a moved marker) and then be kicked if their time is already used up. Work after a
+  battle (loot) runs on the turn holder's clock.
+- A kick shaken off by marking a phase done is brought back only if the late player reopens it within two minutes. Reopening
+  later needs a new kick: a slow way to drag a game. Without the limit, an honest late correction would lose the game at once.
+- A player who disappears while the game is not waiting for them cannot be kicked until it is.
+- Deleting an idle table leaves its chat rows behind, as deleting one by hand does. A chat message sent in the moment
+  between the check and the delete goes with the table.
+- Only a table that has not started is deleted when idle. A started game everybody leaves stays until somebody returns.
+- A kick countdown that runs out with every client closed is completed by the next visitor of the live lobby.
+- Apply migration `0010_presence.sql` with the deploy. Until then the site works, without the online and lobby counts.
+- Where a socket cannot be had, a quiet live game can be 10 seconds behind (15 while hidden), so a kick may be seen that
+  late. Browsers may slow a long-hidden page's timers further, and a phone that sleeps can miss the ready check.
+- The live lobby, the front page and turn-based games still poll. The Durable Object side has only been run locally
+  (`wrangler dev`) until the first deploy.
+- A socket that still answers pings while announcements fail (a used-up Durable Object quota, perhaps) leaves a page on
+  the 60 second safety poll. Anybody can open the 100 sockets of a game, which puts its players back on polling.
+- The front page and the live lobby parse the full state of each running live game on every refresh, and index every active
+  game to count the turn-based ones.
+
 ## Scope
 
 - No tournaments or websockets; refresh polls.
@@ -153,18 +188,24 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Display settings** are per browser (`localStorage`), syncing across open tabs via `storage` events (last write wins).
   Theme, Page width, and Floating chat live under Profile → Settings; signed-out visitors cannot open `/profile`, though Chat
   keeps its Pop out / Dock button for everyone. Auto zoom still uses the old fitting steps.
-- **User profile / username rename:** Historical chat messages and log text lines keep the username written at the time,
-  and highscores/ratings remain keyed by `username` rather than `playerId`. Public profiles (`/profile/:username`) and
-  showing avatars outside `/profile` and the header are deferred to later slices.
+- **User profile / username rename:** Apply migration `0012_user_profile.sql` before deploying the Worker, because
+  `PLAYER_SELECT` reads the new profile columns unconditionally and `deletePlayer` touches `player_avatar`. Historical chat
+  messages and log text lines keep the username written at the time, and highscores/ratings remain keyed by `username` rather
+  than `playerId`. Public profiles (`/profile/:username`) and showing avatars outside `/profile` and the header are deferred
+  to later slices.
 - **Group travel:** which figures drop out as the selection shrinks follows the order on the square after the tapped one; tap
   another figure to start from it. A group's Undo also takes back a token or relic collected in the same move, which a Redo
   does not give again (as for one figure). The cost of a group exploration (1 movement for each figure) is the human's decision,
   not the rulebook's.
 - **Defection cards:**
-  - Defection, Mass Defection and Wholesale Defection take a Great Person's token off the board but leave the owner's Great
-    Person card to be handled by hand. A Great Person's owner is the one whose city has it in its outskirts (else who placed
+  - A Great Person kill waits for everyone asked: there is no timeout, so a player who never answers holds it open. That a
+    kill waits shows that somebody holds something that might cancel, and an immediate kill shows that nobody does. A
+    player asked may hold nothing that can. A Great Person's owner is the one whose city has it in its outskirts (else who placed
     it); one without an owner cannot be struck from the map, so these cards cannot hit it. What a figure did before it was struck (a
     token drawn, a battle) is not rewound.
+  - A battle already started goes on when a card strikes a figure in it. Its map square is read from the figures still
+    standing when it ends, so with one side's armies all gone from a square without a city, no loser's figure is removed
+    from the board and no other board follow-up happens: the players sort it out by hand.
 - **Sabotage, Catastrophe and Disaster:** a building with no owner (no city has it in its outskirts and nobody placed it, or whose owner has
   withdrawn) cannot be picked from the map and does not count as in reach, so these cards cannot hit it. What a building did before it was destroyed is not rewound, and a city whose building
   was destroyed is not told (its production estimate follows the board). Wonders are not buildings and are not offered.
