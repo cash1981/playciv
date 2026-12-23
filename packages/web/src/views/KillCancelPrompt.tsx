@@ -75,15 +75,15 @@ export function KillCancelPrompt({ gameId, view, busy, readOnly, run }: Props): 
       {kills.map((kill) => {
         const options = kill.yours ? cancelOptions(view, kill.logId) : []
         return (
-          <div key={kill.recordId} className="assisted-conquest-offer">
-            <p className="assisted-conquest-text">
+          <div key={kill.recordId} className={kill.yours ? 'assisted-conquest-offer vote-needed' : 'assisted-conquest-offer'}>
+            <p className={kill.yours ? 'assisted-conquest-text vote-message' : 'assisted-conquest-text'}>
               {question(kill)} {kill.yours ? 'Do you want to cancel it?' : `Waiting for ${kill.waitingFor.join(', ')}.`}
             </p>
             {kill.yours && (
               <div className="assisted-action">
                 <button
                   type="button"
-                  className="small"
+                  className="small danger"
                   disabled={disabled}
                   onClick={() => void run(() => api.passKillCancel(gameId, kill.recordId, view.rev), { playsOn: false })}
                 >
@@ -93,7 +93,7 @@ export function KillCancelPrompt({ gameId, view, busy, readOnly, run }: Props): 
                   <button
                     key={option.key}
                     type="button"
-                    className="small danger"
+                    className="small success"
                     disabled={disabled}
                     onClick={() => {
                       if (!window.confirm(`${option.label.replace(/^Yes, cancel/, 'Cancel')}? It takes effect at once.`)) return

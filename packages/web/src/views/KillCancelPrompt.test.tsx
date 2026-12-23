@@ -30,6 +30,9 @@ describe('the question before a Great Person is killed', () => {
     show(viewWith(true))
     expect(screen.getByText(/Bea played Mass Defection against Ada's artist great person on D2/)).toBeTruthy()
     expect(screen.getAllByRole('button')).toHaveLength(1)
+    // The same colours as an undo vote
+    expect(screen.getByRole('button').className).toContain('danger')
+    expect(screen.getByRole('button').closest('.vote-needed')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'No, do not cancel' }))
     expect(pass).toHaveBeenCalledWith('game-1', 'strike', 9)
   })
@@ -38,12 +41,15 @@ describe('the question before a Great Person is killed', () => {
     const cancel = vi.spyOn(api, 'cancellation').mockResolvedValue({} as PlayerView)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     show(viewWith(true, { techCancels: [], responseCards: [{ itemId: 'joust', name: 'Jousting Tourney', targets: [target] }] }))
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, cancel with Jousting Tourney' }))
+    const yes = screen.getByRole('button', { name: 'Yes, cancel with Jousting Tourney' })
+    expect(yes.className).toContain('success')
+    fireEvent.click(yes)
     expect(cancel).toHaveBeenCalledWith('game-1', { logId: 'line', itemId: 'joust' }, 9, expect.any(String))
   })
 
   it('only says who is awaited to a player who is not asked', () => {
-    show(viewWith(false))
+    const { container } = show(viewWith(false))
+    expect(container.querySelector('.vote-needed')).toBeNull()
     expect(screen.getByText(/Waiting for Ada, Cy\./)).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
   })

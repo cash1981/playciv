@@ -70,7 +70,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
     const fresh = asked.split(' ').some((id) => !announced.current.split(' ').includes(id))
     announced.current = asked
     if (fresh) {
-      showToast('notice', 'A Great Person kill is waiting for your answer.', { label: 'Go to vote', onClick: () => revealPanel('log', KILLS_ID) })
+      showToast('notice', 'A Great Person kill is waiting for your vote.', { label: 'Go to vote', onClick: () => revealPanel('log', KILLS_ID) })
     }
   }, [asked, historical])
   // Cancel buttons are on the public tab only: starting a cancel brings the player there

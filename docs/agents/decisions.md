@@ -308,7 +308,8 @@ Printed texts are in `gamedata-faf-waw.json`.
   on the attacker, the kill happens at once. Each answers "No" or cancels as from the log. The marker stays and the card
   stays hidden until all have said no. Who is asked and who has said no are public (human). Play goes on meanwhile. A cancel
   takes the card play back and the question with it; a countered cancel restores the saved game, so those who had not said
-  no are asked again. So does a full rewind of a later card, to before answers given after it was played. A marker that
+  no are asked again. So does a full rewind of a later card, to before answers given after it was played. A player who is
+  asked sees the question in the undo vote's green and gets a toast linking to it (human 2026-12-23). A marker that
   waits for its kill cannot be struck again. The kill is carried out in the System's name, so it never counts as the
   attacker playing on.
 - **The killed card** (F&F p. 12): the owner discards a card of that type only if they then hold more of them than they have
