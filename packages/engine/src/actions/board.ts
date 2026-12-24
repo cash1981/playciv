@@ -679,6 +679,8 @@ export interface TravelFigureInput {
   /** The move ends the figure's movement for the turn whatever the square, as taking a relic does. */
   readonly endsMove?: boolean
   readonly at?: string
+  /** A walk made again by a rewind (Communism): no game was saved before it, so it cannot be rewound to. */
+  readonly replayed?: boolean
 }
 
 export interface MoveFigureWithMovementInput {
@@ -695,6 +697,8 @@ export interface MoveFigureWithMovementInput {
   /** What the history line says, after the actor's name and a space. */
   readonly description: string
   readonly at?: string
+  /** The game this walk was made from (`BoardChange`); only ordinary travel passes it. */
+  readonly rev?: number
 }
 
 /**
@@ -733,6 +737,7 @@ export function moveFigureWithMovementUnchecked(
       fromIndex,
       movement: { from: input.movementFrom, to: input.movementTo },
       ...(input.route === undefined ? {} : { route: input.route.map(({ column, row }) => ({ column, row })) }),
+      ...(input.rev === undefined ? {} : { rev: input.rev }),
     },
     description: input.description,
   })
@@ -844,6 +849,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
     movementFrom: piece.movement ?? null,
     movementTo: movement,
     ...(route === undefined ? {} : { route }),
+    ...(input.replayed === true ? {} : { rev: state.rev }),
     description: travelSentence(piece.label, locationOf(state.board, areas, piece), destination, route),
     ...(input.at === undefined ? {} : { at: input.at }),
   })

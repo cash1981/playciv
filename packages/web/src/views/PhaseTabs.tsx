@@ -407,6 +407,7 @@ function PhaseBody({
         busy={busy}
         readOnly={readOnly}
         run={run}
+        offTurnRun={offTurnRun}
         onDone={(action) => {
           if (action === 'cultureAdvance') onAdvanced()
         }}

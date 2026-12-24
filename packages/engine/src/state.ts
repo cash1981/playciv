@@ -1131,6 +1131,8 @@ export type AssistedEffect =
       readonly kind: 'communism'
       readonly square: { readonly column: number; readonly row: number }
       readonly spent: SpentResource
+      /** The figures of other players that had walked on and were put back on the square. */
+      readonly pulledBack?: readonly string[]
     }
   | {
       /** Mathematics or Ballistics: the Iron paid and the wounds it owes in the battle (`Battle.techWounds`). */
@@ -1787,6 +1789,8 @@ export interface AvailableAction {
   readonly label: string
   /** The phase tab the button belongs to; `'ANY'` for an action that works in every phase. */
   readonly phase: TurnPhase | 'ANY'
+  /** Listed under every phase tab, as it is played in any player's movement. */
+  readonly anyPlayersMovement?: boolean
   /** The heading it is listed under in its tab. */
   readonly group: string
   /** What the button says when "Use <label>" is not it. */

@@ -224,6 +224,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   square no battle is started. An enemy scout alone on a village or relic square is no obstacle (`contested()` counts armies and
   Great Persons only): the army fights for the village or takes the token, and the scout is removed by hand (the movement options mark only a
   square with armies or Great Persons as a contact, `Occupancy.foreignArmies`; a scout-only square still ends the move).
+- **Communism after the fact** moves back walks of ordinary travel only: a figure that a movement card, Galileo, Steam
+  Power or a hand drag took past the square is not moved (the square is only locked). Walks made before this was added
+  record no saved state and are not moved back either, nor is a walk already replayed by an earlier Communism. Defection
+  still strikes a figure where it stands and undoes nothing. Figures of two players moved back to one square stand there
+  together: no battle is started, so the players start it by hand.
 - **Movement routes:**
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.

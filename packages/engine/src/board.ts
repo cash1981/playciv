@@ -418,6 +418,11 @@ export type BoardChange =
        * move recorded with only its endpoints: such a route is never reconstructed, because several were possible.
        */
       readonly route?: readonly { readonly column: number; readonly row: number }[]
+      /**
+       * `rev` of the game before the walk, which the server has saved: Communism rewinds to it. Only on a walk of
+       * ordinary travel; a walk replayed by such a rewind has none, as no game was saved before it.
+       */
+      readonly rev?: number
       /** Hut and village pieces that went with a map tile (issue #364), so an undo puts them back too. */
       readonly tokens?: readonly { readonly pieceId: string; readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number } }[]
     }

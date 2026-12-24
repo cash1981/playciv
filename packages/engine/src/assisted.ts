@@ -2191,6 +2191,8 @@ export interface PerformAssistedActionInput {
 export function performAssistedAction(
   state: GameState,
   input: PerformAssistedActionInput,
+  /** The saved game Communism goes back to when it moves figures back (see `communismRewindRevision`). */
+  baseline?: GameState,
 ): Result<GameState, EngineError> {
   const definition = definitionOf(input.action)
   if (definition === undefined) {
@@ -2227,6 +2229,7 @@ export function performAssistedAction(
     payload: input.payload,
     confirmedRepeat: repeat,
     confirmedAnotherCityAction: input.confirmedRepeat === true,
+    baseline,
   })
   if (!applied.ok) return applied
 

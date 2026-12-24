@@ -72,9 +72,10 @@ export interface BlockedAvailability {
 }
 
 /** Whether an action can be pressed now. A union, so `status !== 'ready'` narrows to the reason it is blocked. */
-export type AssistedAvailability =
+export type AssistedAvailability = (
   | { readonly status: 'ready'; readonly reason: string; readonly warning?: string }
   | BlockedAvailability
+) & { readonly anyPlayersMovement?: boolean }
 
 export const READY: AssistedAvailability = { status: 'ready', reason: 'Ready to use.' }
 
@@ -474,6 +475,8 @@ export interface ApplyContext {
    * four city actions, which refuse a second action of one city without it.
    */
   readonly confirmedAnotherCityAction: boolean
+  /** The saved game an action that rewinds goes back to (Communism), loaded by the caller. */
+  readonly baseline?: GameState | undefined
 }
 
 export type AssistedActionDefinition = {

@@ -62,6 +62,7 @@ import {
   passSetup,
   placeSetupWonder,
   postOrder,
+  communismRewindRevision,
   performAssistedAction,
   playerPutsItemBackInDeck,
   playersActiveUndos,
@@ -1245,6 +1246,21 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
       return sendError(c, 400, 'BAD_REQUEST', 'args does not belong to this action')
     }
     const actor = currentPlayer(c)
+    // Communism on a square a figure has walked on from goes back to the saved game before that walk
+    let baseline: GameState | undefined
+    if (action === 'communism' && payload !== undefined && 'square' in payload && typeof payload.square === 'object' && payload.square !== null) {
+      const game = await context.repo.findGame(gameId)
+      const before = game === undefined || game.assistedActions.some((record) => record.id === requestId)
+        ? undefined
+        : communismRewindRevision(game, actor.id, payload.square as { column: number; row: number })
+      if (before !== undefined) {
+        try {
+          baseline = (await context.repo.findGameRevision(gameId, before))?.state
+        } catch {
+          return sendError(c, 409, 'CONFLICT', 'Saved history could not be restored. Nothing was changed.')
+        }
+      }
+    }
     return applyToGame(
       context,
       c,
@@ -1257,10 +1273,10 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
           at: new Date().toISOString(),
           ...(payload === undefined ? {} : { payload }),
           ...(confirmedRepeat ? { confirmedRepeat } : {}),
-        }),
+        }, baseline),
       clientRev,
       // A requestId that is already recorded answers with the same state: no new revision
-      { description: `${actor.username} used ${action}`, skipSaveWhenUnchanged: true },
+      { description: `${actor.username} used ${action}`, skipSaveWhenUnchanged: true, snapshotRewind: baseline !== undefined },
     )
   })
 

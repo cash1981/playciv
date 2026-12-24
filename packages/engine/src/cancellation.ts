@@ -11,19 +11,16 @@ import { currentTurnOf } from './assisted-tech-abilities.js'
 import { itemPaymentIds, joinList, kremlinItemChoices, paymentFailureText, spendResource } from './assisted-resources.js'
 import type { ResourcePaymentChoice, SpendChoice } from './assisted-resources.js'
 import { GIFT_CARD, giftRecipientName, giftRecipientsOf } from './culture-gift.js'
-import { shuffleSheetTwice } from './assisted-culture.js'
-import { deckWith } from './item-number.js'
 import { isGreatPersonBlockaded, pieceColorOf } from './blockade.js'
 import { reconcileGreatPersonBlockades } from './great-person-blockade.js'
 import type { EngineError } from './errors.js'
-import { revertChange } from './board.js'
-import type { BoardHistoryEntry } from './board.js'
 import { itemName } from './item.js'
 import type { Item } from './item.js'
 import { err, ok } from './result.js'
+import { cancellationHistory, reshuffleChanged, rewind } from './rewind.js'
 import type { Result } from './result.js'
-import type { AssistedActionRecord, GameState, Playerhand, SpentResource } from './state.js'
-import { createPlayerTurn, publicTurn, publicTurnKey, turnStatus, TURN_PHASES } from './turn.js'
+import type { AssistedActionRecord, GameState, SpentResource } from './state.js'
+import { createPlayerTurn, turnStatus } from './turn.js'
 import { KING_NAME, TWAIN_NAME, availableKingId, cancellationRefusal, holdsFaceupKing, twainTargetsOf } from './twain.js'
 
 export const CULTURE_CANCELLATIONS = ['Bread and Circuses', 'Jousting Tourney', 'Primetime TV'] as const
@@ -99,9 +96,7 @@ export const isTechCancel = (name: string): boolean => (TECH_CANCELS as readonly
 const SPY = 'Spy'
 const techUsageKey = (tech: string): string => `card:${tech}`
 
-export const cancellationHistory = (state: GameState): CancellationHistory => state.cancellations ?? {
-  floorTurn: turnStatus(state).currentTurn, sealedThrough: 0, events: [], requests: [],
-}
+export { cancellationHistory }
 
 const rejection = (reason: string): EngineError =>
   ({ kind: 'ASSISTED_ACTION_REJECTED', action: 'playCard', status: 'unavailable', reason })
@@ -294,93 +289,6 @@ function validEventBaseline(current: GameState, baseline: GameState, event: Canc
     baseline.log.every((l, i) => l.id === current.log[i]?.id)
 }
 
-function preserveWriting(baseline: GameState, current: GameState, rollbackTurn: number): GameState {
-  const restore = (player: Playerhand): Playerhand => {
-    const live = [...current.players, ...current.withdrawnPlayers].find((p) => p.playerId === player.playerId)
-    if (live === undefined) return player
-    const turns = live.playerTurns.map((turn) => {
-      const previous = player.playerTurns.find((t) => t.turnNumber === turn.turnNumber)
-      const restored = previous ?? createPlayerTurn(player.username, turn.turnNumber)
-      // Earlier turns' gameplay survives the rollback, even if their writing was edited.
-      if (turn.turnNumber < rollbackTurn) {
-        return { ...restored, orders: turn.orders, history: turn.history, revealed: turn.revealed }
-      }
-      // Completed phases can receive later orders after the saved baseline.
-      // Compare versions too: reverting to the original text still leaves later work.
-      const revisionPhases = TURN_PHASES.filter((phase) => !restored.done[phase] ||
-        restored.orders[phase] !== turn.orders[phase] ||
-        restored.history[phase].length !== turn.history[phase].length ||
-        restored.history[phase].some((version, index) =>
-          version.markdown !== turn.history[phase][index]?.markdown ||
-          version.at !== turn.history[phase][index]?.at))
-      return { ...restored, orders: turn.orders, history: turn.history, revealed: turn.revealed,
-        done: { ...restored.done, ...Object.fromEntries(revisionPhases.map((phase) => [phase, false])) },
-        revisionPhases, needsRevision: revisionPhases.length > 0 }
-    })
-    return { ...player, gamenote: live.gamenote, playerTurns: [
-      ...player.playerTurns.filter((t) => !turns.some((n) => n.turnNumber === t.turnNumber)), ...turns,
-    ] }
-  }
-  const players = baseline.players.map(restore)
-  const withdrawnPlayers = baseline.withdrawnPlayers.map(restore)
-  return { ...baseline, players, withdrawnPlayers,
-    publicTurns: { ...baseline.publicTurns, ...Object.fromEntries(
-      [...players, ...withdrawnPlayers].flatMap((p) => p.playerTurns.map((t) => [publicTurnKey(t), publicTurn(t)])),
-    ) } }
-}
-
-/**
- * Back to a saved state, keeping what the players wrote and the log. Entries after the saved state stay in
- * the log, marked as cancelled (the target) or superseded; the game's own counters never go backwards.
- */
-function rewind(current: GameState, baseline: GameState, rollbackTurn: number, cancelled: AssistedActionRecord | null, requestId: string): GameState {
-  return keepBoardHistory({ ...preserveWriting(baseline, current, rollbackTurn),
-    rev: current.rev, rng: current.rng, logSecret: current.logSecret,
-    // Votes, clocks and kicks of a live game are not gameplay: a rewind never brings back an answered vote or gives time
-    // back (issue #473)
-    ...(current.live === true
-      ? {
-          readyCheck: current.readyCheck ?? null,
-          endVote: current.endVote ?? null,
-          kick: current.kick ?? null,
-          calledOffKick: current.calledOffKick ?? null,
-          ...(current.clock === undefined ? {} : { clock: current.clock }),
-        }
-      : {}),
-    itemCounter: Math.max(current.itemCounter, baseline.itemCounter),
-    cancellations: cancellationHistory(current),
-    log: [...baseline.log, ...current.log.slice(baseline.log.length).map((entry) => entry.id.startsWith('cancellation:') ? entry : {
-      ...entry, undo: null, superseded: true,
-      publicLog: entry.publicLog === '' || /^(Cancelled|Undone): /.test(entry.publicLog) ? entry.publicLog
-        : `${entry.id === cancelled?.logId ? 'Cancelled' : 'Undone'}: ${entry.publicLog}`,
-    })],
-    assistedActions: [...baseline.assistedActions, ...current.assistedActions.slice(baseline.assistedActions.length)
-      .map((r): AssistedActionRecord => ({ ...r, status: r.id === cancelled?.id ? 'cancelled' : 'superseded' }))],
-  }, current, baseline, requestId)
-}
-
-/**
- * The board goes back to the saved one, but what happened on it stays in the history: the changes made after the saved game are
- * taken back by one more entry that reverts them, so stepping through the history shows the moves and then their undoing, as
- * the log shows the lines marked "Undone". Only when the history extends the saved one and reverting it gives exactly the saved
- * pieces; otherwise (a board Undo changed the history in between) the saved board and its history are used as they were.
- */
-function keepBoardHistory(rewound: GameState, current: GameState, baseline: GameState, requestId: string): GameState {
-  const history = current.board.history
-  const later = history.slice(baseline.board.history.length)
-  if (later.length === 0 || !baseline.board.history.every((entry, index) => entry.id === history[index]?.id)) return rewound
-  const reverted = later.reduceRight<typeof current.board.pieces>((pieces, entry) => revertChange(pieces, entry.change), current.board.pieces)
-  if (JSON.stringify(reverted) !== JSON.stringify(baseline.board.pieces)) return rewound
-  const shown = later.slice(0, 5).map((entry) => entry.description).join('; ')
-  const entry: BoardHistoryEntry = {
-    id: `undo-of:${requestId}`, at: null, playerId: 'System', username: 'System',
-    description: `System took back ${later.length} board change${later.length === 1 ? '' : 's'}: ${shown}${later.length > 5 ? '; …' : ''}`,
-    change: { kind: 'undoOf', changes: later.map((l) => l.change) }, logLength: current.log.length,
-  }
-  // The board Undo must not walk back into what was taken back, and a redo of something undone before makes no sense now
-  return { ...rewound, board: { ...rewound.board, history: [...history, entry], redo: [], undoFloor: history.length + 1 } }
-}
-
 /** The cards played are spent: out of every hand and into the discard pile, face down. */
 function pay(state: GameState, costs: readonly Item[], revealed: ReadonlySet<string> = new Set()): GameState {
   const ids = new Set(costs.map((i) => i.id))
@@ -388,22 +296,6 @@ function pay(state: GameState, costs: readonly Item[], revealed: ReadonlySet<str
     players: state.players.map((p) => ({ ...p, items: p.items.filter((i) => !ids.has(i.id)).map((i) => revealed.has(i.id) ? { ...i, hidden: false } : i) })),
     discardedItems: [...state.discardedItems.filter((i) => !ids.has(i.id)), ...costs.map((i) => ({ ...i, hidden: true }))],
   }
-}
-
-/**
- * A deck the rewind put back in an older order is numbered anew and shuffled twice, so nobody can read the order or match
- * a number: the rewind restores the old numbers, also of cards that have been in a hand since.
- */
-function reshuffleChanged(state: GameState, before: GameState): GameState {
-  let next = state
-  const sheets = new Set([...before.items, ...state.items].map((i) => i.sheetName))
-  for (const sheet of sheets) {
-    const deck = (game: GameState) => game.items.filter((i) => i.sheetName === sheet).map((i) => i.id).join(',')
-    if (deck(before) === deck(next)) continue
-    const rest: GameState = { ...next, items: next.items.filter((i) => i.sheetName !== sheet) }
-    next = shuffleSheetTwice({ ...rest, ...deckWith(rest, next.items.filter((i) => i.sheetName === sheet)) }, sheet)
-  }
-  return next
 }
 
 /**
@@ -648,7 +540,8 @@ export function applyCancellation(
   const abilityNote = ability === undefined ? '' : ' What the ability spent stays spent, and it counts as used this turn.'
   // Play went on after the action: only the action is taken back, and its owner is asked about the rest (human 2026-12-16).
   // When it cannot be taken back alone, everything after it goes with it, as it always did
-  if (playedAfter(state, record)) {
+  // Figures a Communism moved back cannot walk on by themselves again, so that one is always rewound with everything after it
+  if (playedAfter(state, record) && !(record.effect.kind === 'communism' && record.effect.pulledBack !== undefined)) {
     const alone = cancelAlone(state, record, reaction.value, input.playerId)
     if (alone !== undefined) {
       return finish(eventLog(alone.state, input.requestId, `${actor.username} cancelled "${text}" with ${reactionName(reaction.value)}${withSpy(alone.said)}. Only that action is taken back; what was played after it stays unless ${nameOf(state, record.playerId)} chooses to undo it.${abilityNote}${coinsReturned(gifted)}`, input.playerId),

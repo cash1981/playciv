@@ -1103,6 +1103,21 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   Management gathers where it ended. The Trade phase is not re-run.
 - **Communism** (Spy, Movement): locks a chosen square for the turn, derived from the records and public; figures may enter
   but not leave it. A confirmed second use with another Spy is allowed.
+  - **Played after the fact** (human, 2026-12-24; `communism-pull-back.ts`): it can be played while **any** player's open
+    phase is Movement, and is listed under every phase tab. On a square another player's figure has walked out of this
+    turn, that figure goes back: the game rewinds to the saved state before the first such walk (`rev` on the walk's board
+    entry), **everything done since is undone** (every player's; orders, notes and the log stay), and each figure that
+    left the square walks again only as far as it, the movement spent counted. Then the Spy is paid and the square locked.
+    The player's own figures are never walked back to the square. A replayed walk has no saved state behind it, and the
+    board Undo cannot take it back. Cancelling this Communism always rewinds to before it, also after others have played on
+    (unlike other actions), which restores the walks; an undo vote only frees the square and returns the Spy. A second
+    figure whose walk cannot be made again (built or explored since, or it may not end on the square, as at the stacking
+    limit) is not put there, and the log names it.
+    Communism revealed after the walk stays revealed. The Spy and the tech must have been the player's before the walk.
+    It is refused, with nothing changed, when they were not, when the figure may not end its move on the square, when the saved state is
+    missing or no longer matches, or when a player or a cancellation came in between. Tests:
+    `engine/test/communism-pull-back.test.ts`, `server/test/communism-pull-back-api.test.ts`,
+    `web/src/views/Communism.test.tsx`.
 - **Brandenburg Gate** (rules 209–214, 333): the outskirts of the owner's cities (human) and held city-states cannot be an
   ending square for other players' figures; crossing is allowed, and the centre is not outskirts. No effect when disabled,
   unowned or blockaded. Not modelled: the Spy exception (rule 214) and the obligation to leave.
