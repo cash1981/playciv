@@ -49,6 +49,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
   const [color, setColor] = useState('Green')
   const [isPrivate, setIsPrivate] = useState(false)
   const [invited, setInvited] = useState<readonly string[]>([])
+  const [firstTileChoice, setFirstTileChoice] = useState(false)
   const [houseRules, setHouseRules] = useState<HouseRulesSelection>(NO_HOUSE_RULES)
   const [pace, setPace] = useState<GamePace | null>(null)
   const [unrated, setUnrated] = useState(false)
@@ -220,7 +221,10 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                 const rulesArg = hasRules ? toHouseRuleInputs(houseRules) : undefined
                 const created =
                   // A table with a minimum, or an unrated game, passes every argument; the others are requested as before
-                  live && minReputation !== undefined
+                  live && firstTileChoice
+                    ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, null, true, timeControl,
+                      unrated, minReputation, true)
+                    : live && minReputation !== undefined
                     ? await api.createGame(gameName, numOfPlayers, color, invitedArg, rulesArg, null, true, timeControl,
                       unrated, minReputation)
                     : unrated
@@ -237,6 +241,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                         : await api.createGame(gameName, numOfPlayers, color)
                 setName('')
                 setInvited([])
+                setFirstTileChoice(false)
                 setHouseRules(NO_HOUSE_RULES)
                 setPace(null)
                 setUnrated(false)
@@ -379,6 +384,10 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                   </ul>
                 </HelpHint>
               </span>}
+              {live && <label title="Each player's first exploration offers two tiles. The unused tile is shuffled back.">
+                <input type="checkbox" checked={firstTileChoice} onChange={event => setFirstTileChoice(event.target.checked)} />
+                First exploration: choose 1 of 2 tiles
+              </label>}
               <button
                 ref={rulesButtonRef}
                 type="button"

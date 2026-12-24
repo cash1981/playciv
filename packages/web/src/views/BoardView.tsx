@@ -26,6 +26,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
+import { TileChoiceDialog } from './TileChoiceDialog.js'
 import { MoveChoiceDialog } from './MoveChoiceDialog.js'
 import type { MoveAnswer, MoveQuestion } from './MoveChoiceDialog.js'
 
@@ -133,7 +134,7 @@ interface StackTap {
 
 interface Props {
   readonly gameId: string
-  readonly board: Board
+  readonly board: PlayerView['board']
   readonly numOfPlayers: number
   readonly areas: readonly BoardArea[]
   readonly busy: boolean
@@ -1780,6 +1781,10 @@ export function BoardView({
       tabIndex={-1}
       aria-labelledby={`${BOARD_PANEL_ID}-heading`}
     >
+      {!readOnly && board.tileOffer && (
+        <TileChoiceDialog offer={board.tileOffer} busy={busy}
+          onChoose={choice => void run(() => api.chooseFirstTile(gameId, choice))} />
+      )}
       <div className="row">
         <h2 id={`${BOARD_PANEL_ID}-heading`} style={{ margin: 0 }}>Civilization Boardgame</h2>
         <span style={{ flex: 1 }} />

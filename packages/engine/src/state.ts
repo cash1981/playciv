@@ -1934,6 +1934,11 @@ export interface GameState {
   readonly forfeit?: Forfeit
   /** The house rules chosen at creation (issue #402). Text only, public, never changed afterwards; `[]` for none. */
   readonly houseRules: readonly HouseRule[]
+  /** Live opt-in. Keep pending identities and the list of participants on the server. */
+  readonly firstTileChoice?: {
+    readonly used: readonly string[]
+    readonly pending?: import('./actions/first-exploration.js').TileOffer
+  }
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
   readonly pace: GamePace | null
   /** Chosen at creation and never changed: the game counts nowhere in the highscore. Absent on a rated game. */
@@ -2778,8 +2783,8 @@ export interface PlayerView {
   /** Whose turn it is and which phase they should be working on. */
   readonly activeTurn: ActiveTurnStatus | null
   readonly techs: readonly TechItem[]
-  /** The board is public — everyone sees the same pieces. */
-  readonly board: Board
+  /** Only the exploring seat sees the preview. It is never part of the shared board or its history. */
+  readonly board: Board & { readonly tileOffer?: import('./actions/first-exploration.js').TileOffer['preview'] }
   /** Derived from the player list, so it cannot drift out of step. */
   readonly boardAreas: readonly BoardArea[]
   /**
@@ -3103,7 +3108,9 @@ export function toPlayerView(
       .map((player) => opaque(state, player, viewerId)),
     activeTurn: activeTurnStatus(state),
     techs: state.techs,
-    board: state.board,
+    board: player && state.active && state.firstTileChoice?.pending?.playerId === viewerId
+      ? { ...state.board, tileOffer: state.firstTileChoice.pending.preview }
+      : state.board,
     boardAreas: boardAreas(state.board, state.players),
     blockadedPieceIds: blockadedPieceIds(state),
     communismLocks: communismLocksOf(state),

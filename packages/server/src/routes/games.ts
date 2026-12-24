@@ -526,6 +526,10 @@ export function registerGameRoutes(app: App, context: AppContext): void {
 
     const live = body['live'] ?? false
     if (typeof live !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'live must be true or false')
+    const firstTileChoice = body['firstTileChoice'] ?? false
+    if (typeof firstTileChoice !== 'boolean' || (firstTileChoice && !live)) {
+      return sendError(c, 400, 'BAD_REQUEST', 'First tile choice is a Live game option.')
+    }
     // A live table needs no name of its own (issue #473)
     if (name === undefined && !live) return sendError(c, 400, 'BAD_REQUEST', 'name is required')
     const minReputation = body['minReputation'] ?? undefined
@@ -587,7 +591,11 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       secret: newId(),
       players: [],
       createdAt: new Date().toISOString(),
-      houseRules,
+      firstTileChoice,
+      houseRules: firstTileChoice ? [...houseRules, {
+        id: newId(), catalogId: null, title: 'First tile choice (automatic)',
+        description: 'Each player privately chooses one of two tiles on their first exploration. The other tile is shuffled back. Normal movement costs apply.',
+      }] : houseRules,
       pace,
       unrated,
       live,

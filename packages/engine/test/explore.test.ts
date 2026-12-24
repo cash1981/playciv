@@ -16,7 +16,11 @@ import { figureMovementOptions, movementOf } from '../src/movement.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, Playerhand } from '../src/state.js'
 
-import { CASH1981, firstCivGame } from './fixture.js'
+import { beginExploration, chooseFirstTile } from '../src/actions/first-exploration.js'
+import { draw } from '../src/actions/draw.js'
+import { createPlayerTurn } from '../src/turn.js'
+import { toPlayerView } from '../src/state.js'
+import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
 
 function game(): GameState {
   const base = firstCivGame()
@@ -332,5 +336,69 @@ describe('exploring as a group', () => {
     // One figure alone is not a group; fog that is not next to the square is refused
     expect(unwrapErr(exploreGroup(state, { playerId: CASH1981, pieceIds: [ids[0] as string], column: 4, row: 1 })).kind).toBe('FIGURE_MOVE_ILLEGAL')
     expect(unwrapErr(exploreGroup(state, { playerId: CASH1981, pieceIds: ids, column: 6, row: 6 })).kind).toBe('FIGURE_MOVE_ILLEGAL')
+  })
+})
+
+describe('first tile choice', () => {
+  function setup() {
+    const base = place(place(withStartTile(game()), 'figures/redarmy', 3, 1), 'figures/redscout', 3, 1)
+    const state: GameState = {
+      ...base, live: true, firstTileChoice: { used: [] },
+      players: base.players.map(player => {
+        const t = createPlayerTurn(player.username, 1)
+        return { ...player, playerTurns: [{ ...t, done: { ...t.done, SOT: true, TRADE: true, CM: true } }] }
+      }),
+    }
+    const pieceIds = state.board.pieces.filter(p => p.category === 'figure').map(p => p.id)
+    return { state, input: { playerId: CASH1981, pieceIds, column: 4, row: 1 } }
+  }
+
+  it('shows the pair only to its owner after a legal attempt and never moves or draws on preview', () => {
+    const { state, input } = setup()
+    expect(beginExploration(state, { ...input, column: 6 }).ok).toBe(false)
+    expect(beginExploration(state, { ...input, playerId: KARANDRAS1 }).ok).toBe(false)
+    const offered = unwrap(beginExploration(state, input))
+    expect(offered.board).toBe(state.board)
+    expect(offered.items).toBe(state.items)
+    expect(offered.log).toBe(state.log)
+    expect(toPlayerView(offered, CASH1981).board.tileOffer).toMatchObject({ square: 'E2', rotation: 90 })
+    for (const other of [KARANDRAS1, 'spectator']) {
+      expect(toPlayerView(offered, other)).toEqual(toPlayerView(state, other))
+      expect(chooseFirstTile(offered, other, 0).ok).toBe(false)
+    }
+    expect(beginExploration(offered, input).ok).toBe(false)
+    expect(chooseFirstTile(offered, CASH1981, 2).ok).toBe(false)
+    expect(draw(offered, { playerId: CASH1981, sheetName: 'TILES' }).ok).toBe(false)
+  })
+
+  it.each([0, 1])('places option %i once, preserves other decks, charges the group and never rerolls after Undo', choice => {
+    const { state, input } = setup()
+    const offered = unwrap(beginExploration(state, input))
+    const tiles = state.items.filter(item => item.sheetName === 'TILES')
+    const picked = unwrap(chooseFirstTile(offered, CASH1981, choice))
+    const placed = picked.board.history.find(h => h.drawnCard === tiles[choice]?.id)
+    expect(placed?.change.kind).toBe('place')
+    expect(picked.firstTileChoice).toEqual({ used: [CASH1981] })
+    const rest = tiles.filter((_, i) => i !== choice)
+    const after = picked.items.filter(item => item.sheetName === 'TILES')
+    expect(after).toHaveLength(rest.length)
+    expect(after).toEqual(expect.arrayContaining(rest))
+    expect(after).not.toEqual(rest)
+    expect(picked.items.filter(i => i.sheetName !== 'TILES')).toEqual(state.items.filter(i => i.sheetName !== 'TILES'))
+    for (const id of input.pieceIds) expect(picked.board.pieces.find(p => p.id === id)?.movement?.used).toBe(1)
+    expect(chooseFirstTile(picked, CASH1981, choice).ok).toBe(false)
+    const undone = unwrap(undoLastBoardChange(picked, CASH1981))
+    expect(undone.firstTileChoice?.used).toEqual([CASH1981])
+    expect(unwrap(beginExploration(undone, input)).firstTileChoice?.pending).toBeUndefined()
+  })
+
+  it('falls back to an ordinary exploration with one tile and leaves standard games unchanged', () => {
+    const { state, input } = setup()
+    const { firstTileChoice: _rule, ...regular } = state
+    expect(beginExploration(regular, input)).toEqual(exploreGroup(regular, input))
+    const one = state.items.find(item => item.sheetName === 'TILES')
+    const last = unwrap(beginExploration({ ...state, items: state.items.filter(i => i.sheetName !== 'TILES' || i === one) }, input))
+    expect(last.firstTileChoice).toEqual({ used: [CASH1981] })
+    expect(tilesOn(last)).toBe(tilesOn(state) + 1)
   })
 })

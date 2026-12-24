@@ -1,0 +1,16 @@
+.first-tile-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin: 1rem 0.25rem;
+}
+.first-tile-pair button {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.4rem;
+  border-radius: 0.55rem;
+  min-width: 0;
+  font-weight: bold;
+}
+.first-tile-pair img { display: block; width: 100%; border-radius: 0.25rem; aspect-ratio: 1; }
+.first-tile-pair button[aria-pressed=true] { outline: 3px solid #d9a644; outline-offset: 1px; }

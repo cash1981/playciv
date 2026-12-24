@@ -122,6 +122,7 @@ export interface CreateGameOptions {
   readonly pace?: GamePace | null
   /** A live game (issue #473). Turn-based when left out. */
   readonly live?: boolean
+  readonly firstTileChoice?: boolean
   /** The clock of a live game; 60 minutes plus one per phase when left out. */
   readonly timeControl?: TimeControl
   /** A game that counts nowhere in the highscore. Rated when left out. */
@@ -224,6 +225,7 @@ export function createGame(options: CreateGameOptions): GameState {
     createdAt: options.createdAt ?? null,
     numOfPlayers: options.numOfPlayers,
     houseRules: options.houseRules ?? [],
+    ...(options.live && options.firstTileChoice ? { firstTileChoice: { used: [] } } : {}),
     pace: options.pace ?? null,
     ...(options.unrated === true ? { unrated: true } : {}),
     ...(options.live === true

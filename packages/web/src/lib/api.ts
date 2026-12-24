@@ -790,6 +790,7 @@ export const api = {
     timeControl?: TimeControl,
     unrated?: boolean,
     minReputation?: number,
+    firstTileChoice?: boolean,
   ) =>
     post<GameSummary>('/api/games', {
       // Left out for a live game, which the server names itself
@@ -800,6 +801,7 @@ export const api = {
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
       ...(pace === undefined || pace === null ? {} : { pace }),
       ...(live === true ? { live } : {}),
+      ...(firstTileChoice ? { firstTileChoice } : {}),
       ...(timeControl === undefined ? {} : { timeControl }),
       ...(unrated === true ? { unrated } : {}),
       ...(minReputation === undefined ? {} : { minReputation }),
@@ -1257,6 +1259,8 @@ export const api = {
       ...(options.collectToken ? { collectToken: true } : {}),
       ...(options.fightVillage ? { fightVillage: true } : {}),
     }),
+  chooseFirstTile: (gameId: string, choice: number) =>
+    post<PlayerView>(`/api/games/${gameId}/board/first-tile`, { choice }),
   /** The same figures explore the fog next to their square together: one tile, 1 movement each. */
   exploreGroup: (gameId: string, pieceIds: readonly string[], column: number, row: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/explore-group`, { pieceIds, column, row }),

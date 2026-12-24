@@ -2,7 +2,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GameState } from '@civ/engine'
+import { activeTurnStatus, createPlayerTurn, mapTop, placePiece, unwrap } from '@civ/engine'
+import type { GameState, PlayerView } from '@civ/engine'
 
 import type { App } from '../src/app.js'
 import { createTestApp } from '../src/app.js'
@@ -432,5 +433,65 @@ describe('the clock, the kick and leaving', () => {
       ['Game ended', 'Game ended'],
       ['Game deleted', 'Game deleted'],
     ])
+  })
+})
+
+describe('Live first exploration', () => {
+  it('offers a separate private pair to each seat and resolves it exactly once', async () => {
+    const anna = await register('anna')
+    const bo = await register('bo')
+    const create = { numOfPlayers: 2, firstTileChoice: true }
+    expect((await post(anna, '/api/games', { ...create, name: 'Not live' })).status).toBe(400)
+    const created = await post(anna, '/api/games', { ...create, live: true })
+    const { id } = await created.json<{ id: string }>()
+    const url = '/api/games/' + id
+    expect((await post(bo, url + '/join')).status).toBe(200)
+    for (const token of [anna, bo]) await post(token, url + '/ready')
+    const load = async () => {
+      const state = await repo.findGame(id)
+      if (!state) throw new Error('missing game')
+      return state
+    }
+    const view = (token: string) => inject(app, { url, headers: bearer(token) }).then(r => r.json<PlayerView>())
+    const base = await load()
+    expect(base.houseRules.at(-1)?.title).toBe('First tile choice (automatic)')
+    const start = activeTurnStatus(base)?.playerId
+    if (!start) throw new Error('missing starter')
+    const top = mapTop(base.board)
+    let state = unwrap(placePiece(base, { playerId: start, assetId: 'tiles/tile05', x: 0, y: top }))
+    const size = base.board.squareSize
+    const players = [...base.players].sort((a, b) => Number(b.playerId === start) - Number(a.playerId === start))
+    for (const [i, p] of players.entries()) {
+      state = unwrap(placePiece(state, { playerId: p.playerId, assetId: 'figures/' + p.color?.toLowerCase() + 'army',
+        x: (i === 0 ? 3 : 1) * size + 20, y: top + (i === 0 ? 1 : 3) * size + 20 }))
+    }
+    for (const [i, p] of players.entries()) {
+      const before = i ? await load() : state
+      await repo.saveGame({ ...before, players: before.players.map(seat => {
+        const t = createPlayerTurn(seat.username, 1)
+        return { ...seat, playerTurns: [{ ...t, done: { ...t.done, SOT: true, TRADE: true, CM: true,
+          MOVEMENT: i === 1 && seat.playerId === start } }] }
+      }) })
+      const [me, other] = p.username === 'anna' ? [anna, bo] : [bo, anna]
+      const army = before.board.pieces.find(f => f.assetId === 'figures/' + p.color?.toLowerCase() + 'army')
+      const target = i ? { column: 1, row: 4 } : { column: 4, row: 1 }
+      const response = await post(me, url + '/board/pieces/' + army?.id + '/explore', target)
+      const offered = await response.json<PlayerView>()
+      expect(response.status, JSON.stringify(offered).slice(0, 160)).toBe(200)
+      const pair = offered.board.tileOffer?.assets
+      expect(pair).toHaveLength(2)
+      expect((await view(me)).board.tileOffer?.assets).toEqual(pair)
+      expect((await view(other)).board.tileOffer).toBeUndefined()
+      expect((await post(me, url + '/board/pieces', { assetId: 'tiles/tile13', x: 0, y: top })).status).toBe(409)
+      const choose = url + '/board/first-tile'
+      expect((await post(other, choose, { choice: 1 })).status).toBe(400)
+      expect((await post(me, choose, { choice: -1 })).status).toBe(400)
+      const chosen = await post(me, choose, { choice: i })
+      expect(chosen.status).toBe(200)
+      expect((await view(other)).board.pieces.some(piece => piece.assetId === pair?.[i])).toBe(true)
+      expect((await view(me)).board.tileOffer).toBeUndefined()
+      expect((await post(me, choose, { choice: i })).status).toBe(400)
+    }
+    expect((await load()).firstTileChoice?.used).toHaveLength(2)
   })
 })

@@ -457,3 +457,14 @@ describe('LandingView live mode (issue #473)', () => {
     await waitFor(() => expect(gameListProps.games).toEqual([{ id: 'slow' }]))
   })
 })
+
+it('enables first tile choice only on explicit opt-in for Live', async () => {
+  apiMocks.createGame.mockClear()
+  render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+  const option = screen.getByLabelText(/First exploration/) as HTMLInputElement
+  expect(option.checked).toBe(false)
+  fireEvent.click(option)
+  fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+  await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
+    '', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 3600, incrementSeconds: 60 }, false, undefined, true))
+})
