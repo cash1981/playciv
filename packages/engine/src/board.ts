@@ -508,6 +508,12 @@ export interface BoardHistoryEntry {
    * them all back, one Redo brings them all back.
    */
   readonly group?: string
+  /**
+   * Set on a move whose arrival did more than move the figure; a Defection after the fact takes such a walk back
+   * (`pull-back.ts`). `true`: it started a battle. A string: the id of the entry the arrival added (a hut, village or relic
+   * taken, scouts killed), which counts only while that entry is still on the board.
+   */
+  readonly eventful?: true | string
   /** On the entry that laid a drawn map tile: the id of the tile card, so an Undo returns that card (and only a drawn tile's). */
   readonly drawnCard?: string
   /**

@@ -813,7 +813,7 @@ export function AssistedActionButton({
     if (picked === null) return
     const square = { column: picked.column, row: picked.row }
     const who = movedBack(square)
-    if (who !== '' && !window.confirm(`Move ${who} back to ${picked.label}? Everything done since that walk is undone, by every player.`)) return
+    if (who !== '' && !window.confirm(`Move ${who} back to ${picked.label}? Everything done since that walk is undone, by every player. A battle starts if that puts their army with another player\'s.`)) return
     const key = `${gameId}:${playerId}:communism:${square.column},${square.row}`
     if (inFlight.has(key)) return
     void pressOnce(

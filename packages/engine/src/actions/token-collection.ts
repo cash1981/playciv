@@ -86,12 +86,25 @@ function relicForArmyAt(state: GameState, input: TravelCollectingInput) {
   })
 }
 
+/** {@link travelAndSettle}, and the walk's own entry says so when arriving did something (`BoardHistoryEntry.eventful`). */
+export function travelFigureCollecting(state: GameState, input: TravelCollectingInput): Result<GameState, EngineError> {
+  const result = travelAndSettle(state, input)
+  if (!result.ok) return result
+  const next = result.value
+  const moveAt = state.board.history.length
+  // A token, a relic or a killed scout is a board entry of its own after the walk's
+  const eventful = state.battle === null && next.battle !== null ? true as const : next.board.history[moveAt + 1]?.id
+  if (eventful === undefined) return result
+  const history = next.board.history.map((entry, index) => index === moveAt ? { ...entry, eventful } : entry)
+  return ok({ ...next, board: { ...next.board, history } })
+}
+
 /**
  * A figure's move, with the hut or village it ends on collected when the player agreed. An army of a Roman or Chinese player
  * that ends on a village or (Romans) another player's city also records a pending conquest, which the next battle it wins
  * there may turn into an offer (`conquest.ts`).
  */
-export function travelFigureCollecting(state: GameState, input: TravelCollectingInput): Result<GameState, EngineError> {
+function travelAndSettle(state: GameState, input: TravelCollectingInput): Result<GameState, EngineError> {
   if (input.sacrifice === true) return sacrificeInCity(state, input)
   const scout = state.board.pieces.find((candidate) => candidate.id === input.pieceId)
   const owner = findPlayer(state, input.playerId)

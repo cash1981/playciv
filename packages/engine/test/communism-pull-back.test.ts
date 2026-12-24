@@ -1,6 +1,7 @@
 /** Communism played after a figure has walked on: it goes back to the square, and what was done since is undone. */
 import { describe, expect, it } from 'vitest'
 
+import { initiateBattle } from '../src/actions/arena.js'
 import { placePiece, travelFigure, undoLastBoardChange } from '../src/actions/board.js'
 import { draw } from '../src/actions/draw.js'
 import { travelFigureCollecting } from '../src/actions/token-collection.js'
@@ -11,7 +12,7 @@ import { markPhasesDone } from '../src/actions/turn.js'
 import { assistedAvailability, availableActionsFor, performAssistedAction } from '../src/assisted.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
 import { applyCancellation } from '../src/cancellation.js'
-import { communismPullBackOf, communismRewindRevision, otherPlayersOf } from '../src/communism-pull-back.js'
+import { communismPullBackOf, communismRewindRevision, otherPlayersOf } from '../src/pull-back.js'
 import { communismLocksOf } from '../src/communism.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
@@ -318,5 +319,109 @@ describe('a Communism that moved figures back, cancelled later', () => {
   it('leaves a second use listed under every phase tab', () => {
     const done = unwrap(lock(movementGame(), at(3, 3)))
     expect(assistedAvailability(done, A, 'communism')).toMatchObject({ status: 'used', anyPlayersMovement: true })
+  })
+})
+
+const flying = (state: GameState, playerId: string): GameState =>
+  unwrap(revealTech(unwrap(chooseTech(state, { playerId, techName: 'Flight' })), { playerId, techName: 'Flight' }))
+
+/** `owner` has an army on 1,2; B's army, with Flight, passes over it from 1,1 to 1,3 without a battle. */
+function flownOver(owner: string) {
+  const under = army(flying(movementGame(), B), owner, at(1, 2))
+  const placed = army(under.state, B, at(1, 1))
+  const baseline = saved(placed.state)
+  const later = walk(baseline, B, placed.id, at(1, 2), at(1, 3))
+  expect(later.battle).toBeNull()
+  return { baseline, later, id: placed.id }
+}
+
+const battleOf = (state: GameState) => state.battle && {
+  attacker: state.battle.attacker.kind === 'player' ? state.battle.attacker.playerId : 'barbarians',
+  defender: state.battle.defender.kind === 'player' ? state.battle.defender.playerId : 'barbarians',
+}
+
+describe('a figure brought back onto other players', () => {
+  it('starts a battle with the army it flew over, attacker the mover', () => {
+    for (const owner of [A, C]) {
+      const { baseline, later, id } = flownOver(owner)
+      const done = unwrap(lock(later, at(1, 2), baseline))
+      expect(squareOf(done, id)).toEqual(at(1, 2))
+      expect(battleOf(done)).toEqual({ attacker: B, defender: owner })
+      expect(done.log.some((line) => line.publicLog.includes('has initiated a battle'))).toBe(true)
+    }
+  })
+
+  it('says to start the battle by hand when one is already on', () => {
+    const { baseline, later } = flownOver(C)
+    const busy = (state: GameState): GameState => unwrap(initiateBattle(state, { initiatorId: D, opponentId: A }))
+    const done = unwrap(lock(busy(later), at(1, 2), busy(baseline)))
+    expect(battleOf(done)).toEqual({ attacker: D, defender: A })
+    expect(done.log.at(-1)?.publicLog).toContain('start their battle by hand')
+  })
+})
+
+describe('what arriving on the square starts', () => {
+  it('leaves the board Undo alone when nothing is brought back', () => {
+    const placed = army(movementGame(), B, at(1, 1))
+    const after = walk(saved(placed.state), B, placed.id, at(1, 2))
+    const done = unwrap(lock(after, at(3, 3)))
+    expect(done.board.undoFloor).toBe(after.board.undoFloor)
+    expect(undoLastBoardChange(done, B).ok).toBe(true)
+  })
+
+  it('makes the one who came later the attacker, of two who walked through', () => {
+    const one = army(movementGame(), B, at(1, 1))
+    const two = army(one.state, C, at(2, 2))
+    const baseline = saved(two.state)
+    const after = walk(walk(baseline, B, one.id, at(1, 2), at(1, 3)), C, two.id, at(1, 2), at(0, 2))
+
+    const done = unwrap(lock(after, at(1, 2), baseline))
+    expect(battleOf(done)).toEqual({ attacker: C, defender: B })
+  })
+
+  it('starts the first one’s battle when two fly over the same army', () => {
+    const under = army(flying(flying(movementGame(), B), C), A, at(1, 2))
+    const one = army(under.state, B, at(1, 1))
+    const two = army(one.state, C, at(2, 2))
+    const baseline = saved(two.state)
+    const after = walk(walk(baseline, B, one.id, at(1, 2), at(1, 3)), C, two.id, at(1, 2), at(0, 2))
+
+    const done = unwrap(lock(after, at(1, 2), baseline))
+    expect(battleOf(done)).toEqual({ attacker: B, defender: A })
+    expect(squareOf(done, two.id)).toEqual(at(1, 2))
+  })
+
+  it('writes the by-hand line once for a group', () => {
+    const under = army(flying(movementGame(), B), C, at(1, 2))
+    const one = army(under.state, B, at(1, 1))
+    const two = army(one.state, B, at(1, 1))
+    const busy = unwrap(initiateBattle(two.state, { initiatorId: D, opponentId: A }))
+    const baseline = saved(busy)
+    const after = saved(unwrap(travelGroup(baseline, { playerId: B, pieceIds: [one.id, two.id], column: 1, row: 3, route: [at(1, 2), at(1, 3)] })))
+
+    const done = unwrap(lock(after, at(1, 2), baseline))
+    expect(done.log.filter((line) => line.publicLog.includes('start their battle by hand'))).toHaveLength(1)
+  })
+
+  it('kills lone scouts it flew over', () => {
+    const under = put(flying(movementGame(), B), C, 'figures/greenscout', at(1, 2))
+    const scoutId = under.board.pieces.at(-1)?.id ?? ''
+    const placed = army(under, B, at(1, 1))
+    const baseline = saved(placed.state)
+    const after = walk(baseline, B, placed.id, at(1, 2), at(1, 3))
+
+    const done = unwrap(lock(after, at(1, 2), baseline))
+    expect(done.board.pieces.some((p) => p.id === scoutId)).toBe(false)
+    expect(done.battle).toBeNull()
+  })
+
+  it('attacks a city it flew over', () => {
+    const under = put(flying(movementGame(), B), C, 'cities/greencity2', at(1, 2))
+    const placed = army(under, B, at(1, 1))
+    const baseline = saved(placed.state)
+    const after = walk(baseline, B, placed.id, at(1, 2), at(1, 3))
+
+    const done = unwrap(lock(after, at(1, 2), baseline))
+    expect(battleOf(done)).toEqual({ attacker: B, defender: C })
   })
 })

@@ -540,8 +540,11 @@ export function applyCancellation(
   const abilityNote = ability === undefined ? '' : ' What the ability spent stays spent, and it counts as used this turn.'
   // Play went on after the action: only the action is taken back, and its owner is asked about the rest (human 2026-12-16).
   // When it cannot be taken back alone, everything after it goes with it, as it always did
-  // Figures a Communism moved back cannot walk on by themselves again, so that one is always rewound with everything after it
-  if (playedAfter(state, record) && !(record.effect.kind === 'communism' && record.effect.pulledBack !== undefined)) {
+  // Figures a Communism or a Defection moved back cannot walk on by themselves again, so that one is always rewound with
+  // everything after it
+  const movedBack = (record.effect.kind === 'communism' && record.effect.pulledBack !== undefined) ||
+    (record.effect.kind === 'playCard' && record.effect.defection?.pulledBack !== undefined)
+  if (playedAfter(state, record) && !movedBack) {
     const alone = cancelAlone(state, record, reaction.value, input.playerId)
     if (alone !== undefined) {
       return finish(eventLog(alone.state, input.requestId, `${actor.username} cancelled "${text}" with ${reactionName(reaction.value)}${withSpy(alone.said)}. Only that action is taken back; what was played after it stays unless ${nameOf(state, record.playerId)} chooses to undo it.${abilityNote}${coinsReturned(gifted)}`, input.playerId),

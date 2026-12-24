@@ -1091,6 +1091,8 @@ export type AssistedEffect =
         readonly card?: Item
         /** The line written when a waiting kill was carried out: part of the card play, not later play. */
         readonly resultLogId?: string
+        /** The figures whose walks were taken back to strike them (server only needs it, to cancel the card). */
+        readonly pulledBack?: readonly string[]
       }
       /** Sabotage, Catastrophe, Disaster: the buildings destroyed; they leave the board and return to the market. */
       readonly sabotage?: {

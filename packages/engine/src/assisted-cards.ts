@@ -37,6 +37,7 @@ import { COIN_DISCARD_CARDS, applyCoinDiscard, coinTargetsOf, restoreCoinDiscard
 import { buildingNameOf } from './building-data.js'
 import { putBackBlock } from './card-removal.js'
 import { DEFECTION_CARDS, DEFECTION_RULES, applyDefection, defectionSquaresOf, restoreDefection } from './culture-defection.js'
+import type { DefectionChoice } from './culture-defection.js'
 import { HORDE_CARD, HORDE_RANGE, applyHorde, hordeBlock, hordeNoTargetText, hordeSquaresOf, hordeUndoBlock, undoHorde } from './culture-horde.js'
 import { SABOTAGE_CARDS, SABOTAGE_RULES, applySabotage, restoreSabotage, sabotageSquaresOf } from './culture-sabotage.js'
 import { DISASTER_CARDS, applyDisaster, disasterSquaresOf } from './culture-disasters.js'
@@ -100,7 +101,8 @@ import {
   useTurnAction,
   withPlayerHand,
 } from './assisted-core.js'
-import type { AssistedActionDefinition } from './assisted-core.js'
+import type { ApplyContext, AssistedActionDefinition } from './assisted-core.js'
+import { pullBackTo } from './pull-back.js'
 import {
   AUTOMATIC_EFFECTS,
   CARDS_WITH_OWN_BUTTON,
@@ -1509,6 +1511,285 @@ function automate(
   }
 }
 
+/** Plays the chosen card on the game as given. */
+function playTheCard(state: GameState, player: Playerhand, context: ApplyContext): ReturnType<AssistedActionDefinition['apply']> {
+  const payload = context.payload
+  if (payload === undefined || !('itemId' in payload) || !('targets' in payload) || !Array.isArray(payload.targets)) {
+    return err(rejected('playCard', blocked('unavailable', 'Choose the card to play.')))
+  }
+  const card = playableCardsOf(state, player).find((candidate) => candidate.itemId === payload.itemId)
+  if (card === undefined) {
+    return err(rejected('playCard', blocked('unavailable', 'That card is not in your hand, or cannot be played.')))
+  }
+  if (card.status !== 'ready') return err(rejected('playCard', blocked(card.status, card.reason)))
+
+  // Who the card names: every other player for a card that hits all, else the choice
+  const others = state.players.filter((candidate) => candidate.playerId !== player.playerId)
+  const named =
+    card.targets.kind === 'allOthers'
+      ? others
+      : card.targets.kind === 'none'
+        ? []
+        : payload.targets.map((id) => others.find((candidate) => candidate.playerId === id))
+  if (named.some((target) => target === undefined) || new Set(payload.targets).size !== payload.targets.length) {
+    return err(rejected('playCard', blocked('unavailable', 'Choose other players of this game, each once.')))
+  }
+  // Roaming Horde names nobody in the payload: the owner of the army or city picked on the map is its target, so Bread and
+  // Circuses and the United Nations treat the card as aimed at them
+  const hordeOwner = card.name === HORDE_CARD && payload.horde !== undefined ? others.find((candidate) => candidate.playerId === payload.horde?.ownerId) : undefined
+  const targets = hordeOwner !== undefined ? [hordeOwner] : named.filter((target): target is Playerhand => target !== undefined)
+  if (card.targets.kind === 'none' && payload.targets.length > 0) {
+    return err(rejected('playCard', blocked('unavailable', `${card.name} names no player.`)))
+  }
+  if (card.targets.kind === 'players' && (targets.length < card.targets.min || targets.length > card.targets.max)) {
+    const { min, max } = card.targets
+    const wanted = min === max ? `${min}` : `${min} to ${max}`
+    return err(rejected('playCard', blocked('unavailable', `${card.name} names ${wanted} other player${max === 1 ? '' : 's'}.`)))
+  }
+
+  // Mass Media: a culture event cannot be canceled, so a cancel aimed at its owner is refused
+  if (CULTURE_EVENT_CANCELS.has(card.name)) {
+    const shield = targets.map(massMediaShield).find((reason) => reason !== undefined)
+    if (shield !== undefined) return err(rejected('playCard', blocked('unavailable', shield)))
+  }
+
+  if (/^The Citizens are Revolting/.test(card.name)) {
+    const shielded = targets.find((target) => isImmuneToAnarchy(state, target))
+    if (shielded !== undefined) {
+      return err(rejected('playCard', blocked('unavailable', `${shielded.username} never needs Anarchy, so ${card.name} cannot target them.`)))
+    }
+  }
+
+  // The United Nations: a culture event cannot name its owner against their will, so the player confirms they agreed
+  const consents = payload.consents ?? []
+  const agreed = card.kind === 'culture'
+    ? targets.filter((target) => unitedNationsHolders(state, player.playerId).some((holder) => holder.playerId === target.playerId))
+    : []
+  const unasked = agreed.filter((holder) => !consents.includes(holder.playerId))
+  if (unasked.length > 0) {
+    const who = unasked.map((holder) => holder.username).join(', ')
+    return err(rejected('playCard', blocked('unavailable',
+      `${who} ${unasked.length === 1 ? 'owns' : 'own'} the United Nations: culture events cannot target ${unasked.length === 1 ? 'them' : 'those players'} against their will. Ask, and confirm that they agree to play it.`)))
+  }
+
+  if (card.name === 'Mother Teresa' && !card.coinSources.some((source) => source.key === payload.coinSource)) {
+    return err(rejected('playCard', blocked('unavailable', 'Choose one of your coin tokens to give.')))
+  }
+  if (
+    card.name === 'Marie Curie' &&
+    (payload.substitute === undefined || !card.substituteResources.includes(payload.substitute))
+  ) {
+    return err(rejected('playCard', blocked('unavailable', `Choose a resource to spend instead of Uranium: ${card.substituteResources.join(', ')}.`)))
+  }
+
+  // These cards are played on the map: a play with no building or figure chosen would only log the card and take nothing off
+  if (SABOTAGE_CARDS.has(card.name) && payload.sabotage === undefined) {
+    return err(rejected('playCard', blocked('unavailable', `Choose the building on the map that ${card.name} destroys.`)))
+  }
+  if (card.name === HORDE_CARD && payload.horde === undefined) {
+    return err(rejected('playCard', blocked('unavailable', 'Choose the army or city on the map that Roaming Horde attacks.')))
+  }
+  if (payload.horde !== undefined && card.name !== HORDE_CARD) {
+    return err(rejected('playCard', blocked('unavailable', `${card.name} does not attack a target on the map.`)))
+  }
+  if (DEFECTION_CARDS.has(card.name) && payload.defection === undefined) {
+    return err(rejected('playCard', blocked('unavailable', `Choose the figure on the map that ${card.name} strikes.`)))
+  }
+
+  // The switch is made in City Management with the policies chosen; a list sent to any other play would be ignored in silence
+  if (payload.policySwitches !== undefined && card.policySwitch == null) {
+    return err(rejected('playCard', blocked('unavailable', POLICY_SWITCH_CARDS.has(card.name) ? `${card.name} switches social policies only in City Management.` : `${card.name} does not switch social policies.`)))
+  }
+  if (card.policySwitch != null && payload.policySwitches === undefined) {
+    return err(rejected('playCard', blocked('unavailable', 'Choose the social policies to switch and what each becomes.')))
+  }
+
+  // The resource a card is played as
+  const resource = payload.resource ?? null
+  if (card.resources.length > 0) {
+    if (resource === null || !card.resources.includes(resource)) {
+      return err(rejected('playCard', blocked('unavailable', `Choose a resource: ${card.resources.join(', ')}.`)))
+    }
+  } else if (resource !== null) {
+    return err(rejected('playCard', blocked('unavailable', `${card.name} is not played as a resource.`)))
+  }
+
+  const item = player.items.find((candidate) => candidate.id === card.itemId)
+  if (item === undefined) {
+    return err(rejected('playCard', blocked('unavailable', 'That card is not in your hand.')))
+  }
+  const now = currentPhaseOf(state, player.playerId)
+  const when = card.timings.includes('ANY')
+    ? CARD_TIMING_TEXT.ANY
+    : card.name === 'Gustavus Adolphus' && state.battle === null
+      ? 'before a battle'
+    : DEFECTION_CARDS.has(card.name)
+      ? CARD_TIMING_TEXT.MOVEMENT
+    : BATTLE_CARDS.has(card.name) || FREE_UNIT_CARDS.has(card.name)
+      ? CARD_TIMING_TEXT.BATTLE
+      : CARD_TIMING_TEXT[now ?? 'SOT']
+
+  // The card leaves the hand: to the discard pile, or faceup in place for a Great Person that stays
+  // A card that leaves the hand can free a blockaded card of its type, so the marks are settled before an effect reads them
+  const moved: GameState = card.discards
+    ? reconcileGreatPersonBlockades({
+        ...withPlayerHand(state, { ...player, items: player.items.filter((candidate) => candidate.id !== item.id) }),
+        discardedItems: [...state.discardedItems, { ...item, hidden: true }],
+      })
+    : withPlayerHand(state, {
+        ...player,
+        items: player.items.map((candidate) => (candidate.id === item.id ? { ...candidate, hidden: false } : candidate)),
+      })
+
+  const automated =
+    card.kind === 'greatPerson' ||
+    card.mapMove != null ||
+    card.policySwitch != null ||
+    WE_LOVE_HAMMERS.has(card.name) ||
+    COIN_DISCARD_CARDS.has(card.name) ||
+    DISASTER_CARDS.has(card.name) ||
+    card.name === ENCAMPMENT_CARD ||
+    (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
+    (SABOTAGE_CARDS.has(card.name) && payload.sabotage !== undefined) ||
+    (card.name === HORDE_CARD && payload.horde !== undefined) ||
+    (FREE_UNIT_CARDS.has(card.name) && payload.units !== undefined) ||
+    TECH_EXCHANGE_CARDS.has(card.name) ||
+    /^The Citizens are Revolting/.test(card.name) ||
+    (card.name === SUPPLY_DROP_NAME && now === 'SOT')
+      ? automate(moved, playerOf(moved, player.playerId) ?? player, card.name, context.at, payload, targets, context.requestId)
+      : ok<Automated | null>(null)
+  if (!automated.ok) return err(rejected('playCard', blocked('unavailable', automated.error)))
+  // A Gift from Afar played as a resource gives its coin token to the player it names: the same helper as when it pays for an ability
+  const unGifted = automated.value?.state ?? moved
+  const gifted = card.name === GIFT_CARD && resource !== null
+    ? giveGiftCoin(unGifted, player.playerId, targets[0]?.playerId, context.at)
+    : null
+  if (gifted !== null && !gifted.ok) return err(rejected('playCard', blocked('unavailable', gifted.error)))
+  const after = gifted?.value.state ?? unGifted
+
+  const verb = card.kind === 'culture' ? 'played' : card.discards ? 'played' : 'used'
+  const aimed =
+    (card.targets.kind === 'allOthers'
+      ? ', targeting every other player'
+      : targets.length > 0
+        ? `, targeting ${joinNames(targets.map((target) => target.username))}`
+        : '') +
+    (agreed.length === 0 ? '' : `, with the agreement of ${joinNames(agreed.map((holder) => holder.username))} (United Nations)`)
+  // A played card is open information, so one line serves the log of everyone and the player's own,
+  // and the card is named with its own item number as well as the cards its effect moves
+  const playedText =
+    `${player.username} ${verb} ${card.name} ${itemNumberText(state.logSecret, player.username, item)} (${when})` +
+    (resource === null ? '' : ` as ${resource}`) +
+    aimed +
+    (gifted === null ? '' : ', who gets a coin token') +
+    (card.discards && card.kind === 'greatPerson' ? ' and discarded it' : '') +
+    (automated.value === null ? '' : automated.value.said)
+  const logged = appendLog(after, {
+    username: player.username,
+    playerId: player.playerId,
+    publicLog: playedText,
+    privateLog: playedText,
+    createdAt: context.at ?? null,
+    assistedActionId: context.requestId,
+  })
+  const logId = lastLogId(logged)
+  // Names of cards go to the player's own log only, after the public line the undo is tied to
+  const privateLines = [
+    ...(automated.value?.privateSaid === undefined ? [] : [automated.value.privateSaid]),
+    ...(automated.value?.privateLines ?? []),
+  ]
+  const withPrivate = privateLines.reduce(
+    (log, line) =>
+      appendLog(log, { username: player.username, playerId: player.playerId, privateLog: line, createdAt: context.at ?? null }),
+    logged,
+  )
+  // The Arabs gain culture for a resource as for any they spend: a card played as one is a resource they spent. This
+  // path never goes through `spendResource`, which is where a card that pays for an ability is counted, so the
+  // culture is not given twice. The amount is kept for the undo.
+  const arab = resource === null ? { state: withPrivate, culture: 0 } : awardArabCulture(withPrivate, player.playerId, resource)
+  return ok({
+    state: countLinesIn(arab.state, [
+      ...(automated.value?.extra.harbors ?? []).map((harbor) => harbor.historyId),
+      automated.value?.extra.disaster?.historyId,
+      automated.value?.extra.encampment?.historyId,
+      gifted?.value.gift.historyId,
+      ...(automated.value?.extra.coinDiscard ?? []).map((taken) => taken.piece?.historyId),
+      ...(automated.value?.extra.defection?.removed ?? []).map((taken) => taken.historyId),
+      ...(automated.value?.extra.sabotage?.removed ?? []).map((taken) => taken.historyId),
+    ]),
+    effect: {
+      kind: 'playCard',
+      item,
+      discarded: card.discards,
+      targets: targets.map((target) => target.playerId),
+      resource,
+      ...(arab.culture === 0 ? {} : { arabCulture: arab.culture }),
+      ...(gifted === null ? {} : { gift: gifted.value.gift }),
+      name: card.name,
+      ...automated.value?.extra,
+    },
+    logId,
+  })
+}
+
+/**
+ * A Defection on a figure that has walked on, or whose arrival did something: the game goes back to before that walk,
+ * the figure walks to the square, and the card is played there (human 2026-12-24). Going back only adds to what the card
+ * can do: when it cannot, a figure still standing on the square is struck as the board stands.
+ */
+function playAfterTheFact(state: GameState, player: Playerhand, context: ApplyContext): ReturnType<typeof playTheCard> {
+  const payload = context.payload
+  if (payload === undefined || !('itemId' in payload) || !('defection' in payload) || payload.defection === undefined) return playTheCard(state, player, context)
+  // Only a card the player may play now can take anything back
+  const card = playableCardsOf(state, player).find((candidate) => candidate.itemId === payload.itemId)
+  if (card === undefined || card.status !== 'ready' || !DEFECTION_CARDS.has(card.name)) return playTheCard(state, player, context)
+  const choice = payload.defection
+  const rewound = playRewound(state, player, context, { itemId: payload.itemId, name: card.name, choice })
+  if (rewound === null) return playTheCard(state, player, context)
+  if (rewound.ok) return rewound
+  const standing = choice.pieceIds.every((id) => {
+    const piece = state.board.pieces.find((candidate) => candidate.id === id)
+    const cell = piece === undefined ? null : mapCellOf(state.board, piece)
+    return cell !== null && cell.column === choice.column && cell.row === choice.row
+  })
+  const plain = standing ? playTheCard(state, player, context) : rewound
+  return plain.ok ? plain : rewound
+}
+
+/** The card played in the game gone back to; `null` when the choice takes nothing back. */
+function playRewound(
+  state: GameState, player: Playerhand, context: ApplyContext,
+  { itemId, name, choice }: { readonly itemId: string; readonly name: string; readonly choice: DefectionChoice },
+): ReturnType<typeof playTheCard> | null {
+  const pulled = pullBackTo(state, context.baseline, {
+    playerId: player.playerId, square: choice, pieceIds: choice.pieceIds, requestId: context.requestId, at: context.at,
+  })
+  if (!pulled.ok) return err(rejected('playCard', blocked('unavailable', pulled.error)))
+  if (pulled.value === null) return null
+  const holder = playerOf(pulled.value.state, player.playerId)
+  if (holder === undefined || !holder.items.some((item) => item.id === itemId)) {
+    return err(rejected('playCard', blocked('unavailable', `You did not hold ${name} when that figure walked, so it cannot be moved back.`)))
+  }
+  const played = playTheCard(pulled.value.state, holder, context)
+  if (!played.ok) return played
+  const effect = played.value.effect
+  if (effect.kind !== 'playCard' || effect.defection === undefined) return played
+  const names = joinNames(pulled.value.figures.map((figure) => `${figure.username}'s ${figure.label}`))
+  const said = appendLog(played.value.state, {
+    username: player.username,
+    playerId: player.playerId,
+    publicLog: `${name} caught ${names} on ${effect.defection.square.label}: everything done since that walk is undone`,
+    privateLog: '',
+    createdAt: context.at ?? null,
+    assistedActionId: context.requestId,
+  })
+  return ok({
+    ...played.value,
+    state: said,
+    effect: { ...effect, defection: { ...effect.defection, pulledBack: pulled.value.figures.map((figure) => figure.pieceId) } },
+  })
+}
+
 export const playCard: AssistedActionDefinition = {
   kind: 'playCard',
   techName: null,
@@ -1527,225 +1808,7 @@ export const playCard: AssistedActionDefinition = {
       : READY
   },
 
-  apply(state, player, context) {
-    const payload = context.payload
-    if (payload === undefined || !('itemId' in payload) || !('targets' in payload) || !Array.isArray(payload.targets)) {
-      return err(rejected('playCard', blocked('unavailable', 'Choose the card to play.')))
-    }
-    const card = playableCardsOf(state, player).find((candidate) => candidate.itemId === payload.itemId)
-    if (card === undefined) {
-      return err(rejected('playCard', blocked('unavailable', 'That card is not in your hand, or cannot be played.')))
-    }
-    if (card.status !== 'ready') return err(rejected('playCard', blocked(card.status, card.reason)))
-
-    // Who the card names: every other player for a card that hits all, else the choice
-    const others = state.players.filter((candidate) => candidate.playerId !== player.playerId)
-    const named =
-      card.targets.kind === 'allOthers'
-        ? others
-        : card.targets.kind === 'none'
-          ? []
-          : payload.targets.map((id) => others.find((candidate) => candidate.playerId === id))
-    if (named.some((target) => target === undefined) || new Set(payload.targets).size !== payload.targets.length) {
-      return err(rejected('playCard', blocked('unavailable', 'Choose other players of this game, each once.')))
-    }
-    // Roaming Horde names nobody in the payload: the owner of the army or city picked on the map is its target, so Bread and
-    // Circuses and the United Nations treat the card as aimed at them
-    const hordeOwner = card.name === HORDE_CARD && payload.horde !== undefined ? others.find((candidate) => candidate.playerId === payload.horde?.ownerId) : undefined
-    const targets = hordeOwner !== undefined ? [hordeOwner] : named.filter((target): target is Playerhand => target !== undefined)
-    if (card.targets.kind === 'none' && payload.targets.length > 0) {
-      return err(rejected('playCard', blocked('unavailable', `${card.name} names no player.`)))
-    }
-    if (card.targets.kind === 'players' && (targets.length < card.targets.min || targets.length > card.targets.max)) {
-      const { min, max } = card.targets
-      const wanted = min === max ? `${min}` : `${min} to ${max}`
-      return err(rejected('playCard', blocked('unavailable', `${card.name} names ${wanted} other player${max === 1 ? '' : 's'}.`)))
-    }
-
-    // Mass Media: a culture event cannot be canceled, so a cancel aimed at its owner is refused
-    if (CULTURE_EVENT_CANCELS.has(card.name)) {
-      const shield = targets.map(massMediaShield).find((reason) => reason !== undefined)
-      if (shield !== undefined) return err(rejected('playCard', blocked('unavailable', shield)))
-    }
-
-    if (/^The Citizens are Revolting/.test(card.name)) {
-      const shielded = targets.find((target) => isImmuneToAnarchy(state, target))
-      if (shielded !== undefined) {
-        return err(rejected('playCard', blocked('unavailable', `${shielded.username} never needs Anarchy, so ${card.name} cannot target them.`)))
-      }
-    }
-
-    // The United Nations: a culture event cannot name its owner against their will, so the player confirms they agreed
-    const consents = payload.consents ?? []
-    const agreed = card.kind === 'culture'
-      ? targets.filter((target) => unitedNationsHolders(state, player.playerId).some((holder) => holder.playerId === target.playerId))
-      : []
-    const unasked = agreed.filter((holder) => !consents.includes(holder.playerId))
-    if (unasked.length > 0) {
-      const who = unasked.map((holder) => holder.username).join(', ')
-      return err(rejected('playCard', blocked('unavailable',
-        `${who} ${unasked.length === 1 ? 'owns' : 'own'} the United Nations: culture events cannot target ${unasked.length === 1 ? 'them' : 'those players'} against their will. Ask, and confirm that they agree to play it.`)))
-    }
-
-    if (card.name === 'Mother Teresa' && !card.coinSources.some((source) => source.key === payload.coinSource)) {
-      return err(rejected('playCard', blocked('unavailable', 'Choose one of your coin tokens to give.')))
-    }
-    if (
-      card.name === 'Marie Curie' &&
-      (payload.substitute === undefined || !card.substituteResources.includes(payload.substitute))
-    ) {
-      return err(rejected('playCard', blocked('unavailable', `Choose a resource to spend instead of Uranium: ${card.substituteResources.join(', ')}.`)))
-    }
-
-    // These cards are played on the map: a play with no building or figure chosen would only log the card and take nothing off
-    if (SABOTAGE_CARDS.has(card.name) && payload.sabotage === undefined) {
-      return err(rejected('playCard', blocked('unavailable', `Choose the building on the map that ${card.name} destroys.`)))
-    }
-    if (card.name === HORDE_CARD && payload.horde === undefined) {
-      return err(rejected('playCard', blocked('unavailable', 'Choose the army or city on the map that Roaming Horde attacks.')))
-    }
-    if (payload.horde !== undefined && card.name !== HORDE_CARD) {
-      return err(rejected('playCard', blocked('unavailable', `${card.name} does not attack a target on the map.`)))
-    }
-    if (DEFECTION_CARDS.has(card.name) && payload.defection === undefined) {
-      return err(rejected('playCard', blocked('unavailable', `Choose the figure on the map that ${card.name} strikes.`)))
-    }
-
-    // The switch is made in City Management with the policies chosen; a list sent to any other play would be ignored in silence
-    if (payload.policySwitches !== undefined && card.policySwitch == null) {
-      return err(rejected('playCard', blocked('unavailable', POLICY_SWITCH_CARDS.has(card.name) ? `${card.name} switches social policies only in City Management.` : `${card.name} does not switch social policies.`)))
-    }
-    if (card.policySwitch != null && payload.policySwitches === undefined) {
-      return err(rejected('playCard', blocked('unavailable', 'Choose the social policies to switch and what each becomes.')))
-    }
-
-    // The resource a card is played as
-    const resource = payload.resource ?? null
-    if (card.resources.length > 0) {
-      if (resource === null || !card.resources.includes(resource)) {
-        return err(rejected('playCard', blocked('unavailable', `Choose a resource: ${card.resources.join(', ')}.`)))
-      }
-    } else if (resource !== null) {
-      return err(rejected('playCard', blocked('unavailable', `${card.name} is not played as a resource.`)))
-    }
-
-    const item = player.items.find((candidate) => candidate.id === card.itemId)
-    if (item === undefined) {
-      return err(rejected('playCard', blocked('unavailable', 'That card is not in your hand.')))
-    }
-    const now = currentPhaseOf(state, player.playerId)
-    const when = card.timings.includes('ANY')
-      ? CARD_TIMING_TEXT.ANY
-      : card.name === 'Gustavus Adolphus' && state.battle === null
-        ? 'before a battle'
-      : DEFECTION_CARDS.has(card.name)
-        ? CARD_TIMING_TEXT.MOVEMENT
-      : BATTLE_CARDS.has(card.name) || FREE_UNIT_CARDS.has(card.name)
-        ? CARD_TIMING_TEXT.BATTLE
-        : CARD_TIMING_TEXT[now ?? 'SOT']
-
-    // The card leaves the hand: to the discard pile, or faceup in place for a Great Person that stays
-    // A card that leaves the hand can free a blockaded card of its type, so the marks are settled before an effect reads them
-    const moved: GameState = card.discards
-      ? reconcileGreatPersonBlockades({
-          ...withPlayerHand(state, { ...player, items: player.items.filter((candidate) => candidate.id !== item.id) }),
-          discardedItems: [...state.discardedItems, { ...item, hidden: true }],
-        })
-      : withPlayerHand(state, {
-          ...player,
-          items: player.items.map((candidate) => (candidate.id === item.id ? { ...candidate, hidden: false } : candidate)),
-        })
-
-    const automated =
-      card.kind === 'greatPerson' ||
-      card.mapMove != null ||
-      card.policySwitch != null ||
-      WE_LOVE_HAMMERS.has(card.name) ||
-      COIN_DISCARD_CARDS.has(card.name) ||
-      DISASTER_CARDS.has(card.name) ||
-      card.name === ENCAMPMENT_CARD ||
-      (DEFECTION_CARDS.has(card.name) && payload.defection !== undefined) ||
-      (SABOTAGE_CARDS.has(card.name) && payload.sabotage !== undefined) ||
-      (card.name === HORDE_CARD && payload.horde !== undefined) ||
-      (FREE_UNIT_CARDS.has(card.name) && payload.units !== undefined) ||
-      TECH_EXCHANGE_CARDS.has(card.name) ||
-      /^The Citizens are Revolting/.test(card.name) ||
-      (card.name === SUPPLY_DROP_NAME && now === 'SOT')
-        ? automate(moved, playerOf(moved, player.playerId) ?? player, card.name, context.at, payload, targets, context.requestId)
-        : ok<Automated | null>(null)
-    if (!automated.ok) return err(rejected('playCard', blocked('unavailable', automated.error)))
-    // A Gift from Afar played as a resource gives its coin token to the player it names: the same helper as when it pays for an ability
-    const unGifted = automated.value?.state ?? moved
-    const gifted = card.name === GIFT_CARD && resource !== null
-      ? giveGiftCoin(unGifted, player.playerId, targets[0]?.playerId, context.at)
-      : null
-    if (gifted !== null && !gifted.ok) return err(rejected('playCard', blocked('unavailable', gifted.error)))
-    const after = gifted?.value.state ?? unGifted
-
-    const verb = card.kind === 'culture' ? 'played' : card.discards ? 'played' : 'used'
-    const aimed =
-      (card.targets.kind === 'allOthers'
-        ? ', targeting every other player'
-        : targets.length > 0
-          ? `, targeting ${joinNames(targets.map((target) => target.username))}`
-          : '') +
-      (agreed.length === 0 ? '' : `, with the agreement of ${joinNames(agreed.map((holder) => holder.username))} (United Nations)`)
-    // A played card is open information, so one line serves the log of everyone and the player's own,
-    // and the card is named with its own item number as well as the cards its effect moves
-    const playedText =
-      `${player.username} ${verb} ${card.name} ${itemNumberText(state.logSecret, player.username, item)} (${when})` +
-      (resource === null ? '' : ` as ${resource}`) +
-      aimed +
-      (gifted === null ? '' : ', who gets a coin token') +
-      (card.discards && card.kind === 'greatPerson' ? ' and discarded it' : '') +
-      (automated.value === null ? '' : automated.value.said)
-    const logged = appendLog(after, {
-      username: player.username,
-      playerId: player.playerId,
-      publicLog: playedText,
-      privateLog: playedText,
-      createdAt: context.at ?? null,
-      assistedActionId: context.requestId,
-    })
-    const logId = lastLogId(logged)
-    // Names of cards go to the player's own log only, after the public line the undo is tied to
-    const privateLines = [
-      ...(automated.value?.privateSaid === undefined ? [] : [automated.value.privateSaid]),
-      ...(automated.value?.privateLines ?? []),
-    ]
-    const withPrivate = privateLines.reduce(
-      (log, line) =>
-        appendLog(log, { username: player.username, playerId: player.playerId, privateLog: line, createdAt: context.at ?? null }),
-      logged,
-    )
-    // The Arabs gain culture for a resource as for any they spend: a card played as one is a resource they spent. This
-    // path never goes through `spendResource`, which is where a card that pays for an ability is counted, so the
-    // culture is not given twice. The amount is kept for the undo.
-    const arab = resource === null ? { state: withPrivate, culture: 0 } : awardArabCulture(withPrivate, player.playerId, resource)
-    return ok({
-      state: countLinesIn(arab.state, [
-        ...(automated.value?.extra.harbors ?? []).map((harbor) => harbor.historyId),
-        automated.value?.extra.disaster?.historyId,
-        automated.value?.extra.encampment?.historyId,
-        gifted?.value.gift.historyId,
-        ...(automated.value?.extra.coinDiscard ?? []).map((taken) => taken.piece?.historyId),
-        ...(automated.value?.extra.defection?.removed ?? []).map((taken) => taken.historyId),
-        ...(automated.value?.extra.sabotage?.removed ?? []).map((taken) => taken.historyId),
-      ]),
-      effect: {
-        kind: 'playCard',
-        item,
-        discarded: card.discards,
-        targets: targets.map((target) => target.playerId),
-        resource,
-        ...(arab.culture === 0 ? {} : { arabCulture: arab.culture }),
-        ...(gifted === null ? {} : { gift: gifted.value.gift }),
-        name: card.name,
-        ...automated.value?.extra,
-      },
-      logId,
-    })
-  },
+  apply: playAfterTheFact,
 
   reverse(state, player, record, at) {
     const effect = record.effect

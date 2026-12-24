@@ -744,6 +744,33 @@ export function moveFigureWithMovementUnchecked(
 }
 
 /**
+ * A walk made again as far as `route` goes, for a Defection that strikes the figure part of the way: the figure is put on
+ * the last square whether or not it could end its move there (`pull-back.ts`).
+ */
+export function placeWalkedFigure(
+  state: GameState,
+  input: { readonly playerId: string; readonly pieceId: string; readonly route: readonly Cell[]; readonly at?: string },
+): ActionResult {
+  const piece = findPiece(state.board, input.pieceId)
+  const square = input.route.at(-1)
+  if (piece === undefined || square === undefined) return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId })
+  const turnNumber = turnStatus(state).currentTurn
+  const [x, y] = figureSpotIn(state.board, square, piece)
+  const moved = moveFigureWithMovementUnchecked(state, {
+    playerId: input.playerId,
+    pieceId: piece.id,
+    x,
+    y,
+    movementFrom: piece.movement ?? null,
+    movementTo: { turn: turnNumber, used: (movementOf(piece, turnNumber)?.used ?? 0) + input.route.length, locked: false, reason: 'travel' },
+    route: input.route,
+    description: `moved ${piece.label} to ${squareName(square)}`,
+    ...(input.at === undefined ? {} : { at: input.at }),
+  })
+  return moved === undefined ? err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId }) : ok(moved)
+}
+
+/**
  * Moves one of the player's own figures on the map by the Movement rules: a
  * cardinal path within its travel speed, no illegal water, and only while the
  * figure has not moved this turn. The board history entry holds the position and

@@ -1,6 +1,6 @@
 /**
  * Back to a saved state, for a cancellation (`cancellation.ts`) and for Communism pulling figures back
- * (`communism-pull-back.ts`). Apart from cancellation.ts so that an assisted action can use it without an import cycle.
+ * (`pull-back.ts`). Apart from cancellation.ts so that an assisted action can use it without an import cycle.
  */
 import { shuffleSheetTwice } from './assisted-culture.js'
 import { revertChange } from './board.js'

@@ -3,13 +3,17 @@
  * leave it this turn. The lock is derived from the applied assisted action, so
  * the undo vote removes it and returns the Spy. It is played in any player's
  * Movement phase, also after a figure has walked on: that figure goes back to the
- * square (`communism-pull-back.ts`, human 2026-12-24).
+ * square (`pull-back.ts`, human 2026-12-24).
  */
 
 import { isMapCell } from './board.js'
 import { squareLabel } from './build-options.js'
+import { initiateBattle } from './actions/arena.js'
+import { armyContactOpponent } from './actions/board.js'
 import { revealTech } from './actions/player.js'
-import { pullBackTo } from './communism-pull-back.js'
+import { killScoutsAlone } from './loot-board.js'
+import { pullBackTo } from './pull-back.js'
+import type { PulledBack } from './pull-back.js'
 import { COMMUNISM_USAGE_KEY } from './communism.js'
 import { paymentFailureText, resourceAvailability, returnedText, returnResource, spendActionResource, joinList } from './assisted-resources.js'
 import {
@@ -21,7 +25,7 @@ import {
   techBlock,
   useTurnAction,
 } from './assisted-core.js'
-import type { AssistedActionDefinition } from './assisted-core.js'
+import type { ApplyContext, AssistedActionDefinition } from './assisted-core.js'
 import { appendLog } from './log.js'
 import { err, ok } from './result.js'
 import type { GameState, Playerhand } from './state.js'
@@ -34,6 +38,46 @@ const someoneMoves = (state: GameState): boolean => turnStatus(state).players.so
 const turnOf = (state: GameState, player: Playerhand) => {
   const turnNumber = turnStatus(state).currentTurn
   return player.playerTurns.find((turn) => turn.turnNumber === turnNumber) ?? createPlayerTurn(player.username, turnNumber)
+}
+
+/**
+ * Arriving on the square does what an ordinary move there does (human 2026-12-24): an army that was flying past other
+ * players' armies, or their city, is now in a battle with them, attacker the mover; lone scouts are killed. The arrivals
+ * are settled in the order they walked, so a rival who came later is not on the square yet. A battle that is already on
+ * is not replaced: the log says to start this one by hand.
+ */
+function settleArrivals(state: GameState, arrivals: PulledBack['arrivals'], context: ApplyContext): GameState {
+  if (arrivals.length === 0) return state
+  let current = state
+  // Pairs of players whose battle started here, or whose line to start it by hand is written
+  const settled = new Set<string>()
+  arrivals.forEach(({ playerId, pieceId, historyIndex }, index) => {
+    const later = new Set(arrivals.slice(index + 1).filter((arrival) => arrival.playerId !== playerId).map((arrival) => arrival.pieceId))
+    const waiting = current.board.pieces.filter((piece) => later.has(piece.id))
+    let here: GameState = { ...current, board: { ...current.board, pieces: current.board.pieces.filter((piece) => !later.has(piece.id)) } }
+    const opponentId = armyContactOpponent(here, pieceId, playerId)
+    const pair = [playerId, opponentId].sort().join()
+    if (opponentId === undefined) {
+      const before = here.board.history
+      const killed = killScoutsAlone(here, { playerId, pieceId, historyBefore: historyIndex, at: context.at })
+      // The entries since this walk are other moves, not one group with it
+      here = { ...killed, board: { ...killed.board, history: killed.board.history.map((entry, at) => before[at] ?? entry) } }
+    } else if (!settled.has(pair)) {
+      settled.add(pair)
+      const started = initiateBattle(here, { initiatorId: playerId, opponentId })
+      const mover = playerOf(here, playerId)
+      const other = playerOf(here, opponentId)
+      if (started.ok && started.value.battle !== null) here = started.value
+      else if (mover !== undefined && other !== undefined) {
+        here = appendLog(here, {
+          username: mover.username, playerId, privateLog: '', createdAt: context.at ?? null, assistedActionId: context.requestId,
+          publicLog: `${mover.username} and ${other.username} have armies on the same square: start their battle by hand`,
+        })
+      }
+    }
+    current = { ...here, board: { ...here.board, pieces: [...here.board.pieces, ...waiting] } }
+  })
+  return { ...current, board: { ...current.board, undoFloor: current.board.history.length } }
 }
 
 export const communism: AssistedActionDefinition = {
@@ -77,7 +121,7 @@ export const communism: AssistedActionDefinition = {
       return err(rejected('communism', blocked('wrong-phase', PHASE_REASON)))
     }
     // Figures that already walked on go back first: the Spy is then paid from the game as it was before their walk
-    const pulled = pullBackTo(state, context.baseline, player.playerId, square, context.requestId, context.at)
+    const pulled = pullBackTo(state, context.baseline, { playerId: player.playerId, square, requestId: context.requestId, at: context.at })
     if (!pulled.ok) return err(rejected('communism', blocked('unavailable', pulled.error)))
     let current = pulled.value?.state ?? state
     if (pulled.value !== null) {
@@ -117,7 +161,7 @@ export const communism: AssistedActionDefinition = {
       assistedActionId: context.requestId,
     })
     return ok({
-      state: logged,
+      state: settleArrivals(logged, pulled.value?.arrivals ?? [], context),
       effect: { kind: 'communism', square, spent: spend.value.spent, ...(figures.length === 0 ? {} : { pulledBack: figures.map((figure) => figure.pieceId) }) },
       logId: lastLogId(logged),
     })
