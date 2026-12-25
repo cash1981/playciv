@@ -37,3 +37,12 @@ for from it; tuning by self-play; creating such a game; the page playing the com
 - [ ] Hidden information: the same decision when only hidden parts differ; no private card in a public line
 - [ ] A person can create a game against it and play it on a phone
 - [ ] `pnpm -r typecheck && pnpm -r test && pnpm -r build` pass
+
+## Left to do (2026-12-25, 21:30)
+
+- The findings of the first review round are fixed and committed. Typecheck passes in all packages, and so do the changed tests.
+- Not run since those fixes: the full test suites, `pnpm -r build`, and a strength match of the new engine against `eddb70ce`.
+- The second review round was started and stopped before it reported. It has to be run again, for the engine and for server and web.
+- A second training run writes to a scratch copy, not to the repository. Its first round won 60% of 144 games. Use those weights only
+  after they have won a match on the current engine.
+- Then: delete this brief and the task-board block, push, and open the pull request on top of `feat/economic-victory` (PR 505).
