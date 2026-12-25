@@ -39,10 +39,10 @@ export function OpponentHandPanel({ opponents }: Props): React.JSX.Element {
                     ? Array.from({ length: count }, (_, index) => <li className="opponent-hand-card" key={index} aria-label="Face-down card" />)
                     : opponent.handCards
                         .filter((card) => card.category === key)
-                        .map((card) => (
-                          <li className="opponent-hand-card" key={card.itemNumber} aria-label={cardName(card)}>
+                        .map((card, index) => (
+                          <li className="opponent-hand-card" key={card.itemNumber ?? index} aria-label={cardName(card)}>
                             {card.cultureLevel !== undefined && <span aria-hidden="true">Level {card.cultureLevel}</span>}
-                            <span aria-hidden="true">#{card.itemNumber}</span>
+                            {card.itemNumber !== undefined && <span aria-hidden="true">#{card.itemNumber}</span>}
                           </li>
                         ))}
                 </ul>
@@ -57,7 +57,7 @@ export function OpponentHandPanel({ opponents }: Props): React.JSX.Element {
 }
 
 const cardName = (card: OpaqueHandCard): string =>
-  `Face-down card${card.cultureLevel === undefined ? '' : `, level ${card.cultureLevel}`}, item number ${card.itemNumber}`
+  `Face-down card${card.cultureLevel === undefined ? '' : `, level ${card.cultureLevel}`}${card.itemNumber === undefined ? '' : `, item number ${card.itemNumber}`}`
 
 function unitTypeSummary(opponent: OpaquePlayerhand): string {
   const parts = UNIT_TYPE_LABELS.flatMap(({ key, label }) => {

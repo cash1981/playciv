@@ -64,6 +64,13 @@ describe('OpponentHandPanel', () => {
     expect(screen.getByRole('listitem', { name: 'Face-down card, item number 2' }).textContent).toBe('#2')
   })
 
+  it('shows the level alone when the game sends no item numbers', () => {
+    const old = { ...opponent('one', 'Alice', { cultureCards: 1, huts: 0, villages: 0, greatPersons: 0, units: 0 }), handCards: [{ category: 'cultureCards' as const, cultureLevel: 2 as const }] }
+    render(<OpponentHandPanel opponents={[old]} />)
+
+    expect(screen.getByRole('listitem', { name: 'Face-down card, level 2' }).textContent).toBe('Level 2')
+  })
+
   it('draws blank cards when the server sends no numbers yet', () => {
     render(<OpponentHandPanel opponents={[{ playerId: 'one', username: 'Alice', publicHand: { cultureCards: 0, huts: 2, villages: 0, greatPersons: 0, units: 0 } } as OpaquePlayerhand]} />)
     expect(screen.getAllByRole('listitem', { name: 'Face-down card' })).toHaveLength(2)

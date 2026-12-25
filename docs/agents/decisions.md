@@ -31,7 +31,8 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
   lines name no number (a built unit), so the hand is where others learn it. A card that has been shown (a unit that
   fought, a revealed card) and is face down in a hand again can be recognised by its number, as the log already allows.
   Which units are in a battlehand stays hidden: the list is the whole hand either way. Own culture cards say their level
-  too. Tests:
+  too. A game created before the numbers were shuffled (November 2026) numbered its cards in catalogue order, so there the
+  view sends no number and sorts by category and level (told by the technologies' numbers still rising in order). Tests:
   `engine/test/hidden-info.test.ts`, `draw-action.test.ts`, `assisted-units.test.ts`.
 - Public totals (coins, combat, culture limits) are derived from revealed information only, even for the owner, so a total
   cannot leak private research.
@@ -736,6 +737,21 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     means some active player's open phase is Movement; with nobody there the card is `wrong-phase`. Ready cards are listed
     under every phase tab (`anyPlayersMovement`), and the public line says "(movement)". Every other rule of the cards is
     unchanged, and other Movement cards (Sabotage, Roaming Horde and the rest) stay in the owner's own Movement.
+  - **After the fact** (human, 2026-12-24; `pull-back.ts`): a square another player's figure walked through this turn may be
+    picked. The game rewinds to the saved state before that walk, the figure walks as far as the square and is struck
+    there, and **everything done since is undone**. It need not be a square it could have stopped on. Reach is measured
+    from where the player's figures stood then, those killed or disbanded since included. A figure still on its square is
+    struck as the board stands, unless its arrival started a battle (a village fight too), killed scouts or took a hut,
+    village or relic (`eventful` on the move's board entry): then that walk is taken back too, so the next bullet covers
+    only battles started some other way. Going back only adds to what the card can do: a figure still standing on the
+    square is struck as the board stands when the card was not in hand before the walk, the player was out of reach then
+    or the saved state is missing or does not match (a saved state that fails to load refuses the play, with nothing
+    changed). A passed square needs both, and is not listed for a figure that has come back and stands on it: that one is
+    struck as the board stands. Cancelling a play that went back rewinds to before it,
+    also after others have played on; an undo vote puts the figure back on the struck square. Figures that walked with a
+    struck one are back where they started, with their movement (the rules summary, 253, would leave them one square
+    short). Tests: `engine/test/defection-pull-back.test.ts`, `server/test/communism-pull-back-api.test.ts`,
+    `web/src/views/PlayableCards.test.tsx`.
   - **A figure in a battle can be struck** (game owner, 2026-12-23): another player may have started a battle before a third
     player had time to respond, so the strike is still allowed. The battle itself goes on unchanged (limitations.md).
   - Defection kills one figure (an army or a scout, chosen by the player when a stack is struck). Mass and Wholesale Defection
@@ -744,7 +760,7 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     leave the board at once, each a board entry of its own; the pieces and their places in the stack are kept on the record
     (`effect.defection.removed`). An undo vote puts them back; a cancel card rewinds the game, so they come back, and a
     counter of that cancel brings the card back with them gone again. The board Undo cannot take them back alone. What a
-    figure did before it was struck (a token drawn, a battle) is not rewound. With no figure in reach the card is not playable, and there is no "Play by hand" (human 2026-12-09: Play on the map is enough).
+    figure did before it was struck is rewound only as under **After the fact** above. With no figure in reach the card is not playable, and there is no "Play by hand" (human 2026-12-09: Play on the map is enough).
   - **Sabotage, Catastrophe and Disaster** (#352; `culture-sabotage.ts`, human 2026-12-09, the same reach as Defection): Play
     highlights on the map every square that holds a building of another player in reach, the player clicks one, and a popup
     confirms (a square with several buildings lists them to tick). Sabotage reaches 4 and Catastrophe 6 squares from the
@@ -1032,6 +1048,12 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   allows no repeated square and charges the route's own length, so a detour costs more; the server re-checks against the
   current board. A move without a route is charged the shortest distance and records none. Waypoint planning is greedy: a
   first leg can take squares a later leg needs.
+  - **A route with stops is not dropped by a stray tap** (human, 2026-12-25): a destination that cannot follow them (the
+    last stop is locked by Communism, the movement is used, the walk cannot go on from there, or there is no legal way)
+    leaves the route and the bar says why; a route of one stop is still replaced. While adding a waypoint, a square that
+    cannot be walked through on the way (such a last-stop square) is offered as the next stop instead. With stops drawn or a
+    waypoint being picked, a tap on a tile or on any map piece but a figure does nothing; a tap on another figure still
+    picks it, and Cancel or Escape drops the route. Tests: `web/src/views/BoardView.test.tsx`.
   - A group with a scout can end on a hut or village the scout may not enter: the armies go on, the scouts stay.
   - The route is shown in board history and the public log, which is public because positions are on the board anyway. Undo
     and Redo of a move write their own lines, so the log never claims a figure stands where it does not.
@@ -1103,6 +1125,31 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   Management gathers where it ended. The Trade phase is not re-run.
 - **Communism** (Spy, Movement): locks a chosen square for the turn, derived from the records and public; figures may enter
   but not leave it. A confirmed second use with another Spy is allowed.
+  - **Played after the fact** (human, 2026-12-24; `pull-back.ts`): it can be played while **any** player's open
+    phase is Movement, and is listed under every phase tab. On a square another player's figure has walked out of this
+    turn, that figure goes back: the game rewinds to the saved state before the first such walk (`rev` on the walk's board
+    entry), **everything done since is undone** (every player's; orders, notes and the log stay), and each figure that
+    left the square walks again only as far as it, the movement spent counted. Then the Spy is paid and the square locked.
+    The player's own figures are never walked back to the square. A replayed walk has no saved state behind it, and the
+    board Undo cannot take it back. Cancelling this Communism always rewinds to before it, also after others have played on
+    (unlike other actions), which restores the walks; an undo vote only frees the square and returns the Spy. A figure
+    whose walk cannot be made again (built or explored since, or it may not end on the square, as at the stacking limit)
+    is not put there, and the log names it, as long as another figure can be.
+    Communism revealed after the walk stays revealed. The Spy and the tech must have been the player's before the walk,
+    and a Spy spent since cannot be used, although going back would return it (the button says so).
+    It is refused, with nothing changed, when they were not, when no figure that has to go back can be put on the square, when the saved state is
+    missing or no longer matches, or when a player or a cancellation came in between. Tests:
+    `engine/test/communism-pull-back.test.ts`, `server/test/communism-pull-back-api.test.ts`,
+    `web/src/views/Communism.test.tsx`.
+  - **Forced to stop** (rules 281 and 283): the figure takes a hut or relic on the square. A village is left where it is.
+  - **A figure that came back** and stands on the square is only locked: it asks for no rewind. When another figure has to
+    go back, it walks all its walks again.
+  - **It can force a battle** (human, 2026-12-24): an army brought back onto other players' armies, or their city, after
+    flying over is in a battle with them, attacker the mover, and lone scouts there are killed, as for an ordinary move. A
+    battle already on is not replaced; the log says to start this one by hand. Arrivals are settled in the order they
+    walked, so of two rivals brought to an empty square the later one attacks. This goes against the unofficial rulings
+    152, 153, 155 and 283 of the rules summary (Communism never forces a battle); the human's ruling is what the app does.
+    A village reached this way starts no fight, and a scout is never put on another player's army.
 - **Brandenburg Gate** (rules 209–214, 333): the outskirts of the owner's cities (human) and held city-states cannot be an
   ending square for other players' figures; crossing is allowed, and the centre is not outskirts. No effect when disabled,
   unowned or blockaded. Not modelled: the Spy exception (rule 214) and the obligation to leave.

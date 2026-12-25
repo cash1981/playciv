@@ -679,6 +679,8 @@ export interface TravelFigureInput {
   /** The move ends the figure's movement for the turn whatever the square, as taking a relic does. */
   readonly endsMove?: boolean
   readonly at?: string
+  /** A walk made again by a rewind (Communism): no game was saved before it, so it cannot be rewound to. */
+  readonly replayed?: boolean
 }
 
 export interface MoveFigureWithMovementInput {
@@ -695,6 +697,8 @@ export interface MoveFigureWithMovementInput {
   /** What the history line says, after the actor's name and a space. */
   readonly description: string
   readonly at?: string
+  /** The game this walk was made from (`BoardChange`); only ordinary travel passes it. */
+  readonly rev?: number
 }
 
 /**
@@ -733,9 +737,37 @@ export function moveFigureWithMovementUnchecked(
       fromIndex,
       movement: { from: input.movementFrom, to: input.movementTo },
       ...(input.route === undefined ? {} : { route: input.route.map(({ column, row }) => ({ column, row })) }),
+      ...(input.rev === undefined ? {} : { rev: input.rev }),
     },
     description: input.description,
   })
+}
+
+/**
+ * A walk made again as far as `route` goes, for a Defection that strikes the figure part of the way: the figure is put on
+ * the last square whether or not it could end its move there (`pull-back.ts`).
+ */
+export function placeWalkedFigure(
+  state: GameState,
+  input: { readonly playerId: string; readonly pieceId: string; readonly route: readonly Cell[]; readonly at?: string },
+): ActionResult {
+  const piece = findPiece(state.board, input.pieceId)
+  const square = input.route.at(-1)
+  if (piece === undefined || square === undefined) return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId })
+  const turnNumber = turnStatus(state).currentTurn
+  const [x, y] = figureSpotIn(state.board, square, piece)
+  const moved = moveFigureWithMovementUnchecked(state, {
+    playerId: input.playerId,
+    pieceId: piece.id,
+    x,
+    y,
+    movementFrom: piece.movement ?? null,
+    movementTo: { turn: turnNumber, used: (movementOf(piece, turnNumber)?.used ?? 0) + input.route.length, locked: false, reason: 'travel' },
+    route: input.route,
+    description: `moved ${piece.label} to ${squareName(square)}`,
+    ...(input.at === undefined ? {} : { at: input.at }),
+  })
+  return moved === undefined ? err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId }) : ok(moved)
 }
 
 /**
@@ -844,6 +876,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
     movementFrom: piece.movement ?? null,
     movementTo: movement,
     ...(route === undefined ? {} : { route }),
+    ...(input.replayed === true ? {} : { rev: state.rev }),
     description: travelSentence(piece.label, locationOf(state.board, areas, piece), destination, route),
     ...(input.at === undefined ? {} : { at: input.at }),
   })

@@ -507,6 +507,8 @@ export function BoardView({
     /** Fog next to `to`: the figure explores it once it has arrived, for 1 more movement. */
     readonly exploreAfter?: Cell
   } | null>(null)
+  /** The square last tapped that the drawn route could not take. It holds for that draft only: any change makes a new one. */
+  const [refused, setRefused] = useState<{ readonly draft: object; readonly cell: Cell } | null>(null)
   useEffect(() => {
     setRouteDraft((current) => (current !== null && current.pieceId !== selectedId ? null : current))
   }, [selectedId])
@@ -1024,6 +1026,8 @@ export function BoardView({
     routeDraft !== null && selected !== null && routeDraft.pieceId === selected.id && selectedMovement !== null
       ? routeDraft
       : null
+  /** A route with something drawn in it, or a waypoint being picked: a stray tap on the map does not throw it away. */
+  const keepsRoute = draft !== null && (draft.addingWaypoint || draft.via.length > 0)
   /** What the figures that walk the previewed route have left: the armies alone when the scouts stay behind. */
   const routeMovement = draft !== null && armiesOptions !== null && scoutsStayAt(draft.to) ? armiesOptions : selectedMovement
   /** What the board's labels call the figure(s) that would walk to `cell`. */
@@ -1083,9 +1087,16 @@ export function BoardView({
     [draft, planDraft, routePlan],
   )
   const continuingKeys = useMemo(
-    () => new Set(draft === null || draft.addingWaypoint ? [] : moveSquares.filter((cell) => continuationVia(cell) !== null).map((cell) => `${cell.column},${cell.row}`)),
+    () => new Set(draft === null ? [] : moveSquares.filter((cell) => continuationVia(cell) !== null).map((cell) => `${cell.column},${cell.row}`)),
     [continuationVia, draft, moveSquares],
   )
+  // While a waypoint is being added, a square that cannot be walked through on the way can still be the stop after the
+  // destination (a hut, or a square Communism has locked): it is offered as that
+  const shownMoveSquares = useMemo(() => {
+    if (draft?.addingWaypoint !== true) return moveSquares
+    const through = new Set(waypointSquares.map((cell) => `${cell.column},${cell.row}`))
+    return moveSquares.filter((cell) => !through.has(`${cell.column},${cell.row}`) && continuingKeys.has(`${cell.column},${cell.row}`))
+  }, [continuingKeys, draft, moveSquares, waypointSquares])
   /** Whether Remove last stop leaves a route that can end where it now ends (a crossing-only waypoint cannot). */
   const canStepBack = useMemo(() => {
     if (draft === null || draft.via.length === 0) return false
@@ -1211,13 +1222,33 @@ export function BoardView({
   /**
    * The draft after tapping destination `cell`. A route already previewed is continued: its old destination becomes
    * the last waypoint, so the way the player drew stays. A square the route already passes, a walk-and-explore
-   * preview or a continuation with no legal route start over with the shortest way to `cell`.
+   * preview, or a route of one stop with no legal way on, starts over with the shortest way to `cell`. A route with
+   * waypoints that cannot go on to `cell` is kept (`null`), and the bar says why.
    */
-  const extendedDraft = (pieceId: string, cell: Cell): NonNullable<typeof routeDraft> => {
+  const extendedDraft = (pieceId: string, cell: Cell): NonNullable<typeof routeDraft> | null => {
     const via = continuationVia(cell)
-    return draft !== null && via !== null
-      ? { pieceId, via: [...via], to: cell, addingWaypoint: false }
-      : { pieceId, via: [], to: cell, addingWaypoint: false }
+    if (draft !== null && via !== null) return { pieceId, via: [...via], to: cell, addingWaypoint: false }
+    return refuses(cell) ? null : { pieceId, via: [], to: cell, addingWaypoint: false }
+  }
+  /** Whether a tap on `cell` leaves the route as it is: it has waypoints, and can neither go on there nor passes it. */
+  const refuses = (cell: Cell): boolean =>
+    draft !== null && draft.via.length > 0 && draft.exploreAfter === undefined && routePlan?.ok === true &&
+    ![...routePlan.route, draft.to].some((step) => step.column === cell.column && step.row === cell.row) &&
+    continuationVia(cell) === null
+  /** Why the route drawn cannot go on to `cell`. */
+  const noWayOn = (cell: Cell): string => {
+    const name = (at: Cell) => `${columnLabel(at.column)}${at.row + 1}`
+    const why = (): string => {
+      if (draft === null || routePlan?.ok !== true) return 'there is no legal way on to it'
+      const end = draft.to
+      if (movementLocks.some((lock) => lock.column === end.column && lock.row === end.row)) return `${name(end)} is locked by Communism, so the move ends there`
+      if (routeMovement !== null && routePlan.route.length >= routeMovement.remaining) return 'all the movement is used'
+      // A hut, village, relic or enemy square may end the walk: the engine says whether any square can follow it
+      const goesOn = [[0, -1], [-1, 0], [1, 0], [0, 1]].some(([column, row]) =>
+        planDraft([...draft.via, end], { column: end.column + (column ?? 0), row: end.row + (row ?? 0) })?.ok === true)
+      return goesOn ? 'there is no legal way on to it with the movement left' : `the route cannot go on from ${name(end)}`
+    }
+    return `${name(cell)} cannot be added: ${why()}.`
   }
   /** Sends the previewed route: the Move button, or a second tap on the chosen destination. */
   const confirmRoute = async (): Promise<void> => {
@@ -1553,6 +1584,9 @@ export function BoardView({
     }
 
     if (selected === null) return
+    // A route being drawn is not thrown away by a tap on a map square that is no target: Cancel and Escape drop it
+    const onMap = isMapCell(board, Math.floor(x / board.squareSize), Math.floor((y - mapStart) / board.squareSize))
+    if (keepsRoute && onMap) return
     if (!isMapTile(selected)) {
       // Not armed (it was just dragged): a tap elsewhere only clears it.
       setSelectedId(null)
@@ -1601,6 +1635,9 @@ export function BoardView({
    */
   function surfaceOwnsTap(piece: BoardPiece, pointerType: string): boolean {
     if (explicitMoveId !== null && piece.id !== explicitMoveId) return true
+    // While a route is worth keeping, a tap beside the targets must not select what lies there and drop it: a tile, a hut,
+    // a city or a marker. A figure is still picked, that being how another one is moved
+    if (keepsRoute && (tileTapsSurface(piece) || (piece.category !== 'figure' && mapCellOf(board, piece) !== null))) return true
     return pointerType !== 'mouse' && tileTapsSurface(piece)
   }
 
@@ -2053,8 +2090,8 @@ export function BoardView({
                   />
                 )}
 
-                {draft?.addingWaypoint === true
-                  ? waypointSquares.map((cell) => (
+                {draft?.addingWaypoint === true &&
+                  waypointSquares.map((cell) => (
                       <button
                         key={`waypoint-${cell.column}-${cell.row}`}
                         type="button"
@@ -2076,8 +2113,8 @@ export function BoardView({
                       >
                         <span aria-hidden="true">{columnLabel(cell.column)}{cell.row + 1}</span>
                       </button>
-                    ))
-                  : moveSquares.map((cell) => {
+                    ))}
+                {shownMoveSquares.map((cell) => {
                       // While a walk-and-explore is previewed, its walk-to square is not the chosen move: tapping it asks for the plain move
                       const chosen = draft?.to.column === cell.column && draft.to.row === cell.row && draft.exploreAfter === undefined
                       const continuing = !chosen && continuingKeys.has(`${cell.column},${cell.row}`)
@@ -2089,7 +2126,9 @@ export function BoardView({
                           data-move-column={cell.column}
                           data-move-row={cell.row}
                           aria-label={
-                            continuing
+                            !chosen && refuses(cell)
+                              ? `${cell.label} cannot be added to the route`
+                              : continuing
                               ? `Continue the route with ${moverNameAt(cell)} to ${cell.label}${cell.contact === true ? ', onto another player’s figures' : ''}`
                               : `Route ${moverNameAt(cell)} to ${cell.label}, ${cell.distance} ${
                                   cell.distance === 1 ? 'square' : 'squares'
@@ -2097,7 +2136,9 @@ export function BoardView({
                           }
                           aria-pressed={chosen}
                           title={`${cell.label} · ${
-                            continuing ? 'continues the route' : `${cell.distance} ${cell.distance === 1 ? 'square' : 'squares'}`
+                            !chosen && refuses(cell)
+                              ? 'cannot be added to the route'
+                              : continuing ? 'continues the route' : `${cell.distance} ${cell.distance === 1 ? 'square' : 'squares'}`
                           }${cell.contact === true ? ` · ${contactNote(cell)}` : ''}`}
                           disabled={busy || readOnly}
                           style={{
@@ -2114,7 +2155,9 @@ export function BoardView({
                               void confirmRoute()
                               return
                             }
-                            setRouteDraft(extendedDraft(selected.id, cell))
+                            const next = extendedDraft(selected.id, cell)
+                            if (next !== null) setRouteDraft(next)
+                            else if (routeDraft !== null) setRefused({ draft: routeDraft, cell })
                           }}
                           onPointerDown={(event) => event.stopPropagation()}
                         >
@@ -2332,6 +2375,8 @@ export function BoardView({
                 <>{routePlan?.ok === false ? routePlan.reason : 'No route.'}</>
               )}
               {draft.addingWaypoint && ' Tap a square to route through it.'}
+              {draft.addingWaypoint && shownMoveSquares.length > 0 && ' Any other marked square becomes the next stop.'}
+              {refused?.draft === draft && refuses(refused.cell) && ` ${noWayOn(refused.cell)}`}
             </p>
             {tooSmallToTap && (
               <p className="route-bar-hint">

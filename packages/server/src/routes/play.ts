@@ -62,6 +62,9 @@ import {
   passSetup,
   placeSetupWonder,
   postOrder,
+  communismRewindRevision,
+  defectionRewindRevision,
+  DEFECTION_CARDS,
   performAssistedAction,
   playerPutsItemBackInDeck,
   playersActiveUndos,
@@ -459,6 +462,18 @@ function parsePhase(
 }
 
 import { registerCancellationRoutes } from './cancellation.js'
+
+/** The revision to load before `action` can go back past a walk; undefined when it takes nothing back. */
+function rewindRevisionOf(game: GameState, playerId: string, action: 'communism' | 'playCard', payload: AssistedPayload): number | undefined {
+  if (action === 'communism') return 'square' in payload && typeof payload.square === 'object' && payload.square !== null
+    ? communismRewindRevision(game, playerId, payload.square as { column: number; row: number })
+    : undefined
+  if (!('itemId' in payload) || !('defection' in payload) || payload.defection === undefined) return undefined
+  // No other card takes anything back, whatever it is sent with
+  const card = game.players.find((player) => player.playerId === playerId)?.items.find((item) => item.id === payload.itemId)
+  if (card === undefined || !('name' in card) || !DEFECTION_CARDS.has(card.name)) return undefined
+  return defectionRewindRevision(game, playerId, payload.defection)
+}
 
 export function registerPlayRoutes(app: App, context: AppContext): void {
   registerCancellationRoutes(app, context)
@@ -1245,6 +1260,22 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
       return sendError(c, 400, 'BAD_REQUEST', 'args does not belong to this action')
     }
     const actor = currentPlayer(c)
+    // Communism or a Defection on a square a figure has walked on from goes back to the saved game before that walk
+    let baseline: GameState | undefined
+    if (payload !== undefined && (action === 'communism' || action === 'playCard')) {
+      const game = await context.repo.findGame(gameId)
+      // A retry of a request already recorded changes nothing, so it needs no saved game
+      const before = game === undefined || game.assistedActions.some((record) => record.id === requestId)
+        ? undefined
+        : rewindRevisionOf(game, actor.id, action, payload)
+      if (before !== undefined) {
+        try {
+          baseline = (await context.repo.findGameRevision(gameId, before))?.state
+        } catch {
+          return sendError(c, 409, 'CONFLICT', 'Saved history could not be restored. Nothing was changed.')
+        }
+      }
+    }
     return applyToGame(
       context,
       c,
@@ -1257,10 +1288,10 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
           at: new Date().toISOString(),
           ...(payload === undefined ? {} : { payload }),
           ...(confirmedRepeat ? { confirmedRepeat } : {}),
-        }),
+        }, baseline),
       clientRev,
       // A requestId that is already recorded answers with the same state: no new revision
-      { description: `${actor.username} used ${action}`, skipSaveWhenUnchanged: true },
+      { description: `${actor.username} used ${action}`, skipSaveWhenUnchanged: true, snapshotRewind: baseline !== undefined },
     )
   })
 

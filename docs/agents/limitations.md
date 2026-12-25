@@ -195,8 +195,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   - A Great Person kill waits for everyone asked: there is no timeout, so a player who never answers holds it open. That a
     kill waits shows that somebody holds something that might cancel, and an immediate kill shows that nobody does. A
     player asked may hold nothing that can. A Great Person's owner is the one whose city has it in its outskirts (else who placed
-    it); one without an owner cannot be struck from the map, so these cards cannot hit it. What a figure did before it was struck (a
-    token drawn, a battle) is not rewound.
+    it); one without an owner cannot be struck from the map, so these cards cannot hit it.
   - A battle already started goes on when a card strikes a figure in it. Its map square is read from the figures still
     standing when it ends, so with one side's armies all gone from a square without a city, no loser's figure is removed
     from the board and no other board follow-up happens: the players sort it out by hand.
@@ -224,6 +223,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   square no battle is started. An enemy scout alone on a village or relic square is no obstacle (`contested()` counts armies and
   Great Persons only): the army fights for the village or takes the token, and the scout is removed by hand (the movement options mark only a
   square with armies or Great Persons as a contact, `Occupancy.foreignArmies`; a scout-only square still ends the move).
+- **Communism and Defection after the fact** take back walks of ordinary travel only: a move by a movement card, Galileo,
+  Steam Power or a hand drag is not (Communism then only locks the square). Walks made before this was added record no
+  saved state and are not taken back either, nor is a walk already replayed by an earlier one.
 - **Movement routes:**
   - Waypoint planning is greedy (see `decisions.md`), so a narrow corridor can report no way although one exists; add the
     squares as extra waypoints. Desktop drag along a route is not built.
