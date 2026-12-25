@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isGamePace, isTradable, stealableTechNames, usedSacrificeIn, usesTileChoice, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
+import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, battleWinner, brandenburgForbiddenCells, isCapital, isGamePace, isTradable, stealableTechNames, usedSacrificeIn, usesTileChoice, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
 import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, PlayableCard, SheetName, UnitItem } from '@civ/engine'
 
 import { errorMessage, isUnauthorized } from '../App.js'
@@ -1495,6 +1495,23 @@ const nameOfPlayer = (view: PlayerView, playerId: string): string =>
   view.you?.playerId === playerId ? view.you.username : (view.opponents.find((opponent) => opponent.playerId === playerId)?.username ?? playerId)
 
 /**
+ * What End battle asks first. When the totals as they stand take a capital it says so, as that ends the game for everybody and
+ * nobody but an admin can take it back.
+ */
+export function endBattleQuestion(
+  summaries: readonly BattleSideSummary[],
+  pieces: readonly { readonly id: string; readonly assetId: string }[],
+): string {
+  const both = summaries.filter((side) => side.kind === 'player').length === 2
+  const cards = `${both ? 'Both battlehands, killed units included, are' : 'The battlehand, killed units included, is'} revealed in the log, and the killed units' cards are discarded.`
+  const winner = battleWinner(summaries)
+  const defence = summaries.find((side) => side.side === 'defender')?.cityDefence ?? null
+  const city = defence === null ? undefined : pieces.find((piece) => piece.id === defence.cityPieceId)
+  if (!both || winner?.side !== 'attacker' || city === undefined || !isCapital(city)) return `End the battle? ${cards}`
+  return `End the battle and the game? As it stands, ${winner.label} takes ${defence?.cityLabel ?? 'the capital'} and wins by a military victory. The game ends for everybody, and this cannot be undone. ${cards}`
+}
+
+/**
  * The attacker who beat a defended capital has won the game by a military victory, which ends it. A game from before that rule
  * (2026-12-25) can still be on after one: then the line says that the players end it. Nothing is shown otherwise.
  */
@@ -2302,8 +2319,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
                 disabled={busy || noMutations}
                 title="Ends the battle, shows the battlehands in the log and discards the killed units' cards"
                 onClick={() => {
-                  const hands = [battle?.attacker, battle?.defender].filter((side) => side?.kind === 'player').length === 2 ? 'Both battlehands' : 'The battlehand'
-                  if (!window.confirm(`End the battle? ${hands}, killed units included, ${hands === 'Both battlehands' ? 'are' : 'is'} revealed in the log, and the killed units' cards are discarded.`)) return
+                  if (!window.confirm(endBattleQuestion(battleSummary, view.board.pieces))) return
                   void runBattleAction(() => api.endBattleArena(gameId, rev))
                 }}
               >

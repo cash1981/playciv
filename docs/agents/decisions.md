@@ -323,7 +323,8 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
 - **Announced in every game** (human, 2026-12-25): 15 coins (Economic), Space Flight revealed (Tech), the Culture Victory space
   (Culture) and a defended capital taken (Military) each write a public line.
 - **A military victory wins and ends every game at once** (human, 2026-12-25), also a live one, without the vote. It counts as a
-  finished game for rating and reputation. A game already past one when this came is not ended by it.
+  finished game for rating and reputation. A game already past one when this came is not ended by it. End battle asks first and
+  says so when the totals as they stand take a capital. Either combatant may press it, as in any battle.
 - **Between people, live or turn-based, the other three do not end the game or set a winner** (human, 2026-12-25): the players
   do that.
 - **Against the computer the first victory of any kind wins and ends the game** (human, 2026-12-25; `GameState.vsComputer`, which
@@ -1917,8 +1918,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   under the host's name. There is no separate accept: the game cannot start until the host presses ready. The host keeps the usual 60
   seconds to do either. `live-games` and `LivePanel` tests.
 - **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
-  winner). A military victory is the exception: it ends the game at once (see "Victories"). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
-  player agrees, and one vote against closes the proposal. Withdrawing is refused (leaving is its own action), also after the end, and deleting is for
+  winner). A military victory is the exception: it ends the game at once (see "Victories"). Once a live game
+  has started, any player may propose ending it, with or without a winner; it ends when every player agrees, and one vote against closes the proposal. Withdrawing is refused (leaving is its own action), also after the end, and deleting is for
   an admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Admin
   means the account's role, never its name. An answer to an end proposal names the winner it saw, so it cannot land on
   a proposal that replaced it. Deleting a live table that has not started is refused if it changed since it was read. Before the

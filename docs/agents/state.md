@@ -62,7 +62,7 @@ deployment reports do not establish present health.
   ready check, a vote to end, clocks, kick and leaving (all others win). Sound and tab alerts, changes pushed over a WebSocket, and a reputation percentage a table can ask a minimum of. Needs migrations `0010_presence.sql` and `0011_reputation.sql`. An unstarted table idle for an hour is deleted (ten-minute cron).
 - Unrated games: chosen at creation, counted nowhere in the highscore.
 - Expected pace (#448): optional creation-time play pace (Relaxed, Moderate, Fast, or unset), shown as unit-ring icons in the lobby Rules column, Join dialog, and game header.
-- Victories: Economic (15 coins), Tech, Culture and Military are announced; Military ends every game, any of them one against the computer (`victory.ts`).
+- Victories: Economic (15 coins), Tech, Culture and Military are announced; Military ends every game, the others only a game against the computer (`victory.ts`).
 - Trade: free-text trade offers (#265); trade resets to coins at turn start for
   a player who researched, and city trade is collected once when Trade starts.
 - Cancellation (#301, #336): Twain and the culture cancellations act at once;

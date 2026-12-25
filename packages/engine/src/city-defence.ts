@@ -41,8 +41,8 @@ export interface CityDefence {
   readonly fortificationPieceId: string | null
 }
 
-const isMetropolis = (city: BoardPiece): boolean => city.assetId.includes('metropolis')
-export const isCapital = (city: BoardPiece): boolean => isMetropolis(city) || city.assetId.includes('capital')
+const isMetropolis = (city: Pick<BoardPiece, 'assetId'>): boolean => city.assetId.includes('metropolis')
+export const isCapital = (city: Pick<BoardPiece, 'assetId'>): boolean => isMetropolis(city) || city.assetId.includes('capital')
 export const isWalled = (city: BoardPiece): boolean => city.assetId.includes('walled')
 
 /** The defender's city an attacking army stands on, if the battle is for one. */

@@ -843,7 +843,7 @@ describe('a capital that falls', () => {
   const CAPITAL = 'cities/bluecapital2'
   const scene = (): GameState => put(base(), KARANDRAS1, 'buildings/library', 2, 0)
 
-  it('is a military victory for the attacker: a line, no loot, the capital stays; `settleVictory` ends the game', () => {
+  it('is a military victory for the attacker: a line, no loot, and the capital stays', () => {
     const state = ended(fight(scene(), KARANDRAS1, { city: CAPITAL }), 'attacker')
     expect(lines(state)).toContain("cash1981 wins by a military victory: Karandras1's Capital C2 was taken")
     expect(state.endedBattle?.militaryVictory).toBe(CASH1981)

@@ -301,11 +301,13 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     goes first).
   - The button shows in every phase tab and also in the Start of Turn tab's own Metropolis section, so it can appear twice there.
 - **Space Flight:** the Tech victory line is a separate log entry, so undoing the reveal by vote removes the tech but leaves the
-  line, and revealing it again writes a second line. Between people the game never ends by itself on it; the players name the winner.
+  line, and revealing it again writes a second line. Between people the
+  game never ends by itself on it; the players name the winner.
 - **Victories** (`victory.ts`): the Economic line stays when the coins drop again or the action is undone, and reaching 15 anew
   writes another. A 15th coin that comes while a seat is empty is not announced for the player who takes the seat over. A
   victory that ends the game is final for the players: an End battle pressed by mistake after a capital fell cannot be undone, nor,
-  against the computer, a coin typed or a marker dragged by mistake. Only an admin can change it. Not modelled: the FAQ's Advanced Tiebreaker variant (finish the turn, compare Victory Scores).
+  against the computer, a coin typed or a marker dragged by mistake. Only an admin can change it. Not modelled:
+  the FAQ's Advanced Tiebreaker variant (finish the turn, compare Victory Scores).
 - **Animal Husbandry and Biology heal:** the cap is the health the card has at its level, so a unit whose health was typed
   higher by hand is not healed, and a unit whose card was not rotated to its level is capped at the lower figure. Units
   reinforced away are no longer in play and are not healed. A used heal cannot be undone after Animal Husbandry healed a wound
