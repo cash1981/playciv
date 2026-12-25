@@ -11,7 +11,8 @@
  * 1. Trying. Every pair of games plays one random set of small changes against the opposite changes, on the same map with the
  *    seats swapped. The numbers move a little towards the side that won. One pair says next to nothing, hundreds of them do.
  * 2. The exam. The changed numbers play the saved ones, again on the same maps with the seats swapped. They are saved only when
- *    luck alone would give such a result at most once in forty exams.
+ *    at least 100 pairs are counted, no dispatched game gets stuck, and luck alone would give such a result at most once in
+ *    forty exams.
  *
  * The file is written only after a passed exam, so the training can be stopped at any time. What the trying has led to is kept
  * in `.computer-training.json` as it goes, and the next run goes on from there. An exam that is stopped is lost.
@@ -20,12 +21,14 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { Worker, isMainThread, parentPort } from 'node:worker_threads'
 
 const WEIGHTS_FILE = fileURLToPath(new URL('../data/computer-weights.json', import.meta.url))
 const PROGRESS_FILE = fileURLToPath(new URL('../.computer-training.json', import.meta.url))
+const isEntry = process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])
 
 /** A game that is not won by then is a draw. */
 const MAX_TURNS = 30
@@ -35,16 +38,19 @@ const PAIRS_TRIED = 200
 const PAIRS_KEPT = 10
 /** How far one pair of games moves the numbers, in steps. */
 const LEARNING = 0.04
-/** An exam gives up after so many pairs, and earlier when the new numbers do not even win half. */
+/** The most pairs an exam may dispatch. */
 const EXAM_PAIRS = 300
-const EXAM_MINIMUM = 60
+/** The minimum number of counted pairs needed to declare a side better. */
+const EXAM_MINIMUM = 100
+/** Training may stop an inconclusive exam early when the challenger is not ahead. */
+const TRAINING_NO_PROGRESS = 60
 const LUCK = 1 / 40
 
 // ---------------------------------------------------------------------------
 // Playing games on all the processors
 // ---------------------------------------------------------------------------
 
-if (!isMainThread) {
+if (isEntry && !isMainThread) {
   const { selfPlay } = await import('../dist/src/computer/self-play.js')
   parentPort.on('message', ({ seed, weights }) => {
     const { winner, stuck } = selfPlay({ seed, weights, maxTurns: MAX_TURNS })
@@ -58,7 +64,6 @@ class Players {
     this.all = [...this.idle]
     this.waiting = []
     this.games = 0
-    this.stuck = []
   }
 
   play(seed, weights) {
@@ -79,10 +84,9 @@ class Players {
     worker.once('message', ({ winner, stuck }) => {
       done()
       this.games++
-      if (stuck !== null) this.stuck.push(`${seed}: ${stuck}`)
       this.idle.push(worker)
       this.next()
-      resolve(winner)
+      resolve({ winner, stuck })
     })
     worker.once('error', (error) => {
       done()
@@ -91,16 +95,18 @@ class Players {
     worker.postMessage({ seed, weights })
   }
 
-  /** One map played twice with the seats swapped: from -1 when `a` lost both games to 1 when it won both. */
-  async pair(seed, a, b) {
-    const [first, second] = await Promise.all([this.play(seed, [a, b]), this.play(seed, [b, a])])
-    const points = (winner, seat) => (winner === null ? 0 : winner === seat ? 1 : -1)
-    return (points(first, 0) + points(second, 1)) / 2
-  }
-
   close() {
     return Promise.all(this.all.map((worker) => worker.terminate()))
   }
+}
+
+/** One map played twice with the seats swapped. Stalls invalidate the pair; turn-limit draws score zero. */
+async function playPair(players, seed, a, b) {
+  const [first, second] = await Promise.all([players.play(seed, [a, b]), players.play(seed, [b, a])])
+  const stuck = [first, second].flatMap((game) => game.stuck === null ? [] : [`${seed}: ${game.stuck}`])
+  if (stuck.length > 0) return { stuck }
+  const points = (winner, seat) => (winner === null ? 0 : winner === seat ? 1 : -1)
+  return { score: (points(first.winner, 0) + points(second.winner, 1)) / 2 }
 }
 
 // ---------------------------------------------------------------------------
@@ -148,7 +154,7 @@ const rounded = (value) => (typeof value === 'number' ? Number(value.toPrecision
 
 /**
  * A bet that starts at 1 and grows by the pairs that are won. When neither side is better, it reaches 40 at most once in forty
- * exams, however often one looks at it, so an exam may stop the moment it does.
+ * exams, however often one looks at it. We also require a minimum sample before accepting a win.
  */
 class Bet {
   constructor() {
@@ -165,11 +171,12 @@ class Bet {
   }
 }
 
-/** Plays `a` against `b` until one is clearly better, `a` is not getting anywhere, or time is up. */
-async function exam(players, a, b, { pairs, minimum, timeLeft }) {
+/** Plays `a` against `b`, draining all dispatched pairs before returning a verdict. */
+export async function exam(players, a, b, { pairs = EXAM_PAIRS, unclearAfter = pairs, allowEarlyWorse = true, timeLeft = () => true } = {}) {
   const better = new Bet()
   const worse = new Bet()
   const run = randomUUID()
+  const stuck = []
   let sum = 0
   let played = 0
   let verdict = null
@@ -181,18 +188,26 @@ async function exam(players, a, b, { pairs, minimum, timeLeft }) {
     sum += result
     better.add(result)
     worse.add(-result)
-    if (better.value >= 1 / LUCK) verdict = 'better'
-    else if (worse.value >= 1 / LUCK) verdict = 'worse'
-    else if (played >= minimum && sum <= 0) verdict = 'unclear'
+    if (played >= EXAM_MINIMUM && better.value >= 1 / LUCK) verdict = 'better'
+    else if ((allowEarlyWorse || played >= EXAM_MINIMUM) && worse.value >= 1 / LUCK) verdict = 'worse'
+    else if (played >= unclearAfter && sum <= 0) verdict = 'unclear'
   }
   const line = async () => {
     while (verdict === null && started < pairs && timeLeft()) {
       const index = started++
-      finished.set(index, await players.pair(`${run}-${index}`, a, b))
+      const result = await playPair(players, `${run}-${index}`, a, b)
+      // A provisional verdict stops new pairs, but even a late stall in an already dispatched pair invalidates it.
+      if ('stuck' in result) {
+        stuck.push(...result.stuck)
+        verdict = 'invalid'
+        continue
+      }
+      finished.set(index, result.score)
       while (verdict === null && finished.has(played)) count(finished.get(played))
     }
   }
   await Promise.all(Array.from({ length: Math.ceil(players.all.length / 2) + 1 }, line))
+  if (verdict === 'invalid') return { verdict, stuck }
   return { verdict: verdict ?? 'unclear', games: played * 2, share: played === 0 ? 0.5 : (sum / played + 1) / 2 }
 }
 
@@ -202,6 +217,11 @@ async function exam(players, a, b, { pairs, minimum, timeLeft }) {
 
 const percent = (share) => `${(100 * share).toFixed(0)}%`
 const say = (text) => console.log(`${new Date().toTimeString().slice(0, 5)}  ${text}`)
+
+function reportInvalid(label, { stuck }) {
+  say(`${label}: invalid exam; games got stuck.\n${stuck.join('\n')}`)
+  process.exitCode = 1
+}
 
 /** The numbers that changed most, in steps. */
 function describeChanges(before, after, numbers) {
@@ -223,8 +243,9 @@ function writeJson(file, value) {
   renameSync(`${file}.new`, file)
 }
 
-async function main() {
+export async function main(args = process.argv.slice(2), createPlayers = (processes) => new Players(processes)) {
   const { values, positionals } = parseArgs({
+    args,
     allowPositionals: true,
     options: { against: { type: 'string' }, processes: { type: 'string' } },
   })
@@ -236,14 +257,18 @@ async function main() {
     return
   }
   let saved = readWeights()
-  const players = new Players(processes)
+  const players = createPlayers(processes)
 
   if (values.against !== undefined) {
     const other = JSON.parse(readFileSync(values.against, 'utf8'))
     say('Playing the saved weights against the file …')
-    const result = await exam(players, saved, other, { pairs: EXAM_PAIRS, minimum: EXAM_PAIRS, timeLeft: () => true })
-    const verdict = { better: 'They are better.', worse: 'They are worse.', unclear: 'That can still be luck.' }[result.verdict]
-    say(`The saved weights won ${percent(result.share)} of ${result.games} games. ${verdict}`)
+    const result = await exam(players, saved, other, { allowEarlyWorse: false })
+    if (result.verdict === 'invalid') {
+      reportInvalid('Comparison', result)
+    } else {
+      const verdict = { better: 'They are better.', worse: 'They are worse.', unclear: 'That can still be luck.' }[result.verdict]
+      say(`The saved weights won ${percent(result.share)} of ${result.games} games. ${verdict}`)
+    }
     await players.close()
     return
   }
@@ -256,6 +281,7 @@ async function main() {
   const timeLeft = () => Date.now() < end
   let improvements = 0
   let steps = numbers.map(() => 0)
+  const stuckWhileTrying = []
   if (existsSync(PROGRESS_FILE)) {
     const progress = JSON.parse(readFileSync(PROGRESS_FILE, 'utf8'))
     if (JSON.stringify(progress.from) === JSON.stringify(saved) && progress.steps.length === steps.length) {
@@ -275,8 +301,12 @@ async function main() {
         const change = numbers.map(() => (Math.random() < 0.5 ? -1 : 1))
         const plus = moved(saved, numbers, steps.map((step, index) => step + change[index]))
         const minus = moved(saved, numbers, steps.map((step, index) => step - change[index]))
-        const result = await players.pair(seed, plus, minus)
-        steps = steps.map((step, index) => step + LEARNING * result * change[index])
+        const result = await playPair(players, seed, plus, minus)
+        if ('stuck' in result) {
+          stuckWhileTrying.push(...result.stuck)
+          continue
+        }
+        steps = steps.map((step, index) => step + LEARNING * result.score * change[index])
         if (++learned % PAIRS_KEPT === 0) writeJson(PROGRESS_FILE, { from: saved, steps })
       }
     }
@@ -285,7 +315,11 @@ async function main() {
     if (!timeLeft()) break
 
     const candidate = rounded(moved(saved, numbers, steps))
-    const result = await exam(players, candidate, saved, { pairs: EXAM_PAIRS, minimum: EXAM_MINIMUM, timeLeft })
+    const result = await exam(players, candidate, saved, { unclearAfter: TRAINING_NO_PROGRESS, timeLeft })
+    if (result.verdict === 'invalid') {
+      reportInvalid(`Round ${round}, weights not saved`, result)
+      break
+    }
     const score = `Round ${round}: the new version won ${percent(result.share)} of ${result.games} games against the saved one.`
     if (result.verdict === 'better' && JSON.stringify(readWeights()) !== JSON.stringify(saved)) {
       say(`${score} Not saved: the file has been changed by something else since this training read it. Start again to go on from there.`)
@@ -306,14 +340,15 @@ async function main() {
     writeJson(PROGRESS_FILE, { from: saved, steps })
   }
 
-  if (improvements > 1) {
-    const result = await exam(players, saved, atStart, { pairs: 60, minimum: 60, timeLeft: () => true })
-    say(`The version saved now won ${percent(result.share)} of ${result.games} games against the one you started with.`)
+  if (improvements > 1 && process.exitCode !== 1) {
+    const result = await exam(players, saved, atStart, { pairs: 60 })
+    if (result.verdict === 'invalid') reportInvalid('Comparison with the starting weights', result)
+    else say(`The version saved now won ${percent(result.share)} of ${result.games} games against the one you started with.`)
   }
   say(`${players.games} games played, ${improvements} ${improvements === 1 ? 'improvement' : 'improvements'} saved in packages/engine/data/computer-weights.json.`)
   if (improvements > 0) say('Build and commit to let the games use it: pnpm -r build')
-  if (players.stuck.length > 0) say(`Games that got stuck, which is a bug worth reporting:\n${players.stuck.slice(0, 5).join('\n')}`)
+  if (stuckWhileTrying.length > 0) say(`Games that got stuck while trying the weights:\n${stuckWhileTrying.slice(0, 5).join('\n')}`)
   await players.close()
 }
 
-if (isMainThread) await main()
+if (isEntry && isMainThread) await main()

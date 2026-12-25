@@ -33,7 +33,7 @@ import { grantUsableIn, openPhaseOf } from '../sot.js'
 import { socialPolicySlots } from '../social-policy-slots.js'
 import { setupViewOf } from '../setup.js'
 import { findPlayer } from '../state.js'
-import type { AssistedActionKind, FreeBuildingChoice, GameState, Playerhand } from '../state.js'
+import type { AssistedActionKind, FreeBuildingChoice, GameState, Playerhand, TechGrant } from '../state.js'
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
 import { turnHolder, turnStatus } from '../turn.js'
 import type { TurnPhase } from '../turn.js'
@@ -139,15 +139,23 @@ const freeBuildings = (kind: AssistedActionKind, choices: readonly FreeBuildingC
     squares.map(({ cityPieceId, column, row }) => action(kind, { cityPieceId, assetId, column, row })),
   )
 
+function usableGrants(state: GameState, player: Playerhand, phase: TurnPhase | null): Playerhand['techGrants'] {
+  const { currentTurn } = turnStatus(state)
+  return player.techGrants.filter((grant) => grant.usedFor === undefined && grant.turnNumber === currentTurn && grantUsableIn(grant, phase))
+}
+
 /** The free techs a player may learn now, less the one they have chosen and not revealed, which is what spends one. */
 export function openGrants(state: GameState, player: Playerhand): Playerhand['techGrants'] {
-  const phase = openPhaseOf(state, player.playerId)
-  const { currentTurn } = turnStatus(state)
-  const open = player.techGrants.filter((grant) => grant.usedFor === undefined && grant.turnNumber === currentTurn && grantUsableIn(grant, phase))
+  const open = usableGrants(state, player, openPhaseOf(state, player.playerId))
   return techToReveal(player) === undefined ? open : open.slice(1)
 }
 
-const techToReveal = (player: Playerhand): TechItem | undefined => player.techsChosen.find((tech) => tech.hidden && player.researchTurns[tech.name] === undefined)
+const grantCovers = (grant: TechGrant, tech: TechItem): boolean =>
+  (grant.level === null || grant.level === tech.level) && (grant.allowedTechNames?.includes(tech.name) ?? true)
+
+const techToReveal = (player: Playerhand, grants?: Playerhand['techGrants']): TechItem | undefined =>
+  player.techsChosen.find((tech) =>
+    tech.hidden && player.researchTurns[tech.name] === undefined && (grants?.some((grant) => grantCovers(grant, tech)) ?? true))
 
 /** The techs a free tech can be. */
 export function grantedTechs(state: GameState, player: Playerhand, grants: Playerhand['techGrants']): readonly TechItem[] {
@@ -156,7 +164,7 @@ export function grantedTechs(state: GameState, player: Playerhand, grants: Playe
   return state.techs.filter((tech) =>
     !known.has(tech.name) &&
     pyramidNoRoomReason(occupantsOf(player), tech.level) === undefined &&
-    grants.some((grant) => (grant.level === null || grant.level === tech.level) && (grant.allowedTechNames?.includes(tech.name) ?? true)))
+    grants.some((grant) => grantCovers(grant, tech)))
 }
 
 /**
@@ -164,12 +172,14 @@ export function grantedTechs(state: GameState, player: Playerhand, grants: Playe
  * when the turn ends, and one left face down is in the way of the next.
  */
 function freeTechMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
-  // In Research a tech is paid for, so nothing free can be learned there
-  if (!player.techGrants.some((grant) => grant.usedFor === undefined) || openPhaseOf(state, player.playerId) === 'RESEARCH') return []
-  const waiting = techToReveal(player)
+  if (!player.techGrants.some((grant) => grant.usedFor === undefined)) return []
+  const phase = openPhaseOf(state, player.playerId)
+  const grants = usableGrants(state, player, phase)
+  // Loot can be learned in Research, but a hidden tech from another phase may no longer have a usable grant.
+  const waiting = techToReveal(player, phase === 'RESEARCH' ? grants : undefined)
   const moves: readonly ComputerMove[] = waiting !== undefined
     ? [{ kind: 'revealTech', techName: waiting.name }]
-    : grantedTechs(state, player, openGrants(state, player)).map((tech) => ({ kind: 'research', techName: tech.name }))
+    : grantedTechs(state, player, grants).map((tech) => ({ kind: 'research', techName: tech.name }))
   // Only what the game accepts: it waits for the computer as long as there is a choice here
   return moves.filter((move) => applyComputerMove(state, player.playerId, move).ok)
 }

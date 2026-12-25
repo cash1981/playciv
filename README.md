@@ -47,10 +47,11 @@ pnpm -r build
 pnpm train:computer 60
 ```
 
-The computer plays against slightly changed versions of itself for 60 minutes (30 when left out) and keeps what wins. When a
-new version has beaten the saved one in a separate match, it is written to `packages/engine/data/computer-weights.json`; commit
-that file to use it. Ctrl-C stops at any time, and the next run goes on from there. `--processes 4` leaves more of the machine
-for other work.
+The computer plays against slightly changed versions of itself for 60 minutes (30 when left out). A candidate is saved to
+`packages/engine/data/computer-weights.json` only if it wins a separate match of at least 200 seat-swapped games without any
+game getting stuck. Commit the file to share the new weights. `pnpm train:computer --against other-weights.json` compares
+the saved weights with another file without writing either profile. Ctrl-C stops training at any time; the next run resumes
+from the last checkpoint. `--processes 4` leaves more of the machine for other work.
 
 ## Packages
 

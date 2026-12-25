@@ -2020,7 +2020,8 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.
 - **It learns only when it is trained**, never from games people play. `pnpm train:computer [minutes]` nudges all the numbers
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
-  a separate match, with odds of 40 to 1 against luck. The file is reviewed and committed like code.
+  a separate match, with at least 100 seat-swapped pairs counted and no dispatched game stuck. The statistical threshold is
+  40 to 1 against luck per exam. The file is reviewed and committed like code.
 - **One move for each request** (`POST /api/games/:id/computer`), asked for by the open page of the person playing, so each move is
   saved, logged and seen. The same position gives the same move and the same work, so the page tells how often the move has
   failed: after one failure the computer looks at a few of its options (`Effort` `little`), after two at none (`least`: the first

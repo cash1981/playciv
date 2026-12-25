@@ -2,6 +2,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { turnStatus } from '../src/turn.js'
+import { chooseTech } from '../src/actions/player.js'
+import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo } from '../src/actions/undo.js'
 import { chooseComputerMove, computerStep, computerToMove } from '../src/computer/choose.js'
 import { imagine } from '../src/computer/imagine.js'
@@ -9,11 +11,14 @@ import type { ComputerMove } from '../src/computer/moves.js'
 import { selfPlay } from '../src/computer/self-play.js'
 import type { SelfPlayResult } from '../src/computer/self-play.js'
 import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
+import { createGame } from '../src/create-game.js'
 import { isUnit } from '../src/item.js'
 import type { Item } from '../src/item.js'
 import { shuffle } from '../src/random.js'
 import { unwrap } from '../src/result.js'
-import type { GameState, Playerhand } from '../src/state.js'
+import { openPhaseOf } from '../src/sot.js'
+import { findPlayer } from '../src/state.js'
+import type { GameState, Playerhand, TechGrant } from '../src/state.js'
 
 interface Moment {
   readonly state: GameState
@@ -230,6 +235,49 @@ describe('a free tech', () => {
     const learned = own?.techGrants[0]?.usedFor
     expect(names).toContain(learned)
     expect(own?.techsChosen.find((tech) => tech.name === learned)?.hidden).toBe(false)
+  })
+
+  it.each(['full', 'little', 'least'] as const)('learns loot in Research without revealing paid research early (%s effort)', (effort) => {
+    const playerId = 'computer-a'
+    const turnNumber = 1
+    const initial = createGame({
+      name: 'Loot in Research',
+      numOfPlayers: 2,
+      seed: 'loot-in-research',
+      players: [
+        { playerId, username: 'Ada', color: 'Red', gameCreator: true, yourTurn: true },
+        { playerId: 'human', username: 'Bo', color: 'Blue' },
+      ],
+    })
+    const movementDone = (state: GameState, id: string) =>
+      unwrap(markPhasesDone(state, { playerId: id, turnNumber, upToPhase: 'MOVEMENT' }))
+    const research = movementDone(movementDone(initial, playerId), 'human')
+    const paid = unwrap(chooseTech({
+      ...research,
+      players: research.players.map((player) => player.playerId === playerId ? { ...player, stats: { ...player.stats, trade: 6 } } : player),
+    }, { playerId, techName: 'Pottery' }))
+    const loot: TechGrant = { id: 'loot:test', source: 'Loot', level: null, turnNumber, allowedTechNames: ['Navy'], phase: 'ANY' }
+    const movementGrant: TechGrant = { ...loot, id: 'movement:test', source: 'Russian sacrifice', phase: 'MOVEMENT' }
+    const state = {
+      ...paid,
+      players: paid.players.map((player) => player.playerId === playerId ? { ...player, techGrants: [movementGrant, loot] } : player),
+    }
+
+    const chosen = unwrap(computerStep(state, playerId, undefined, DEFAULT_WEIGHTS, effort))
+    expect(chosen.move).toEqual({ kind: 'research', techName: 'Navy' })
+    const revealed = unwrap(computerStep(chosen.state, playerId, undefined, DEFAULT_WEIGHTS, effort))
+    expect(revealed.move).toEqual({ kind: 'revealTech', techName: 'Navy' })
+
+    for (const { state: next } of [chosen, revealed]) {
+      const own = findPlayer(next, playerId)
+      expect(openPhaseOf(next, playerId)).toBe('RESEARCH')
+      expect(own?.researchTurns).toEqual({ Pottery: turnNumber })
+      expect(own?.techsChosen.find((tech) => tech.name === 'Pottery')?.hidden).toBe(true)
+    }
+    expect(findPlayer(chosen.state, playerId)?.techGrants).toEqual([movementGrant, loot])
+    const own = findPlayer(revealed.state, playerId)
+    expect(own?.techGrants).toEqual([movementGrant, { ...loot, usedFor: 'Navy' }])
+    expect(own?.techsChosen.find((tech) => tech.name === 'Navy')?.hidden).toBe(false)
   })
 
   it('is never left unused in a whole game', () => {
