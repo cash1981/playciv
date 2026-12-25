@@ -82,10 +82,26 @@ export interface TileSquare {
   readonly column: number
 }
 
+/** The pieces that decide the terrain, in the stacking order. A board is never changed, only replaced, so they are sorted out once. */
+interface Ground {
+  readonly tiles: readonly BoardPiece[]
+  readonly disasters: readonly BoardPiece[]
+}
+
+const GROUNDS = new WeakMap<Board, Ground>()
+
+function groundOf(board: Board): Ground {
+  const known = GROUNDS.get(board)
+  if (known !== undefined) return known
+  const ground = { tiles: board.pieces.filter(isTile), disasters: board.pieces.filter((piece) => piece.category === 'disaster') }
+  GROUNDS.set(board, ground)
+  return ground
+}
+
 /** The piece on top among those that match. The list is the stacking order, so it is the last one (no findLast in ES2022). */
-function topmost(board: Board, matches: (piece: BoardPiece) => boolean): BoardPiece | undefined {
-  for (let index = board.pieces.length - 1; index >= 0; index--) {
-    const piece = board.pieces[index]
+function topmost(pieces: readonly BoardPiece[], matches: (piece: BoardPiece) => boolean): BoardPiece | undefined {
+  for (let index = pieces.length - 1; index >= 0; index--) {
+    const piece = pieces[index]
     if (piece !== undefined && matches(piece)) return piece
   }
   return undefined
@@ -103,9 +119,8 @@ export function tileSquareAt(board: Board, x: number, y: number): TileSquare | n
   if (!isMapCell(board, column, row)) return null
 
   const tile = topmost(
-    board,
+    groundOf(board).tiles,
     (piece) =>
-      isTile(piece) &&
       x >= piece.x &&
       x < piece.x + piece.width &&
       y >= piece.y &&
@@ -138,9 +153,8 @@ export function disasterAt(board: Board, x: number, y: number): BoardPiece | und
   const row = Math.floor((y - mapTop(board)) / board.squareSize)
   if (!isMapCell(board, column, row)) return undefined
   return topmost(
-    board,
+    groundOf(board).disasters,
     (piece) =>
-      piece.category === 'disaster' &&
       Math.floor((piece.x + piece.width / 2) / board.squareSize) === column &&
       Math.floor((piece.y + piece.height / 2 - mapTop(board)) / board.squareSize) === row,
   )

@@ -145,7 +145,12 @@ const WHITE_PREFIX = 'white:'
 
 /** What the board alone says: the cities on the map, and the colours of the figures in each square. */
 interface BoardLayout {
-  readonly cities: readonly (CityFootprint & { readonly piece: BoardPiece; readonly cellKeys: ReadonlySet<string>; readonly centerKeys: ReadonlySet<string> })[]
+  readonly cities: readonly (CityFootprint & {
+    readonly piece: BoardPiece
+    readonly outskirts: readonly Cell[]
+    readonly cellKeys: ReadonlySet<string>
+    readonly centerKeys: ReadonlySet<string>
+  })[]
   readonly figureColors: ReadonlyMap<string, ReadonlySet<string | undefined>>
 }
 
@@ -160,7 +165,9 @@ function readLayout(board: Board): BoardLayout {
     if (piece.category === 'city') {
       const footprint = color === undefined ? undefined : cityFootprint(board, piece, color)
       if (footprint !== undefined) {
-        cities.push({ ...footprint, piece, cellKeys: new Set(footprint.cells.map(keyOf)), centerKeys: new Set(footprint.centers.map(keyOf)) })
+        const centerKeys = new Set(footprint.centers.map(keyOf))
+        const outskirts = footprint.cells.filter((square) => !centerKeys.has(keyOf(square)))
+        cities.push({ ...footprint, piece, outskirts, cellKeys: new Set(footprint.cells.map(keyOf)), centerKeys })
       }
       continue
     }
@@ -390,10 +397,10 @@ export function cityFootprintsOf(
   const index = new BlockadeIndex(state)
   return layoutOf(state.board).cities
     .filter((city) => city.color === color)
-    .map(({ piece, centers, cells, centerKeys }) => ({
+    .map(({ piece, centers, outskirts }) => ({
       piece,
       centers,
-      outskirts: cells.filter((cell) => !centerKeys.has(keyOf(cell))),
+      outskirts,
       hasEnemyFigureAt: (cell) => index.hasEnemyFigureAt(cell, color),
     }))
 }
@@ -416,6 +423,9 @@ export function cityStateHolderColour(
   state: Pick<GameState, 'board' | 'players'>,
   target: BoardPiece,
 ): string | undefined {
+  const square = mapCellOf(state.board, state.board.pieces.find((piece) => piece.id === target.id) ?? target)
+  if (square === null || !layoutOf(state.board).figureColors.has(keyOf(square))) return undefined
+
   const colourOf = (piece: BoardPiece): string | undefined => {
     const whiteOwner = whiteFigureCivilization(piece.assetId)
     return whiteOwner === undefined ? pieceColorOf(piece) : civilizationColor(state, whiteOwner)
@@ -438,9 +448,9 @@ export function cityStateHolderColour(
     return found
   }
 
-  // Most of the time nobody stands there, so the history need not be read.
+  // Only when two colours stand there does it matter who came first, so the history is seldom read.
   const now = coloursOn(state.board.pieces)
-  if (now.length === 0) return undefined
+  if (now.length < 2) return now[0]
 
   let pieces: readonly BoardPiece[] = []
   /** Colour -> the step from which it has stood on the square without a break. */

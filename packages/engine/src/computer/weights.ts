@@ -1,7 +1,7 @@
 /**
  * What the computer wants, as numbers. One point is about one culture token. They live in
  * `data/computer-weights.json`, which the training script rewrites when a change wins more games
- * (`packages/engine/scripts/computer-train.mjs`).
+ * (`pnpm train:computer`).
  */
 
 import data from '../../data/computer-weights.json' with { type: 'json' }

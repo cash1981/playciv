@@ -3,12 +3,12 @@
  * called for the game after each move it considers, so it stays cheap.
  */
 
-import { cityCenterCells, mapCellOf } from '../blockade.js'
+import { cityCenterCells, cityFootprintsOf, mapCellOf } from '../blockade.js'
 import type { Cell } from '../blockade.js'
 import { isMapCell, mapTop } from '../board.js'
 import type { Board, BoardPiece } from '../board.js'
-import { cityActionsOf } from '../city-actions.js'
 import { cityLimitOf } from '../city-founding.js'
+import { cityGatheringOf } from '../city-gather.js'
 import { cityProductionsOf } from '../city-production.js'
 import { coinSourcesOf, totalCoins } from '../coins.js'
 import { combatBonusOf } from '../combat-bonus.js'
@@ -18,7 +18,7 @@ import { isCapital, isWalled } from '../city-defence.js'
 import { isUnit } from '../item.js'
 import { figureBelongsTo, travelSpeedOf } from '../movement.js'
 import { researchTradeCostOf } from '../research-cost.js'
-import { scoutDestinationsOf } from '../sot.js'
+import { gathersForCity, scoutDestinationsOf } from '../sot.js'
 import { findPlayer } from '../state.js'
 import type { GameState, Playerhand } from '../state.js'
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
@@ -218,6 +218,18 @@ const WATER_TECHS: ReadonlySet<string> = new Set(['Navigation', 'Sailing', 'Stea
  * `closed`, which it can still walk up to and onto.
  */
 function walk(map: MapKnowledge, from: Cell, sails: boolean, closed: ReadonlySet<string>): ReadonlyMap<string, number> {
+  const known = WALKS.get(map) ?? new Map<string, ReadonlyMap<string, number>>()
+  WALKS.set(map, known)
+  const question = `${cellKey(from)} ${sails} ${[...closed].join()}`
+  const answer = known.get(question) ?? walkOut(map, from, sails, closed)
+  known.set(question, answer)
+  return answer
+}
+
+/** The walks that were worked out already: most moves leave most figures where they were. */
+const WALKS = new WeakMap<MapKnowledge, Map<string, ReadonlyMap<string, number>>>()
+
+function walkOut(map: MapKnowledge, from: Cell, sails: boolean, closed: ReadonlySet<string>): ReadonlyMap<string, number> {
   const reached = new Map<string, number>([[cellKey(from), 0]])
   const queue: Cell[] = [from]
   for (let index = 0; index < queue.length; index++) {
@@ -320,11 +332,67 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
 /** New land and new cities are worth less when the game is about to end. */
 const freshness = (turnsLeft: number): number => Math.min(1, turnsLeft / 6)
 
+/** What a player's cities and scouts bring in, and the coins, of which some are printed on the map. */
+interface Economy {
+  readonly trade: number
+  readonly hammers: readonly number[]
+  readonly coins: number
+  /** The culture of the best city to devote to the arts. */
+  readonly devoted: number
+}
+
+function readEconomy(state: GameState, player: Playerhand): Economy {
+  const cities = cityProductionsOf(state, player)
+  const footprints = cityFootprintsOf(state, player.color?.toLowerCase() ?? '')
+  return {
+    trade: cities.reduce((sum, city) => sum + city.trade.outskirts, 0),
+    hammers: cities.map((city) => city.estimate),
+    coins: totalCoins(coinSourcesOf(state, player)),
+    devoted: footprints.reduce((best, city) => Math.max(best, cityGatheringOf(state, player, city).devote.culture), 0),
+  }
+}
+
+/** The economies that were read already, by the actions taken, the player and then everything on the map that has a say in them. */
+const ECONOMIES = new WeakMap<GameState['assistedActions'], WeakMap<Playerhand, Map<string, Economy>>>()
+
+/**
+ * The economy of a player, read once for each map that differs in something it depends on. Most moves the computer considers move
+ * a figure that stands in nobody's way, and leave both economies as they were.
+ */
+function economyOf(state: GameState, player: Playerhand): Economy {
+  const { board } = state
+  const near = new Set<string>()
+  for (const footprint of cityFootprintsOf(state, player.color?.toLowerCase() ?? '')) {
+    for (const cell of [...footprint.centers, ...footprint.outskirts]) near.add(cellKey(cell))
+  }
+  for (const piece of board.pieces) {
+    const cell = piece.category === 'citystate' ? mapCellOf(board, piece) : null
+    if (cell !== null) near.add(cellKey(cell))
+  }
+  let question = `${turnStatus(state).currentTurn}`
+  for (const piece of board.pieces) {
+    if (piece.category === 'figure') {
+      const cell = mapCellOf(board, piece)
+      // A scout, and an army that may be sent like one, brings in the square it stands on
+      if (cell === null || (!near.has(cellKey(cell)) && !gathersForCity(player, piece))) continue
+    }
+    question += `|${piece.id},${piece.assetId},${piece.x},${piece.y},${piece.rotation},${piece.ownerId ?? ''}`
+  }
+  const players = ECONOMIES.get(state.assistedActions) ?? new WeakMap<Playerhand, Map<string, Economy>>()
+  ECONOMIES.set(state.assistedActions, players)
+  const known = players.get(player) ?? new Map<string, Economy>()
+  players.set(player, known)
+  const economy = known.get(question) ?? readEconomy(state, player)
+  known.set(question, economy)
+  return economy
+}
+
 /** What a player has, without looking at the other side. */
 function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKnowledge, own: boolean): number {
   const status = turnStatus(state)
   const turnsLeft = Math.max(1, w.horizon - status.currentTurn)
-  const coins = totalCoins(coinSourcesOf(state, player))
+  const economy = economyOf(state, player)
+  const { coins } = economy
   const culture = cultureMarkerOf(state, player)?.step ?? 0
   const techs = player.techsChosen.length
 
@@ -335,16 +403,12 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   points += w.culture * player.stats.culture
 
   // Income: trade past what the dearest tech costs is worth little, and so is production past the dearest thing to build
-  const cities = cityProductionsOf(state, player)
-  const tradeIncome = cities.reduce((sum, city) => sum + city.trade.outskirts, 0)
+  const tradeIncome = economy.trade
   points += turnsLeft * w.tradeIncome * (Math.min(tradeIncome, 26) + 0.25 * Math.max(0, tradeIncome - 26))
-  for (const city of cities) points += turnsLeft * w.production * (Math.min(city.estimate, 15) + 0.25 * Math.max(0, city.estimate - 15))
-  points += cities.length * w.city * freshness(turnsLeft)
+  for (const hammers of economy.hammers) points += turnsLeft * w.production * (Math.min(hammers, 15) + 0.25 * Math.max(0, hammers - 15))
+  points += economy.hammers.length * w.city * freshness(turnsLeft)
   if (own) points += (map.squares.size / 16) * w.explore * freshness(turnsLeft)
-  if (own) {
-    const devoted = cityActionsOf(state, player).reduce((best, city) => Math.max(best, city.devoteToTheArts.culture), 0)
-    points += turnsLeft * w.cultureIncome * devoted
-  }
+  if (own) points += turnsLeft * w.cultureIncome * economy.devoted
 
   const phase = status.players.find((candidate) => candidate.playerId === player.playerId)?.phase ?? null
   const ceiling = tradeCeilingOf(player.civilization?.name)
