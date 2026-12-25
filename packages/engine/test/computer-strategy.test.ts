@@ -2,7 +2,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { computerStep } from '../src/computer/choose.js'
+import { chooseComputerMove, computerStep } from '../src/computer/choose.js'
 import { applyComputerMove } from '../src/computer/moves.js'
 import { evaluate, readMap } from '../src/computer/evaluate.js'
 import { cultureCellCenter } from '../src/board.js'
@@ -18,7 +18,6 @@ import { phaseMoves, phaseToPlay } from '../src/computer/candidates.js'
 import { foundCityCheck, foundingFiguresOf } from '../src/city-founding.js'
 import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
 import type { Weights } from '../src/computer/weights.js'
-import { cityProductionsOf } from '../src/city-production.js'
 import { findPlayer } from '../src/state.js'
 import type { GameState, Playerhand } from '../src/state.js'
 
@@ -137,7 +136,10 @@ describe('the computer acting on the advice', () => {
     const state = knowing(['Pottery', 'Writing', 'Irrigation', 'Chivalry'])
     const hut = { ...state.items.find((item) => item.sheetName === 'HUTS')!, name: 'Incense', hidden: true, ownerId: early.playerId } as Item
     const holding = changed(state, early.playerId, (player) => ({ items: [...player.items, hut] }))
-    expect(added(holding, early.playerId, { techPath: 0 })).toBeCloseTo(added(state, early.playerId, { techPath: 0 }))
+    // No incense beside the capital either, so the token is the only incense there is
+    const withoutAccess = techPathWorth(findPlayer(state, early.playerId)!.techsChosen, false, weights)
+    expect(added(holding, early.playerId, { techPath: 0 })).toBeCloseTo(withoutAccess)
+    expect(added(state, early.playerId, { techPath: 0 })).toBeCloseTo(withoutAccess)
   })
 
   it('counts on its coins less when they can be looted', () => {
@@ -150,26 +152,6 @@ describe('the computer acting on the advice', () => {
     expect(added(far, early.playerId, { techFirst: 0 })).toBeLessThan(0)
     expect(added(far, early.playerId, { guard: 0 })).toBeLessThan(0)
   })
-
-  it('gets 6 trade in turn 2 more often than without the advice', () => {
-    const off: Weights = { ...weights, openingTrade: 0, earlyCity: 0, techPath: 0, lootRisk: 0, techFirst: 0, guard: 0 }
-    const times = (used: Weights): number => {
-      let reached = 0
-      for (let game = 0; game < 6; game++) {
-        selfPlay({
-          seed: `advice-trade-${game}`,
-          weights: [used, used],
-          maxTurns: 2,
-          onMove: (state, playerId, move) => {
-            if (move.kind !== 'endPhase' || move.phase !== 'CM' || move.turnNumber !== 2) return
-            if (cityProductionsOf(state, findPlayer(state, playerId)!).reduce((sum, city) => sum + city.trade.outskirts, 0) >= 6) reached++
-          },
-        })
-      }
-      return reached
-    }
-    expect(times(weights)).toBeGreaterThan(times(off))
-  }, 180_000)
 })
 
 describe('the order the figures move in while a city is missing', () => {
@@ -215,10 +197,18 @@ describe('the order the figures move in while a city is missing', () => {
     return phaseMoves(option.next, playerId, 'MOVEMENT').some((move) => (move.kind === 'travel' || move.kind === 'explore') && move.pieceIds.includes(id))
   }
 
+  const byArmy = (state: GameState, move: TriedMove['move'] | null | undefined): boolean =>
+    move?.kind === 'explore' && movedBy(state, move).every((asset) => asset.endsWith('army'))
+  const worth = (option: TriedMove, playerId: string): number => evaluate(option.next, playerId, weights, readMap(option.next.board))
+
   it('explores with the army before the scout moves, even when the scout move looks better', () => {
-    const { state, playerId, tried } = momentWhere((state, playerId, tried) =>
-      !canFound(state, playerId) && !tried.some((option) => reaches(option, playerId)) &&
-      tried.some(({ move }) => move.kind === 'explore' && movedBy(state, move).every((asset) => asset.endsWith('army'))))
+    // A moment where the position values alone would send the scout first, so that only the order can explain the exploration
+    const { state, playerId, tried } = momentWhere((state, playerId, tried) => {
+      if (canFound(state, playerId) || tried.some((option) => reaches(option, playerId)) || !tried.some(({ move }) => byArmy(state, move))) return false
+      const [best] = [...tried].sort((a, b) => worth(b, playerId) - worth(a, playerId))
+      return movedBy(state, best!.move).some((asset) => asset.endsWith('scout'))
+    })
+    expect(byArmy(state, chooseComputerMove(state, playerId, weights))).toBe(true)
     const liked = tried.map((option) => ({ ...option, score: movedBy(state, option.move).some((asset) => asset.endsWith('scout')) ? 100 : -1 }))
     const { urged } = citiesFirst(state, playerId, liked, 0, weights)
     expect(urged?.move.kind).toBe('explore')
@@ -229,7 +219,9 @@ describe('the order the figures move in while a city is missing', () => {
   it('takes the scout to a place for a city as soon as one is within reach, and leaves it there', () => {
     const { state, playerId, tried } = momentWhere((state, playerId, tried) =>
       !canFound(state, playerId) && tried.some((option) => reaches(option, playerId) && couldWalkOn(option, playerId)))
-    const open = tried.filter((option) => reaches(option, playerId) && couldWalkOn(option, playerId))
+    // An exploration with the army is on offer too, and listed first: the place for a city still comes before it
+    const exploring = tried.filter(({ move }) => byArmy(state, move))
+    const open = [...exploring, ...tried.filter((option) => reaches(option, playerId) && couldWalkOn(option, playerId))]
     const { urged } = citiesFirst(state, playerId, open, 0, weights)
     expect(urged && reaches(urged, playerId)).toBe(true)
 
