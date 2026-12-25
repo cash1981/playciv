@@ -2067,6 +2067,9 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
   a separate match, with at least 100 seat-swapped pairs counted and no dispatched game stuck. The statistical threshold is
   40 to 1 against luck per exam. The file is reviewed and committed like code.
+- **Strategy comparisons are read-only.** `pnpm benchmark:computer` uses the self-play step hook, swaps the complete
+  strategies across seats on each seed, and reports turn-limit draws separately from stalls. Unlike the trainer, it
+  reports the observed results without a statistical promotion gate and never changes profiles.
 - **One move for each request** (`POST /api/games/:id/computer`), asked for by the open page of the person playing, so each move is
   saved, logged and seen. The same position gives the same move and the same work, so the page tells how often the move has
   failed: after one failure the computer looks at a few of its options (`Effort` `little`), after two at none (`least`: the first

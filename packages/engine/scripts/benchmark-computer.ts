@@ -1,0 +1,217 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { inspect, parseArgs } from 'node:util'
+
+import { computerStep } from '../src/computer/choose.js'
+import type { Effort } from '../src/computer/choose.js'
+import { selfPlay } from '../src/computer/self-play.js'
+import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
+import type { Weights } from '../src/computer/weights.js'
+import type { GameState } from '../src/state.js'
+import { turnStatus } from '../src/turn.js'
+import { victoriesReached } from '../src/victory.js'
+import type { VictoryKind } from '../src/victory.js'
+
+type Seat = 0 | 1
+type SeatOrder = 'ab' | 'ba'
+type Match<T> = readonly [T, T]
+
+interface Strategy {
+  readonly effort: Effort
+  readonly weights: Weights
+  readonly step?: typeof computerStep
+}
+
+interface GameSpec {
+  readonly seed: string
+  readonly seats: SeatOrder
+}
+
+type Outcome =
+  | { readonly kind: 'win'; readonly strategy: 'a' | 'b'; readonly victoryKinds: readonly VictoryKind[] }
+  | { readonly kind: 'draw' }
+  | { readonly kind: 'stall'; readonly reason: string; readonly failedSeat: Seat | null }
+
+interface Timing {
+  calls: number
+  totalMs: number
+  maxMs: number
+}
+
+class DecisionFailure extends Error {
+  constructor(readonly seat: Seat, readonly state: GameState, cause: unknown) {
+    super(`decision threw: ${cause instanceof Error ? String(cause) : inspect(cause, { customInspect: false })}`, { cause })
+  }
+}
+
+const newTiming = (): Timing => ({ calls: 0, totalMs: 0, maxMs: 0 })
+const seatAssignment = (order: SeatOrder): Match<'a' | 'b'> => order === 'ab' ? ['a', 'b'] : ['b', 'a']
+
+function recordTiming(stats: Timing, elapsed: number): void {
+  stats.calls++
+  stats.totalMs += elapsed
+  stats.maxMs = Math.max(stats.maxMs, elapsed)
+}
+
+export function playBenchmarkGame(spec: GameSpec, strategies: Match<Strategy>, maxTurns: number) {
+  const seated = spec.seats === 'ab' ? strategies : [strategies[1], strategies[0]] as const
+  const timing = { a: newTiming(), b: newTiming() }
+  const assignment = seatAssignment(spec.seats)
+  const report = (state: GameState, turns: number, moves: number, outcome: Outcome) => {
+    const civilizations: Match<string | null> = [state.players[0]?.civilization?.name ?? null, state.players[1]?.civilization?.name ?? null]
+    return { ...spec, civilizations, turns, moves, outcome, timing }
+  }
+  let failedSeat: Seat | null = null
+  let victoryKinds: readonly VictoryKind[] = []
+  let acceptedMoves = 0
+  let game: ReturnType<typeof selfPlay>
+  try {
+    game = selfPlay({
+      seed: spec.seed,
+      weights: [seated[0].weights, seated[1].weights],
+      maxTurns,
+      onMove: () => { acceptedMoves++ },
+      step: (before, index, playerId) => {
+        const seat = index === 0 ? 0 : 1
+        const { step = computerStep, weights, effort } = seated[seat]
+        const stats = timing[assignment[seat]]
+        const start = performance.now()
+        let result: ReturnType<typeof computerStep>
+        try {
+          result = step(before, playerId, undefined, weights, effort)
+        } catch (error) {
+          recordTiming(stats, performance.now() - start)
+          throw new DecisionFailure(seat, before, error)
+        }
+        const elapsed = performance.now() - start
+        if (result.ok && result.value.move === null) return result
+        recordTiming(stats, elapsed)
+        if (!result.ok) failedSeat = seat
+        else if (before.active && !result.value.state.active) {
+          const after = result.value.state
+          const victor = after.players.find(({ username }) => username === after.winner)
+          if (victor !== undefined) victoryKinds = victoriesReached(before, after, victor.playerId)
+        }
+        return result
+      },
+    })
+  } catch (error) {
+    if (!(error instanceof DecisionFailure)) throw error
+    return report(error.state, turnStatus(error.state).currentTurn, acceptedMoves, {
+      kind: 'stall', reason: error.message, failedSeat: error.seat,
+    })
+  }
+  const { state, winner, stuck, turns, moves } = game
+  const outcome: Outcome = stuck !== null
+    ? { kind: 'stall', reason: stuck, failedSeat }
+    : winner !== null
+      ? { kind: 'win', strategy: assignment[winner], victoryKinds }
+      : state.active && turns > maxTurns
+        ? { kind: 'draw' }
+        : { kind: 'stall', reason: 'game ended without a recognized winner', failedSeat: null }
+  return report(state, turns, moves, outcome)
+}
+
+export function summarize(games: readonly ReturnType<typeof playBenchmarkGame>[]) {
+  const wins = { a: 0, b: 0 }
+  const timing = { a: newTiming(), b: newTiming() }
+  let draws = 0
+  let stalls = 0
+  for (const { outcome, timing: gameTiming } of games) {
+    switch (outcome.kind) {
+      case 'win': wins[outcome.strategy]++; break
+      case 'draw': draws++; break
+      case 'stall': stalls++; break
+    }
+    for (const strategy of ['a', 'b'] as const) {
+      const stats = timing[strategy]
+      const game = gameTiming[strategy]
+      stats.calls += game.calls
+      stats.totalMs += game.totalMs
+      stats.maxMs = Math.max(stats.maxMs, game.maxMs)
+    }
+  }
+  const withMean = (stats: Timing) => ({ ...stats, meanMs: stats.calls === 0 ? null : stats.totalMs / stats.calls })
+  return { wins, draws, stalls, timing: { a: withMean(timing.a), b: withMean(timing.b) } }
+}
+
+function positiveInteger(value: string, flag: string): number {
+  const number = Number(value)
+  if (!/^[1-9]\d*$/u.test(value) || !Number.isSafeInteger(number)) throw new Error(`${flag} requires a positive integer`)
+  return number
+}
+
+function effortOf(value: string): Effort {
+  if (value === 'full' || value === 'little' || value === 'least') return value
+  throw new Error(`Unknown effort ${JSON.stringify(value)}; use full, little or least`)
+}
+
+export function parseBenchmarkArgs(args: string[]) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      a: { type: 'string', default: 'full' },
+      b: { type: 'string', default: 'little' },
+      'a-weights': { type: 'string' },
+      'b-weights': { type: 'string' },
+      'max-turns': { type: 'string', default: '30' },
+      'seed': { type: 'string', multiple: true },
+      'seed-prefix': { type: 'string' },
+      'pairs': { type: 'string' },
+      'seats': { type: 'string' },
+    },
+  })
+  const order = values.seats
+  if (order !== undefined && order !== 'ab' && order !== 'ba') throw new Error('--seats must be ab or ba')
+  if (values.seed !== undefined && (values.pairs !== undefined || values['seed-prefix'] !== undefined)) {
+    throw new Error('--seed cannot be used with --pairs or --seed-prefix')
+  }
+  if (order !== undefined && values.seed?.length !== 1) throw new Error('--seats requires one explicit --seed')
+  const prefix = values['seed-prefix'] ?? 'computer-benchmark'
+  const seeds = values.seed ?? Array.from({ length: positiveInteger(values.pairs ?? '4', '--pairs') }, (_, index) => `${prefix}-${index}`)
+  if (seeds.some((seed) => seed.length === 0) || new Set(seeds).size !== seeds.length) throw new Error('Seeds must be nonempty and distinct')
+  const games = seeds.flatMap((seed): GameSpec[] => order === undefined
+    ? [{ seed, seats: 'ab' }, { seed, seats: 'ba' }]
+    : [{ seed, seats: order }])
+  return {
+    games,
+    maxTurns: positiveInteger(values['max-turns'], '--max-turns'),
+    efforts: [effortOf(values.a), effortOf(values.b)] as const,
+    weightFiles: [values['a-weights'], values['b-weights']] as const,
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
+
+function isWeights(value: unknown): value is Weights {
+  const keys = Object.entries(DEFAULT_WEIGHTS)
+  return isRecord(value) && Object.keys(value).length === keys.length && keys.every(([key, example]) => {
+    if (!Object.hasOwn(value, key)) return false
+    const field = value[key]
+    return typeof example === 'number' ? finite(field) : isRecord(field) && Object.values(field).every(finite)
+  })
+}
+
+function profile(effort: Effort, file: string | undefined) {
+  const weights: unknown = file === undefined ? DEFAULT_WEIGHTS : JSON.parse(readFileSync(file, 'utf8'))
+  if (!isWeights(weights)) throw new Error(`Invalid weight profile: ${file ?? 'bundled weights'}`)
+  return { decision: 'computerStep', effort, weightSource: file ?? 'bundled', weights }
+}
+
+function main(args: string[]) {
+  const { games: specs, maxTurns, efforts, weightFiles } = parseBenchmarkArgs(args)
+  const a = profile(efforts[0], weightFiles[0])
+  const b = profile(efforts[1], weightFiles[1])
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: new URL('../../../../', import.meta.url), encoding: 'utf8' }).trim()
+  const revision = git('rev-parse', 'HEAD')
+  const dirty = git('status', '--porcelain') !== ''
+  const games = specs.map((spec) => playBenchmarkGame(spec, [a, b], maxTurns))
+  const summary = summarize(games)
+  console.log(JSON.stringify({ revision, dirty, node: process.version, maxTurns, strategies: { a, b }, summary, games }, null, 2))
+  if (summary.stalls > 0) process.exitCode = 1
+}
+
+if (process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])) main(process.argv.slice(2))
