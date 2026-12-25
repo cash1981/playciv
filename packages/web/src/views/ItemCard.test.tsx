@@ -92,4 +92,11 @@ describe('ItemCard civ', () => {
     const markup = renderToStaticMarkup(<ItemCard item={greeks} reveal="public" />)
     expect(markup).not.toContain('Starting Tech')
   })
+
+  it('says a culture card\'s level in its caption', () => {
+    const card = { kind: 'cultureII', sheetName: 'CULTURE_2', id: 'c1', name: 'Migrants', itemNumber: 7, description: null, used: false, hidden: true, ownerId: 'me' } as unknown as Item
+    const markup = renderToStaticMarkup(<ItemCard item={card} />)
+    expect(markup).toContain('Culture · Level 2 · #7')
+    expect(markup).not.toContain('CULTURE_2')
+  })
 })

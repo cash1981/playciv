@@ -20,7 +20,7 @@ import { itemName } from './item.js'
 import { err, ok } from './result.js'
 import type { Result } from './result.js'
 import type { SheetName } from './sheet-name.js'
-import type { AssistedActionRecord, GameState, Playerhand } from './state.js'
+import type { GameState, Playerhand } from './state.js'
 
 /** The cards of this kind and the most units each builds. */
 export const FREE_UNIT_CARDS: ReadonlyMap<string, number> = new Map([
@@ -128,27 +128,6 @@ export function freeUnitsUndoBlock(state: GameState, player: Playerhand, name: s
     }
   }
   return undefined
-}
-
-/**
- * The unit cards the plays in `records` drew into a hand (Duty and Honor, Nationalism, Patriotism, Gustavus Adolphus, Orville
- * Wright, Roaming Horde's barbarians) that a cancel rewind has put back in their decks: each gets a new item number, so a number the public line or the
- * holder's own log gave a drawn unit cannot be matched to a later public draw. Call before the decks are shuffled.
- */
-export function renumberReturnedUnits(state: GameState, records: readonly AssistedActionRecord[]): GameState {
-  const ids = new Set<string>()
-  for (const record of records) {
-    if (record.effect.kind !== 'playCard') continue
-    for (const drew of [...(record.effect.freeUnits?.drew ?? []), ...(record.effect.gustavus?.drew ?? [])]) ids.add(drew.itemId)
-    if (record.effect.drew !== undefined) ids.add(record.effect.drew.itemId)
-    // The three barbarians Roaming Horde drew for its player are in the same case
-    for (const id of record.effect.horde?.barbarianIds ?? []) ids.add(id)
-  }
-  // Only the cards that lie in the deck now (the rewind gave them back); one in a hand or on a discard pile keeps its number
-  const back = state.items.filter((item) => ids.has(item.id) && item.ownerId === null)
-  if (back.length === 0) return state
-  const rest: GameState = { ...state, items: state.items.filter((item) => !back.includes(item)) }
-  return { ...rest, ...deckWith(rest, back) }
 }
 
 /** Puts the built cards back in their decks and shuffles them. Call after `freeUnitsUndoBlock` found nothing. */

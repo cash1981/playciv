@@ -1,4 +1,4 @@
-import type { OpaquePlayerhand, PublicHandCounts } from '@civ/engine'
+import type { OpaqueHandCard, OpaquePlayerhand, PublicHandCounts } from '@civ/engine'
 
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 
@@ -34,9 +34,17 @@ export function OpponentHandPanel({ opponents }: Props): React.JSX.Element {
               <div className="opponent-hand-category" key={key}>
                 <h4>{label} ({count}){key === 'units' && unitTypeSummary(opponent)}</h4>
                 <ul className="opponent-hand-cards" aria-label={label}>
-                  {Array.from({ length: count }, (_, index) => (
-                    <li className="opponent-hand-card" key={index} aria-label="Face-down card" />
-                  ))}
+                  {/* A server older than this page sends the counts only: the cards are then drawn blank */}
+                  {opponent.handCards === undefined
+                    ? Array.from({ length: count }, (_, index) => <li className="opponent-hand-card" key={index} aria-label="Face-down card" />)
+                    : opponent.handCards
+                        .filter((card) => card.category === key)
+                        .map((card) => (
+                          <li className="opponent-hand-card" key={card.itemNumber} aria-label={cardName(card)}>
+                            {card.cultureLevel !== undefined && <span aria-hidden="true">Level {card.cultureLevel}</span>}
+                            <span aria-hidden="true">#{card.itemNumber}</span>
+                          </li>
+                        ))}
                 </ul>
               </div>
             )
@@ -47,6 +55,9 @@ export function OpponentHandPanel({ opponents }: Props): React.JSX.Element {
     </CollapsiblePanel>
   )
 }
+
+const cardName = (card: OpaqueHandCard): string =>
+  `Face-down card${card.cultureLevel === undefined ? '' : `, level ${card.cultureLevel}`}, item number ${card.itemNumber}`
 
 function unitTypeSummary(opponent: OpaquePlayerhand): string {
   const parts = UNIT_TYPE_LABELS.flatMap(({ key, label }) => {

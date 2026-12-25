@@ -1432,14 +1432,19 @@ describe('hidden information', () => {
     expect(JSON.stringify(view)).not.toContain('"itemId"')
   })
 
-  it('another player\'s projection does not depend on which card was drawn', () => {
+  it('another player\'s projection depends on which card was drawn only through its number in the hand', () => {
     const { first, second } = twoDecks()
     const one = build(first, unit('infantry'))
     const two = build(second, unit('infantry'))
-    // The two games drew different cards, and every other player sees exactly the same
+    // The two games drew different cards. Every other player sees the number on the back of the card, which is random per
+    // game and says nothing about it, and otherwise exactly the same
     expect(handOf(one).map((item) => item.id)).not.toEqual(handOf(two).map((item) => item.id))
+    const unnumbered = (state: GameState, viewerId: string): string => {
+      const view = toPlayerView(state, viewerId)
+      return JSON.stringify({ ...view, opponents: view.opponents.map(({ handCards, ...rest }) => ({ ...rest, cards: handCards.map((card) => card.category) })) })
+    }
     for (const viewerId of [KARANDRAS1, ITCHI, CHUL, 'spectator']) {
-      expect(JSON.stringify(toPlayerView(two, viewerId)), viewerId).toBe(JSON.stringify(toPlayerView(one, viewerId)))
+      expect(unnumbered(two, viewerId), viewerId).toBe(unnumbered(one, viewerId))
     }
   })
 

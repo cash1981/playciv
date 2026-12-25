@@ -485,6 +485,7 @@ describe('battle hand', () => {
     for (const sheetName of ['INFANTRY', 'ARTILLERY', 'MOUNTED', 'MOUNTED'] as const) {
       state = unwrap(draw(state, { playerId: CASH1981, sheetName }))
     }
+    const handBefore = toPlayerView(state, KARANDRAS1).opponents.find((opponent) => opponent.playerId === CASH1981)?.handCards
     state = unwrap(drawUnitsForBattle(state, { playerId: CASH1981, numberOfDraws: 2 }))
     const battlehand = findPlayer(state, CASH1981)?.battlehand ?? []
     expect(battlehand).toHaveLength(2)
@@ -494,7 +495,9 @@ describe('battle hand', () => {
       const cash = view.opponents.find((opponent) => opponent.playerId === CASH1981)
       expect(cash?.numberOfBattlehandUnits).toBe(2)
       expect(cash).not.toHaveProperty('battlehand')
-      const serialised = JSON.stringify(view)
+      // The hand lists every card's number, the same before and after the draw, so it does not say which were drawn
+      expect(cash?.handCards).toEqual(handBefore)
+      const serialised = JSON.stringify({ ...view, opponents: view.opponents.map(({ handCards: _numbers, ...rest }) => rest) })
       for (const unit of battlehand) {
         expect(serialised).not.toContain(unit.id)
         expect(serialised).not.toContain(`"itemNumber":${unit.itemNumber}`)

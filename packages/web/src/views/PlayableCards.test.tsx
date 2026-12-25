@@ -1546,6 +1546,8 @@ describe('the list of cards in a phase tab', () => {
     const byName = (name: string) => rows.find((row) => row.querySelector('.playable-card-name')?.textContent === name)
     expect(byName('Bread and Circuses')?.classList.contains('has-card')).toBe(true)
     expect(byName('Bread and Circuses')?.querySelector('.action-card-thumb img')?.getAttribute('alt')).toBe('')
+    expect(byName('Bread and Circuses')?.textContent).toContain('Level 1')
+    expect(byName('Counterfeiters')?.textContent).not.toContain('Level')
     expect(byName('Counterfeiters')?.classList.contains('has-card')).toBe(false)
     expect(byName('Counterfeiters')?.querySelector('.action-card-thumb')).toBeNull()
   })

@@ -2334,6 +2334,16 @@ export interface PublicHandCounts {
   readonly units: number
 }
 
+/**
+ * One card of an opponent's hand as the table may see it: the number every public line about it carries, and a culture
+ * card's level, which its back shows. Never the card itself, and no id.
+ */
+export interface OpaqueHandCard {
+  readonly category: keyof PublicHandCounts
+  readonly itemNumber: number
+  readonly cultureLevel?: 1 | 2 | 3
+}
+
 export interface OpaquePlayerhand {
   readonly playerId: string
   readonly username: string
@@ -2346,6 +2356,8 @@ export interface OpaquePlayerhand {
   readonly numberOfItemsInHand: number
   /** Counts of the five public hand categories; no item data or order. */
   readonly publicHand: PublicHandCounts
+  /** The same cards one by one, ordered by item number so that the order they were drawn in does not show. */
+  readonly handCards: readonly OpaqueHandCard[]
   /** How many of the hand's units are of each type; the unit type is on the card back, so it is public. */
   readonly unitTypes: Readonly<Record<UnitType, number>>
   readonly numberOfTechsChosen: number
@@ -2401,6 +2413,21 @@ export interface OpaquePlayerhand {
   readonly cities: readonly CityProduction[]
 }
 
+function opaqueHandCards(items: readonly Item[]): readonly OpaqueHandCard[] {
+  return items
+    .flatMap((item): OpaqueHandCard[] => {
+      const { itemNumber } = item
+      if (item.kind === 'cultureI') return [{ category: 'cultureCards', itemNumber, cultureLevel: 1 }]
+      if (item.kind === 'cultureII') return [{ category: 'cultureCards', itemNumber, cultureLevel: 2 }]
+      if (item.kind === 'cultureIII') return [{ category: 'cultureCards', itemNumber, cultureLevel: 3 }]
+      if (item.kind === 'hut') return [{ category: 'huts', itemNumber }]
+      if (item.kind === 'village') return [{ category: 'villages', itemNumber }]
+      if (item.kind === 'greatperson') return [{ category: 'greatPersons', itemNumber }]
+      return isUnit(item) ? [{ category: 'units', itemNumber }] : []
+    })
+    .sort((a, b) => a.itemNumber - b.itemNumber)
+}
+
 function opaque(state: GameState, player: Playerhand, viewerId: string): OpaquePlayerhand {
   const oracleSight = oracleSightOf(state, viewerId, player.playerId)
   return {
@@ -2419,6 +2446,7 @@ function opaque(state: GameState, player: Playerhand, viewerId: string): OpaqueP
       greatPersons: player.items.filter((item) => item.kind === 'greatperson').length,
       units: player.items.filter(isUnit).length,
     },
+    handCards: opaqueHandCards(player.items),
     unitTypes: {
       infantry: player.items.filter((item) => item.kind === 'infantry').length,
       artillery: player.items.filter((item) => item.kind === 'artillery').length,
@@ -2915,9 +2943,10 @@ export function mayJoinGame(state: GameState, viewerId: string | undefined): boo
 /**
  * The final arena of an ended battle, public to every viewer. Its units were
  * face up in the arena while the battle ran; what is new is that their cards
- * are now back in hidden hands. So no id survives: card, slot and battle ids
- * and the card's log number would let a viewer follow those cards in the hand
- * and the log. Departed units are left out, except the ones Florence Nightingale saved (`savedDeparted`).
+ * are now back in hidden hands. So no id survives: no card, slot or battle id,
+ * and not the card's log number. The log lines and the numbers on face-down
+ * hand cards can still tell which card is which.
+ * Departed units are left out, except the ones Florence Nightingale saved (`savedDeparted`).
  */
 export interface LastBattleView {
   readonly endedBy: string
