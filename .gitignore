@@ -19,7 +19,7 @@ coverage/
 # Lokal spilltilstand fra @civ/server
 /packages/server/data/
 
-# Halvferdig trening av datamaskinmotstanderen
+# Training of the computer opponent in progress
 /packages/engine/.computer-training.json*
 
 # Generert D1-import fra mongodump-en (issue #72). Inneholder brukerdata.

@@ -329,8 +329,8 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
   do that.
 - **Against the computer the first victory of any kind wins and ends the game** (human, 2026-12-25; `GameState.vsComputer`, see
   "Computer opponent"). It is the base rules' own timing ("immediately wins", p. 22-23 and 26; F&F p. 6).
-- When a victory ends a game, the players get the usual "Game ended" mail (a live game sends none) and nobody is mailed that it is
-  their turn.
+- When a victory ends a game, the players get the usual "Game ended" mail (a live game or one against the computer sends none) and nobody is
+  mailed that it is their turn.
 - **Checked once, after every action**, by comparing the state before and after (`settleVictory`, called last in
   `applyToGame`). Coins change in many reducers and some are read from the board: an enemy leaving a coin square can give the
   15th (FAQ 2.0 p. 2). The coins are the public total of the status board, so invested coins (F&F p. 12) and a blockaded Panama
@@ -2009,11 +2009,11 @@ Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/
 Asked for by the human (issue #195, 2026-12-25): one person against the computer, turn-based.
 
 - **It cannot cheat.** Before each decision `imagine` replaces everything the computer's seat cannot see (the opponent's hidden
-  cards, techs and policies, the order of the decks, private notes and log lines, the seed) with a guess shuffled from the same
-  pool, seeded by public facts only. Everything after that sees the guess and never the real game. A test changes the hidden
-  parts and expects the same decision.
+  cards, techs and policies, which units they drew for a battle, the order of the decks, private notes, orders and log lines, the
+  seed) with a guess shuffled from the same pool, seeded by public facts only. Everything after that sees the guess and never the
+  real game. Tests change the hidden parts and expect the same decision.
 - **It gets no rules of its own.** A `ComputerMove` names an existing reducer and its input. A move the real game refuses because
-  the guess was wrong ends the phase instead.
+  the guess was wrong is replaced by the simplest legal one, such as ending the phase.
 - **How it decides:** each legal move of the phase is tried on the imagined game, `evaluate` scores where it leads, and the best
   one is made if it beats leaving it; otherwise the phase ends. It does not search further ahead: distances to huts, villages, city
   sites and enemy cities stand in for later turns. Battles are searched properly (alpha-beta over eight imagined hands).
@@ -2022,10 +2022,13 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
   a separate match, with odds of 40 to 1 against luck. The file is reviewed and committed like code.
 - **One move for each request** (`POST /api/games/:id/computer`), asked for by the open page of the person playing, so each move is
-  saved, logged and seen. The same position gives the same move and the same work, so after two failures the page asks for a
-  `quick` move (the first legal answer, or the end of the phase): a move too heavy for the server cannot hold the game.
-- **Unrated, always**, and it mails nobody: the result says nothing about the person's play against people. It cannot be withdrawn
-  from, only ended or deleted. The computer agrees to every undo and declines every trade offer.
+  saved, logged and seen. The same position gives the same move and the same work, so the page tells how often the move has
+  failed: after one failure the computer looks at a few of its options (`Effort` `little`), after two at none (`least`: the first
+  legal answer, or the end of the phase). A move too heavy for the server cannot hold the game.
+- **Unrated, always**, and it mails nobody, daily reminders included: the result says nothing about the person's play against
+  people. It cannot be withdrawn from, only ended or deleted. The computer agrees to every undo that can still be carried out, its own
+  actions included, votes no to the others, and declines every trade offer.
+- A person who takes the name "Computer" makes the computer "The computer": the log tells the two apart by name.
 
 Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts`, `packages/web/src/lib/computerOpponent.ts`; tests
 `computer.test.ts`, server `computer-games.test.ts`, web `computerOpponent.test.ts`.

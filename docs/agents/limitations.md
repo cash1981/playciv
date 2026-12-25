@@ -179,9 +179,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 ## Computer opponent
 
 - **It plays only while the person has the game open:** there is no job behind it.
-- **CPU time on Cloudflare:** a decision takes a few milliseconds, but the heaviest (many figures in Movement) took over 100 ms on a
-  laptop. The Workers Free plan allows 10 ms for each request, so there some moves can fail and be replaced by the `quick` one, and the
-  computer plays worse. The Paid plan has room enough.
+- **CPU time on Cloudflare:** half the decisions take under 5 ms on a laptop, but about a third take more than 10 ms and the heaviest
+  (many figures in Movement) well over 100 ms. The Workers Free plan allows 10 ms for each request, so there some moves can fail and
+  be made with less thought, and the computer plays worse. The Paid plan has room enough.
+- **At the same moment:** when the person acts while the computer moves (only possible while both have something to do), one of the
+  two is refused. The page asks the person to do it again.
 - One person against one computer. It does not trade, talk, or play the cards and techs that need the other player's answer or a
   judgement the evaluation cannot make (`LEFT_ALONE` in `candidates.ts`).
 - It looks one move ahead and guards little against the opponent's plan: a person racing for coins is not held back.
