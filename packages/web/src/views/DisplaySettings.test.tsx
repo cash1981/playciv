@@ -362,63 +362,48 @@ describe('DisplaySettings', () => {
     expect(width.disabled).toBe(true)
   })
 
-  it('Board height and Page width are sliders that Auto disables; turning Auto off starts from what Auto stands for, and they save', () => {
+  it('Board height is a slider that Auto disables; turning Auto off starts from what Auto stands for, and Page width lives in Profile settings', () => {
     stubMatchMedia(false)
     render(<Harness />)
     const dialog = within(openPanel())
     const height = dialog.getByLabelText('Board height') as HTMLInputElement
     const heightAuto = dialog.getByRole('switch', { name: 'Auto height' }) as HTMLInputElement
-    const page = dialog.getByLabelText('Page width') as HTMLInputElement
-    const pageAuto = dialog.getByRole('switch', { name: 'Auto width' }) as HTMLInputElement
+    expect(dialog.queryByLabelText('Page width')).toBeNull()
+    expect(dialog.queryByRole('switch', { name: 'Auto width' })).toBeNull()
+    expect(dialog.queryByRole('switch', { name: 'Floating chat' })).toBeNull()
     expect([height.min, height.max, height.step]).toEqual(['50', '100', '5'])
-    expect([page.min, page.max, page.step]).toEqual(['60', '100', '1'])
-    for (const [slider, auto] of [[height, heightAuto], [page, pageAuto]] as const) {
-      expect(auto.checked).toBe(true)
-      expect(slider.disabled).toBe(true)
-      expect(slider.getAttribute('aria-valuetext')).toBe('Auto')
-    }
+    expect(heightAuto.checked).toBe(true)
+    expect(height.disabled).toBe(true)
+    expect(height.getAttribute('aria-valuetext')).toBe('Auto')
     expect(height.value).toBe('80')
-    expect(page.value).toBe('94')
 
     fireEvent.click(heightAuto)
-    fireEvent.click(pageAuto)
-    expect(shown()).toMatchObject({ boardHeight: 80, pageWidth: 94 })
+    expect(shown()).toMatchObject({ boardHeight: 80 })
     fireEvent.change(height, { target: { value: '95' } })
-    fireEvent.change(page, { target: { value: '99' } })
     expect(height.getAttribute('aria-valuetext')).toBe('95 %')
-    expect(page.getAttribute('aria-valuetext')).toBe('99 %')
-    expect(shown()).toMatchObject({ boardHeight: 95, pageWidth: 99 })
-    expect(stored()).toMatchObject({ boardHeight: 95, pageWidth: 99 })
-    expect(document.documentElement.style.getPropertyValue('--app-max-width')).toBe('max(1200px, 99vw)')
+    expect(shown()).toMatchObject({ boardHeight: 95 })
+    expect(stored()).toMatchObject({ boardHeight: 95 })
 
     fireEvent.click(heightAuto)
-    fireEvent.click(pageAuto)
-    expect(shown()).toMatchObject({ boardHeight: 'auto', pageWidth: 'auto' })
-    expect(document.documentElement.style.getPropertyValue('--app-max-width')).toBe('')
+    expect(shown()).toMatchObject({ boardHeight: 'auto' })
   })
 
-  it('says why Board height and Page width do nothing on a phone and on a window narrower than the page minimum', () => {
+  it('says why Board height does nothing on a phone', () => {
     stubMatchMedia(true)
     render(<Harness />)
     const dialog = within(openPanel())
     fireEvent.click(dialog.getByRole('switch', { name: 'Auto height' }))
-    fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
     const height = dialog.getByLabelText('Board height') as HTMLInputElement
-    const page = dialog.getByLabelText('Page width') as HTMLInputElement
     expect(height.disabled).toBe(true)
-    expect(page.disabled).toBe(true)
     expect(height.getAttribute('aria-describedby')).toBe(dialog.getByText(/keeps its own height/).id)
-    expect(page.getAttribute('aria-describedby')).toBe(dialog.getByText(/always uses its full width/).id)
   })
 
-  it('leaves them usable on a wide, tall screen', () => {
+  it('leaves Board height usable on a wide, tall screen', () => {
     stubMatchMedia(false)
     render(<Harness />)
     const dialog = within(openPanel())
     fireEvent.click(dialog.getByRole('switch', { name: 'Auto height' }))
-    fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
     expect((dialog.getByLabelText('Board height') as HTMLInputElement).disabled).toBe(false)
-    expect((dialog.getByLabelText('Page width') as HTMLInputElement).disabled).toBe(false)
     expect(dialog.queryByText(/keeps its own height/)).toBeNull()
   })
 
@@ -487,33 +472,6 @@ describe('DisplaySettings', () => {
     expect(screen.getByTestId('focus').textContent).toBe('false')
   })
 
-  it('keeps the page width Auto stands for current when the window is resized while the panel is open', () => {
-    const innerWidth = window.innerWidth
-    const resizeTo = (width: number): void => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
-      fireEvent(window, new Event('resize'))
-    }
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 2400 })
-    try {
-      stubMatchMedia(false)
-      render(<Harness />)
-      const dialog = within(openPanel())
-      const page = dialog.getByLabelText('Page width') as HTMLInputElement
-      // 2200 px of 2400 px is 92 %.
-      expect(page.value).toBe('92')
-      resizeTo(3000)
-      expect(page.value).toBe('73')
-      fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
-      expect(shown()).toMatchObject({ pageWidth: 73 })
-      fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
-      // And back down: 94 % of 1800 px is under the cap.
-      resizeTo(1800)
-      expect(page.value).toBe('94')
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth })
-    }
-  })
-
   it('Focus mode is disabled with a note while a square is being picked', () => {
     render(<Harness focusBlocked />)
     const dialog = within(openPanel())
@@ -531,28 +489,13 @@ describe('DisplaySettings', () => {
     expect((dialog.getByLabelText('Status panel width') as HTMLInputElement).disabled).toBe(false)
   })
 
-  it('turning Auto off for the page width keeps the page as wide as it is, including past the 2200 px cap', () => {
-    const innerWidth = window.innerWidth
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 3000 })
-    try {
-      stubMatchMedia(false)
-      render(<Harness />)
-      const dialog = within(openPanel())
-      fireEvent.click(dialog.getByRole('switch', { name: 'Auto width' }))
-      // 2200 px of 3000 px is 73 %, not the 94 % that would make the page jump to 2820 px.
-      expect(shown()).toMatchObject({ pageWidth: 73 })
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth })
-    }
-  })
-
-  it('Reset to defaults gives the layout settings back to Auto', () => {
-    localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"pageWidth":99,"boardHeight":95,"fitHeight":true}')
+  it('Reset to defaults gives board layout settings back to Auto while preserving pageWidth and floatingChat', () => {
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, '{"pageWidth":99,"boardHeight":95,"fitHeight":true,"floatingChat":true}')
     render(<Harness />)
-    expect(shown()).toMatchObject({ pageWidth: 99, boardHeight: 95, fitHeight: true })
+    expect(shown()).toMatchObject({ pageWidth: 99, boardHeight: 95, fitHeight: true, floatingChat: true })
     fireEvent.click(within(openPanel()).getByRole('button', { name: 'Reset to defaults' }))
-    expect(shown()).toMatchObject({ pageWidth: 'auto', boardHeight: 'auto', fitHeight: false })
-    expect(document.documentElement.style.getPropertyValue('--app-max-width')).toBe('')
+    expect(shown()).toMatchObject({ pageWidth: 99, boardHeight: 'auto', fitHeight: false, floatingChat: true })
+    expect(document.documentElement.style.getPropertyValue('--app-max-width')).toBe('max(1200px, 99vw)')
   })
 
   it('applies a saved page width as soon as the settings are read', () => {
@@ -604,53 +547,21 @@ describe('DisplaySettings', () => {
     expect((within(group).getByRole('radio', { name: 'Tabs' }) as HTMLInputElement).checked).toBe(true)
   })
 
-  it('Floating chat is off by default, saves, emits, resets, and stays in sync with external updates', () => {
+  it('keeps useDisplaySettings in sync with external floatingChat updates without re-emitting', () => {
     render(<Harness />)
-    const dialog = within(openPanel())
-    const toggle = dialog.getByRole('switch', { name: 'Floating chat' }) as HTMLInputElement
-    expect(toggle.checked).toBe(false)
-    expect(dialog.getByText(/Keep Chat as a collapsible window/)).toBeTruthy()
+    expect(shown()).toMatchObject({ floatingChat: false })
 
     const heard = vi.fn()
     window.addEventListener('playciv:display-settings', heard)
-    fireEvent.click(toggle)
+    act(() => saveDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: true }))
     expect(shown()).toMatchObject({ floatingChat: true })
-    expect(stored()).toMatchObject({ floatingChat: true })
-    expect(heard).toHaveBeenCalledTimes(1)
-    expect(toggle.checked).toBe(true)
-
-    // External update (e.g. Chat's Dock button) updates the switch without re-emitting
-    heard.mockClear()
-    act(() => saveDisplaySettings({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: false }))
-    expect(shown()).toMatchObject({ floatingChat: false })
-    expect(toggle.checked).toBe(false)
     expect(heard).toHaveBeenCalledTimes(1)
 
-    // Cross-tab storage update also syncs without re-emitting
     heard.mockClear()
-    localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: true }))
+    localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: false }))
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key: DISPLAY_SETTINGS_KEY })) })
-    expect(shown()).toMatchObject({ floatingChat: true })
-    expect(toggle.checked).toBe(true)
+    expect(shown()).toMatchObject({ floatingChat: false })
     expect(heard).not.toHaveBeenCalled()
-
-    fireEvent.click(toggle)
-    expect(stored()).toMatchObject({ floatingChat: false })
-    fireEvent.click(toggle)
-    expect(stored()).toMatchObject({ floatingChat: true })
-    fireEvent.click(dialog.getByRole('button', { name: 'Reset to defaults' }))
-    expect(stored()).toMatchObject({ floatingChat: false })
     window.removeEventListener('playciv:display-settings', heard)
-  })
-
-  it('reads a saved floatingChat setting and stays enabled on phones', () => {
-    localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, floatingChat: true }))
-    stubMatchMedia(true)
-    render(<Harness />)
-    const dialog = within(openPanel())
-    const toggle = dialog.getByRole('switch', { name: 'Floating chat' }) as HTMLInputElement
-    expect(toggle.checked).toBe(true)
-    expect(toggle.disabled).toBe(false)
-    expect(dialog.getByText(/Keep Chat as a collapsible window/)).toBeTruthy()
   })
 })

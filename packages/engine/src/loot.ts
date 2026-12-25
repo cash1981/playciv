@@ -387,7 +387,7 @@ function claimFor(
 }
 
 /** `item number #N`, numbered by the loser's name as the old loot did, so the number matches the other lines about that card. */
-const numberedFor = (state: GameState, loser: Playerhand, item: Item): string => `${revealAll(item)} ${itemNumberText(state.logSecret, loser.username, item)}`
+const numberedFor = (state: GameState, loser: Playerhand, item: Item): string => `${revealAll(item)} ${itemNumberText(state.logSecret, loser, item)}`
 
 const coinLabel = (key: LootableCoinSource): string => findCoinSource(key)?.label ?? key
 

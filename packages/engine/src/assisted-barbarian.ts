@@ -151,11 +151,11 @@ const claimBarbarian: AssistedActionDefinition = {
     const holder = playerOf(drawn.value.state, player.playerId) ?? player
     const holding = withPlayerHand(drawn.value.state, { ...holder, items: [...holder.items, card] })
     // The public line names the type only; the card is in a private line, as for a unit build
-    const logged = announce(holding, `${player.username} took a free ${unitType} unit from the Friendly Barbarians found on ${offer.square} (${itemNumberText(state.logSecret, player.username, card)})`)
+    const logged = announce(holding, `${player.username} took a free ${unitType} unit from the Friendly Barbarians found on ${offer.square} (${itemNumberText(state.logSecret, player, card)})`)
     const withPrivate = appendLog(logged, {
       username: player.username,
       playerId: player.playerId,
-      privateLog: `${player.username} drew ${numberedItemName(state.logSecret, player.username, card)} (${SHEET_LABEL[sheetName]}) from the Friendly Barbarians`,
+      privateLog: `${player.username} drew ${numberedItemName(state.logSecret, player, card)} (${SHEET_LABEL[sheetName]}) from the Friendly Barbarians`,
       createdAt: context.at ?? null,
     })
     return ok({ state: withPrivate, effect: { kind: 'barbarianClaim', offer, unit: { unitType, card: { itemId: card.id, sheetName } }, figure: null }, logId: lastLogId(logged) })

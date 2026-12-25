@@ -181,11 +181,6 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
             ? 'Everybody plays in one sitting, each with a clock. A game starts when the table is full and everybody is ready. It ends when everybody agrees, or when somebody leaves or is kicked.'
             : 'Play your turn when it suits you. Browse active and finished games, compare the highscore and follow the lobby chat.'}
         </p>
-        {player === null && (
-          <button className="primary" onClick={onSignIn}>
-            Sign in to create, join or chat
-          </button>
-        )}
       </section>
 
       {error !== null && <div className="error">{error}</div>}

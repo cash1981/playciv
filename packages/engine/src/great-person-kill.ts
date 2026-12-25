@@ -96,7 +96,7 @@ export function discardKilledCard(state: GameState, ownerId: string, assetId: st
       ...deckWith(state, [card]),
     },
     card,
-    said: `${owner.username} discarded the Great Person card ${numberedItemName(state.logSecret, owner.username, card)}`,
+    said: `${owner.username} discarded the Great Person card ${numberedItemName(state.logSecret, owner, card)}`,
   }
 }
 

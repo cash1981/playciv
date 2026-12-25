@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 
 import type { PlayerDto } from '../lib/api.js'
+import { DEFAULT_AVATAR_URL, fallbackToDefaultAvatar } from '../lib/avatar.js'
 import type { Theme } from '../theme.js'
 import { useMatchMedia } from './DisplaySettings.js'
 import { CultureCardsDialog } from './CultureCardsDialog.js'
@@ -78,7 +79,7 @@ export interface GameMenuActions {
 
 interface NavigationProps {
   readonly player: PlayerDto | null
-  readonly screen: 'lobby' | 'live' | 'turn' | 'admin' | 'highscore' | 'faq' | 'about' | 'news' | 'game'
+  readonly screen: 'lobby' | 'live' | 'turn' | 'admin' | 'profile' | 'highscore' | 'faq' | 'about' | 'news' | 'game'
   readonly theme: Theme
   readonly onNavigate: (path: string) => void
   readonly onSignIn: () => void
@@ -290,6 +291,7 @@ export function Navigation({
     label: string,
     rows: React.ReactNode,
     ref?: React.RefObject<HTMLButtonElement | null>,
+    trigger?: React.ReactNode,
   ): React.JSX.Element => (
     <div
       className="topnav-item"
@@ -305,10 +307,11 @@ export function Navigation({
         type="button"
         ref={ref}
         className="topnav-link nav-toggle"
+        aria-label={trigger === undefined ? undefined : label}
         aria-expanded={submenu === name}
         onClick={() => toggleSubmenu(name)}
       >
-        <span>{label}</span>
+        {trigger ?? <span>{label}</span>}
         <Chevron />
       </button>
       {submenu === name && (
@@ -354,6 +357,14 @@ export function Navigation({
             </button>
           ) : dropdown('account', player.username, (
             <>
+              <a
+                className="nav-sub-row"
+                href="/profile"
+                aria-current={current('profile')}
+                onClick={(event) => navigate(event, '/profile', onNavigate)}
+              >
+                Profile
+              </a>
               {showAdmin && (
                 <button type="button" className="nav-sub-row" onClick={() => onNavigate('/admin')}>
                   Admin
@@ -362,6 +373,16 @@ export function Navigation({
               <button type="button" className="nav-sub-row" onClick={onSignOut}>
                 Sign out
               </button>
+            </>
+          ), undefined, (
+            <>
+              <img
+                className="topnav-avatar"
+                src={player.avatarUrl ?? DEFAULT_AVATAR_URL}
+                alt=""
+                onError={fallbackToDefaultAvatar}
+              />
+              <span>{player.username}</span>
             </>
           ))}
         </nav>
@@ -457,6 +478,16 @@ export function Navigation({
                 <button type="button" className="nav-pill" onClick={onToggleTheme} aria-label={`Switch to ${nextTheme} theme`}>
                   {theme === 'dark' ? 'Light theme' : 'Dark theme'}
                 </button>
+                {player !== null && (
+                  <a
+                    className="nav-pill"
+                    href="/profile"
+                    aria-current={current('profile')}
+                    onClick={(event) => navigate(event, '/profile', onNavigate)}
+                  >
+                    Profile
+                  </a>
+                )}
                 {player !== null && player.role === 'admin' && screen !== 'admin' && (
                   <button type="button" className="nav-pill" onClick={() => onNavigate('/admin')}>
                     Admin
@@ -471,7 +502,15 @@ export function Navigation({
                   </>
                 ) : (
                   <>
-                    <span className="nav-user muted">{player.username}</span>
+                    <span className="nav-user muted">
+                      <img
+                        className="topnav-avatar"
+                        src={player.avatarUrl ?? DEFAULT_AVATAR_URL}
+                        alt=""
+                        onError={fallbackToDefaultAvatar}
+                      />
+                      <span>{player.username}</span>
+                    </span>
                     <button type="button" className="nav-pill" onClick={onSignOut}>
                       Sign out
                     </button>

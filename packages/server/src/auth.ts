@@ -11,8 +11,8 @@
  * Java: `PlayerAction.java:601` (`DigestUtils.sha1Hex(decodedPassword)`) and
  * `CivAuthenticator.java:51` (`player.getPassword().equals(sha1Hex(credentials))`).
  *
- * This is development grade: the token cannot be revoked, and the secret falls
- * back to a random value per start when it is not set.
+ * A single token cannot be revoked, but changing the password ends them all. The
+ * secret falls back to a random value per start when it is not set.
  */
 
 import { createHash, createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
@@ -77,7 +77,13 @@ export function isSecurityAnswer(answer: unknown): boolean {
 export interface TokenPayload {
   readonly playerId: string
   readonly expiresAt: number
+  /** The account's `sessionVersion` when the token was made; a token from before it counts as 0. */
+  readonly v?: number
 }
+
+/** Whether the password has not changed since the token was made. */
+export const sessionIsCurrent = (payload: TokenPayload, account: { readonly sessionVersion?: number }): boolean =>
+  (payload.v ?? 0) === (account.sessionVersion ?? 0)
 
 const base64url = (value: string): string =>
   Buffer.from(value, 'utf8').toString('base64url')
@@ -94,8 +100,8 @@ export class TokenSigner {
     this.ttlMs = ttlMs
   }
 
-  sign(playerId: string, now = Date.now()): string {
-    const payload: TokenPayload = { playerId, expiresAt: now + this.ttlMs }
+  sign(playerId: string, now = Date.now(), sessionVersion = 0): string {
+    const payload: TokenPayload = { playerId, expiresAt: now + this.ttlMs, v: sessionVersion }
     const body = base64url(JSON.stringify(payload))
     return `${body}.${this.signature(body)}`
   }

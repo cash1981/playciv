@@ -3,7 +3,7 @@
  * shows.
  */
 
-import { answerEndGame, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, refusePlayer, startKick } from '@civ/engine'
+import { answerEndGame, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, refusePlayer, renameSeats, startKick } from '@civ/engine'
 import type { EngineError, GameState } from '@civ/engine'
 import type { Context } from 'hono'
 
@@ -119,6 +119,10 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
       context.repo.activeLiveGames(),
       context.repo.countActiveTurnBasedGames(),
     ])
+    // Every open page asks every few seconds, so only the seated players of the live games are read, not every account
+    const usernames = await context.repo.playerUsernames(
+      liveGames.flatMap((game) => [...game.players, ...game.withdrawnPlayers].map((seat) => seat.playerId)),
+    )
     const viewerId = c.get('player')?.id
     return c.json({
       serverNow: now.toISOString(),
@@ -127,7 +131,7 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
       turnBasedGames,
       liveGames: [...liveGames]
         .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
-        .map((game) => toPublicSummary(game, viewerId)),
+        .map((game) => toPublicSummary(renameSeats(game, usernames), viewerId)),
     })
   })
 }

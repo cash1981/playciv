@@ -9,7 +9,7 @@ const src = fileURLToPath(new URL('.', import.meta.url))
 const styleSheets = (directory: string): string[] => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
   const path = join(directory, entry.name)
   if (entry.isDirectory()) return styleSheets(path)
-  return entry.name.endsWith('.css') ? [`./${relative(src, path)}`] : []
+  return entry.name.endsWith('.css') ? [`./${relative(src, path).replaceAll('\\', '/')}`] : []
 })
 
 describe('pageStyles', () => {

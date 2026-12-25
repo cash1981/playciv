@@ -14,12 +14,12 @@ afterEach(() => {
 const user = { id: 'p1', username: 'cash1981', email: null, role: 'user' as const, disabled: false }
 const admin = { id: 'a1', username: 'admin', email: null, role: 'admin' as const, disabled: false }
 
-type Player = typeof user | typeof admin | null
+type Player = ((typeof user | typeof admin) & { readonly avatarUrl?: string | null }) | null
 
 function menu(
   overrides: {
     player?: Player
-    screen?: 'lobby' | 'admin' | 'highscore' | 'faq' | 'news' | 'about' | 'game'
+    screen?: 'lobby' | 'admin' | 'profile' | 'highscore' | 'faq' | 'news' | 'about' | 'game'
     theme?: 'dark' | 'light'
     game?: GameMenuActions | null
     onNavigate?: (path: string) => void
@@ -716,12 +716,28 @@ describe('Navigation on a wide screen', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help' }))
   })
 
-  it('keeps Sign out and Admin under the username', () => {
-    render(menu({ player: { ...user, role: 'admin' } }))
+  it('keeps Profile, Sign out and Admin under the username with an avatar fallback', () => {
+    const onNavigate = vi.fn()
+    render(menu({
+      player: { ...user, role: 'admin', avatarUrl: '/api/players/p1/avatar?v=1' },
+      screen: 'profile',
+      onNavigate,
+    }))
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: user.username }))
+    const trigger = screen.getByRole('button', { name: user.username })
+    const avatar = trigger.querySelector('img.topnav-avatar') as HTMLImageElement
+    expect(avatar.getAttribute('src')).toBe('/api/players/p1/avatar?v=1')
+    fireEvent.error(avatar)
+    expect(avatar.getAttribute('src')).toBe('/items/Spy.png')
+
+    fireEvent.click(trigger)
+    const profileLink = screen.getByRole('link', { name: 'Profile' })
+    expect(profileLink.getAttribute('href')).toBe('/profile')
+    expect(profileLink.getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Admin' })).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Sign out' })).not.toBeNull()
+    fireEvent.click(profileLink)
+    expect(onNavigate).toHaveBeenCalledWith('/profile')
   })
 
   it('closes a drop-down when the focus moves out of it', () => {
@@ -747,5 +763,27 @@ describe('Navigation on a wide screen', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }))
+  })
+})
+
+describe('Navigation mobile profile link and avatar', () => {
+  it('shows the avatar with fallback and navigates to /profile from the hamburger footer', () => {
+    const onNavigate = vi.fn()
+    render(menu({
+      player: { ...user, avatarUrl: '/api/players/p1/avatar?v=2' },
+      screen: 'profile',
+      onNavigate,
+    }))
+    openMenu()
+    const footer = document.querySelector('.nav-footer') as HTMLElement
+    const avatar = footer.querySelector('img.topnav-avatar') as HTMLImageElement
+    expect(avatar.getAttribute('src')).toBe('/api/players/p1/avatar?v=2')
+    fireEvent.error(avatar)
+    expect(avatar.getAttribute('src')).toBe('/items/Spy.png')
+    const profileLink = within(footer).getByRole('link', { name: 'Profile' })
+    expect(profileLink.getAttribute('href')).toBe('/profile')
+    expect(profileLink.getAttribute('aria-current')).toBe('page')
+    fireEvent.click(profileLink)
+    expect(onNavigate).toHaveBeenCalledWith('/profile')
   })
 })

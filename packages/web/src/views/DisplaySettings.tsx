@@ -2,8 +2,10 @@
  * The Display settings panel of the board (issue #342): sliders for the map zoom
  * (with an Auto switch), the status icon size, the status panel width, the icons per
  * row (with an Auto switch) and a switch that names every status value above its icon.
- * Layout settings add the board height and the page width (each with an Auto switch),
- * a switch that makes Auto zoom fit the height too, and a switch for focus mode.
+ * Layout settings add the board height (with an Auto switch), a switch that makes
+ * Auto zoom fit the height too, and a switch for focus mode. Page width and Floating
+ * chat live under Profile → Settings via {@link ProfileDisplaySettings}, sharing
+ * {@link useDisplaySettings}.
  *
  * A gear button in the Board header opens it. It is a dialog (a bottom sheet on a
  * phone) that closes with Escape, its Close button or a tap outside it, and hands
@@ -80,7 +82,16 @@ export function useDisplaySettings(): {
   // The page itself reads the width from the document (see `.app`), so it is set here and, before the
   // board is on screen, at startup (see `main.tsx`). It stays set on other pages: a setting of this browser.
   useEffect(() => applyPageWidth(settings.pageWidth), [settings.pageWidth])
-  return { settings, setSettings, reset: () => setSettings(DEFAULT_DISPLAY_SETTINGS) }
+  return {
+    settings,
+    setSettings,
+    reset: () =>
+      setSettings((current) => ({
+        ...DEFAULT_DISPLAY_SETTINGS,
+        pageWidth: current.pageWidth,
+        floatingChat: current.floatingChat,
+      })),
+  }
 }
 
 /** True while the media query matches. False where `matchMedia` does not exist. */
@@ -272,10 +283,8 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
   const closeRef = useRef<HTMLButtonElement>(null)
   const stacked = useMatchMedia(STACKED_QUERY)
   const phone = useMatchMedia(PHONE_QUERY)
-  const narrowPage = useMatchMedia(`(max-width: ${PAGE_MIN_WIDTH_PX}px)`)
   /** Stacked or a phone: the page scrolls or the box keeps its own height, so there is no height to fit to. */
   const narrow = stacked || phone
-  const windowWidth = useWindowWidth()
   const titleId = useId()
   const idPrefix = useId()
 
@@ -337,10 +346,6 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
   const auto = settings.mapZoom === 'auto'
   const columnsAuto = settings.sidebarColumns === 'auto'
   const zoomValue = clampToRange(settings.mapZoom === 'auto' ? autoZoom : settings.mapZoom, MAP_ZOOM_RANGE)
-  // What Auto gives on this window, so that turning it off keeps the page as wide as it is: 94 %, but at most 2200 px.
-  const autoPageWidth = Math.round(
-    Math.min(AUTO_PAGE_WIDTH_PERCENT, (AUTO_PAGE_WIDTH_CAP_PX / Math.max(windowWidth, 1)) * 100),
-  )
 
   return (
     <>
@@ -471,18 +476,6 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
               {...(phone ? { note: 'On a phone the board box keeps its own height, so this has no effect.' } : {})}
               onChange={(boardHeight) => onChange({ ...settings, boardHeight })}
             />
-            <AutoSliderRow
-              id={`${idPrefix}-page-width`}
-              label="Page width"
-              switchLabel="Auto width"
-              autoNote={`${AUTO_PAGE_WIDTH_PERCENT} % of the window, at most ${AUTO_PAGE_WIDTH_CAP_PX} px`}
-              range={PAGE_WIDTH_RANGE}
-              setting={settings.pageWidth}
-              autoValue={autoPageWidth}
-              disabled={narrowPage}
-              {...(narrowPage ? { note: `A window narrower than ${PAGE_MIN_WIDTH_PX} px always uses its full width, so this has no effect.` } : {})}
-              onChange={(pageWidth) => onChange({ ...settings, pageWidth })}
-            />
 
             <fieldset className="ds-choice">
               <legend>Panel layout</legend>
@@ -504,22 +497,6 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
                 window and the stack at {STACKED_MAX_WIDTH_PX} px and below.
               </span>
             </fieldset>
-
-            <div className="ds-switch-row">
-              <label className="ds-switch">
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={settings.floatingChat}
-                  aria-describedby={`${idPrefix}-floating-chat-note`}
-                  onChange={(event) => onChange({ ...settings, floatingChat: event.target.checked })}
-                />
-                <span>Floating chat</span>
-              </label>
-              <span id={`${idPrefix}-floating-chat-note`} className="ds-note">
-                Keep Chat as a collapsible window in the bottom corner so you can see the board and other panels while writing.
-              </span>
-            </div>
 
             <h3 className="ds-section">Status panel</h3>
             <SliderRow
@@ -594,6 +571,55 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
           </section>
         </div>
       )}
+    </>
+  )
+}
+
+/** Per-browser Page width and Floating chat settings, shown under Profile -> Settings. */
+export function ProfileDisplaySettings(): React.JSX.Element {
+  const { settings, setSettings } = useDisplaySettings()
+  const narrowPage = useMatchMedia(`(max-width: ${PAGE_MIN_WIDTH_PX}px)`)
+  const windowWidth = useWindowWidth()
+  const idPrefix = useId()
+  // What Auto gives on this window, so that turning it off keeps the page as wide as it is: 94 %, but at most 2200 px.
+  const autoPageWidth = Math.round(
+    Math.min(AUTO_PAGE_WIDTH_PERCENT, (AUTO_PAGE_WIDTH_CAP_PX / Math.max(windowWidth, 1)) * 100),
+  )
+  return (
+    <>
+      <div className="profile-fieldset profile-display-section profile-page-width">
+        <AutoSliderRow
+          id={`${idPrefix}-page-width`}
+          label="Page width"
+          switchLabel="Auto width"
+          autoNote={`${AUTO_PAGE_WIDTH_PERCENT} % of the window, at most ${AUTO_PAGE_WIDTH_CAP_PX} px`}
+          range={PAGE_WIDTH_RANGE}
+          setting={settings.pageWidth}
+          autoValue={autoPageWidth}
+          disabled={narrowPage}
+          {...(narrowPage
+            ? { note: `A window narrower than ${PAGE_MIN_WIDTH_PX} px always uses its full width, so this has no effect.` }
+            : {})}
+          onChange={(pageWidth) => setSettings({ ...settings, pageWidth })}
+        />
+      </div>
+      <div className="profile-fieldset profile-display-section profile-floating-chat">
+        <div className="ds-switch-row">
+          <label className="ds-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={settings.floatingChat}
+              aria-describedby={`${idPrefix}-floating-chat-note`}
+              onChange={(event) => setSettings({ ...settings, floatingChat: event.target.checked })}
+            />
+            <span>Floating chat</span>
+          </label>
+          <span id={`${idPrefix}-floating-chat-note`} className="ds-note">
+            Keep Chat as a collapsible window in the bottom corner so you can see the board and other panels while writing.
+          </span>
+        </div>
+      </div>
     </>
   )
 }

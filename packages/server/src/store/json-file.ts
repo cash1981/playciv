@@ -62,6 +62,7 @@ import type {
   MailSettings,
   MailState,
   PlayerUpdate,
+  RenamePlayerResult,
   Repository,
   RevisionCompaction,
   RevisionCompactionUsage,
@@ -71,6 +72,7 @@ import type {
   StoredBroadcastRecipient,
   StoredChatRow,
   StoredPlayer,
+  StoredPlayerAvatar,
   StoredReputationEvent,
   UserRole,
   PresencePlace,
@@ -106,6 +108,10 @@ interface Snapshot {
   /** House rules (issue #402). A file from before them has neither; the catalog then starts from the seed. */
   readonly houseRuleCatalog?: readonly HouseRuleCatalogEntry[]
   readonly houseRuleUse?: readonly HouseRuleUseRow[]
+  /** Names given up by a rename, lower case, with the account that still owns them. */
+  readonly formerUsernames?: readonly (readonly [string, string])[]
+  /** Player avatar images (issue #124), stored apart from `players`. */
+  readonly avatars?: readonly StoredPlayerAvatar[]
   readonly reputation?: readonly StoredReputationEvent[]
 }
 
@@ -158,6 +164,7 @@ export interface JsonFileRepositoryOptions {
 
 export class JsonFileRepository implements Repository {
   private readonly players = new Map<string, StoredPlayer>()
+  private readonly avatars = new Map<string, StoredPlayerAvatar>()
   private readonly activity = new Map<string, GameActivity>()
   private readonly now: () => Date
   private readonly games = new Map<string, GameState>()
@@ -177,6 +184,7 @@ export class JsonFileRepository implements Repository {
   private readonly reputation = new Map<string, StoredReputationEvent>()
   private chat: ChatMessage[] = []
   private highscoreCache: HighscoreResult | undefined
+  private readonly formerUsernames = new Map<string, string>()
   private highscoreGeneration = 0
 
   private readonly filePath: string | null
@@ -216,6 +224,10 @@ export class JsonFileRepository implements Repository {
         role: player.role === 'admin' ? 'admin' : 'user',
         disabled: player.disabled === true,
         disableEmail: player.disableEmail === true,
+        name: player.name ?? null,
+        bio: player.bio ?? null,
+        avatarUpdatedAt: player.avatarUpdatedAt ?? null,
+        notifyNewGames: player.notifyNewGames === true,
       })
     }
     if (normalizedPlayers) this.scheduleWrite()
@@ -241,6 +253,7 @@ export class JsonFileRepository implements Repository {
     // Rows saved before chat orders (issue #215) have no kind or tags
     this.chat = snapshot.chat.map(normalizeChatMessage)
     this.highscoreCache = snapshot.highscore
+    for (const [name, playerId] of snapshot.formerUsernames ?? []) this.formerUsernames.set(name, playerId)
     for (const [key, stamps] of Object.entries(snapshot.gameMail ?? {})) {
       this.gameMail.set(key, stamps)
     }
@@ -267,6 +280,7 @@ export class JsonFileRepository implements Repository {
     for (const recipient of snapshot.broadcastRecipients ?? []) {
       this.broadcastRecipients.set(this.recipientKey(recipient.broadcastId, recipient.playerId), recipient)
     }
+    for (const avatar of snapshot.avatars ?? []) this.avatars.set(avatar.playerId, avatar)
   }
 
   async createPlayer(player: StoredPlayer): Promise<void> {
@@ -276,6 +290,10 @@ export class JsonFileRepository implements Repository {
       role: player.role === 'admin' ? 'admin' : 'user',
       disabled: player.disabled === true,
       disableEmail: player.disableEmail === true,
+      name: player.name ?? null,
+      bio: player.bio ?? null,
+      avatarUpdatedAt: player.avatarUpdatedAt ?? null,
+      notifyNewGames: player.notifyNewGames === true,
     })
     this.scheduleWrite()
   }
@@ -296,21 +314,73 @@ export class JsonFileRepository implements Repository {
     return [...this.players.values()]
   }
 
-  async updatePlayerPassword(id: string, passwordHash: string): Promise<void> {
+  async playerUsernames(ids?: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const map = new Map<string, string>()
+    if (ids === undefined) {
+      for (const player of this.players.values()) map.set(player.id, player.username)
+      return map
+    }
+    for (const id of new Set(ids)) {
+      const player = this.players.get(id)
+      if (player !== undefined) map.set(player.id, player.username)
+    }
+    return map
+  }
+
+  async updatePlayerPassword(
+    id: string,
+    passwordHash: string,
+    options: { readonly endSessions?: boolean } = {},
+  ): Promise<void> {
     const player = this.players.get(id)
     if (player === undefined) return
-    this.players.set(id, { ...player, passwordHash })
+    const sessionVersion = (player.sessionVersion ?? 0) + (options.endSessions === true ? 1 : 0)
+    this.players.set(id, { ...player, passwordHash, sessionVersion })
     this.scheduleWrite()
   }
 
   async updatePlayer(id: string, changes: PlayerUpdate): Promise<StoredPlayer | undefined> {
     const player = this.players.get(id)
     if (player === undefined) return undefined
-    const updated = { ...player, ...changes }
+    const defined: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(changes)) {
+      if (value !== undefined) defined[key] = value
+    }
+    const updated: StoredPlayer = { ...player, ...(defined as PlayerUpdate) }
+    if (changes.username !== undefined) this.reserveName(player, changes.username)
     this.players.set(id, updated)
     if (changes.username !== undefined) this.invalidateHighscore()
     this.scheduleWrite()
     return updated
+  }
+
+  async renamePlayer(id: string, username: string): Promise<RenamePlayerResult> {
+    const player = this.players.get(id)
+    if (player === undefined) return { status: 'not-found' }
+    const lower = username.toLowerCase()
+    for (const other of this.players.values()) {
+      if (other.id !== id && other.username.toLowerCase() === lower) {
+        return { status: 'conflict' }
+      }
+    }
+    if (await this.isUsernameReserved(username, id)) return { status: 'conflict' }
+    this.reserveName(player, username)
+    const updated: StoredPlayer = { ...player, username }
+    this.players.set(id, updated)
+    this.invalidateHighscore()
+    this.scheduleWrite()
+    return { status: 'ok', player: updated }
+  }
+
+  async isUsernameReserved(username: string, exceptPlayerId?: string): Promise<boolean> {
+    const owner = this.formerUsernames.get(username.toLowerCase())
+    return owner !== undefined && owner !== exceptPlayerId
+  }
+
+  /** Keeps the name a player is leaving. A change of letter case leaves nothing behind. */
+  private reserveName(player: StoredPlayer, next: string): void {
+    const old = player.username.toLowerCase()
+    if (old !== next.toLowerCase()) this.formerUsernames.set(old, player.id)
   }
 
   async addReputationEvents(events: readonly StoredReputationEvent[]): Promise<void> {
@@ -338,8 +408,34 @@ export class JsonFileRepository implements Repository {
   async deletePlayer(id: string): Promise<boolean> {
     for (const event of this.reputation.values()) if (event.playerId === id) this.reputation.delete(event.id)
     const deleted = this.players.delete(id)
+    this.avatars.delete(id)
+    for (const [name, owner] of this.formerUsernames) if (owner === id) this.formerUsernames.delete(name)
     if (deleted) { this.invalidateHighscore(); this.scheduleWrite() }
     return deleted
+  }
+
+  async findPlayerAvatar(playerId: string): Promise<StoredPlayerAvatar | undefined> {
+    return this.avatars.get(playerId)
+  }
+
+  async savePlayerAvatar(avatar: StoredPlayerAvatar): Promise<StoredPlayer | undefined> {
+    const player = this.players.get(avatar.playerId)
+    if (player === undefined) return undefined
+    this.avatars.set(avatar.playerId, avatar)
+    const updated: StoredPlayer = { ...player, avatarUpdatedAt: avatar.updatedAt }
+    this.players.set(avatar.playerId, updated)
+    this.scheduleWrite()
+    return updated
+  }
+
+  async deletePlayerAvatar(playerId: string): Promise<StoredPlayer | undefined> {
+    const player = this.players.get(playerId)
+    if (player === undefined) return undefined
+    this.avatars.delete(playerId)
+    const updated: StoredPlayer = { ...player, avatarUpdatedAt: null }
+    this.players.set(playerId, updated)
+    this.scheduleWrite()
+    return updated
   }
 
   private recordActivity(game: GameState): void {
@@ -1155,6 +1251,8 @@ export class JsonFileRepository implements Repository {
       mailUsage: Object.fromEntries(this.mailUsage),
       houseRuleCatalog: [...this.houseRuleCatalog.values()],
       houseRuleUse: this.houseRuleUse,
+      avatars: [...this.avatars.values()],
+      formerUsernames: [...this.formerUsernames],
       reputation: [...this.reputation.values()],
       ...(this.highscoreCache === undefined ? {} : { highscore: this.highscoreCache }),
     }

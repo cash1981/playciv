@@ -325,7 +325,7 @@ export function paymentText(state: GameState, player: Playerhand, spent: SpentRe
   const item = player.items.find((candidate) => candidate.id === spent.itemId) ?? state.discardedItems.find((candidate) => candidate.id === spent.itemId)
   if (item === undefined) return `played a card as ${spent.resource}`
   const giving = spent.gift === undefined ? '' : `, giving ${giftRecipientName(state, spent.gift.toId)} a coin token`
-  return `played ${itemName(item)} ${itemNumberText(state.logSecret, player.username, item)} as ${spent.resource}${giving}`
+  return `played ${itemName(item)} ${itemNumberText(state.logSecret, player, item)} as ${spent.resource}${giving}`
 }
 
 /** Held resources become public only when paid; board resources keep their plain resource wording. */
@@ -333,7 +333,7 @@ function tokenText(state: GameState, player: Playerhand, spent: Exclude<SpentRes
   const as = spent.asResource === undefined ? '' : ` as ${spent.asResource}`
   if (spent.kind === 'piece') return `${spent.resource}${as}`
   const item = player.items.find((candidate) => candidate.id === spent.itemId) ?? state.discardedItems.find((candidate) => candidate.id === spent.itemId)
-  return `${spent.resource} (${spent.kind})${item === undefined ? '' : ` ${itemNumberText(state.logSecret, player.username, item)}`}${as}`
+  return `${spent.resource} (${spent.kind})${item === undefined ? '' : ` ${itemNumberText(state.logSecret, player, item)}`}${as}`
 }
 
 /** Shared by explicit, Any and each payments; repeated held items keep their separate numbers. */

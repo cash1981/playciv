@@ -1082,8 +1082,8 @@ function automate(
       return ok({
         state: withPlayerHand(drawn.value.state, { ...holder, items: [...holder.items, card] }),
         extra: { drew: { itemId: card.id, sheetName } },
-        said: `, building an aircraft unit for free (${itemNumberText(state.logSecret, player.username, card)})`,
-        privateSaid: `${player.username} drew ${numberedItemName(state.logSecret, player.username, card)} (${SHEET_LABEL[sheetName]}) with Orville Wright`,
+        said: `, building an aircraft unit for free (${itemNumberText(state.logSecret, player, card)})`,
+        privateSaid: `${player.username} drew ${numberedItemName(state.logSecret, player, card)} (${SHEET_LABEL[sheetName]}) with Orville Wright`,
       })
     }
     case 'Khalid ibn al-Walid': {
@@ -1678,7 +1678,7 @@ function playTheCard(state: GameState, player: Playerhand, context: ApplyContext
   // A played card is open information, so one line serves the log of everyone and the player's own,
   // and the card is named with its own item number as well as the cards its effect moves
   const playedText =
-    `${player.username} ${verb} ${card.name} ${itemNumberText(state.logSecret, player.username, item)} (${when})` +
+    `${player.username} ${verb} ${card.name} ${itemNumberText(state.logSecret, player, item)} (${when})` +
     (resource === null ? '' : ` as ${resource}`) +
     aimed +
     (gifted === null ? '' : ', who gets a coin token') +

@@ -28,7 +28,7 @@ export function resourceText(state: GameState, resource: string, playerId = CASH
     (candidate.kind === 'hut' || candidate.kind === 'village') && candidate.name === resource && candidate.ownerId === playerId,
   )
   if (item === undefined) throw new Error(`missing ${resource} fixture resource`)
-  return `${resource} (${item.kind}) ${itemNumberText(state.logSecret, holder.username, item)}`
+  return `${resource} (${item.kind}) ${itemNumberText(state.logSecret, holder, item)}`
 }
 
 export const resourcePattern = (state: GameState, resource: string, playerId = CASH1981): string =>

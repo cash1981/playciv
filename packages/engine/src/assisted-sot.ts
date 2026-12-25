@@ -529,8 +529,8 @@ const patronage: AssistedActionDefinition = {
       'policy:Patronage',
       stats,
     )
-    const names = candidates.map((card) => numberedItemName(state.logSecret, player.username, card)).join(', ')
-    const numbers = itemNumbersText(state.logSecret, player.username, candidates)
+    const names = candidates.map((card) => numberedItemName(state.logSecret, player, card)).join(', ')
+    const numbers = itemNumbersText(state.logSecret, player, candidates)
     const publicLine = appendLog(used, {
       username: player.username,
       playerId: player.playerId,

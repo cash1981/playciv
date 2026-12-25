@@ -162,7 +162,10 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
       // Usernames are the login identity and are matched case-insensitively, so a
       // rename may only reuse a name if it is the target's own (e.g. a case fix).
       const clash = await context.repo.findPlayerByUsername(trimmed)
-      if (clash !== undefined && clash.id !== target.id) {
+      if (
+        (clash !== undefined && clash.id !== target.id) ||
+        (await context.repo.isUsernameReserved(trimmed, target.id))
+      ) {
         return sendError(c, 409, 'USERNAME_TAKEN', `Username ${trimmed} is already in use`)
       }
       username = trimmed

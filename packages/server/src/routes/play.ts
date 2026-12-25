@@ -67,7 +67,7 @@ import {
   DEFECTION_CARDS,
   performAssistedAction,
   playerPutsItemBackInDeck,
-  playersActiveUndos,
+  activeUndos,
   remainingTechsForPlayer,
   removeTech,
   removeSocialPolicy,
@@ -1451,7 +1451,11 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
     return readGame(context, c, gameId, (state) =>
       me === undefined
         ? []
-        : playersActiveUndos(state, me.username).map((entry) => ({
+        : activeUndos(state)
+            .filter((entry) =>
+              entry.playerId !== null ? entry.playerId === me.id : entry.username === me.username,
+            )
+            .map((entry) => ({
             id: entry.id,
             message: entry.publicLog,
           })),

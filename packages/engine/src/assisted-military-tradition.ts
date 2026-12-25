@@ -162,7 +162,7 @@ function militaryTradition(unitType: UnitType): AssistedActionDefinition {
       const logged = appendLog(used, {
         username: player.username,
         playerId: player.playerId,
-        publicLog: `${player.username} used ${POLICY} and drew a free ${unitNoun(unitType)} (${itemNumberText(state.logSecret, player.username, card)})`,
+        publicLog: `${player.username} used ${POLICY} and drew a free ${unitNoun(unitType)} (${itemNumberText(state.logSecret, player, card)})`,
         privateLog: '',
         createdAt: context.at ?? null,
         assistedActionId: context.requestId,
@@ -171,7 +171,7 @@ function militaryTradition(unitType: UnitType): AssistedActionDefinition {
       const withPrivate = appendLog(logged, {
         username: player.username,
         playerId: player.playerId,
-        privateLog: `${player.username} drew ${numberedItemName(state.logSecret, player.username, card)} (${SHEET_LABEL[sheetName]}) with ${POLICY}`,
+        privateLog: `${player.username} drew ${numberedItemName(state.logSecret, player, card)} (${SHEET_LABEL[sheetName]}) with ${POLICY}`,
         createdAt: context.at ?? null,
       })
       return ok({

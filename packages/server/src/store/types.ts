@@ -40,6 +40,25 @@ export interface StoredPlayer {
    * default; the legacy `player` documents already carry this field.
    */
   readonly disableEmail?: boolean
+  /** Optional display name (issue #124); null/undefined defaults to `username`. */
+  readonly name?: string | null
+  /** Optional player bio (issue #124); null/undefined means unset. */
+  readonly bio?: string | null
+  /** Raised to sign every earlier session out, when the password changes. A token carries the number it was made with. */
+  readonly sessionVersion?: number
+  /** Set whenever a row exists in `player_avatar` (issue #124); used to bust image cache. */
+  readonly avatarUpdatedAt?: string | null
+  /** Opt-in email when a new public game is created (issue #124); off by default. */
+  readonly notifyNewGames?: boolean
+}
+
+/** Image bytes stored apart from `player`, so listing accounts never loads them. */
+export interface StoredPlayerAvatar {
+  readonly playerId: string
+  readonly contentType: string
+  /** Base64-encoded image bytes. */
+  readonly data: string
+  readonly updatedAt: string
 }
 
 export interface PlayerUpdate {
@@ -48,6 +67,9 @@ export interface PlayerUpdate {
   readonly role?: UserRole
   readonly disabled?: boolean
   readonly disableEmail?: boolean
+  readonly name?: string | null
+  readonly bio?: string | null
+  readonly notifyNewGames?: boolean
 }
 
 /** What a timeline row is: someone talking, a turn order, or a line from the system. */
@@ -266,6 +288,11 @@ export interface TurnReminderCandidate {
   readonly activityAt: number
 }
 
+export type RenamePlayerResult =
+  | { readonly status: 'ok'; readonly player: StoredPlayer }
+  | { readonly status: 'conflict' }
+  | { readonly status: 'not-found' }
+
 /** Where a player is on the site: waiting in the live lobby, or anywhere else. */
 export type PresencePlace = 'live' | 'site'
 
@@ -308,10 +335,28 @@ export interface Repository {
   findPlayerById(id: string): Promise<StoredPlayer | undefined>
   findPlayerByUsername(username: string): Promise<StoredPlayer | undefined>
   allPlayers(): Promise<readonly StoredPlayer[]>
-  /** Rewrites the stored hash, used to upgrade a legacy SHA-1 account on login. */
-  updatePlayerPassword(id: string, passwordHash: string): Promise<void>
+  /**
+   * Maps player IDs to their current canonical `username` (all players when
+   * `ids` is omitted), so game lists and views reflect username renames.
+   */
+  playerUsernames(ids?: readonly string[]): Promise<ReadonlyMap<string, string>>
+  /**
+   * Rewrites the stored hash. `endSessions` signs every session out: set for a changed password, not for the upgrade
+   * of a legacy SHA-1 hash on login.
+   */
+  updatePlayerPassword(id: string, passwordHash: string, options?: { readonly endSessions?: boolean }): Promise<void>
   updatePlayer(id: string, changes: PlayerUpdate): Promise<StoredPlayer | undefined>
+  /**
+   * Whether another account has given this name up. A name stays with whoever had it, because standings and reputation
+   * lists are read by name; only its owner may take it back.
+   */
+  isUsernameReserved(username: string, exceptPlayerId?: string): Promise<boolean>
+  /** Atomically renames a player if no other account holds the name case-insensitively. */
+  renamePlayer(id: string, username: string): Promise<RenamePlayerResult>
   deletePlayer(id: string): Promise<boolean>
+  findPlayerAvatar(playerId: string): Promise<StoredPlayerAvatar | undefined>
+  savePlayerAvatar(avatar: StoredPlayerAvatar): Promise<StoredPlayer | undefined>
+  deletePlayerAvatar(playerId: string): Promise<StoredPlayer | undefined>
 
   /** Overwrites the live game. The next revision of the game is a keyframe. */
   saveGame(game: GameState): Promise<void>
