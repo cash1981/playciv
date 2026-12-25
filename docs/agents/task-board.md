@@ -18,6 +18,15 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 - **Claimed paths:** `packages/engine/src/wonder-effects.ts`, `packages/engine/src/actions/arena.ts`, `packages/web/src/views/GameView.tsx`
 - **Notes:** release with the branch's last commit
 
+### computer-opponent
+
+- **Owner:** Claude (Opus 5.6)
+- **Branch:** `feat/computer-opponent` (on top of `feat/economic-victory`)
+- **Brief:** `docs/agents/tasks/computer-opponent.md`
+- **Status:** in progress
+- **Claimed paths:** `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts`, the create-game form and a small driver in `packages/web/src/views/GameView.tsx`
+- **Notes:** release with the branch's last commit
+
 ## Format
 
 ```markdown
