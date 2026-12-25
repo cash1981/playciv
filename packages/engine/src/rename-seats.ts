@@ -9,11 +9,20 @@
  */
 
 import type { BoardHistoryEntry } from './board.js'
+import { COMPUTER_PLAYER_ID, computerNameAgainst, hasComputerSeat } from './computer/seat.js'
 import type { AssistedActionRecord, GameState, Playerhand } from './state.js'
 import { publicTurnKey } from './turn.js'
 
-/** `usernames` maps player id to the account's current name. Returns `state` itself when every seat already has it. */
-export function renameSeats(state: GameState, usernames: ReadonlyMap<string, string>): GameState {
+/** The computer has no account: it is renamed when the person it plays takes its name, as the names tell the two apart. */
+function withComputerName(state: GameState, usernames: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  const person = hasComputerSeat(state) ? state.players.find((player) => player.playerId !== COMPUTER_PLAYER_ID) : undefined
+  if (person === undefined) return usernames
+  return new Map([...usernames, [COMPUTER_PLAYER_ID, computerNameAgainst(usernames.get(person.playerId) ?? person.username)]])
+}
+
+/** `accounts` maps player id to the account's current name. Returns `state` itself when every seat already has it. */
+export function renameSeats(state: GameState, accounts: ReadonlyMap<string, string>): GameState {
+  const usernames = withComputerName(state, accounts)
   const renamed = new Map<string, string>()
   for (const seat of [...state.players, ...state.withdrawnPlayers]) {
     const current = usernames.get(seat.playerId)

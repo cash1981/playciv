@@ -28,6 +28,7 @@ import { squareIconsOfCell } from '../tile-icons.js'
 import { tradeCeilingOf } from '../limits.js'
 import { turnStatus } from '../turn.js'
 import { cultureMarkerOf } from '../culture-track.js'
+import { grantedTechs, openGrants } from './candidates.js'
 import { battleHandSize, battleHandSizeNow, fightersOf, strengthOf, winChance } from './battle.js'
 import type { Brought } from './battle.js'
 import type { Weights } from './weights.js'
@@ -128,6 +129,7 @@ export const techWorth = (tech: { readonly name: string; readonly level: number 
 
 /** A thing the computer could still do, or is on its way to, is worth less than having done it, or it would never do it. */
 const PROMISED = 0.8
+const GRANTED = 0.95
 
 /** The best tech `trade` would buy now, in points. */
 function researchPromise(state: GameState, player: Playerhand, trade: number, w: Weights): number {
@@ -142,6 +144,15 @@ function researchPromise(state: GameState, player: Playerhand, trade: number, w:
     best = Math.max(best, w.tech + w.techRace * known.size + techWorth(tech, w))
   }
   return PROMISED * best
+}
+
+/** The free techs still to be chosen, each worth nearly what the best it can be is: what gives one is worth doing for it. */
+function grantsWorth(state: GameState, player: Playerhand, w: Weights): number {
+  if (!player.techGrants.some((grant) => grant.usedFor === undefined)) return 0
+  return openGrants(state, player).reduce((sum, grant) => {
+    const worths = grantedTechs(state, player, [grant]).map((tech) => w.tech + w.techRace * player.techsChosen.length + techWorth(tech, w))
+    return sum + GRANTED * Math.max(0, ...worths)
+  }, 0)
 }
 
 interface Force {
@@ -204,13 +215,14 @@ function defendedBy(state: GameState, force: Force, city: City, handSize = battl
 
 /** What the attacker's armies promise against the other side's cities and lone figures, by how near they are and their chance. */
 function menaceOf(state: GameState, attacker: Force, defender: Force, w: Weights, turnNumber: number): number {
-  const cities = citiesOf(state, defender.player)
   const armies = figuresOf(state, attacker.player, 'army', turnNumber)
+  if (armies.length === 0) return 0
+  const cities = citiesOf(state, defender.player).map((city) => ({ ...city, defence: defendedBy(state, defender, city) }))
   let most = 0
   for (const army of armies) {
     const strength = broughtBy(state, attacker, army.stack)
     for (const city of cities) {
-      const chance = winChance(strength, defendedBy(state, defender, city))
+      const chance = winChance(strength, city.defence)
       const turns = steps(army.cell, city.cell) / army.speed
       most = Math.max(most, (city.capital ? 1 : 0.3) * chance * w.patience ** turns)
     }
@@ -377,14 +389,18 @@ function economyOf(state: GameState, player: Playerhand): Economy {
     const cell = piece.category === 'citystate' ? mapCellOf(board, piece) : null
     if (cell !== null) near.add(cellKey(cell))
   }
+  // An enemy on the square of a scout can take what it brings in
+  for (const piece of board.pieces) {
+    const cell = piece.category === 'figure' && gathersForCity(player, piece) ? mapCellOf(board, piece) : null
+    if (cell !== null) near.add(cellKey(cell))
+  }
   let question = `${turnStatus(state).currentTurn}`
   for (const piece of board.pieces) {
     if (piece.category === 'figure') {
       const cell = mapCellOf(board, piece)
-      // A scout, and an army that may be sent like one, brings in the square it stands on
-      if (cell === null || (!near.has(cellKey(cell)) && !gathersForCity(player, piece))) continue
+      if (cell === null || !near.has(cellKey(cell))) continue
     }
-    question += `|${piece.id},${piece.assetId},${piece.x},${piece.y},${piece.rotation},${piece.ownerId ?? ''}`
+    question += `|${piece.id},${piece.assetId},${piece.x},${piece.y},${piece.rotation},${piece.ownerId ?? ''},${piece.coinTokens ?? ''},${piece.productionOverride ?? ''}`
   }
   const players = ECONOMIES.get(state.assistedActions) ?? new WeakMap<Playerhand, Map<string, Economy>>()
   ECONOMIES.set(state.assistedActions, players)
@@ -415,6 +431,7 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   points += turnsLeft * w.tradeIncome * (Math.min(tradeIncome, 26) + 0.25 * Math.max(0, tradeIncome - 26))
   for (const hammers of economy.hammers) points += turnsLeft * w.production * (Math.min(hammers, 15) + 0.25 * Math.max(0, hammers - 15))
   points += economy.hammers.length * w.city * freshness(turnsLeft)
+  if (own) points += grantsWorth(state, player, w)
   if (own) points += (map.squares.size / 16) * w.explore * freshness(turnsLeft)
   if (own) points += turnsLeft * w.cultureIncome * economy.devoted
 
@@ -469,7 +486,7 @@ export function evaluate(state: GameState, playerId: string, w: Weights, map: Ma
 }
 
 /** What each side is expected to bring to the battle `playerId` has just started, or `null` when it started none. */
-export function battleStrengths(state: GameState, playerId: string): {
+function battleStrengths(state: GameState, playerId: string): {
   readonly mine: Brought
   readonly theirs: Brought
   readonly stack: number

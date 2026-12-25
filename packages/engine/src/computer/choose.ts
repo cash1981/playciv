@@ -15,6 +15,7 @@ import type { MapKnowledge } from './evaluate.js'
 import { imagine } from './imagine.js'
 import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
+import { shuffle } from '../random.js'
 import type { Result } from '../result.js'
 import { ok } from '../result.js'
 import type { EngineError } from '../errors.js'
@@ -25,6 +26,15 @@ const WON = 1_000_000
 /** A move has to gain more than this over leaving it, so rounding never makes one. */
 const WORTH_DOING = 0.001
 const BATTLE_GUESSES = 8
+
+/**
+ * How much the computer may think about a move. `little` looks at a few of the options and `least` at none of them: for a server
+ * that has no time for more.
+ */
+export type Effort = 'full' | 'little' | 'least'
+/** The options of a phase, and the guesses in a battle, that `little` looks at. */
+const FEW_OPTIONS = 8
+const FEW_GUESSES = 2
 
 /** A seed from what everyone can see: the same game gives the same decision. */
 function publicSeed(state: GameState, playerId: string): number {
@@ -84,24 +94,31 @@ function rankBoosts(state: GameState, mind: Mind): readonly Scored[] {
   })
 }
 
-/** Every optional move of the phase with its score, the best first, and what leaving them all is worth. */
-function weigh(state: GameState, phase: TurnPhase, mind: Mind): { readonly stay: number; readonly ranked: readonly Scored[] } {
-  const moves = rank(state, phaseMoves(state, mind.playerId, phase), mind)
-  const boosts = phase === 'CM' ? rankBoosts(state, mind) : []
-  return { stay: scoreOf(state, state, mind), ranked: [...moves, ...boosts].sort((a, b) => b.score - a.score) }
+const sortOf = (move: ComputerMove): string =>
+  move.kind !== 'action' ? move.kind : move.action === 'build' ? `build ${JSON.stringify((move.payload as { readonly item?: unknown }).item)}` : move.action
+
+/** A few of the moves, of as many sorts as possible. `seed` differs from move to move, so the rest get their turn later. */
+function fewOf(moves: readonly ComputerMove[], seed: number): readonly ComputerMove[] {
+  const [mixed] = shuffle(moves, seed)
+  const met = new Map<string, number>()
+  return mixed
+    .map((move) => {
+      const sort = sortOf(move)
+      const round = met.get(sort) ?? 0
+      met.set(sort, round + 1)
+      return { move, round }
+    })
+    .sort((a, b) => a.round - b.round)
+    .slice(0, FEW_OPTIONS)
+    .map(({ move }) => move)
 }
 
-/** How the computer weighs its moves now, in points gained over ending the phase: for finding out why it plays as it does. */
-export function explainComputerMove(
-  state: GameState,
-  playerId: string,
-  weights: Weights = DEFAULT_WEIGHTS,
-): readonly { readonly move: ComputerMove; readonly gain: number }[] {
-  const phase = phaseToPlay(state, playerId)
-  if (phase === null || state.battle !== null) return []
-  const imagined = imagine(state, playerId, publicSeed(state, playerId))
-  const { stay, ranked } = weigh(imagined, phase, { playerId, weights, map: readMap(imagined.board) })
-  return ranked.map(({ move, score }) => ({ move, gain: score - stay }))
+/** Every optional move of the phase with its score, the best first, and what leaving them all is worth. */
+function weigh(state: GameState, phase: TurnPhase, mind: Mind, few?: number): { readonly stay: number; readonly ranked: readonly Scored[] } {
+  const all = phaseMoves(state, mind.playerId, phase)
+  const moves = rank(state, few === undefined ? all : fewOf(all, few), mind)
+  const boosts = phase === 'CM' && few === undefined ? rankBoosts(state, mind) : []
+  return { stay: scoreOf(state, state, mind), ranked: [...moves, ...boosts].sort((a, b) => b.score - a.score) }
 }
 
 /** The barbarians it fought with go back once their battle is over. */
@@ -120,7 +137,6 @@ export function computerToMove(state: GameState, playerId: string): boolean {
     holdsOldBarbarians(state, player) ||
     openChoices(state, player).length > 0 ||
     setupMoves(state, player).length > 0 ||
-    state.pendingTileOffer?.playerId === playerId ||
     phaseToPlay(state, playerId) !== null
   )
 }
@@ -130,18 +146,17 @@ const firstLegal = (state: GameState, moves: readonly ComputerMove[], playerId: 
   moves.find((move) => applyComputerMove(state, playerId, move).ok) ?? null
 
 /**
- * A move that needs next to no thought, for when there is no time for a good one: the first legal answer where one is owed, and
- * otherwise the end of the phase.
+ * A move that needs next to no thought, for when there is no time for a good one or the good one was refused: the first legal
+ * choice where one is owed, and otherwise the end of the phase.
  */
-function quickMove(state: GameState, player: Playerhand, seed: number): ComputerMove | null {
-  const { playerId } = player
-  const answer = answersOf(state, player)
-  if (answer !== null) return answer
+function quickMove(state: GameState, playerId: string, seed: number): ComputerMove | null {
+  const player = findPlayer(state, playerId)
+  if (!state.active || player === undefined) return null
   if (state.battle !== null) return chooseBattleMove([imagine(state, playerId, seed)], playerId, 0)
   if (holdsOldBarbarians(state, player)) return { kind: 'discardBarbarians' }
   const owed = [openChoices(state, player), setupMoves(state, player)].find((moves) => moves.length > 0)
-  if (owed !== undefined) return firstLegal(state, owed, playerId)
-  if (state.pendingTileOffer?.playerId === playerId) return { kind: 'chooseTile', offerId: state.pendingTileOffer.preview.offerId, choice: 0 }
+  const legal = firstLegal(state, owed ?? [], playerId)
+  if (legal !== null) return legal
   const phase = phaseToPlay(state, playerId)
   return phase === null ? null : { kind: 'endPhase', phase, turnNumber: turnStatus(state).currentTurn }
 }
@@ -150,13 +165,16 @@ function quickMove(state: GameState, player: Playerhand, seed: number): Computer
  * The move the computer makes now, or `null` when the game waits for someone else. The same game gives the same move, and so
  * does a game that differs only in what the computer cannot see.
  */
-export function chooseComputerMove(state: GameState, playerId: string, weights: Weights = DEFAULT_WEIGHTS, quick = false): ComputerMove | null {
-  if (!state.active) return null
+export function chooseComputerMove(
+  state: GameState,
+  playerId: string,
+  weights: Weights = DEFAULT_WEIGHTS,
+  effort: Effort = 'full',
+): ComputerMove | null {
+  const self = findPlayer(state, playerId)
+  if (!state.active || self === undefined) return null
   const seed = publicSeed(state, playerId)
-  if (quick) {
-    const self = findPlayer(state, playerId)
-    return self === undefined ? null : quickMove(state, self, seed)
-  }
+  if (effort === 'least') return answersOf(state, self) ?? quickMove(state, playerId, seed)
   const imagined = imagine(state, playerId, seed)
   const player = findPlayer(imagined, playerId)
   if (player === undefined) return null
@@ -166,22 +184,20 @@ export function chooseComputerMove(state: GameState, playerId: string, weights: 
   if (answer !== null) return answer
 
   if (imagined.battle !== null) {
-    const guesses = [imagined, ...Array.from({ length: BATTLE_GUESSES - 1 }, (_, index) => imagine(state, playerId, seed + index + 1))]
-    return chooseBattleMove(guesses, playerId)
+    const guesses = [imagined, ...Array.from({ length: (effort === 'full' ? BATTLE_GUESSES : FEW_GUESSES) - 1 }, (_, index) => imagine(state, playerId, seed + index + 1))]
+    return chooseBattleMove(guesses, playerId, effort === 'full' ? undefined : 1)
   }
   if (holdsOldBarbarians(imagined, player)) return { kind: 'discardBarbarians' }
 
   const choices = openChoices(imagined, player)
   if (choices.length > 0) return (rank(imagined, choices, mind)[0]?.move ?? choices[0]) ?? null
 
-  const setup = setupMoves(imagined, player)
-  if (setup.length > 0) return rank(imagined, setup, mind)[0]?.move ?? null
-
-  if (imagined.pendingTileOffer?.playerId === playerId) return { kind: 'chooseTile', offerId: imagined.pendingTileOffer.preview.offerId, choice: 0 }
+  const [setup] = rank(imagined, setupMoves(imagined, player), mind)
+  if (setup !== undefined) return setup.move
 
   const phase = phaseToPlay(imagined, playerId)
   if (phase === null) return null
-  const { stay, ranked } = weigh(imagined, phase, mind)
+  const { stay, ranked } = weigh(imagined, phase, mind, effort === 'full' ? undefined : seed)
   const [best] = ranked
   if (best !== undefined && best.score > stay + WORTH_DOING) return best.move
   return { kind: 'endPhase', phase, turnNumber: turnStatus(imagined).currentTurn }
@@ -193,25 +209,31 @@ export interface ComputerStep {
   readonly move: ComputerMove | null
 }
 
+/** What to do when the game refuses `move`: the other answer if it was a yes, and otherwise the simplest thing there is. */
+const insteadOf = (state: GameState, playerId: string, move: ComputerMove): readonly (ComputerMove | null)[] => [
+  move.kind === 'voteUndo' ? { ...move, agree: false } : null,
+  quickMove(state, playerId, publicSeed(state, playerId)),
+]
+
 /**
- * Makes one move for the computer. A choice the real game refuses (its guess was wrong) ends the phase instead, so the
- * computer never stands still. The victory check is part of it, as for a person's move. `quick` takes a simple move instead of a
- * good one, at a fraction of the work.
+ * Makes one move for the computer. A move the real game refuses (the guess it was made on was wrong, or what it agreed to undo
+ * cannot be undone any more) is replaced by a simple one, so the computer never stands still. The victory check is part of it,
+ * as for a person's move.
  */
 export function computerStep(
   state: GameState,
   playerId: string,
   at?: string,
   weights: Weights = DEFAULT_WEIGHTS,
-  quick = false,
+  effort: Effort = 'full',
 ): Result<ComputerStep, EngineError> {
-  const move = chooseComputerMove(state, playerId, weights, quick)
+  const move = chooseComputerMove(state, playerId, weights, effort)
   if (move === null) return ok({ state, move: null })
   const applied = applyComputerMove(state, playerId, move, at)
   if (applied.ok) return ok({ state: settleVictory(state, applied.value), move })
-  const phase = phaseToPlay(state, playerId)
-  if (phase === null || state.battle !== null) return applied
-  const passed: ComputerMove = { kind: 'endPhase', phase, turnNumber: turnStatus(state).currentTurn }
-  const ended = applyComputerMove(state, playerId, passed, at)
-  return ended.ok ? ok({ state: settleVictory(state, ended.value), move: passed }) : applied
+  for (const other of insteadOf(state, playerId, move)) {
+    const result = other === null ? null : applyComputerMove(state, playerId, other, at)
+    if (other !== null && result?.ok === true) return ok({ state: settleVictory(state, result.value), move: other })
+  }
+  return applied
 }

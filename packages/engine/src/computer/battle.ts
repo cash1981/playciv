@@ -177,7 +177,7 @@ function worthOf(fight: Fight): number {
 
 function search(fight: Fight, depth: number, alpha: number, beta: number): number {
   if (depth === 0 || (fight.mine.length === 0 && fight.theirs.length === 0)) return worthOf(fight)
-  if (fight.mine.length === 0) return -search(flipped(fight), depth - 1, -beta, -alpha)
+  if (fight.mine.length === 0) return -search(flipped(fight), depth, -beta, -alpha)
   let best = -Infinity
   for (const placement of placementsOf(fight)) {
     const value = -search(flipped(placed(fight, placement)), depth - 1, -beta, -Math.max(alpha, best))

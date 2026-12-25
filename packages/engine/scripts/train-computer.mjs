@@ -13,8 +13,8 @@
  * 2. The exam. The changed numbers play the saved ones, again on the same maps with the seats swapped. They are saved only when
  *    luck alone would give such a result at most once in forty exams.
  *
- * The file is written only after a passed exam, so the training can be stopped at any time. What it was in the middle of is kept
- * in `.computer-training.json`, and the next run goes on from there.
+ * The file is written only after a passed exam, so the training can be stopped at any time. What the trying has led to is kept
+ * in `.computer-training.json` as it goes, and the next run goes on from there. An exam that is stopped is lost.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -31,6 +31,8 @@ const PROGRESS_FILE = fileURLToPath(new URL('../.computer-training.json', import
 const MAX_TURNS = 30
 /** Pairs of games in the first part of a round. */
 const PAIRS_TRIED = 200
+/** How often the progress is written, in pairs. */
+const PAIRS_KEPT = 10
 /** How far one pair of games moves the numbers, in steps. */
 const LEARNING = 0.04
 /** An exam gives up after so many pairs, and earlier when the new numbers do not even win half. */
@@ -172,17 +174,22 @@ async function exam(players, a, b, { pairs, minimum, timeLeft }) {
   let played = 0
   let verdict = null
   let started = 0
+  // Counted in the order they were started: a side that wins its games sooner would otherwise lead at first without being better
+  const finished = new Map()
+  const count = (result) => {
+    played++
+    sum += result
+    better.add(result)
+    worse.add(-result)
+    if (better.value >= 1 / LUCK) verdict = 'better'
+    else if (worse.value >= 1 / LUCK) verdict = 'worse'
+    else if (played >= minimum && sum <= 0) verdict = 'unclear'
+  }
   const line = async () => {
     while (verdict === null && started < pairs && timeLeft()) {
-      const result = await players.pair(`${run}-${started++}`, a, b)
-      if (verdict !== null) return
-      played++
-      sum += result
-      better.add(result)
-      worse.add(-result)
-      if (better.value >= 1 / LUCK) verdict = 'better'
-      else if (worse.value >= 1 / LUCK) verdict = 'worse'
-      else if (played >= minimum && sum <= 0) verdict = 'unclear'
+      const index = started++
+      finished.set(index, await players.pair(`${run}-${index}`, a, b))
+      while (verdict === null && finished.has(played)) count(finished.get(played))
     }
   }
   await Promise.all(Array.from({ length: Math.ceil(players.all.length / 2) + 1 }, line))
@@ -209,6 +216,8 @@ function describeChanges(before, after, numbers) {
     .join(', ')
 }
 
+const readWeights = () => JSON.parse(readFileSync(WEIGHTS_FILE, 'utf8'))
+
 function writeJson(file, value) {
   writeFileSync(`${file}.new`, `${JSON.stringify(value, null, 2)}\n`)
   renameSync(`${file}.new`, file)
@@ -226,7 +235,7 @@ async function main() {
     process.exitCode = 1
     return
   }
-  let saved = JSON.parse(readFileSync(WEIGHTS_FILE, 'utf8'))
+  let saved = readWeights()
   const players = new Players(processes)
 
   if (values.against !== undefined) {
@@ -259,6 +268,7 @@ async function main() {
   for (let round = 1; timeLeft(); round++) {
     const run = randomUUID()
     let tried = 0
+    let learned = 0
     const line = async () => {
       while (tried < PAIRS_TRIED && timeLeft()) {
         const seed = `${run}-${tried++}`
@@ -267,6 +277,7 @@ async function main() {
         const minus = moved(saved, numbers, steps.map((step, index) => step - change[index]))
         const result = await players.pair(seed, plus, minus)
         steps = steps.map((step, index) => step + LEARNING * result * change[index])
+        if (++learned % PAIRS_KEPT === 0) writeJson(PROGRESS_FILE, { from: saved, steps })
       }
     }
     await Promise.all(Array.from({ length: Math.ceil(processes / 2) + 1 }, line))
@@ -276,6 +287,10 @@ async function main() {
     const candidate = rounded(moved(saved, numbers, steps))
     const result = await exam(players, candidate, saved, { pairs: EXAM_PAIRS, minimum: EXAM_MINIMUM, timeLeft })
     const score = `Round ${round}: the new version won ${percent(result.share)} of ${result.games} games against the saved one.`
+    if (result.verdict === 'better' && JSON.stringify(readWeights()) !== JSON.stringify(saved)) {
+      say(`${score} Not saved: the file has been changed by something else since this training read it. Start again to go on from there.`)
+      break
+    }
     if (result.verdict === 'better') {
       say(`${score} Saved. Changed most: ${describeChanges(saved, candidate, numbers)}`)
       saved = candidate

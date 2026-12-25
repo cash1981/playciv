@@ -1,12 +1,15 @@
 /** The computer opponent (issue #195). Specification: `docs/agents/decisions.md`, "Computer opponent". */
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { chooseComputerMove, computerStep } from '../src/computer/choose.js'
+import { turnStatus } from '../src/turn.js'
+import { initiateUndo } from '../src/actions/undo.js'
+import { chooseComputerMove, computerStep, computerToMove } from '../src/computer/choose.js'
 import { imagine } from '../src/computer/imagine.js'
 import type { ComputerMove } from '../src/computer/moves.js'
 import { selfPlay } from '../src/computer/self-play.js'
 import type { SelfPlayResult } from '../src/computer/self-play.js'
 import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
+import { isUnit } from '../src/item.js'
 import type { Item } from '../src/item.js'
 import { shuffle } from '../src/random.js'
 import { unwrap } from '../src/result.js'
@@ -28,7 +31,8 @@ function deepFreeze<T>(value: T): T {
 
 /**
  * The same game with everything `playerId` cannot see changed: other cards of the same decks in the opponent's hand and in the
- * decks, other hidden techs and policies, another private log, note and seed.
+ * decks, the hand in another order, other units of it drawn for the battle, other hidden techs of other levels, other hidden
+ * policies, another private log, note, orders and seeds.
  */
 function withOtherSecrets(state: GameState, playerId: string): GameState {
   const isSecret = (item: Item): boolean => item.hidden && !('inBattle' in item && item.inBattle)
@@ -44,18 +48,29 @@ function withOtherSecrets(state: GameState, playerId: string): GameState {
     if (player.playerId === playerId) return player
     const known = new Set(player.techsChosen.map((tech) => tech.name))
     const techsChosen = player.techsChosen.map((tech) => {
-      const other = tech.hidden ? state.techs.find((option) => option.level === tech.level && !known.has(option.name)) : undefined
+      const other = tech.hidden ? state.techs.find((option) => option.level !== tech.level && !known.has(option.name)) : undefined
       if (other === undefined) return tech
       known.add(other.name)
-      return { ...tech, id: other.id, name: other.name, type: other.type }
+      return { ...other, hidden: true, ownerId: tech.ownerId }
     })
     const socialPolicies = player.socialPolicies.map((policy) => {
       const other = policy.hidden ? state.socialPolicies.find((option) => option.name === policy.flipside) : undefined
-      return other === undefined ? policy : { ...policy, id: other.id, name: other.name, type: other.type, flipside: other.flipside }
+      return other === undefined ? policy : { ...other, hidden: true, ownerId: policy.ownerId }
     })
-    // The battle hand holds the same cards as the hand
-    const swapped = <T extends Item>(cards: readonly T[]): readonly T[] => cards.map((item) => (isSecret(item) ? (swap(item) as T) : item))
-    return { ...player, items: swapped(player.items), battlehand: swapped(player.battlehand), techsChosen, socialPolicies, gamenote: 'I plan to attack' }
+    const items = player.items.map((item) => (isSecret(item) ? swap(item) : item)).reverse()
+    // As many units drawn for the battle, but others: the last of the hand instead of the ones that were drawn
+    const played = player.battlehand.filter((unit) => unit.inBattle)
+    const drawn = items.filter(isUnit).filter((unit) => !unit.inBattle).slice(-(player.battlehand.length - played.length) || Infinity)
+    return {
+      ...player,
+      items,
+      battlehand: [...played, ...drawn],
+      techsChosen,
+      socialPolicies,
+      gamenote: 'I plan to attack',
+      pyramidPlacements: player.pyramidPlacements.map((placement) => ({ ...placement, name: 'Another tech' })),
+      playerTurns: player.playerTurns.map((turn) => (turn.revealed.CM ? turn : { ...turn, orders: { ...turn.orders, CM: 'Build an army' } })),
+    }
   })
   return {
     ...state,
@@ -64,6 +79,7 @@ function withOtherSecrets(state: GameState, playerId: string): GameState {
     log: state.log.map((entry) => (entry.playerId === playerId || entry.privateLog === '' ? entry : { ...entry, privateLog: 'something else' })),
     logSecret: 'another secret',
     rng: state.rng + 1,
+    ...(state.lootClaims === undefined ? {} : { lootClaims: state.lootClaims.map((claim) => ({ ...claim, rng: claim.rng + 1 })) }),
   }
 }
 
@@ -109,7 +125,7 @@ describe('a simple move, for when a good one is too much work', () => {
       seed: 'computer-quick',
       weights: [DEFAULT_WEIGHTS, DEFAULT_WEIGHTS],
       maxTurns: 30,
-      step: (state, seat, playerId) => computerStep(state, playerId, undefined, DEFAULT_WEIGHTS, seat === 1),
+      step: (state, seat, playerId) => computerStep(state, playerId, undefined, DEFAULT_WEIGHTS, seat === 1 ? 'least' : 'full'),
     })
     expect(quick.stuck).toBeNull()
     expect(quick.winner).toBe(0)
@@ -134,6 +150,22 @@ describe('what the computer knows', () => {
     expect(changed).toBeGreaterThan(10)
   }, 60_000)
 
+  it('knows how many units the opponent drew for a battle, and not which', () => {
+    const drawnBy = (state: GameState, playerId: string): readonly string[] =>
+      state.players.filter((p) => p.playerId !== playerId).flatMap((p) => p.battlehand.filter((unit) => !unit.inBattle).map((unit) => unit.sheetName)).sort()
+    const fights = moments.filter(({ state, playerId, move }) => move.kind === 'placeUnit' && drawnBy(state, playerId).length > 0)
+    expect(fights.length).toBeGreaterThan(10)
+    let others = 0
+    for (const { state, playerId } of fights) {
+      const other = withOtherSecrets(state, playerId)
+      if (JSON.stringify(drawnBy(other, playerId)) !== JSON.stringify(drawnBy(state, playerId))) others++
+      expect(drawnBy(imagine(state, playerId, 7), playerId)).toHaveLength(drawnBy(state, playerId).length)
+      expect(chooseComputerMove(other, playerId)).toEqual(chooseComputerMove(state, playerId))
+    }
+    // The units drawn were of other types in some of them, which is what the choice must not notice
+    expect(others).toBeGreaterThan(3)
+  }, 60_000)
+
   it('keeps its own hand and everything on the table as they are', () => {
     for (const { state, playerId } of sample()) {
       const imagined = imagine(state, playerId, 7)
@@ -141,9 +173,69 @@ describe('what the computer knows', () => {
       expect(imagined.board).toBe(state.board)
       for (const [index, player] of imagined.players.entries()) {
         const real = state.players[index]
-        expect(player.items.map((item) => [item.sheetName, item.hidden])).toEqual(real?.items.map((item) => [item.sheetName, item.hidden]))
-        expect(player.items.filter((item) => !item.hidden)).toEqual(real?.items.filter((item) => !item.hidden))
+        // In another order, since the order of a hand tells when each card was drawn
+        const backs = (cards: readonly Item[] = []): readonly string[] => cards.map((item) => `${item.sheetName} ${item.hidden}`).sort()
+        const faces = (cards: readonly Item[] = []): readonly string[] => cards.filter((item) => !item.hidden).map((item) => item.id).sort()
+        expect(backs(player.items)).toEqual(backs(real?.items))
+        expect(faces(player.items)).toEqual(faces(real?.items))
       }
+    }
+  })
+})
+
+describe('an undo the computer is asked for', () => {
+  const lateIn = (inBattle: boolean): Moment => {
+    const late = moments.filter(({ state }) => (state.battle !== null) === inBattle)
+    return late[Math.floor(late.length * 0.8)] ?? { state: game.state, playerId: '', move: { kind: 'endBattle' } }
+  }
+
+  it.each([['on its own turn', false], ['in a battle', true]])('gets one answer for good, %s, whoever did it and whether or not it can be undone', (_when, inBattle) => {
+    const { state, playerId } = lateIn(inBattle)
+    const rival = state.players.find((player) => player.playerId !== playerId)
+    const lines = state.log.filter((entry) => entry.assistedActionId !== undefined && entry.undo === null && entry.superseded !== true)
+    const answers: boolean[] = []
+    for (const line of lines) {
+      const asked = initiateUndo(state, { logId: line.id, playerId: rival?.playerId ?? '' })
+      if (!asked.ok) continue
+      const answer = unwrap(computerStep(asked.value, playerId))
+      expect(answer.move).toMatchObject({ kind: 'voteUndo', logId: line.id })
+      if (answer.move?.kind === 'voteUndo') answers.push(answer.move.agree)
+      expect(chooseComputerMove(answer.state, playerId, DEFAULT_WEIGHTS, 'least')).not.toMatchObject({ kind: 'voteUndo' })
+    }
+    // It agrees where it can, and says no to what later play depends on
+    expect(answers).toContain(true)
+    expect(answers).toContain(false)
+  })
+})
+
+describe('a free tech', () => {
+  it('is chosen and revealed at once, also in the opponent\'s turn and when it gives nothing yet', () => {
+    const early = moments.find(({ state, playerId, move }) => move.kind === 'travel' && state.battle === null && playerId === 'computer-a')
+    expect(early).toBeDefined()
+    if (early === undefined) return
+    // The winner of a battle may be the one who was attacked, and learns their loot in the attacker's turn
+    const owner = 'computer-b'
+    const names = early.state.techs.filter((tech) => tech.level === 1 && !early.state.players.some((p) => p.techsChosen.some((own) => own.name === tech.name))).map((tech) => tech.name)
+    const grant = { id: 'loot:test', source: 'Loot', level: null, turnNumber: turnStatus(early.state).currentTurn, allowedTechNames: names, phase: 'ANY' as const }
+    let state: GameState = { ...early.state, players: early.state.players.map((p) => (p.playerId === owner ? { ...p, techGrants: [grant] } : p)) }
+    expect(computerToMove(state, owner)).toBe(true)
+    const kinds: string[] = []
+    for (let step = 0; step < 4 && computerToMove(state, owner); step++) {
+      const done = unwrap(computerStep(state, owner))
+      kinds.push(done.move?.kind ?? 'nothing')
+      state = done.state
+    }
+    expect(kinds).toEqual(['research', 'revealTech'])
+    const own = state.players.find((p) => p.playerId === owner)
+    const learned = own?.techGrants[0]?.usedFor
+    expect(names).toContain(learned)
+    expect(own?.techsChosen.find((tech) => tech.name === learned)?.hidden).toBe(false)
+  })
+
+  it('is never left unused in a whole game', () => {
+    for (const { state, playerId, move } of moments) {
+      const own = state.players.find((p) => p.playerId === playerId)
+      if (move.kind === 'endPhase') expect(own?.techsChosen.filter((tech) => tech.hidden && own.researchTurns[tech.name] === undefined)).toEqual([])
     }
   })
 })

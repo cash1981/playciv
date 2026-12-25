@@ -6,7 +6,7 @@
 import { placeUnitInArena, endBattleAction, endBattleTurn } from '../actions/arena.js'
 import { discardBarbarians, drawUnitsForBattle } from '../actions/draw.js'
 import { chooseSocialPolicy, chooseTech, discardItem, revealItem, revealSocialPolicy, revealTech } from '../actions/player.js'
-import { beginExploration, chooseTile } from '../actions/tile-choice.js'
+import { beginExploration } from '../actions/tile-choice.js'
 import { travelGroup } from '../actions/travel-group.js'
 import { travelFigureCollecting } from '../actions/token-collection.js'
 import { markPhasesDone } from '../actions/turn.js'
@@ -41,7 +41,6 @@ export type ComputerMove =
   | { readonly kind: 'action'; readonly action: AssistedActionKind; readonly payload?: AssistedPayload }
   | ({ readonly kind: 'reposition'; readonly pieceId: string } & Square)
   | ({ readonly kind: 'explore'; readonly pieceIds: readonly string[] } & Square)
-  | { readonly kind: 'chooseTile'; readonly offerId: number; readonly choice: number }
   | ({ readonly kind: 'travel'; readonly pieceIds: readonly string[]; readonly route: readonly Cell[] } & Square)
   | { readonly kind: 'research'; readonly techName: string }
   | { readonly kind: 'revealTech'; readonly techName: string }
@@ -54,7 +53,7 @@ export type ComputerMove =
   | { readonly kind: 'takeLoot'; readonly claimId: string; readonly effect: LootEffect }
   | { readonly kind: 'dismissLoot'; readonly claimId: string }
   | { readonly kind: 'discardCard'; readonly sheetName: SheetName; readonly itemNumber: number; readonly name: string }
-  | { readonly kind: 'voteUndo'; readonly logId: string }
+  | { readonly kind: 'voteUndo'; readonly logId: string; readonly agree: boolean }
   | { readonly kind: 'declineTrade'; readonly offerId: string }
   | { readonly kind: 'passKill'; readonly recordId: string }
 
@@ -87,8 +86,6 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
       return repositionBuiltFigure(state, { ...who, pieceId: move.pieceId, column: move.column, row: move.row })
     case 'explore':
       return beginExploration(state, { ...who, pieceIds: move.pieceIds, column: move.column, row: move.row })
-    case 'chooseTile':
-      return chooseTile(state, playerId, move.offerId, move.choice, at)
     case 'travel': {
       const [pieceId] = move.pieceIds
       const how = { ...who, column: move.column, row: move.row, route: move.route, collectToken: true, fightVillage: true }
@@ -119,7 +116,7 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
     case 'discardCard':
       return discardItem(state, { playerId, sheetName: move.sheetName, itemNumber: move.itemNumber, name: move.name })
     case 'voteUndo':
-      return vote(state, { ...who, logId: move.logId, vote: true })
+      return vote(state, { ...who, logId: move.logId, vote: move.agree })
     case 'declineTrade':
       return transitionTradeOffer(state, { actorId: playerId, offerId: move.offerId, action: 'decline', requestId: `computer-${move.offerId}`, ...(at === undefined ? {} : { at }) })
     case 'passKill':

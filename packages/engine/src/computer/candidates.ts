@@ -23,7 +23,7 @@ import { isCultureHandOver } from '../culture-hand.js'
 import { stackingLimitOf } from '../great-person-effects.js'
 import { pendingKillsView } from '../great-person-kill.js'
 import { itemName } from '../item.js'
-import type { Item } from '../item.js'
+import type { Item, TechItem } from '../item.js'
 import { lootClaimViewsOf } from '../loot.js'
 import type { LootEffect, LootOption } from '../loot.js'
 import { figureBelongsTo, groupMovementOptions, planGroupRoute, planRoute, figureMovementOptions } from '../movement.js'
@@ -37,6 +37,7 @@ import type { AssistedActionKind, FreeBuildingChoice, GameState, Playerhand } fr
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
 import { turnHolder, turnStatus } from '../turn.js'
 import type { TurnPhase } from '../turn.js'
+import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
 
 const action = (kind: AssistedActionKind, payload?: AssistedPayload): ComputerMove =>
@@ -45,9 +46,9 @@ const action = (kind: AssistedActionKind, payload?: AssistedPayload): ComputerMo
 /** What the game waits for from the computer whoever's turn it is: an undo to answer, an offer, a kill it could cancel. */
 export function answersOf(state: GameState, player: Playerhand): ComputerMove | null {
   const undo = state.log.find(
-    (entry) => entry.undo != null && !entry.undo.done && entry.superseded !== true && entry.username !== player.username && !(player.playerId in entry.undo.votes),
+    (entry) => entry.undo != null && !entry.undo.done && entry.superseded !== true && !(player.playerId in entry.undo.votes),
   )
-  if (undo !== undefined) return { kind: 'voteUndo', logId: undo.id }
+  if (undo !== undefined) return { kind: 'voteUndo', logId: undo.id, agree: true }
   const offer = state.tradeOffers.find(
     (candidate) => candidate.status === 'pending' && candidate.senderId !== player.playerId && candidate.recipientIds.includes(player.playerId) &&
       !candidate.responses.some((response) => response.playerId === player.playerId),
@@ -115,6 +116,8 @@ export function openChoices(state: GameState, player: Playerhand): readonly Comp
     const takings = claim.options.flatMap(lootEffects).map((effect): ComputerMove => ({ kind: 'takeLoot', claimId: claim.id, effect }))
     return takings.length > 0 ? takings : [{ kind: 'dismissLoot', claimId: claim.id }]
   }
+  const freeTech = freeTechMoves(state, player)
+  if (freeTech.length > 0) return freeTech
   const conquest = conquestOfferViewsOf(state, player)[0]
   if (conquest !== undefined) return [true, false].map((accept) => action('claimConquest', { offerId: conquest.id, accept }))
   const barbarian = barbarianOfferViewsOf(state, player)[0]
@@ -129,28 +132,46 @@ export function openChoices(state: GameState, player: Playerhand): readonly Comp
   return []
 }
 
-export const isCultureCard = (item: Item): boolean => item.kind === 'cultureI' || item.kind === 'cultureII' || item.kind === 'cultureIII'
+const isCultureCard = (item: Item): boolean => item.kind === 'cultureI' || item.kind === 'cultureII' || item.kind === 'cultureIII'
 
 const freeBuildings = (kind: AssistedActionKind, choices: readonly FreeBuildingChoice[]): readonly ComputerMove[] =>
   choices.flatMap(({ assetId, squares }) =>
     squares.map(({ cityPieceId, column, row }) => action(kind, { cityPieceId, assetId, column, row })),
   )
 
-/** Free techs: a tech is chosen and then revealed, which is what spends the grant. */
-function freeTechMoves(state: GameState, player: Playerhand, phase: TurnPhase): readonly ComputerMove[] {
-  if (phase === 'RESEARCH') return []
-  const waiting = player.techsChosen.find((tech) => tech.hidden && player.researchTurns[tech.name] === undefined)
+/** The free techs a player may learn now, less the one they have chosen and not revealed, which is what spends one. */
+export function openGrants(state: GameState, player: Playerhand): Playerhand['techGrants'] {
+  const phase = openPhaseOf(state, player.playerId)
   const { currentTurn } = turnStatus(state)
-  const grants = player.techGrants.filter((grant) => grant.usedFor === undefined && grant.turnNumber === currentTurn && grantUsableIn(grant, phase))
+  const open = player.techGrants.filter((grant) => grant.usedFor === undefined && grant.turnNumber === currentTurn && grantUsableIn(grant, phase))
+  return techToReveal(player) === undefined ? open : open.slice(1)
+}
+
+const techToReveal = (player: Playerhand): TechItem | undefined => player.techsChosen.find((tech) => tech.hidden && player.researchTurns[tech.name] === undefined)
+
+/** The techs a free tech can be. */
+export function grantedTechs(state: GameState, player: Playerhand, grants: Playerhand['techGrants']): readonly TechItem[] {
   if (grants.length === 0) return []
-  if (waiting !== undefined) return [{ kind: 'revealTech', techName: waiting.name }]
   const known = new Set(player.techsChosen.map((tech) => tech.name))
-  return state.techs
-    .filter((tech) =>
-      !known.has(tech.name) &&
-      pyramidNoRoomReason(occupantsOf(player), tech.level) === undefined &&
-      grants.some((grant) => (grant.level === null || grant.level === tech.level) && (grant.allowedTechNames?.includes(tech.name) ?? true)))
-    .map((tech) => ({ kind: 'research', techName: tech.name }))
+  return state.techs.filter((tech) =>
+    !known.has(tech.name) &&
+    pyramidNoRoomReason(occupantsOf(player), tech.level) === undefined &&
+    grants.some((grant) => (grant.level === null || grant.level === tech.level) && (grant.allowedTechNames?.includes(tech.name) ?? true)))
+}
+
+/**
+ * A free tech is chosen face down and then revealed. Both are owed and not weighed: it is never worse than nothing, it is lost
+ * when the turn ends, and one left face down is in the way of the next.
+ */
+function freeTechMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  // In Research a tech is paid for, so nothing free can be learned there
+  if (!player.techGrants.some((grant) => grant.usedFor === undefined) || openPhaseOf(state, player.playerId) === 'RESEARCH') return []
+  const waiting = techToReveal(player)
+  const moves: readonly ComputerMove[] = waiting !== undefined
+    ? [{ kind: 'revealTech', techName: waiting.name }]
+    : grantedTechs(state, player, openGrants(state, player)).map((tech) => ({ kind: 'research', techName: tech.name }))
+  // Only what the game accepts: it waits for the computer as long as there is a choice here
+  return moves.filter((move) => applyComputerMove(state, player.playerId, move).ok)
 }
 
 const occupantsOf = (player: Playerhand): Parameters<typeof pyramidNoRoomReason>[0] =>
@@ -360,7 +381,7 @@ export function phaseToPlay(state: GameState, playerId: string): TurnPhase | nul
 export function phaseMoves(state: GameState, playerId: string, phase: TurnPhase): readonly ComputerMove[] {
   const player = findPlayer(state, playerId)
   if (player === undefined) return []
-  const always = [...freeTechMoves(state, player, phase), ...buttonMoves(state, player), ...cardMoves(state, player), ...anyPhaseBuildings(state, player)]
+  const always = [...buttonMoves(state, player), ...cardMoves(state, player), ...anyPhaseBuildings(state, player)]
   switch (phase) {
     case 'SOT':
       return [...always, ...startOfTurnMoves(state, player)]
