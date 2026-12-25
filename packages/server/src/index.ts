@@ -33,6 +33,7 @@ import { resolve } from 'node:path'
 import { serve } from '@hono/node-server'
 
 import { createApp } from './app.js'
+import { remindLivePlans } from './live-plan-reminders.js'
 import { createNodeLiveHub } from './live-node.js'
 import { buildMail } from './mail-failover.js'
 import { DEFAULT_APP_ORIGIN } from './notifications.js'
@@ -86,6 +87,8 @@ liveHub.attach(server, (gameId) => repo.isActiveLiveGame(gameId))
 
 // Production does this with a cron (see packages/worker)
 const tableExpiry = setInterval(() => {
+  remindLivePlans(repo, mailProviders.length ? mailer : null, Date.now(), appOrigin)
+    .catch((error: unknown) => console.error('Live planning reminders failed', error))
   expireIdleTables({ repo, liveChanges: liveHub }, new Date())
     .catch((error: unknown) => console.error('Expiring live tables failed', error))
 }, 60_000)

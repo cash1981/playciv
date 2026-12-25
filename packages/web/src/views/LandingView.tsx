@@ -9,7 +9,7 @@ import { REPUTATION_MINIMUMS, GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isGameP
 import type { GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useActivity } from '../lib/activity.js'
-import { api } from '../lib/api.js'
+import { api, storedToken } from '../lib/api.js'
 import { whenVisible } from '../lib/polling.js'
 import type { ChatMessageDto, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { GameList } from './GameList.js'
@@ -39,14 +39,32 @@ const isWholeTimeControl = (control: TimeControl | undefined): boolean =>
 /** How often the live lobby looks for new tables and seats. */
 export const LIVE_LOBBY_REFRESH_MS = 10_000
 
-export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Props): React.JSX.Element {
-  const live = mode === 'live'
+export function LandingView(props: Props): React.JSX.Element {
+  const [sessionChanged, setSessionChanged] = useState(false)
+  useEffect(() => {
+    if (props.mode !== 'live' || !props.player) return
+    const token = storedToken()
+    const check = () => { if (storedToken() !== token) setSessionChanged(true) }
+    window.addEventListener('storage', check)
+    return () => window.removeEventListener('storage', check)
+  }, [props.mode, props.player])
 
+  if (sessionChanged) {
+    return <p role="alert">Your account changed in another tab. <a href="/live">Reload Live games</a></p>
+  }
+
+  // The private table form can contain an opponent from a previous user's booking.
+  return <Lobby key={props.mode === 'live' ? props.player?.id ?? 'visitor' : 'turn'} {...props} />
+}
+
+function Lobby({ player, onOpenGame, onSignIn, mode = 'turn' }: Props): React.JSX.Element {
+  const live = mode === 'live'
   const [games, setGames] = useState<readonly PublicGameSummary[]>([])
   const [chat, setChat] = useState<readonly ChatMessageDto[]>([])
   const [name, setName] = useState('')
   const [numOfPlayers, setNumOfPlayers] = useState(4)
   const [color, setColor] = useState('Green')
+  const createRef = useRef<HTMLFormElement>(null)
   const [isPrivate, setIsPrivate] = useState(false)
   const [invited, setInvited] = useState<readonly string[]>([])
   const [houseRules, setHouseRules] = useState<HouseRulesSelection>(NO_HOUSE_RULES)
@@ -188,7 +206,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
       {/* Full width, not in `.grid`: the seven-column game table is wider than a
           grid column's share and used to draw over the chat panel. */}
       <section className="panel">
-        <h2>Active and finished games</h2>
+        {!live && <h2>Active and finished games</h2>}
         <GameList
           games={games.filter((game) => (game.live === true) === live)}
           player={player}
@@ -196,6 +214,15 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
           onOpenGame={onOpenGame}
           onJoin={joinGame}
           live={live}
+          onSignIn={onSignIn}
+          onInvite={(username) => {
+            setNumOfPlayers(2)
+            setIsPrivate(true)
+            setInvited([username])
+            setMinReputation(undefined)
+            createRef.current?.scrollIntoView?.({ block: 'center' })
+            createRef.current?.querySelector('select')?.focus({ preventScroll: true })
+          }}
         />
       </section>
 
@@ -203,6 +230,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
         <section className="panel">
           <h2>New game</h2>
           <form
+            ref={createRef}
             className="new-game-form"
             onSubmit={(event) => {
               event.preventDefault()

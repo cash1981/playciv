@@ -15,6 +15,8 @@ import { dirname } from 'node:path'
 import type { GameState, HighscoreResult } from '@civ/engine'
 import { gameHasStarted, migrateGameState } from '@civ/engine'
 
+import type { LivePlan } from './live-plans.js'
+import { MAX_WINDOWS, overlaps } from './live-plans.js'
 import type { RevisionCodec } from '../revision-delta.js'
 import { defaultRevisionCodec } from '../revision-delta.js'
 import type { HouseRuleUseRow } from './house-rules.js'
@@ -89,6 +91,7 @@ interface GameActivity {
   readonly checkedAt?: number
 }
 interface Snapshot {
+  readonly plans?: readonly LivePlan[]
   readonly activity?: Readonly<Record<string, GameActivity>>
   readonly version: 1
   readonly players: readonly SnapshotPlayer[]
@@ -163,6 +166,7 @@ export interface JsonFileRepositoryOptions {
 }
 
 export class JsonFileRepository implements Repository {
+  private readonly plans = new Map<string, LivePlan>()
   private readonly players = new Map<string, StoredPlayer>()
   private readonly avatars = new Map<string, StoredPlayerAvatar>()
   private readonly activity = new Map<string, GameActivity>()
@@ -214,6 +218,7 @@ export class JsonFileRepository implements Repository {
     }
 
     const snapshot = JSON.parse(raw) as Snapshot
+    for (const plan of snapshot.plans ?? []) this.plans.set(plan.id, plan)
     for (const event of snapshot.reputation ?? []) this.reputation.set(event.id, event)
     for (const [id, activity] of Object.entries(snapshot.activity ?? {})) this.activity.set(id, activity)
     let normalizedPlayers = false
@@ -407,6 +412,9 @@ export class JsonFileRepository implements Repository {
 
   async deletePlayer(id: string): Promise<boolean> {
     for (const event of this.reputation.values()) if (event.playerId === id) this.reputation.delete(event.id)
+    for (const plan of this.plans.values()) {
+      if (plan.host === id || plan.booking?.player === id) this.plans.delete(plan.id)
+    }
     const deleted = this.players.delete(id)
     this.avatars.delete(id)
     for (const [name, owner] of this.formerUsernames) if (owner === id) this.formerUsernames.delete(name)
@@ -722,6 +730,58 @@ export class JsonFileRepository implements Repository {
 
   async countActiveTurnBasedGames(): Promise<number> {
     return (await this.allGames()).filter((game) => game.active && game.live !== true).length
+  }
+
+  async duePlans(now: number, until: number): Promise<readonly LivePlan[]> {
+    return [...this.plans.values()].filter((p) => p.booking && !p.reminded &&
+      p.booking.start > now && p.booking.start <= until)
+      .sort((a, b) => (a.booking ?? a).start - (b.booking ?? b).start).slice(0, 2)
+  }
+
+  async livePlans(now: number): Promise<readonly LivePlan[]> {
+    return [...this.plans.values()].filter((p) =>
+      (p.booking ?? p).end > now && this.players.get(p.host)?.disabled !== true)
+  }
+
+  async livePlan(id: string): Promise<LivePlan | undefined> {
+    return this.plans.get(id)
+  }
+
+  async planningPlayers(now: number): Promise<number> {
+    return new Set((await this.livePlans(now)).filter((p) => !p.booking && p.end > now + 1_800_000).map((p) => p.host)).size
+  }
+
+  async addPlan(plan: LivePlan, now: number): Promise<boolean> {
+    const mine = [...this.plans.values()].filter((p) => p.host === plan.host && (p.booking ?? p).end > now)
+    if (mine.length >= MAX_WINDOWS || mine.some((p) => overlaps(p, plan))) return false
+    this.plans.set(plan.id, plan)
+    this.scheduleWrite()
+    return true
+  }
+
+  async changePlan(before: LivePlan, after: LivePlan | null): Promise<boolean> {
+    if (this.plans.get(before.id) !== before) return false
+    const booking = after?.booking
+    if (booking && !before.booking) {
+      const pair = [before.host, booking.player]
+      for (const other of this.plans.values()) {
+        if (other.booking && overlaps(booking, other.booking) &&
+          (pair.includes(other.host) || pair.includes(other.booking.player))) return false
+      }
+    }
+    if (after) this.plans.set(after.id, after)
+    else this.plans.delete(before.id)
+    this.scheduleWrite()
+    return true
+  }
+
+  async expirePlans(now: number): Promise<void> {
+    for (const plan of this.plans.values()) {
+      if ((plan.booking ?? plan).end <= now) {
+        this.plans.delete(plan.id)
+        this.scheduleWrite()
+      }
+    }
   }
 
   async recordPresence(playerId: string, place: PresencePlace, at: Date): Promise<void> {
@@ -1253,6 +1313,7 @@ export class JsonFileRepository implements Repository {
       houseRuleUse: this.houseRuleUse,
       avatars: [...this.avatars.values()],
       formerUsernames: [...this.formerUsernames],
+      plans: [...this.plans.values()],
       reputation: [...this.reputation.values()],
       ...(this.highscoreCache === undefined ? {} : { highscore: this.highscoreCache }),
     }

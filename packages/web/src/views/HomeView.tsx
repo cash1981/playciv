@@ -99,6 +99,9 @@ export function HomeView({ player, onOpenGame, onNavigate, onSignIn }: Props): R
           {status !== null && (
             <span className="home-choice-numbers">
               {status.inLiveLobby !== null && <span>{count(status.inLiveLobby, 'player', 'players')} in the lobby</span>}
+              {status.planningPlayers != null && (
+                <span>{count(status.planningPlayers, 'player', 'players')} planning a game</span>
+              )}
               <span>{count(openTables, 'open table', 'open tables')}</span>
               <span>{count(playing, 'game being played', 'games being played')}</span>
             </span>
@@ -116,7 +119,10 @@ export function HomeView({ player, onOpenGame, onNavigate, onSignIn }: Props): R
       </div>
 
       <section className="panel">
-        <h2>Live games right now</h2>
+        <div className="row">
+          <h2>Live games right now</h2>
+          <button type="button" className="small" onClick={() => onNavigate('/live#plan')}>Plan a game</button>
+        </div>
         {liveGames.length === 0 ? (
           <p className="muted">
             {status === null ? 'Loading …' : 'No live games at the moment. Open a table in the live lobby.'}
