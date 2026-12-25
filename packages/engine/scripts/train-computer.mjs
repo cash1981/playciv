@@ -114,7 +114,7 @@ async function playPair(players, seed, a, b) {
 // ---------------------------------------------------------------------------
 
 /** Numbers that only make sense within limits. All the others just stay above zero. */
-const LIMITS = { horizon: [8, 30], patience: [0.3, 0.98], site: [0.1, 1], gather: [0.1, 1], rival: [0, 2] }
+const LIMITS = { horizon: [8, 30], patience: [0.3, 0.98], site: [0.1, 1], gather: [0.1, 1], rival: [0, 2], lootRisk: [0, 1], techFirst: [0, 1] }
 /** One step of a plain number is a part of it, and of a number in a table so many points. */
 const PART = 0.15
 const POINTS = 1.5

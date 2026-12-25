@@ -30,6 +30,12 @@
   "fear": 81.8,
   "rival": 0.476,
   "spareTrade": 0.0507,
+  "openingTrade": 2,
+  "earlyCity": 9,
+  "techPath": 5,
+  "lootRisk": 0.5,
+  "techFirst": 0.6,
+  "guard": 0.5,
   "techs": {
     "Code of Laws": 5.6,
     "Pottery": 4.08,

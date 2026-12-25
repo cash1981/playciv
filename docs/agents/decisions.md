@@ -2017,6 +2017,12 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - **How it decides:** each legal move of the phase is tried on the imagined game, `evaluate` scores where it leads, and the best
   one is made if it beats leaving it; otherwise the phase ends. It does not search further ahead: distances to huts, villages, city
   sites and enemy cities stand in for later turns. Battles are searched properly (alpha-beta over eight imagined hands).
+- **It follows a player's advice** (human, 2026-12-26; `strategy.ts`): trade early (a capital with 3, then Agriculture and its
+  metropolis, else Expansionism or Organized Religion), a second city in turn 2 and a third in turn 3, Irrigation as the first
+  level 2 tech, Metalworking, then Chivalry and Metal Casting (more with incense), less faith in coins that can be looted, a level 3
+  tech before the culture steps that cost trade, and more care for defence on the way to a culture victory. Each is something
+  `evaluate` values, with its own number in the weights: 0 switches it off, and training tunes it. It is advice, not a rule, so
+  a better move elsewhere can outweigh it.
 - **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.
 - **It learns only when it is trained**, never from games people play. `pnpm train:computer [minutes]` nudges all the numbers
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in

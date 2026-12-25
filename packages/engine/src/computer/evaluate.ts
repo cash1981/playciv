@@ -31,6 +31,7 @@ import { cultureMarkerOf } from '../culture-track.js'
 import { grantedTechs, openGrants } from './candidates.js'
 import { battleHandSize, battleHandSizeNow, fightersOf, strengthOf, winChance } from './battle.js'
 import type { Brought } from './battle.js'
+import { cityHurry, coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, openingWorth, techPathWorth } from './strategy.js'
 import type { Weights } from './weights.js'
 
 /** The three rank I barbarians of a village: 2 attack and 2 health each on average. */
@@ -48,6 +49,7 @@ export interface MapSquare {
   readonly hammers: number
   /** Coins, culture and resources, in trade. */
   readonly extras: number
+  readonly incense: boolean
 }
 
 /** What the map tiles say, read once for each set of tiles: no move but an exploration changes it. */
@@ -73,7 +75,7 @@ export function readMap(board: Board, known?: MapKnowledge): MapKnowledge {
       if (terrain === null) continue
       const icons = squareIconsOfCell(board, cell)
       const extras = 4 * (icons?.coin ?? 0) + (icons?.culture ?? 0) + (icons?.resource === undefined ? 0 : 0.5)
-      squares.set(cellKey(cell), { cell, terrain, trade: icons?.trade ?? 0, hammers: HAMMERS[terrain], extras })
+      squares.set(cellKey(cell), { cell, terrain, trade: icons?.trade ?? 0, hammers: HAMMERS[terrain], extras, incense: icons?.resource === 'incense' })
       const unknownBeside = [[0, -1], [-1, 0], [1, 0], [0, 1]].some(
         ([dc = 0, dr = 0]) => explorationSlotFor(board, { column: cell.column + dc, row: cell.row + dr }) !== undefined,
       )
@@ -131,8 +133,20 @@ export const techWorth = (tech: { readonly name: string; readonly level: number 
 const PROMISED = 0.8
 const GRANTED = 0.95
 
+/** Whether there is incense to spend: a token in hand, or a square of it beside a city. */
+function hasIncense(state: GameState, player: Playerhand, map: MapKnowledge): boolean {
+  if (player.items.some((item) => (item.kind === 'hut' || item.kind === 'village') && item.name === 'Incense')) return true
+  return cityFootprintsOf(state, player.color?.toLowerCase() ?? '').some(({ outskirts }) => outskirts.some((cell) => map.squares.get(cellKey(cell))?.incense === true))
+}
+
+/** What learning `tech` adds: the tech itself, and its place on the advised path. */
+function gainOfTech(player: Playerhand, tech: { readonly name: string; readonly level: number }, incense: boolean, w: Weights): number {
+  return w.tech + w.techRace * player.techsChosen.length + techWorth(tech, w) +
+    techPathWorth([...player.techsChosen, tech], incense, w) - techPathWorth(player.techsChosen, incense, w)
+}
+
 /** The best tech `trade` would buy now, in points. */
-function researchPromise(state: GameState, player: Playerhand, trade: number, w: Weights): number {
+function researchPromise(state: GameState, player: Playerhand, trade: number, incense: boolean, w: Weights): number {
   const known = new Set(player.techsChosen.map((tech) => tech.name))
   const occupants = player.techsChosen as Parameters<typeof pyramidNoRoomReason>[0]
   const room = [1, 2, 3, 4, 5].map((level) => pyramidNoRoomReason(occupants, level) === undefined)
@@ -141,16 +155,16 @@ function researchPromise(state: GameState, player: Playerhand, trade: number, w:
     if (known.has(tech.name) || room[tech.level - 1] !== true) continue
     const cost = researchTradeCostOf(tech.level, player.civilization?.name)
     if (cost === null || cost > trade) continue
-    best = Math.max(best, w.tech + w.techRace * known.size + techWorth(tech, w))
+    best = Math.max(best, gainOfTech(player, tech, incense, w))
   }
   return PROMISED * best
 }
 
 /** The free techs still to be chosen, each worth nearly what the best it can be is: what gives one is worth doing for it. */
-function grantsWorth(state: GameState, player: Playerhand, w: Weights): number {
+function grantsWorth(state: GameState, player: Playerhand, incense: boolean, w: Weights): number {
   if (!player.techGrants.some((grant) => grant.usedFor === undefined)) return 0
   return openGrants(state, player).reduce((sum, grant) => {
-    const worths = grantedTechs(state, player, [grant]).map((tech) => w.tech + w.techRace * player.techsChosen.length + techWorth(tech, w))
+    const worths = grantedTechs(state, player, [grant]).map((tech) => gainOfTech(player, tech, incense, w))
     return sum + GRANTED * Math.max(0, ...worths)
   }, 0)
 }
@@ -288,7 +302,10 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
   const { player } = force
   const sails = player.techsChosen.some((tech) => !tech.hidden && WATER_TECHS.has(tech.name))
   const fresh = freshness(turnsLeft)
-  const frontier: readonly Goal[] = map.frontier.map((cell) => ({ cell, worth: w.explore * fresh }))
+  const cities = citiesOf(state, player)
+  let open = cityLimitOf(player) - cities.length
+  const hurry = open > 0 ? cityHurry(turnNumber, cities.length, w) : 1
+  const frontier: readonly Goal[] = map.frontier.map((cell) => ({ cell, worth: w.explore * fresh * hurry }))
   const huts: Goal[] = []
   const villages: Cell[] = []
   const tokens = new Set<string>()
@@ -317,13 +334,11 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
     const prize = chance * w.village - (1 - chance) * (w.army + 2 * w.unit * force.mean)
     consider(army, [...huts, ...frontier, ...villages.map((cell) => ({ cell, worth: prize }))], 0)
   }
-  const cities = citiesOf(state, player)
-  let open = cityLimitOf(player) - cities.length
   const scouts = figuresOf(state, player, 'scout', turnNumber)
   if (scouts.length > 0) {
     const sites: readonly Goal[] =
       open > 0
-        ? citySites(board, map, w).map(({ cell, worth }) => ({ cell, worth: w.site * (worth * turnsLeft + w.city * fresh), site: true }))
+        ? citySites(board, map, w).map(({ cell, worth }) => ({ cell, worth: w.site * (worth * turnsLeft + w.city * fresh) * hurry, site: true }))
         : []
     const gathers: readonly Goal[] = [...map.squares.values()]
       .filter(({ cell }) => cities.every((city) => gap(city.cell, cell) > 1))
@@ -411,6 +426,12 @@ function economyOf(state: GameState, player: Playerhand): Economy {
   return economy
 }
 
+/** The chance that the strongest opponent wins a battle against one of this player's armies. */
+function chanceOfLosing(state: GameState, player: Playerhand): number {
+  const mine = brought(forceOf(state, player), 3)
+  return Math.max(0, ...state.players.filter((rival) => rival.playerId !== player.playerId).map((rival) => winChance(brought(forceOf(state, rival), 3), mine)))
+}
+
 /** What a player has, without looking at the other side. */
 function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKnowledge, own: boolean): number {
   const status = turnStatus(state)
@@ -420,8 +441,12 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   const culture = cultureMarkerOf(state, player)?.step ?? 0
   const techs = player.techsChosen.length
 
-  let points = coins * (w.coin + (w.coinRace * coins) / 2)
-  points += culture * (w.step + (w.stepRace * culture) / 2)
+  const incense = own && hasIncense(state, player, map)
+  const counted = own ? cultureStepsWorth(culture, player.techsChosen.some((tech) => tech.level >= 3), w) : culture
+  const safety = own ? coinSafety(chanceOfLosing(state, player), w) : 1
+
+  let points = coins * (w.coin + (safety * w.coinRace * coins) / 2)
+  points += counted * (w.step + (w.stepRace * counted) / 2)
   points += techs * (w.tech + (w.techRace * techs) / 2)
   for (const tech of player.techsChosen) points += techWorth(tech, w)
   points += w.culture * player.stats.culture
@@ -431,7 +456,12 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   points += turnsLeft * w.tradeIncome * (Math.min(tradeIncome, 26) + 0.25 * Math.max(0, tradeIncome - 26))
   for (const hammers of economy.hammers) points += turnsLeft * w.production * (Math.min(hammers, 15) + 0.25 * Math.max(0, hammers - 15))
   points += economy.hammers.length * w.city * freshness(turnsLeft)
-  if (own) points += grantsWorth(state, player, w)
+  if (own) points += grantsWorth(state, player, incense, w)
+  if (own) {
+    points += openingWorth(status.currentTurn, tradeIncome, player.socialPolicies.map((policy) => policy.name), w)
+    points += earlyCityWorth(status.currentTurn, economy.hammers.length, w)
+    points += techPathWorth(player.techsChosen, incense, w)
+  }
   if (own) points += (map.squares.size / 16) * w.explore * freshness(turnsLeft)
   if (own) points += turnsLeft * w.cultureIncome * economy.devoted
 
@@ -440,7 +470,7 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   const researched = player.techsChosen.some((tech) => player.researchTurns[tech.name] === status.currentTurn)
   if (own && !researched) {
     const trade = Math.min(ceiling, player.stats.trade + (phase === 'SOT' ? tradeIncome : 0))
-    const promise = researchPromise(state, player, trade, w)
+    const promise = researchPromise(state, player, trade, incense, w)
     points += promise
     // Research sets the trade to the number of coins, so what is left over is lost; without research it is kept
     points += (promise > 0 ? w.spareTrade : w.trade) * trade
@@ -479,7 +509,7 @@ export function evaluate(state: GameState, playerId: string, w: Weights, map: Ma
     const theirs = forceOf(state, rival)
     points -= w.rival * standingOf(state, rival, w, map, false)
     points += w.conquest * menaceOf(state, force, theirs, w, turnNumber)
-    points -= w.fear * menaceOf(state, theirs, force, w, turnNumber)
+    points -= guardedFear(cultureMarkerOf(state, player)?.step ?? 0, w) * menaceOf(state, theirs, force, w, turnNumber)
   }
   points += battleWorth(state, playerId, w)
   return points
