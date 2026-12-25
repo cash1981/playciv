@@ -62,6 +62,7 @@ describe('creating a game with house rules', () => {
         title: 'No Tile 13',
         description: 'Tile 13 is banned and is not used on the map.',
         catalogId: 'hr-no-tile-13',
+        automation: 'noTile13',
       },
       { id: expect.any(String), title: 'Slow start', description: 'No attacks before turn 5.', catalogId: null },
     ])
@@ -149,18 +150,18 @@ describe('creating a game with house rules', () => {
 
   it('a later catalog edit does not change a game that copied the rule', async () => {
     const adminToken = await admin()
-    const created = (await (await create(adminToken, withRules('Snapshot', [{ catalogId: 'hr-nerf-spain' }]))).json()) as Summary
+    const created = (await (await create(adminToken, withRules('Snapshot', [{ catalogId: 'hr-egypt-wonder' }]))).json()) as Summary
     await inject(app, {
       method: 'PATCH',
-      url: '/api/admin/house-rules/hr-nerf-spain',
+      url: '/api/admin/house-rules/hr-egypt-wonder',
       headers: bearer(adminToken),
       payload: { title: 'Changed', description: 'Changed text.', enabled: false },
     })
     const listing = (await (await inject(app, { url: '/api/public/games' })).json()) as Summary[]
     expect(listing.find((game) => game.id === created.id)?.houseRules[0]).toMatchObject({
-      title: 'Nerf Spain',
-      description: 'Spain only gets its free buildings in its capital.',
-      catalogId: 'hr-nerf-spain',
+      title: 'Egypt Wonder',
+      description: "Egypt's starting wonder cannot be made obsolete by Monarchy.",
+      catalogId: 'hr-egypt-wonder',
     })
   })
 })
@@ -224,6 +225,56 @@ describe('GET /api/house-rules/catalog', () => {
       id: 'hr-no-tile-13',
       title: 'No Tile 13',
       description: 'Tile 13 is banned and is not used on the map.',
+      automation: 'noTile13',
+    })
+  })
+})
+
+describe('rules the game enforces (issue #477)', () => {
+  interface Entry { id: string; title: string; description: string; automation?: string }
+  const ENFORCED = [
+    ['hr-no-tile-13', 'noTile13'],
+    ['hr-no-relics', 'noRelics'],
+    ['hr-city-next-to-city-state', 'cityNextToCityState'],
+    ['hr-nerf-spain', 'nerfSpain'],
+    ['hr-no-marie-curie', 'noMarieCurie'],
+    ['hr-free-building', 'freeBuilding'],
+    ['hr-nerf-arabs', 'nerfArabs'],
+    ['hr-indian-starting-tech', 'indiaMysticism'],
+  ] as const
+
+  it('stamps each on a new game with the wording of the catalog list', async () => {
+    const { token } = await register('rules-enforced')
+    const catalog = (await (await inject(app, { url: '/api/house-rules/catalog', headers: bearer(token) })).json()) as Entry[]
+    expect(catalog.filter((entry) => entry.automation !== undefined).map((entry) => [entry.id, entry.automation])).toEqual(ENFORCED)
+    const response = await create(token, withRules('Enforced', ENFORCED.map(([catalogId]) => ({ catalogId }))))
+    expect(response.status).toBe(201)
+    const rules = ((await response.json()) as { houseRules: (Entry & { catalogId: string })[] }).houseRules
+    expect(rules.map((rule) => [rule.catalogId, rule.automation])).toEqual(ENFORCED)
+    for (const rule of rules) {
+      expect(catalog.find((entry) => entry.id === rule.catalogId)).toMatchObject({ title: rule.title, description: rule.description })
+    }
+  })
+
+  it('cannot be asked for by automation name, only picked from the list', async () => {
+    const { token } = await register('rules-by-name')
+    expect((await create(token, withRules('By name', [{ automation: 'nerfSpain' }]))).status).toBe(400)
+  })
+
+  it('refuses an admin edit of its text, and still lets it be hidden', async () => {
+    const adminToken = await admin()
+    const patch = (payload: Record<string, unknown>) =>
+      inject(app, { method: 'PATCH', url: '/api/admin/house-rules/hr-nerf-arabs', headers: bearer(adminToken), payload })
+    expect((await patch({ description: 'The Arabs start with nothing.' })).status).toBe(400)
+    expect((await patch({ title: 'Changed' })).status).toBe(400)
+    const hidden = await patch({ enabled: false })
+    expect(hidden.status).toBe(200)
+    expect(await hidden.json()).toMatchObject({ automation: 'nerfArabs', enabled: false })
+    const listed = (await (await inject(app, { url: '/api/admin/house-rules', headers: bearer(adminToken) })).json()) as Entry[]
+    expect(listed.find((entry) => entry.id === 'hr-nerf-arabs')).toMatchObject({
+      title: 'Nerf Arabs',
+      description: 'The Arabs start with 2 random resources from the market instead of 4.',
+      automation: 'nerfArabs',
     })
   })
 })
@@ -276,13 +327,13 @@ describe('admin house rule routes', () => {
 
   it('edit title, description and order, and refuse bad input', async () => {
     const adminToken = await admin()
-    const patch = (payload: unknown, id = 'hr-nerf-arabs') =>
+    const patch = (payload: unknown, id = 'hr-boost-economic-victory') =>
       inject(app, { method: 'PATCH', url: `/api/admin/house-rules/${id}`, headers: bearer(adminToken), payload })
-    const ok = await patch({ title: 'Weaker Arabs', description: 'Two resources.', position: 1 })
+    const ok = await patch({ title: 'More loot', description: 'Two loot per coin.', position: 1 })
     expect(ok.status).toBe(200)
-    expect(await ok.json()).toMatchObject({ id: 'hr-nerf-arabs', title: 'Weaker Arabs', position: 1 })
+    expect(await ok.json()).toMatchObject({ id: 'hr-boost-economic-victory', title: 'More loot', position: 1 })
     const catalog = (await (await inject(app, { url: '/api/house-rules/catalog', headers: bearer(adminToken) })).json()) as { id: string }[]
-    expect(catalog[0]?.id).toBe('hr-nerf-arabs')
+    expect(catalog[0]?.id).toBe('hr-boost-economic-victory')
 
     expect((await patch({ title: '' })).status).toBe(400)
     expect((await patch({ description: 'x'.repeat(501) })).status).toBe(400)

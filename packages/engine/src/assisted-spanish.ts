@@ -20,12 +20,30 @@ import { placeFreeBuilding, reverseFreeBuilding, withArticle } from './assisted-
 import { replacingText } from './assisted-replace.js'
 import { SPANISH } from './actions/player.js'
 import { basicBuildingChoicesOf } from './build-options.js'
+import { hasHouseRule } from './house-rules.js'
+import { capitalOf } from './sot.js'
 import { appendLog } from './log.js'
 import { ok } from './result.js'
 import { SPANISH_BUILDING_KIND, spanishCreditsOf, spanishUsedBy } from './spanish-credit.js'
-import type { GameState, Playerhand } from './state.js'
+import type { FreeBuildingChoice, GameState, Playerhand } from './state.js'
 
 const ABILITY = 'the Spanish'
+
+/**
+ * The basic buildings and squares the Spanish free building may use. With the house rule "Nerf Spain" (issue #477)
+ * only the capital's squares count.
+ */
+export function spanishChoicesOf(state: GameState, player: Playerhand): readonly FreeBuildingChoice[] {
+  const basic = basicBuildingChoicesOf(state, player)
+  if (!hasHouseRule(state, 'nerfSpain')) return basic
+  const capital = capitalOf(state, player)?.id
+  return basic
+    .map((choice) => ({ ...choice, squares: choice.squares.filter((square) => square.cityPieceId === capital) }))
+    .filter((choice) => choice.squares.length > 0)
+}
+
+const citiesOf = (state: GameState): string => (hasHouseRule(state, 'nerfSpain') ? 'your capital' : 'your cities')
+const oneCityOf = (state: GameState): string => (hasHouseRule(state, 'nerfSpain') ? 'your capital' : 'one of your cities')
 
 /** Why the free building cannot be built now, or `undefined` when it can. The player's own credit and squares only. */
 export function spanishBuildBlock(state: GameState, player: Playerhand) {
@@ -45,11 +63,11 @@ export function spanishAvailabilityWith(state: GameState, player: Playerhand, ch
   if (choices.length === 0) {
     return blocked(
       'unavailable',
-      `No basic building has an empty legal square in the outskirts of your cities. Your free building is kept (${left} left).`,
+      `No basic building has an empty legal square in the outskirts of ${citiesOf(state)}. Your free building is kept (${left} left).`,
     )
   }
   const total = left + spanishUsedBy(state, player.playerId)
-  return { status: 'ready', reason: `Build one basic building in one of your cities for free, unlocked or not (${left} of ${total} left).` }
+  return { status: 'ready', reason: `Build one basic building in ${oneCityOf(state)} for free, unlocked or not (${left} of ${total} left).` }
 }
 
 export const spanishBuild: AssistedActionDefinition = {
@@ -66,7 +84,7 @@ export const spanishBuild: AssistedActionDefinition = {
     if (player === undefined) return blocked('unavailable', 'You are not a player in this game.')
     const refused = spanishBuildBlock(state, player)
     if (refused !== undefined) return refused
-    return spanishAvailabilityWith(state, player, basicBuildingChoicesOf(state, player))
+    return spanishAvailabilityWith(state, player, spanishChoicesOf(state, player))
   },
 
   apply(state, player, context) {
@@ -75,9 +93,9 @@ export const spanishBuild: AssistedActionDefinition = {
       player,
       context,
       SPANISH_BUILDING_KIND,
-      basicBuildingChoicesOf,
+      spanishChoicesOf,
       () => spanishBuildBlock(state, player),
-      'it must be a basic building (not an upgraded one), on an empty legal square in the outskirts of one of your cities, with some left in the supply.',
+      `it must be a basic building (not an upgraded one), on an empty legal square in the outskirts of ${oneCityOf(state)}, with some left in the supply.`,
     )
     if (!placed.ok) return placed
     const { name, where } = placed.value

@@ -802,6 +802,11 @@ export function freeBuildingChoicesOf(state: GameState, player: Playerhand): rea
   })
 }
 
+/** The legal squares for one building put down for free, unlocked or not: the "Free building" house rule. */
+export function freeBuildingChoicesFor(state: GameState, player: Playerhand, assetId: string): readonly FreeBuildingChoice[] {
+  return legalFreeBuildings(state, player, (candidate) => candidate === assetId)
+}
+
 /**
  * The buildings the Spanish may build for free after exploring a tile: the basic (non-upgraded) form of any building,
  * whether or not it is unlocked. An upgraded form (a University, a Bank) is not offered, nor is anything that is not a

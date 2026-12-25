@@ -4,6 +4,9 @@
  * `0009_house_rules.sql` seeds D1 with the same rows, and a test keeps the two from drifting apart.
  */
 
+import { automatedCatalogRule } from '@civ/engine'
+import type { CatalogAutomation } from '@civ/engine'
+
 /** A rule in the admin-managed catalog. Creators pick from the enabled ones. */
 export interface HouseRuleCatalogEntry {
   readonly id: string
@@ -14,6 +17,15 @@ export interface HouseRuleCatalogEntry {
   /** Games created with this catalog rule, maintained when the game is created. */
   readonly useCount: number
   readonly createdAt: string
+}
+
+/**
+ * A catalog entry as creators and admins see it. A rule the game enforces (issue #477) is worded by the engine and
+ * carries its `automation`, so no stored or edited text can disagree with what happens in the game.
+ */
+export function withAutomation(entry: HouseRuleCatalogEntry): HouseRuleCatalogEntry & { readonly automation?: CatalogAutomation } {
+  const automated = automatedCatalogRule(entry.id)
+  return automated === undefined ? entry : { ...entry, ...automated }
 }
 
 export interface HouseRuleCatalogUpdate {

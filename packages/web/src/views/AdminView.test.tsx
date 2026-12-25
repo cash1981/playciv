@@ -939,6 +939,16 @@ describe('admin house rules (issue #402)', () => {
     expect((within(section).getByLabelText('Enabled: Nerf Spain') as HTMLInputElement).checked).toBe(false)
   })
 
+  it('offers no Edit for a rule the game enforces, and still lets it be hidden or moved', async () => {
+    vi.mocked(api.adminHouseRules).mockResolvedValue([rule({ id: 'e', title: 'Nerf Arabs', automation: 'nerfArabs' })])
+    const section = await panel()
+
+    expect(section.textContent).toContain('Automated by the game')
+    expect(screen.queryByRole('button', { name: 'Edit Nerf Arabs' })).toBeNull()
+    expect(screen.getByLabelText('Enabled: Nerf Arabs')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Move Nerf Arabs up' })).toBeTruthy()
+  })
+
   it('switches a rule on or off', async () => {
     vi.mocked(api.adminHouseRules).mockResolvedValue(catalog())
     vi.mocked(api.updateAdminHouseRule).mockResolvedValue(rule({ id: 'b', enabled: true }))

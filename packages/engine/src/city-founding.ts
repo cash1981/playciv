@@ -13,6 +13,7 @@ import { cityFootprintsOf, mapCellOf, pieceColorOf } from './blockade.js'
 import { isMapCell, mapTop, whiteFigureCivilization } from './board.js'
 import type { BoardPiece } from './board.js'
 import { squareLabel } from './build-options.js'
+import { hasHouseRule } from './house-rules.js'
 import type { GameState, Playerhand } from './state.js'
 import { terrainAt } from './terrain.js'
 
@@ -90,6 +91,8 @@ export interface FoundCityCheck {
   readonly square: string
   /** Huts next to the square that a Zulu city explores at once (empty for everyone else). */
   readonly zuluHuts: readonly string[]
+  /** City-states next to the square that founding here disbands; only with the house rule "City next to city state". */
+  readonly cityStates: readonly { readonly pieceId: string; readonly square: string }[]
 }
 
 const HUT_ASSET = 'resources/hut'
@@ -102,7 +105,7 @@ const VILLAGE_ASSET = 'resources/village'
 export function foundCityCheck(state: GameState, player: Playerhand, figure: BoardPiece): FoundCityCheck {
   const cell = mapCellOf(state.board, figure)
   if (cell === null) {
-    return { ok: false, reasons: ['That figure is not on the map.'], cell: null, square: '', zuluHuts: [] }
+    return { ok: false, reasons: ['That figure is not on the map.'], cell: null, square: '', zuluHuts: [], cityStates: [] }
   }
   const square = squareLabel(cell)
   const reasons: string[] = []
@@ -198,7 +201,13 @@ export function foundCityCheck(state: GameState, player: Playerhand, figure: Boa
   if (around.some((neighbour) => piecesAt(neighbour).some((piece) => piece.category === 'relic'))) {
     reasons.push(`A relic is next to ${square}. No city may be built next to a relic.`)
   }
-  if (around.some((neighbour) => piecesAt(neighbour).some((piece) => piece.category === 'citystate'))) {
+  const disbands = hasHouseRule(state, 'cityNextToCityState')
+  const nextCityStates = around.flatMap((neighbour) =>
+    piecesAt(neighbour)
+      .filter((piece) => piece.category === 'citystate')
+      .map((piece) => ({ pieceId: piece.id, square: squareLabel(neighbour) })),
+  )
+  if (nextCityStates.length > 0 && !disbands) {
     reasons.push(`A city-state is next to ${square}. No city may be built next to a city-state.`)
   }
 
@@ -216,5 +225,6 @@ export function foundCityCheck(state: GameState, player: Playerhand, figure: Boa
     cell,
     square,
     zuluHuts: isZulu ? [...new Set(huts)] : [],
+    cityStates: disbands ? nextCityStates : [],
   }
 }

@@ -140,8 +140,10 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - House rules (#402): apply migration `0009_house_rules.sql` with the deploy. Until then a game without rules is created
   as before, but the create dialog's catalog list and creating a game with rules fail. Nothing is promoted from usage to
   the catalog and no grouping of similar wording is done (the human does that later). The usage list holds the newest
-  1000 different texts. Rules are text: no rule is enforced by the engine, and "No Tile 13" is only an agreement
-  between players. Only a catalog rule's web addresses become links; a player's own wording is plain text.
+  1000 different texts. Only the tile choice and the eight catalog rules of #477 are enforced; every other rule is an
+  agreement between players. The enforced ones govern the deck and the assisted actions: a banned tile, a relic marker
+  or a building can still be placed by hand from the board palette. Only a catalog rule's web addresses become links; a
+  player's own wording is plain text.
 - Production deployment, D1 migration and scheduled-mail status must be checked in the target environment.
 
 ## Live games

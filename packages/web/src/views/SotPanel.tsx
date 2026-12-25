@@ -106,6 +106,34 @@ export function SpanishFreeBuild({ gameId, view, busy, readOnly, run }: Props): 
   )
 }
 
+/**
+ * The "Free building" house rule: one picker per tech whose free building is still to be built. A tech is learned in
+ * any phase, so like the Spanish one these sit above the phase tabs. Nothing in a game without the rule.
+ */
+export function HouseFreeBuilds({ gameId, view, busy, readOnly, run }: Props): React.JSX.Element | null {
+  const sot = view.you?.startOfTurn
+  if (view.you === null || sot === undefined || sot === null) return null
+  return (
+    <>
+      {(sot.houseFreeBuildings ?? []).map((free) => (
+        <FreeBuildPicker
+          key={free.techName}
+          gameId={gameId}
+          view={view}
+          busy={busy || readOnly}
+          run={run}
+          sot={sot}
+          answer={free}
+          action={`houseFreeBuild:${free.techName}`}
+          title={`${free.techName}: a free building`}
+          className="sot-house-free"
+          showUnavailable
+        />
+      ))}
+    </>
+  )
+}
+
 interface ChoiceProps {
   readonly gameId: string
   readonly view: PlayerView
@@ -459,7 +487,7 @@ interface FreeBuildPickerProps extends ChoiceProps {
   /** The engine's answer for this free building, `null` when it does not apply to the viewer. */
   readonly answer: StartOfTurn['giannini']
   /** The assisted action the choice is sent to. Both take the same payload. */
-  readonly action: 'gianniniBuild' | 'spanishBuild' | 'tajMahalBuild'
+  readonly action: 'gianniniBuild' | 'spanishBuild' | 'tajMahalBuild' | `houseFreeBuild:${string}`
   readonly title: string
   readonly className: string
   /** Show the reason when nothing can be built now (the Spanish keep their credit), instead of hiding the section or tagging it as used. */
@@ -809,6 +837,7 @@ function ScoutsAndCities({ gameId, view, busy, run, sot }: ChoiceProps): React.J
               square={scout.square}
               ok={scout.found.ok}
               zuluHuts={scout.found.zuluHuts}
+              cityStates={scout.found.cityStates ?? []}
               busy={busy}
               found={found}
             />
@@ -950,6 +979,7 @@ function FoundHere({
   square,
   ok,
   zuluHuts,
+  cityStates,
   busy,
   found,
 }: {
@@ -957,6 +987,8 @@ function FoundHere({
   readonly square: string
   readonly ok: boolean
   readonly zuluHuts: readonly string[]
+  /** City-states that founding here disbands (house rule). */
+  readonly cityStates: readonly string[]
   readonly busy: boolean
   readonly found: (pieceId: string) => void
 }): React.JSX.Element | null {
@@ -975,6 +1007,11 @@ function FoundHere({
       </button>
       {zuluHuts.length > 0 && (
         <p className="muted">The Zulu explore the huts next to the city ({zuluHuts.join(', ')}) at once, when a hut card is left.</p>
+      )}
+      {cityStates.length > 0 && (
+        <p className="muted">
+          Founding here disbands the {cityStates.length === 1 ? 'city-state' : 'city-states'} on {cityStates.join(', ')} for 3 culture each.
+        </p>
       )}
     </div>
   )

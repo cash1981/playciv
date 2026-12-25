@@ -18,6 +18,15 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 - **Claimed paths:** `packages/engine/src/wonder-effects.ts`, `packages/engine/src/actions/arena.ts`, `packages/web/src/views/GameView.tsx`
 - **Notes:** release with the branch's last commit
 
+### house-rules-477
+
+- **Owner:** Claude (Sonnet 5.6)
+- **Branch:** `feat/house-rules-477`
+- **Brief:** `docs/agents/tasks/house-rules-477.md`
+- **Status:** in progress
+- **Claimed paths:** `packages/engine/src/{house-rules,house-free-building,assisted-house-free-building,state,create-game,city-founding,assisted-city,assisted-spanish,assisted-sot,assisted,build-options,setup}.ts`, `packages/engine/src/actions/{player,undo,board}.ts`, `packages/server/src/{routes/games,routes/admin,routes/assisted-args,store/house-rules}.ts`, `packages/web/src/lib/api.ts`, `packages/web/src/views/{HouseRulesDialog,HouseRulesAdmin,SotPanel,PhaseTabs,AssistedActions}.tsx`
+- **Notes:** claims `state.ts` (`PlayerView`) and `lib/api.ts`
+
 ## Format
 
 ```markdown

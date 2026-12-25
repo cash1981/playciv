@@ -12,6 +12,7 @@
  * no item, so an undo of one could never be started. The branch is not ported.
  */
 
+import { freeBuildingTechBlock } from '../house-free-building.js'
 import { placeBack } from '../assisted-core.js'
 import { collectedTokenOf } from '../assisted-resources.js'
 import { assistedRecordOf, assistedSubject, reverseAssistedAction } from '../assisted.js'
@@ -592,6 +593,8 @@ function putTechBack(
 ): ActionResult {
   const chosen = player.techsChosen.some((candidate) => candidate.name === tech.name)
   if (chosen) {
+    const freeBuilding = freeBuildingTechBlock(state, player.playerId, tech.name)
+    if (freeBuilding !== undefined) return err({ kind: 'RESEARCH_REFUSED', reason: freeBuilding })
     // As in `removeTech`: a revealed coin tech starts its counter at 1, so the
     // counter goes with the card instead of staying behind in the Coins tab.
     // Archimedes' culture for the tech goes with it too.

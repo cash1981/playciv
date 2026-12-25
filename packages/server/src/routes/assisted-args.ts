@@ -8,7 +8,7 @@
  * `upgradeBuildings`) keep their own top-level fields in `play.ts`.
  */
 
-import { BUILDABLE_BUILDING_IDS, isGovernment, isGrowDirection, parseResourcePayments, resourceCostOf } from '@civ/engine'
+import { BUILDABLE_BUILDING_IDS, FREE_BUILDING_TECHS, houseFreeBuildKind, isGovernment, isGrowDirection, parseResourcePayments, resourceCostOf } from '@civ/engine'
 import type {
   AgriculturePayload,
   ArenaUnitPayload,
@@ -642,6 +642,8 @@ const PARSERS: ReadonlyMap<string, Parser> = new Map<string, Parser>([
   ['invest', parseInvest],
   ['gianniniBuild', parseGianniniBuild],
   ['spanishBuild', parseGianniniBuild],
+  // The "Free building" house rule (issue #477), one action per tech
+  ...FREE_BUILDING_TECHS.map((tech) => [houseFreeBuildKind(tech), parseGianniniBuild] as const),
   ['tajMahalBuild', parseGianniniBuild],
   ['greatWallWalls', parseWallsCity],
   ['hangingGardensFigure', parseWonderFigure],

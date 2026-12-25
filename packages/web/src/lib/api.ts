@@ -314,6 +314,8 @@ export interface HouseRuleCatalogDto {
   readonly id: string
   readonly title: string
   readonly description: string
+  /** Set on a rule the game enforces (issue #477); its text cannot be edited. */
+  readonly automation?: HouseRule['automation']
 }
 
 /** A catalog rule as the admin sees it, disabled ones included. */

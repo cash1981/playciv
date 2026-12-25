@@ -353,3 +353,23 @@ describe('house rule selection helpers', () => {
     expect(houseRulesSummary({ catalogIds: ['c1'], own: [{ title: 'a', description: 'b' }] })).toBe('2 rules selected')
   })
 })
+
+describe('rules the game enforces (issue #477)', () => {
+  const ENFORCED = { id: 'e1', title: 'Nerf Arabs', description: 'Two random resources.', automation: 'nerfArabs' }
+
+  it('stand under Automated by the game in a turn-based game too, and are chosen like any catalog rule', async () => {
+    apiMocks.houseRuleCatalog.mockResolvedValue([...CATALOG, ENFORCED])
+    const { onDone } = open()
+    const box = await screen.findByRole('checkbox', { name: /Nerf Arabs/ })
+    const automated = screen.getByRole('region', { name: 'Automated by the game' })
+    expect(within(automated).getByRole('checkbox', { name: /Nerf Arabs/ })).toBe(box)
+    expect(within(automated).queryByRole('checkbox', { name: /No Relics/ })).toBeNull()
+
+    fireEvent.click(box)
+    // It stays in its section: no second copy under "Chosen"
+    expect(screen.getAllByRole('checkbox', { name: /Nerf Arabs/ })).toHaveLength(1)
+    expect(screen.queryByRole('heading', { name: /^Chosen/ })).toBeNull()
+    fireEvent.click(doneButton())
+    expect(onDone).toHaveBeenCalledWith({ catalogIds: ['e1'], own: [] })
+  })
+})
