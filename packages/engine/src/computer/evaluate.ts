@@ -3,7 +3,7 @@
  * called for the game after each move it considers, so it stays cheap.
  */
 
-import { mapCellOf } from '../blockade.js'
+import { cityCenterCells, mapCellOf } from '../blockade.js'
 import type { Cell } from '../blockade.js'
 import { isMapCell, mapTop } from '../board.js'
 import type { Board, BoardPiece } from '../board.js'
@@ -18,6 +18,7 @@ import { isCapital, isWalled } from '../city-defence.js'
 import { isUnit } from '../item.js'
 import { figureBelongsTo, travelSpeedOf } from '../movement.js'
 import { researchTradeCostOf } from '../research-cost.js'
+import { scoutDestinationsOf } from '../sot.js'
 import { findPlayer } from '../state.js'
 import type { GameState, Playerhand } from '../state.js'
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
@@ -90,7 +91,7 @@ const gap = (a: Cell, b: Cell): number => Math.max(Math.abs(a.column - b.column)
 const incomeOf = (trade: number, hammers: number, w: Weights): number => w.tradeIncome * trade + w.production * Math.min(hammers, 15)
 
 /** The squares where a city could stand, by the terrain and the cities already there, with the income of the outskirts. */
-export function citySites(board: Board, map: MapKnowledge, w: Weights): readonly { readonly cell: Cell; readonly worth: number }[] {
+export function citySites(board: Board, map: MapKnowledge, w: Weights): readonly { readonly cell: Cell; readonly worth: number; readonly blocked: number }[] {
   const cities: Cell[] = []
   const tokens = new Set<string>()
   const relics = new Set<string>()
@@ -98,14 +99,15 @@ export function citySites(board: Board, map: MapKnowledge, w: Weights): readonly
   for (const piece of board.pieces) {
     const cell = mapCellOf(board, piece)
     if (cell === null) continue
-    if (piece.category === 'city') cities.push(cell)
+    // A metropolis covers two squares
+    if (piece.category === 'city') cities.push(...(cityCenterCells(board, piece) ?? []))
     else if (piece.category === 'relic' || piece.category === 'citystate') {
       tokens.add(cellKey(cell))
       if (piece.category === 'relic') relics.add(cellKey(cell))
     }
     else if (piece.assetId === 'resources/hut' || piece.assetId === 'resources/village') settled.add(cellKey(cell))
   }
-  const sites: { cell: Cell; worth: number }[] = []
+  const sites: { cell: Cell; worth: number; blocked: number }[] = []
   for (const { cell, terrain } of map.squares.values()) {
     if (terrain === 'water' || relics.has(cellKey(cell)) || cities.some((city) => gap(city, cell) < 3)) continue
     const outskirts = around(cell)
@@ -114,7 +116,7 @@ export function citySites(board: Board, map: MapKnowledge, w: Weights): readonly
     const blocked = [cell, ...outskirts].filter((square) => settled.has(cellKey(square))).length
     const near = outskirts.flatMap((square) => map.squares.get(cellKey(square)) ?? [])
     const sum = (of: (square: MapSquare) => number): number => near.reduce((total, square) => total + of(square), 0)
-    sites.push({ cell, worth: incomeOf(sum((square) => square.trade), sum((square) => square.hammers), w) * 0.3 ** blocked })
+    sites.push({ cell, worth: incomeOf(sum((square) => square.trade), sum((square) => square.hammers), w) * 0.3 ** blocked, blocked })
   }
   return sites.sort((a, b) => b.worth - a.worth).slice(0, 12)
 }
@@ -234,36 +236,30 @@ function walk(map: MapKnowledge, from: Cell, sails: boolean, closed: ReadonlySet
   return reached
 }
 
-/** The best thing each figure is on its way to; two figures do not count the same goal. */
+interface Goal {
+  readonly cell: Cell
+  readonly worth: number
+  /** A place for a city: a player may only found so many. */
+  readonly site?: true
+}
+
+/** What a square gives in one turn, whether a city lies beside it or a scout sends it. */
+const squareIncome = (square: MapSquare | undefined, w: Weights): number => (square === undefined ? 0 : incomeOf(square.trade, square.hammers, w))
+
+/**
+ * What the figures are on their way to. Each figure has one goal and each goal one figure, the most valuable pair first. A
+ * scout that gathers already has that income, so only what a goal is worth beyond it counts: it leaves its square for a new
+ * city, and not for nothing.
+ */
 function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge, turnNumber: number, turnsLeft: number): number {
   const { board } = state
   const { player } = force
-  const taken = new Set<string>()
   const sails = player.techsChosen.some((tech) => !tech.hidden && WATER_TECHS.has(tech.name))
-  const tokens = new Set<string>()
-  let promise = 0
-  const pursue = (figure: Figure, goals: readonly { readonly cell: Cell; readonly worth: number }[]): void => {
-    let best = 0
-    let bestKey = ''
-    const distances = walk(map, figure.cell, sails, tokens)
-    for (const goal of goals) {
-      const key = cellKey(goal.cell)
-      const distance = distances.get(key)
-      if (distance === undefined || taken.has(key)) continue
-      const worth = PROMISED * goal.worth * w.patience ** (distance / figure.speed)
-      if (worth > best) {
-        best = worth
-        bestKey = key
-      }
-    }
-    if (bestKey !== '') taken.add(bestKey)
-    promise += best
-  }
-
   const fresh = freshness(turnsLeft)
-  const frontier = map.frontier.map((cell) => ({ cell, worth: w.explore * fresh }))
-  const huts: { cell: Cell; worth: number }[] = []
+  const frontier: readonly Goal[] = map.frontier.map((cell) => ({ cell, worth: w.explore * fresh }))
+  const huts: Goal[] = []
   const villages: Cell[] = []
+  const tokens = new Set<string>()
   for (const piece of board.pieces) {
     const hut = piece.assetId === 'resources/hut' || piece.category === 'relic'
     if (!hut && piece.assetId !== 'resources/village') continue
@@ -273,31 +269,50 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
     if (hut) huts.push({ cell, worth: w.hut })
     else villages.push(cell)
   }
+
+  const plans: { readonly figure: string; readonly goal: string; readonly site: boolean; readonly gain: number }[] = []
+  const consider = (figure: Figure, goals: readonly Goal[], has: number): void => {
+    const distances = walk(map, figure.cell, sails, tokens)
+    for (const goal of goals) {
+      const distance = distances.get(cellKey(goal.cell))
+      if (distance === undefined) continue
+      const gain = PROMISED * goal.worth * w.patience ** (distance / figure.speed) - has
+      if (gain > 0) plans.push({ figure: figure.piece.id, goal: cellKey(goal.cell), site: goal.site === true, gain })
+    }
+  }
   for (const army of figuresOf(state, player, 'army', turnNumber)) {
     const chance = winChance(broughtBy(state, force, army.stack, false), BARBARIAN_STRENGTH)
     const prize = chance * w.village - (1 - chance) * (w.army + 2 * w.unit * force.mean)
-    pursue(army, [...huts, ...frontier, ...villages.map((cell) => ({ cell, worth: prize }))])
+    consider(army, [...huts, ...frontier, ...villages.map((cell) => ({ cell, worth: prize }))], 0)
   }
-
-  const scouts = figuresOf(state, player, 'scout', turnNumber)
   const cities = citiesOf(state, player)
   let open = cityLimitOf(player) - cities.length
+  const scouts = figuresOf(state, player, 'scout', turnNumber)
   if (scouts.length > 0) {
-    const sites = open > 0 ? citySites(board, map, w) : []
+    const sites: readonly Goal[] =
+      open > 0
+        ? citySites(board, map, w).map(({ cell, worth }) => ({ cell, worth: w.site * (worth * turnsLeft + w.city * fresh), site: true }))
+        : []
+    const gathers: readonly Goal[] = [...map.squares.values()]
+      .filter(({ cell }) => cities.every((city) => gap(city.cell, cell) > 1))
+      .map((square) => ({ cell: square.cell, worth: w.gather * squareIncome(square, w) * turnsLeft }))
+    const sent = new Map(scoutDestinationsOf(state, player).map((sending) => [sending.scoutPieceId, sending]))
     for (const scout of scouts) {
-      if (open > 0 && sites.length > 0) {
-        const before = promise
-        pursue(scout, sites.map(({ cell, worth }) => ({ cell, worth: w.site * (worth * turnsLeft + w.city * fresh) })))
-        if (promise > before) {
-          open--
-          continue
-        }
-      }
-      const gathers = [...map.squares.values()]
-        .filter(({ cell }) => cities.every((city) => gap(city.cell, cell) > 1))
-        .map(({ cell, trade, hammers, extras }) => ({ cell, worth: w.gather * (trade + hammers + extras) }))
-      pursue(scout, [...gathers, ...frontier])
+      const square = sent.get(scout.piece.id)
+      const has = square === undefined ? 0 : squareIncome(map.squares.get(cellKey(square)), w) * turnsLeft
+      consider(scout, [...sites, ...gathers, ...frontier], has)
     }
+  }
+
+  let promise = 0
+  const busy = new Set<string>()
+  const taken = new Set<string>()
+  for (const plan of plans.sort((x, y) => y.gain - x.gain)) {
+    if (busy.has(plan.figure) || taken.has(plan.goal) || (plan.site && open <= 0)) continue
+    if (plan.site) open--
+    busy.add(plan.figure)
+    taken.add(plan.goal)
+    promise += plan.gain
   }
   return promise
 }
