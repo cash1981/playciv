@@ -82,6 +82,15 @@ export interface TileSquare {
   readonly column: number
 }
 
+/** The piece on top among those that match. The list is the stacking order, so it is the last one (no findLast in ES2022). */
+function topmost(board: Board, matches: (piece: BoardPiece) => boolean): BoardPiece | undefined {
+  for (let index = board.pieces.length - 1; index >= 0; index--) {
+    const piece = board.pieces[index]
+    if (piece !== undefined && matches(piece)) return piece
+  }
+  return undefined
+}
+
 /**
  * The printed square of the tile under board point (x, y), with the tile's rotation
  * undone. `null` when the point is not on the map or no tile lies under it. When
@@ -93,17 +102,15 @@ export function tileSquareAt(board: Board, x: number, y: number): TileSquare | n
   const row = Math.floor((y - mapTop(board)) / board.squareSize)
   if (!isMapCell(board, column, row)) return null
 
-  // The list is the stacking order, so the last match is on top (no findLast in ES2022).
-  const tile = [...board.pieces]
-    .reverse()
-    .find(
-      (piece) =>
-        isTile(piece) &&
-        x >= piece.x &&
-        x < piece.x + piece.width &&
-        y >= piece.y &&
-        y < piece.y + piece.height,
-    )
+  const tile = topmost(
+    board,
+    (piece) =>
+      isTile(piece) &&
+      x >= piece.x &&
+      x < piece.x + piece.width &&
+      y >= piece.y &&
+      y < piece.y + piece.height,
+  )
   if (tile === undefined) return null
 
   const [printedRow, printedColumn] = printedSquare(
@@ -130,7 +137,8 @@ export function disasterAt(board: Board, x: number, y: number): BoardPiece | und
   const column = Math.floor(x / board.squareSize)
   const row = Math.floor((y - mapTop(board)) / board.squareSize)
   if (!isMapCell(board, column, row)) return undefined
-  return [...board.pieces].reverse().find(
+  return topmost(
+    board,
     (piece) =>
       piece.category === 'disaster' &&
       Math.floor((piece.x + piece.width / 2) / board.squareSize) === column &&

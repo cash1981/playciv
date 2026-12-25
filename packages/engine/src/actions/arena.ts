@@ -349,7 +349,7 @@ export function initiateBarbarianAttack(
 // ---------------------------------------------------------------------------
 
 /** Artillery trumps Infantry, Infantry trumps Mounted, Mounted trumps Artillery. */
-const TRUMPS: Readonly<Partial<Record<UnitItem['kind'], UnitItem['kind']>>> = {
+export const TRUMPS: Readonly<Partial<Record<UnitItem['kind'], UnitItem['kind']>>> = {
   artillery: 'infantry',
   infantry: 'mounted',
   mounted: 'artillery',
@@ -1007,7 +1007,7 @@ const rotationOfLevel = (bonus: number): Rotation => ((360 - 90 * bonus) % 360) 
  * The steps up from the printed card that the player's techs give a unit: its level minus one, from the unit level the player
  * has (`stats`, raised when a unit tech is revealed, or set by hand) and the revealed techs. Aircraft have no levels.
  */
-function unitTechBonus(player: Playerhand, unit: Pick<UnitItem, 'kind'>): number {
+export function unitTechBonus(player: Playerhand, unit: Pick<UnitItem, 'kind'>): number {
   if (unit.kind === 'aircraft') return 0
   const raw = player.stats[unit.kind]
   const fromStats = Number.isFinite(raw) ? Math.min(4, Math.max(1, Math.floor(raw))) : 1
@@ -1019,7 +1019,7 @@ function unitTechBonus(player: Playerhand, unit: Pick<UnitItem, 'kind'>): number
  * The steps up from the printed card a barbarian unit is placed at: none for rank I (a village fight), one for the rank II
  * barbarians of Roaming Horde. Aircraft have no levels.
  */
-function barbarianLevelBonus(battle: Pick<Battle, 'barbarianRank'>, unit: Pick<UnitItem, 'kind'>): number {
+export function barbarianLevelBonus(battle: Pick<Battle, 'barbarianRank'>, unit: Pick<UnitItem, 'kind'>): number {
   return unit.kind === 'aircraft' || battle.barbarianRank === undefined ? 0 : battle.barbarianRank - 1
 }
 

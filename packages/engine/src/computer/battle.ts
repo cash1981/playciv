@@ -1,0 +1,308 @@
+/**
+ * How the computer fights (issue #195): which unit to play on which front. The battle is copied into plain numbers and played
+ * out from there, each side choosing its best reply, as far as the number of units left allows. The opponent's units come from
+ * an imagined hand (`imagine.ts`), so the answer is averaged over several.
+ */
+
+import { TRUMPS, barbarianLevelBonus, unitTechBonus } from '../actions/arena.js'
+import type { ArenaUnit, Battle, BattleSideId } from '../battle.js'
+import { isUnit } from '../item.js'
+import type { UnitItem } from '../item.js'
+import { mapCellOf } from '../blockade.js'
+import { cityDefenceOf } from '../city-defence.js'
+import { civilizationAttackBonus } from '../civ-strength.js'
+import { coinSourcesOf, totalCoins } from '../coins.js'
+import { figureKindOf } from '../disband.js'
+import { HIMEJI_ASSET_ID, PENTAGON_ASSET_ID, ownsActiveWonder } from '../wonder-effects.js'
+import { battleSquareOf } from '../loot-board.js'
+import { figureBelongsTo } from '../movement.js'
+import { battleSummaries, findPlayer } from '../state.js'
+import type { GameState, Playerhand } from '../state.js'
+import type { ComputerMove } from './moves.js'
+
+/** One unit as the battle sees it. */
+export interface Fighter {
+  readonly id: string
+  readonly kind: UnitItem['kind']
+  readonly attack: number
+  readonly health: number
+  readonly untrumpable: boolean
+}
+
+/** One front: who stands there now. A killed unit is `null`, since it does not hold the front. */
+interface Front {
+  readonly mine: Fighter | null
+  readonly theirs: Fighter | null
+}
+
+export interface Fight {
+  readonly fronts: readonly Front[]
+  readonly mine: readonly Fighter[]
+  readonly theirs: readonly Fighter[]
+  /** My combat bonus less theirs. */
+  readonly bonus: number
+  /** Whether a tie is mine: it is the defender's. */
+  readonly tieWins: boolean
+}
+
+export const BASE_BATTLE_HAND = 3
+
+export const strengthOf = (unit: Fighter): number => unit.attack + unit.health
+
+/** The units as `placeUnitInArena` would stand them in the arena for `player`. */
+export function fightersOf(state: GameState, player: Playerhand, units: readonly UnitItem[]): readonly Fighter[] {
+  const himeji = ownsActiveWonder(state, player.playerId, HIMEJI_ASSET_ID) ? 1 : 0
+  const untrumpable = ownsActiveWonder(state, player.playerId, PENTAGON_ASSET_ID)
+  return units.map((unit) => {
+    const level = unitTechBonus(player, unit)
+    return {
+      id: unit.id,
+      kind: unit.kind,
+      attack: unit.attack + level + civilizationAttackBonus(player, unit) + himeji,
+      health: unit.health + level,
+      untrumpable,
+    }
+  })
+}
+
+const barbarianFighter = (battle: Battle, unit: UnitItem): Fighter => {
+  const level = barbarianLevelBonus(battle, unit)
+  return { id: unit.id, kind: unit.kind, attack: unit.attack + level, health: unit.health + level, untrumpable: false }
+}
+
+const standing = (unit: ArenaUnit): Fighter => ({
+  id: unit.id,
+  kind: unit.unit.kind,
+  attack: unit.attack,
+  health: unit.health,
+  untrumpable: unit.untrumpable === true,
+})
+
+/**
+ * How many units a player draws for a battle (base rules p. 23): 3, 2 more for each friendly army beyond the first on the
+ * square, 3 more to defend a city, 1 under Fundamentalism, and 1 for every 5 coins with Computers.
+ */
+export function battleHandSize(state: GameState, player: Playerhand, armies: number, defendsCity: boolean): number {
+  const computers = player.techsChosen.some((tech) => !tech.hidden && tech.name === 'Computers')
+  return (
+    BASE_BATTLE_HAND +
+    2 * Math.max(0, armies - 1) +
+    (defendsCity ? 3 : 0) +
+    (player.government === 'Fundamentalism' ? 1 : 0) +
+    (computers ? Math.floor(totalCoins(coinSourcesOf(state, player)) / 5) : 0)
+  )
+}
+
+/** The hand size of `playerId` in the battle that is on: their armies are counted on the battle square. */
+export function battleHandSizeNow(state: GameState, battle: Battle, playerId: string): number {
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return BASE_BATTLE_HAND
+  const { board } = state
+  // A village has no side on the board: the armies that fight for it stand on it
+  const village = battle.defender.kind === 'barbarians'
+    ? board.pieces.filter((piece) => piece.assetId === 'resources/village').map((piece) => mapCellOf(board, piece))
+    : []
+  const squares = [battleSquareOf(state, battle)?.cell ?? null, ...village].filter((cell) => cell !== null)
+  const armiesOn = (square: { readonly column: number; readonly row: number }): number => board.pieces.filter((piece) => {
+    if (figureKindOf(piece) !== 'army' || !figureBelongsTo(player, piece)) return false
+    const cell = mapCellOf(board, piece)
+    return cell !== null && cell.column === square.column && cell.row === square.row
+  }).length
+  const armies = Math.max(1, ...squares.map(armiesOn))
+  const defends = battle.defender.kind === 'player' && battle.defender.playerId === playerId && cityDefenceOf(state, battle) !== null
+  return battleHandSize(state, player, armies, defends)
+}
+
+/** One round between two facing units, as `faceOffDamage` in `actions/arena.ts`. */
+function clash(a: Fighter, b: Fighter): readonly [Fighter | null, Fighter | null] {
+  const hit = (unit: Fighter, damage: number): Fighter | null => (unit.health > damage ? { ...unit, health: unit.health - damage } : null)
+  if (TRUMPS[a.kind] === b.kind && !b.untrumpable && a.attack >= b.health) return [a, null]
+  if (TRUMPS[b.kind] === a.kind && !a.untrumpable && b.attack >= a.health) return [null, b]
+  return [hit(a, b.attack), hit(b, a.attack)]
+}
+
+/** The same fight seen by the other side. */
+const flipped = (fight: Fight): Fight => ({
+  fronts: fight.fronts.map(({ mine, theirs }) => ({ mine: theirs, theirs: mine })),
+  mine: fight.theirs,
+  theirs: fight.mine,
+  bonus: -fight.bonus,
+  tieWins: !fight.tieWins,
+})
+
+interface Placement {
+  readonly unit: Fighter
+  /** An index into `fronts`, or its length for a new front. */
+  readonly front: number
+}
+
+function placementsOf(fight: Fight): readonly Placement[] {
+  const seen = new Set<string>()
+  const placements: Placement[] = []
+  for (const unit of fight.mine) {
+    const type = `${unit.kind}${unit.attack}/${unit.health}`
+    if (seen.has(type)) continue
+    seen.add(type)
+    fight.fronts.forEach((front, index) => {
+      if (front.mine === null && front.theirs !== null) placements.push({ unit, front: index })
+    })
+    placements.push({ unit, front: fight.fronts.length })
+  }
+  return placements
+}
+
+function placed(fight: Fight, { unit, front }: Placement): Fight {
+  const mine = fight.mine.filter((candidate) => candidate !== unit)
+  const facing = fight.fronts[front]
+  if (facing === undefined || facing.theirs === null) return { ...fight, mine, fronts: [...fight.fronts, { mine: unit, theirs: null }] }
+  const [left, right] = clash(unit, facing.theirs)
+  return { ...fight, mine, fronts: fight.fronts.map((candidate, index) => (index === front ? { mine: left, theirs: right } : candidate)) }
+}
+
+/** How far ahead the result is: health standing and what the units in hand are expected to add, less the same for them. */
+function leadOf(fight: Fight): number {
+  let lead = fight.bonus
+  for (const { mine, theirs } of fight.fronts) lead += (mine?.health ?? 0) - (theirs?.health ?? 0)
+  for (const unit of fight.mine) lead += strengthOf(unit) * 0.75
+  for (const unit of fight.theirs) lead -= strengthOf(unit) * 0.75
+  return lead
+}
+
+/** The worth of a lead: mostly whether it wins, a little how large it is. */
+function worthOf(fight: Fight): number {
+  const lead = leadOf(fight)
+  if (fight.mine.length === 0 && fight.theirs.length === 0) return (lead > 0 || (lead === 0 && fight.tieWins) ? 100 : -100) + lead
+  return 100 * Math.tanh((lead + (fight.tieWins ? 0.5 : -0.5)) / 6) + lead
+}
+
+function search(fight: Fight, depth: number, alpha: number, beta: number): number {
+  if (depth === 0 || (fight.mine.length === 0 && fight.theirs.length === 0)) return worthOf(fight)
+  if (fight.mine.length === 0) return -search(flipped(fight), depth - 1, -beta, -alpha)
+  let best = -Infinity
+  for (const placement of placementsOf(fight)) {
+    const value = -search(flipped(placed(fight, placement)), depth - 1, -beta, -Math.max(alpha, best))
+    if (value > best) best = value
+    if (best >= beta) break
+  }
+  return best
+}
+
+/** Deep enough to play small battles to the end, shallow enough to answer at once with a full hand on both sides. */
+const depthFor = (fight: Fight): number => {
+  const units = fight.mine.length + fight.theirs.length
+  return units <= 5 ? units : units <= 8 ? 3 : 2
+}
+
+/** The mean worth of each placement over the imagined hands, best first. `fights` differ only in the opponent's hand. */
+export function rankPlacements(fights: readonly Fight[]): readonly { readonly unitId: string; readonly front: number; readonly worth: number }[] {
+  const [first] = fights
+  if (first === undefined) return []
+  return placementsOf(first)
+    .map((placement) => {
+      const worth = fights.reduce((sum, fight) => {
+        const unit = fight.mine.find((candidate) => candidate.id === placement.unit.id) ?? placement.unit
+        const next = flipped(placed(fight, { unit, front: placement.front }))
+        return sum - search(next, depthFor(next), -Infinity, Infinity)
+      }, 0)
+      return { unitId: placement.unit.id, front: placement.front, worth: worth / fights.length }
+    })
+    .sort((a, b) => b.worth - a.worth)
+}
+
+const other = (side: BattleSideId): BattleSideId => (side === 'attacker' ? 'defender' : 'attacker')
+
+const unplaced = (units: readonly UnitItem[]): readonly UnitItem[] => units.filter((unit) => !unit.inBattle)
+
+/** The units a side may still play: the barbarians of whoever controls them, or the player's battlehand. */
+function handOf(state: GameState, battle: Battle, side: BattleSideId): readonly UnitItem[] {
+  const player = findPlayer(state, battle[side].playerId)
+  if (player === undefined) return []
+  return unplaced(battle[side].kind === 'barbarians' ? player.barbarians : player.battlehand)
+}
+
+/** Whether the side has drawn its hand: it holds units for the battle or has played some. */
+function hasDrawn(state: GameState, battle: Battle, side: BattleSideId): boolean {
+  if (battle[side].kind === 'barbarians') return true
+  return (
+    (findPlayer(state, battle[side].playerId)?.battlehand.length ?? 0) > 0 ||
+    [...battle.arena, ...battle.departedUnits].some((unit) => unit.side === side)
+  )
+}
+
+function fightOf(state: GameState, battle: Battle, side: BattleSideId, seed: number): { readonly fight: Fight; readonly positions: readonly number[] } {
+  const summary = battleSummaries(state)
+  const bonusOf = (id: BattleSideId): number => summary.find((entry) => entry.side === id)?.combatBonus ?? 0
+  const sideOf = (id: BattleSideId): readonly Fighter[] => {
+    const player = findPlayer(state, battle[id].playerId)
+    if (player === undefined) return []
+    if (battle[id].kind === 'barbarians') return handOf(state, battle, id).map((unit) => barbarianFighter(battle, unit))
+    if (hasDrawn(state, battle, id)) return fightersOf(state, player, handOf(state, battle, id))
+    // Not drawn yet: any of their units may come
+    const units = player.items.filter(isUnit)
+    const from = units.length === 0 ? 0 : seed % units.length
+    const drawn = [...units.slice(from), ...units.slice(0, from)].slice(0, battleHandSizeNow(state, battle, player.playerId))
+    return fightersOf(state, player, drawn)
+  }
+  const alive = battle.arena.filter((unit) => !unit.killed)
+  const positions = [...new Set(alive.map((unit) => unit.position))].sort((a, b) => a - b)
+  const at = (position: number, id: BattleSideId): Fighter | null => {
+    const unit = alive.find((candidate) => candidate.position === position && candidate.side === id)
+    return unit === undefined ? null : standing(unit)
+  }
+  return {
+    positions,
+    fight: {
+      fronts: positions.map((position) => ({ mine: at(position, side), theirs: at(position, other(side)) })),
+      mine: sideOf(side),
+      theirs: sideOf(other(side)),
+      bonus: bonusOf(side) - bonusOf(other(side)),
+      tieWins: side === 'defender',
+    },
+  }
+}
+
+/**
+ * The computer's move in the battle that is on, or `null` when the battle does not wait for it. `imagined` are guesses of the
+ * same game: they agree on everything the computer can see.
+ */
+export function chooseBattleMove(imagined: readonly GameState[], playerId: string): ComputerMove | null {
+  const [state] = imagined
+  const battle = state?.battle ?? null
+  if (state === undefined || battle === null) return null
+  const side = (['attacker', 'defender'] as const).find((id) => battle[id].playerId === playerId)
+  if (side === undefined) return null
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return null
+
+  if (!hasDrawn(state, battle, side) && player.items.some(isUnit)) {
+    return { kind: 'drawBattlehand', units: battleHandSizeNow(state, battle, playerId) }
+  }
+  if (battle.turn !== side) return null
+
+  const hand = handOf(state, battle, side)
+  if (hand.length === 0) {
+    const rival = other(side)
+    const rivalUnits = findPlayer(state, battle[rival].playerId)?.items.some(isUnit) ?? false
+    const rivalWaits = handOf(state, battle, rival).length > 0 || (!hasDrawn(state, battle, rival) && rivalUnits)
+    return rivalWaits ? { kind: 'endBattleTurn' } : { kind: 'endBattle' }
+  }
+  // One unit each turn: what it has just played is not announced before the turn ends
+  const playedThisTurn = battle.arena.some((unit) => unit.placedBy === playerId && unit.side === side && unit.announced === false)
+  if (playedThisTurn) return { kind: 'endBattleTurn' }
+
+  const fights = imagined.map((guess, index) => fightOf(guess, battle, side, index))
+  const [best] = rankPlacements(fights.map(({ fight }) => fight))
+  const unit = hand.find((candidate) => candidate.id === best?.unitId)
+  if (best === undefined || unit === undefined) return { kind: 'endBattleTurn' }
+  const positions = fights[0]?.positions ?? []
+  const taken = new Set(battle.arena.map((candidate) => candidate.position))
+  let free = 0
+  while (taken.has(free)) free++
+  return { kind: 'placeUnit', unitId: unit.id, side, position: positions[best.front] ?? free, attack: unit.attack, health: unit.health }
+}
+
+/**
+ * The chance that `mine` beats `theirs`, from the total strength each is expected to bring. The scale is fitted to battles the
+ * computer played against itself.
+ */
+export const winChance = (mine: number, theirs: number): number => 1 / (1 + Math.exp(-(mine - theirs) / 3.5))

@@ -1,0 +1,377 @@
+/**
+ * The moves the computer considers (issue #195). They are read from the same lists a person's buttons are drawn from, so what is
+ * offered here is what the player may do now. A move that still turns out to be refused is dropped when it is tried
+ * (`choose.ts`), so a list may be generous but never has to be exact.
+ */
+
+import { livePendingRewards } from '../assisted-culture.js'
+import { barbarianOfferViewsOf } from '../assisted-barbarian.js'
+import { playableCardsOf } from '../assisted-cards.js'
+import { conquestOfferViewsOf } from '../assisted-conquest.js'
+import { startOfTurnViewOf } from '../assisted-sot.js'
+import { availableActionsFor } from '../assisted.js'
+import type { AssistedPayload } from '../assisted-core.js'
+import { mapCellOf } from '../blockade.js'
+import type { Cell } from '../blockade.js'
+import { brandenburgForbiddenFor } from '../brandenburg.js'
+import { buildOptionsOf } from '../build-options.js'
+import { repositionableFiguresOf } from '../build-reposition.js'
+import { cityActionsOf } from '../city-actions.js'
+import { foundCityCheck, foundingFiguresOf } from '../city-founding.js'
+import { communismLocksOf } from '../communism.js'
+import { isCultureHandOver } from '../culture-hand.js'
+import { stackingLimitOf } from '../great-person-effects.js'
+import { pendingKillsView } from '../great-person-kill.js'
+import { itemName } from '../item.js'
+import type { Item } from '../item.js'
+import { lootClaimViewsOf } from '../loot.js'
+import type { LootEffect, LootOption } from '../loot.js'
+import { figureBelongsTo, groupMovementOptions, planGroupRoute, planRoute, figureMovementOptions } from '../movement.js'
+import type { MovementPlayer } from '../movement.js'
+import { researchRefusalsOf } from '../actions/player.js'
+import { grantUsableIn, openPhaseOf } from '../sot.js'
+import { socialPolicySlots } from '../social-policy-slots.js'
+import { setupViewOf } from '../setup.js'
+import { findPlayer } from '../state.js'
+import type { AssistedActionKind, FreeBuildingChoice, GameState, Playerhand } from '../state.js'
+import { pyramidNoRoomReason } from '../tech-pyramid.js'
+import { turnHolder, turnStatus } from '../turn.js'
+import type { TurnPhase } from '../turn.js'
+import type { ComputerMove } from './moves.js'
+
+const action = (kind: AssistedActionKind, payload?: AssistedPayload): ComputerMove =>
+  payload === undefined ? { kind: 'action', action: kind } : { kind: 'action', action: kind, payload }
+
+/** What the game waits for from the computer whoever's turn it is: an undo to answer, an offer, a kill it could cancel. */
+export function answersOf(state: GameState, player: Playerhand): ComputerMove | null {
+  const undo = state.log.find(
+    (entry) => entry.undo != null && !entry.undo.done && entry.superseded !== true && entry.username !== player.username && !(player.playerId in entry.undo.votes),
+  )
+  if (undo !== undefined) return { kind: 'voteUndo', logId: undo.id }
+  const offer = state.tradeOffers.find(
+    (candidate) => candidate.status === 'pending' && candidate.senderId !== player.playerId && candidate.recipientIds.includes(player.playerId) &&
+      !candidate.responses.some((response) => response.playerId === player.playerId),
+  )
+  if (offer !== undefined) return { kind: 'declineTrade', offerId: offer.id }
+  const kill = pendingKillsView(state, player.playerId).find((candidate) => candidate.yours)
+  return kill === undefined ? null : { kind: 'passKill', recordId: kill.recordId }
+}
+
+function policyMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const hidden = player.socialPolicies.find((policy) => policy.hidden)
+  if (hidden !== undefined) return [{ kind: 'revealPolicy', name: hidden.name }]
+  if (socialPolicySlots(state, player).free <= 0) return []
+  const held = new Set(player.socialPolicies.flatMap((policy) => [policy.name, policy.flipside]))
+  return state.socialPolicies.filter((policy) => !held.has(policy.name)).map(({ name }) => ({ kind: 'choosePolicy', name }))
+}
+
+/** The setup steps still to do. Squares are weighed by the evaluation, so all are offered. */
+export function setupMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  if (player.civilization === null) {
+    return player.items.filter((item) => item.kind === 'civ').map((item) => ({ kind: 'revealCivilization', itemNumber: item.itemNumber }))
+  }
+  const steps = setupViewOf(state, player)?.steps ?? []
+  const step = (id: string): (typeof steps)[number] | undefined => steps.find((candidate) => candidate.id === id && candidate.status === 'todo')
+  const capital = step('capital')
+  if (capital !== undefined && capital.squares.length > 0) {
+    return capital.squares.map(({ column, row, direction }) => ({ kind: 'setCapital', column, row, ...(direction === undefined ? {} : { direction }) }))
+  }
+  const figure = step('figures')?.items.find((item) => item.status === 'todo' && item.squares.length > 0)
+  if (figure !== undefined) return figure.squares.map(({ column, row }) => ({ kind: 'setupFigure', figure: figure.id, column, row }))
+  const policies = policyMoves(state, player)
+  if (policies.length > 0) return policies
+  const wonder = step('wonder')
+  if (wonder !== undefined && wonder.squares.length > 0) return wonder.squares.map(({ column, row }) => ({ kind: 'setupWonder', column, row }))
+  if (step('trade') !== undefined) return [{ kind: 'setupTrade' }]
+  if (step('greatPerson') !== undefined) return [action('setupGreatPerson')]
+  return []
+}
+
+function lootEffects(option: LootOption): readonly LootEffect[] {
+  switch (option.kind) {
+    case 'trade':
+    case 'culture':
+      return [{ kind: option.kind, amount: option.max }]
+    case 'resource':
+      return option.items.map((item) => ({ kind: 'resource', item }))
+    case 'resourcePiece':
+      return option.pieces.map(({ id }) => ({ kind: 'resourcePiece', pieceId: id }))
+    case 'coinDiscard':
+    case 'coinSteal':
+      return option.sources.map((source) => ({ kind: option.kind, source }))
+    case 'tech':
+      return [{ kind: 'tech' }]
+    case 'cultureCard':
+      return option.levels.map((level) => ({ kind: 'cultureCard', level }))
+  }
+}
+
+/** Choices the computer has open, which come before anything else: each list holds the possible answers to the first one. */
+export function openChoices(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const reward = livePendingRewards(player)[0]
+  if (reward !== undefined) return reward.candidateIds.map((itemId) => action('chooseReward', { rewardId: reward.id, itemId }))
+  const claim = lootClaimViewsOf(state, player).find((candidate) => candidate.open)
+  if (claim !== undefined) {
+    const takings = claim.options.flatMap(lootEffects).map((effect): ComputerMove => ({ kind: 'takeLoot', claimId: claim.id, effect }))
+    return takings.length > 0 ? takings : [{ kind: 'dismissLoot', claimId: claim.id }]
+  }
+  const conquest = conquestOfferViewsOf(state, player)[0]
+  if (conquest !== undefined) return [true, false].map((accept) => action('claimConquest', { offerId: conquest.id, accept }))
+  const barbarian = barbarianOfferViewsOf(state, player)[0]
+  if (barbarian !== undefined) {
+    return barbarian.choices.filter(({ blocked }) => blocked === null).map(({ choice }) => action('claimBarbarian', { offerId: barbarian.id, choice }))
+  }
+  const toPlace = repositionableFiguresOf(state, player).find((figure) => figure.required === true && figure.squares.length > 0)
+  if (toPlace !== undefined) return toPlace.squares.map(({ column, row }) => ({ kind: 'reposition', pieceId: toPlace.pieceId, column, row }))
+  if (isCultureHandOver(state, player)) {
+    return player.items.filter(isCultureCard).map((item) => ({ kind: 'discardCard', sheetName: item.sheetName, itemNumber: item.itemNumber, name: itemName(item) }))
+  }
+  return []
+}
+
+export const isCultureCard = (item: Item): boolean => item.kind === 'cultureI' || item.kind === 'cultureII' || item.kind === 'cultureIII'
+
+const freeBuildings = (kind: AssistedActionKind, choices: readonly FreeBuildingChoice[]): readonly ComputerMove[] =>
+  choices.flatMap(({ assetId, squares }) =>
+    squares.map(({ cityPieceId, column, row }) => action(kind, { cityPieceId, assetId, column, row })),
+  )
+
+/** Free techs: a tech is chosen and then revealed, which is what spends the grant. */
+function freeTechMoves(state: GameState, player: Playerhand, phase: TurnPhase): readonly ComputerMove[] {
+  if (phase === 'RESEARCH') return []
+  const waiting = player.techsChosen.find((tech) => tech.hidden && player.researchTurns[tech.name] === undefined)
+  const { currentTurn } = turnStatus(state)
+  const grants = player.techGrants.filter((grant) => grant.usedFor === undefined && grant.turnNumber === currentTurn && grantUsableIn(grant, phase))
+  if (grants.length === 0) return []
+  if (waiting !== undefined) return [{ kind: 'revealTech', techName: waiting.name }]
+  const known = new Set(player.techsChosen.map((tech) => tech.name))
+  return state.techs
+    .filter((tech) =>
+      !known.has(tech.name) &&
+      pyramidNoRoomReason(occupantsOf(player), tech.level) === undefined &&
+      grants.some((grant) => (grant.level === null || grant.level === tech.level) && (grant.allowedTechNames?.includes(tech.name) ?? true)))
+    .map((tech) => ({ kind: 'research', techName: tech.name }))
+}
+
+const occupantsOf = (player: Playerhand): Parameters<typeof pyramidNoRoomReason>[0] =>
+  [...player.techsChosen, ...player.pyramidPlacements] as Parameters<typeof pyramidNoRoomReason>[0]
+
+/** Buttons that need another player, an answer or a judgement the evaluation cannot make: left alone. */
+const LEFT_ALONE: ReadonlySet<string> = new Set([
+  'writing', 'civilService', 'massMedia', 'communism', 'steamPower', 'mathematics', 'ballistics', 'animalHusbandryHeal', 'biologyHeal',
+  'metalworking', 'combustion', 'bureaucracy', 'sot:ecology', 'cultureAdvanceSkip',
+])
+
+/** The production boosts: worth nothing alone, so they are tried together with a build (`choose.ts`). */
+export const BOOSTS: ReadonlySet<string> = new Set(['animalHusbandry', 'construction', 'banking', 'plastics', 'friendlyWorkers'])
+
+function buttonMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const rivals = state.players.filter((candidate) => candidate.playerId !== player.playerId)
+  const cities = cityActionsOf(state, player)
+  return availableActionsFor(state, player.playerId)
+    .filter((candidate) => candidate.status === 'ready' && !LEFT_ALONE.has(candidate.action) && !BOOSTS.has(candidate.action))
+    .flatMap((candidate): readonly ComputerMove[] => {
+      const kind = candidate.action
+      const payment = candidate.payment?.options[0]?.choice
+      const paid = payment === undefined ? {} : { payments: [payment] }
+      switch (kind) {
+        case 'horsebackRiding':
+          return rivals.map(({ playerId }) => action(kind, { targetId: playerId }))
+        case 'mysticism':
+          return rivals.flatMap(({ playerId, stats }) =>
+            Object.entries(stats.coinSources).filter(([, coins]) => coins > 0).map(([source]) => action(kind, { targetId: playerId, source })))
+        case 'agriculture':
+          return (['north', 'west', 'east', 'south'] as const).map((direction) => action(kind, { direction }))
+        case 'monarchy':
+          return rivals.map(({ playerId }) => action(kind, { mode: 'kill', targetId: playerId }))
+        case 'atomicTheory':
+          return cities.length === 0 ? [] : [action(kind, { mode: 'extraActions' })]
+        case 'gunpowder': {
+          const theirs = state.board.pieces.filter((piece) => piece.category === 'building' && piece.placedBy !== null && rivals.some((rival) => rival.playerId === piece.ownerId))
+          return theirs.slice(0, 8).map((piece) => action(kind, { mode: 'destroy', buildingPieceId: piece.id } as unknown as AssistedPayload))
+        }
+        case 'sot:machuPicchu':
+          return ['Wheat', 'Iron', 'Silk', 'Incense'].map((marketResource) => action(kind, { marketResource }))
+        case 'pottery':
+        case 'philosophy':
+          return resourcePayments(player, kind === 'pottery' ? 2 : 3).map((resources) => action(kind, { resources }))
+        default:
+          return [Object.keys(paid).length === 0 ? action(kind) : action(kind, paid as AssistedPayload), action(kind)].slice(0, 1)
+      }
+    })
+}
+
+/** The resource tokens to pay with for "any 2" and "any 3": the first held, by name. */
+function resourcePayments(player: Playerhand, count: number): readonly (readonly string[])[] {
+  const names = player.items
+    .filter((item) => item.kind === 'hut' || item.kind === 'village')
+    .map((item) => ('name' in item ? String(item.name) : ''))
+    .filter((name) => ['Iron', 'Wheat', 'Silk', 'Incense', 'Spy', 'Uranium'].includes(name))
+  return names.length < count ? [] : [names.slice(0, count)]
+}
+
+function cardMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const rivals = state.players.filter((candidate) => candidate.playerId !== player.playerId).map((candidate) => candidate.playerId)
+  const cities = cityActionsOf(state, player)
+  return playableCardsOf(state, player)
+    .filter((card) => (card as { readonly status?: string }).status === 'ready' && !card.inEffect)
+    .flatMap((card): readonly ComputerMove[] => {
+      const targets = card.targets.kind === 'players' && card.targets.max > 0 ? rivals.slice(0, card.targets.max) : []
+      const base = { itemId: card.itemId, targets }
+      const plain = action('playCard', base)
+      const conversions = card.conversion == null ? [] : (['trade', 'culture'] as const).flatMap((from) => {
+        const amount = card.conversion?.[from] ?? 0
+        return amount > 0 ? [action('playCard', { ...base, convert: { from, amount } })] : []
+      })
+      const units = card.freeUnits == null ? [] : card.freeUnits.sheets.map((sheet) =>
+        action('playCard', { ...base, units: Array.from({ length: card.freeUnits?.max ?? 0 }, () => sheet) }))
+      const hammers = cities.map(({ cityPieceId }) => action('playCard', { ...base, hammerCityId: cityPieceId }))
+      if (conversions.length > 0) return conversions
+      if (units.length > 0) return units
+      return /Day!$/.test(card.name) ? hammers : [plain]
+    })
+}
+
+function startOfTurnMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const moves: ComputerMove[] = [...policyMoves(state, player)]
+  for (const figure of foundingFiguresOf(state, player)) {
+    if (foundCityCheck(state, player, figure).ok) moves.push(action('foundCity', { figurePieceId: figure.id }))
+  }
+  const view = startOfTurnViewOf(state, player)
+  for (const option of view.government.options) moves.push(action('switchGovernment', { government: option.government }))
+  if (view.invest.coins.length > 0) {
+    for (const coin of view.invest.coins) for (const card of view.invest.cards) moves.push(action('invest', { source: coin.key, card: card.key }))
+  }
+  for (const city of view.feudalism?.cities ?? []) {
+    for (const choice of city.choices) if (choice.available) moves.push(action('feudalismHarvest', { cityPieceId: city.pieceId, resource: choice.resource }))
+  }
+  moves.push(
+    ...freeBuildings('gianniniBuild', view.giannini?.choices ?? []),
+    ...freeBuildings('tajMahalBuild', view.tajMahal?.choices ?? []),
+    ...(view.greatWall?.cities ?? []).map(({ pieceId }) => action('greatWallWalls', { cityPieceId: pieceId })),
+    ...(view.hangingGardens?.figures ?? []).filter(({ available }) => available).map(({ kind }) => action('hangingGardensFigure', { figure: kind })),
+  )
+  const centres = view.cities
+  for (const scout of view.scouts) {
+    for (const city of centres) moves.push(action('assignScout', { scoutPieceId: scout.pieceId, cityPieceId: city.pieceId }))
+  }
+  return moves
+}
+
+/** The free buildings that may be put down in any phase. */
+function anyPhaseBuildings(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const view = startOfTurnViewOf(state, player)
+  return [
+    ...freeBuildings('spanishBuild', view.spanish?.choices ?? []),
+    ...(view.houseFreeBuildings ?? []).flatMap(({ techName, choices }) => freeBuildings(`houseFreeBuild:${techName}` as AssistedActionKind, choices)),
+  ]
+}
+
+export function buildMoves(state: GameState, player: Playerhand, onlyCity?: string): readonly ComputerMove[] {
+  return buildOptionsOf(state, player)
+    .filter((city) => city.status === 'ready' && (onlyCity === undefined || city.cityPieceId === onlyCity))
+    .flatMap((city) => city.choices.flatMap((choice): readonly ComputerMove[] => {
+      const base = {
+        cityPieceId: city.cityPieceId,
+        item: choice.item,
+        ...(choice.tradeToPay > 0 ? { rush: true } : {}),
+        ...(choice.freeOnly === true ? { free: true } : {}),
+      }
+      return choice.placement === 'none'
+        ? [action('build', base as AssistedPayload)]
+        : choice.squares.map(({ column, row }) => action('build', { ...base, target: { column, row } } as AssistedPayload))
+    }))
+}
+
+function cityMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  return cityActionsOf(state, player).flatMap((city): readonly ComputerMove[] => {
+    if (city.actedThisTurn.length > 0 && !city.extraAction) return []
+    const { cityPieceId, devoteToTheArts, harvest, startBuildingProgram } = city
+    return [
+      ...buildMoves(state, player, cityPieceId),
+      ...(devoteToTheArts.status === 'ready'
+        ? [action('devoteToTheArts', { cityPieceId, scoutPieceIds: devoteToTheArts.scouts.map(({ pieceId }) => pieceId) })]
+        : []),
+      ...(harvest.status === 'ready' ? harvest.choices.filter(({ available }) => available) : []).map(({ resource, scoutPieceId }) =>
+        action('harvest', { cityPieceId, resource, ...(scoutPieceId === null ? {} : { scoutPieceId }) })),
+      ...(startBuildingProgram.status === 'ready' ? [action('startBuildingProgram', { cityPieceId })] : []),
+    ]
+  })
+}
+
+/** The boosts that are ready, for each city they can go to. */
+export function boostMoves(state: GameState, player: Playerhand): readonly { readonly move: ComputerMove; readonly cityPieceId: string }[] {
+  const ready = availableActionsFor(state, player.playerId).filter((candidate) => candidate.status === 'ready' && BOOSTS.has(candidate.action))
+  if (ready.length === 0) return []
+  return cityActionsOf(state, player)
+    .filter((city) => city.actedThisTurn.length === 0 || city.extraAction)
+    .flatMap(({ cityPieceId }) => ready.map((candidate) => ({ move: action(candidate.action, { cityPieceId }), cityPieceId })))
+}
+
+function movementMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const { currentTurn } = turnStatus(state)
+  const mover = { ...player, stackingLimit: stackingLimitOf(state, player) } as unknown as MovementPlayer
+  const locks = communismLocksOf(state)
+  const forbidden = brandenburgForbiddenFor(state, player.playerId)
+  const moves: ComputerMove[] = []
+  const stacks = new Map<string, { readonly cell: Cell; readonly pieces: (typeof state.board.pieces)[number][] }>()
+  for (const piece of state.board.pieces) {
+    if (piece.category !== 'figure' || !figureBelongsTo(player, piece)) continue
+    const cell = mapCellOf(state.board, piece)
+    if (cell === null) continue
+    const key = `${cell.column}:${cell.row}`
+    const stack = stacks.get(key) ?? { cell, pieces: [] }
+    stack.pieces.push(piece)
+    stacks.set(key, stack)
+    const options = figureMovementOptions(state.board, mover, piece, currentTurn, locks, forbidden)
+    if (options === null) continue
+    for (const { column, row } of options.explore) moves.push({ kind: 'explore', pieceIds: [piece.id], column, row })
+    for (const to of options.destinations) {
+      const planned = planRoute(state.board, mover, piece, currentTurn, [], to, locks, forbidden)
+      if (planned.ok) moves.push({ kind: 'travel', pieceIds: [piece.id], column: to.column, row: to.row, route: planned.route })
+    }
+  }
+  for (const { pieces } of stacks.values()) {
+    if (pieces.length < 2) continue
+    const options = groupMovementOptions(state.board, mover, pieces, currentTurn, locks, forbidden)
+    for (const to of options?.destinations ?? []) {
+      const planned = planGroupRoute(state.board, mover, pieces, currentTurn, [], to, locks, forbidden)
+      if (planned.ok) moves.push({ kind: 'travel', pieceIds: pieces.map(({ id }) => id), column: to.column, row: to.row, route: planned.route })
+    }
+  }
+  return moves
+}
+
+function researchMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const { currentTurn } = turnStatus(state)
+  if (player.techsChosen.some((tech) => player.researchTurns[tech.name] === currentTurn)) return []
+  const refused = researchRefusalsOf(state, player)
+  const known = new Set(player.techsChosen.map((tech) => tech.name))
+  return state.techs
+    .filter((tech) => !known.has(tech.name) && !(tech.name in refused) && pyramidNoRoomReason(occupantsOf(player), tech.level) === undefined)
+    .map((tech) => ({ kind: 'research', techName: tech.name }))
+}
+
+/** The phase the computer is to play now, or `null` while the turn is someone else's. */
+export function phaseToPlay(state: GameState, playerId: string): TurnPhase | null {
+  return turnHolder(state)?.playerId === playerId ? openPhaseOf(state, playerId) : null
+}
+
+/** Every optional move of the phase. Ending the phase is not among them: it is what is left when none of them helps. */
+export function phaseMoves(state: GameState, playerId: string, phase: TurnPhase): readonly ComputerMove[] {
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return []
+  const always = [...freeTechMoves(state, player, phase), ...buttonMoves(state, player), ...cardMoves(state, player), ...anyPhaseBuildings(state, player)]
+  switch (phase) {
+    case 'SOT':
+      return [...always, ...startOfTurnMoves(state, player)]
+    case 'TRADE':
+      return always
+    case 'CM':
+      return [...always, ...cityMoves(state, player)]
+    case 'MOVEMENT':
+      return [...always, ...movementMoves(state, player)]
+    case 'RESEARCH':
+      return [...always, ...researchMoves(state, player)]
+  }
+}
