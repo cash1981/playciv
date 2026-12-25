@@ -18,15 +18,6 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 - **Claimed paths:** `packages/engine/src/wonder-effects.ts`, `packages/engine/src/actions/arena.ts`, `packages/web/src/views/GameView.tsx`
 - **Notes:** release with the branch's last commit
 
-### economic-victory
-
-- **Owner:** Claude (Opus 5.6)
-- **Branch:** `feat/economic-victory`
-- **Brief:** `docs/agents/tasks/economic-victory.md`
-- **Status:** in progress
-- **Claimed paths:** `packages/engine/src/victory.ts`, `packages/engine/src/turn.ts`, `packages/server/src/context.ts`, `packages/server/src/notifications.ts`, the military banner in `packages/web/src/views/GameView.tsx`
-- **Notes:** release with the branch's last commit
-
 ## Format
 
 ```markdown
