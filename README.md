@@ -41,6 +41,17 @@ pnpm -r test
 pnpm -r build
 ```
 
+## Training the computer opponent
+
+```bash
+pnpm train:computer 60
+```
+
+The computer plays against slightly changed versions of itself for 60 minutes (30 when left out) and keeps what wins. When a
+new version has beaten the saved one in a separate match, it is written to `packages/engine/data/computer-weights.json`; commit
+that file to use it. Ctrl-C stops at any time, and the next run goes on from there. `--processes 4` leaves more of the machine
+for other work.
+
 ## Packages
 
 ### `packages/engine`
