@@ -22,7 +22,8 @@ export interface GovernmentCard {
 /**
  * Public reference text from the Wisdom and Warfare replacement cards.
  * These are player aids: the engine records the selected card and applies only
- * Monarchy's additional capital action (`extraCityActionFor`), not its other effects.
+ * Monarchy's additional capital action (`extraCityActionFor`) and the Despotism and
+ * Communism production effects (`city-production.ts`), not the other effects.
  */
 export const GOVERNMENT_CARDS: readonly GovernmentCard[] = [
   {

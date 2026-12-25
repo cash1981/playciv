@@ -45,7 +45,7 @@ import {
 } from '../src/board.js'
 import type { BoardPiece, Rotation } from '../src/board.js'
 import { BUILDING_DATA, buildingDataOf } from '../src/building-data.js'
-import { cityProductionsOf } from '../src/city-production.js'
+import { cityProductionsOf, usesOwnOverride } from '../src/city-production.js'
 import { tradeAroundCitiesOf } from '../src/trade-collection.js'
 import { tradeEstimateOf } from '../src/trade-estimate.js'
 import type { CityProduction } from '../src/city-production.js'
@@ -994,6 +994,83 @@ describe('modifiers', () => {
   })
 })
 
+describe('Communism (#494): every city produces what the best one does', () => {
+  /** The B2 city (outskirts 7) and a second city off the tile (outskirts 0), with Infrastructure 2. */
+  const two = (): GameState => put(withStat(scene(), 'infra', 2), CASH1981, 'cities/redcity2', 5, 1)
+  const communist = (): GameState => withGovernment(two(), 'Communism')
+  const figures = (state: GameState) => citiesOf(state).map((city) => city.effective)
+  const setByHand = (state: GameState, index: number, production: number): GameState => {
+    const pieceId = citiesOf(state)[index]?.pieceId
+    if (pieceId === undefined) throw new Error('no city')
+    return unwrap(setCityProductionOverride(state, { playerId: CASH1981, pieceId, value: production }))
+  }
+
+  it('shares the highest production, and each city keeps its own under another government', () => {
+    expect(figures(two())).toEqual([9, 2])
+    expect(figures(communist())).toEqual([9, 9])
+
+    const [best, other] = citiesOf(communist())
+    expect(other?.estimate).toBe(9)
+    expect(other?.outskirts).toBe(0)
+    expect(other?.communism).toEqual({ amount: 9, pieceId: best?.pieceId, label: best?.label, setByHand: false })
+    expect(citiesOf(two()).every((city) => city.communism === undefined)).toBe(true)
+  })
+
+  it('counts a number set by hand as that city’s production', () => {
+    expect(figures(setByHand(communist(), 1, 12))).toEqual([12, 12])
+    // Lower than the shared number: the city still produces the most productive one's
+    expect(figures(setByHand(communist(), 1, 3))).toEqual([9, 9])
+    // Lowering the best city lowers what is shared
+    expect(figures(setByHand(communist(), 0, 4))).toEqual([4, 4])
+    expect(citiesOf(setByHand(communist(), 1, 12))[0]?.communism?.setByHand).toBe(true)
+  })
+
+  it('doubles the shared outskirts in the city with the Building Program', () => {
+    const state = put(communist(), CASH1981, 'markers/Building Program', 5, 1)
+    const [first, second] = citiesOf(state)
+    expect(first?.withBuildingProgram).toBeNull()
+    expect(second?.withBuildingProgram).toBe(7 * 2 + 2)
+  })
+
+  it('uses a number typed for the marker city only when it sets the shared figure', () => {
+    const marked = put(communist(), CASH1981, 'markers/Building Program', 5, 1)
+    const second = (value: number) => {
+      const city = citiesOf(setByHand(marked, 1, value))[1]
+      if (city === undefined) throw new Error('no city')
+      return [city.effective, city.withBuildingProgram, usesOwnOverride(city)]
+    }
+    // Below the shared 9, and equal to it: the count stands, and the marker doubles it
+    expect(second(8)).toEqual([9, 16, false])
+    expect(second(9)).toEqual([9, 16, false])
+    // Above it: typed by hand, so it is what the city produces with, not doubled
+    expect(second(10)).toEqual([10, 11 + 7, true])
+  })
+
+  it('keeps a tech ability boost in the city that got it', () => {
+    const state = communist()
+    const [first, second] = citiesOf(state)
+    if (first === undefined || second === undefined) throw new Error('no cities')
+    const boosted: GameState = {
+      ...state,
+      assistedActions: [
+        {
+          id: 'boost',
+          kind: 'friendlyWorkers',
+          playerId: CASH1981,
+          turnNumber: turnStatus(state).currentTurn,
+          phase: 'CM',
+          usageKey: null,
+          at: AT,
+          logId: 'boost-log',
+          status: 'applied',
+          effect: { kind: 'friendlyWorkers', cityPieceId: second.pieceId, cityLabel: second.label, amount: 4, itemId: 'village' },
+        } as unknown as AssistedActionRecord,
+      ],
+    }
+    expect(figures(boosted)).toEqual([9, 13])
+  })
+})
+
 describe('building program', () => {
   it('doubles the outskirts and not the modifiers when the marker is on the city centre', () => {
     const state = put(withStat(scene(), 'infra', 2), CASH1981, 'markers/Building Program', 1, 1)
@@ -1037,11 +1114,7 @@ describe('notes', () => {
     expect(city.notes.every((note) => !/\bcomplete\b/i.test(note) || /not a complete/i.test(note))).toBe(true)
   })
 
-  it('name Communism, a revealed Urban Development and the Great Lighthouse', () => {
-    const communism = only(withGovernment(scene(), 'Communism'))
-    expect(communism.notes.some((note) => note.includes('Communism'))).toBe(true)
-    expect(only(scene()).notes.some((note) => note.includes('Communism'))).toBe(false)
-
+  it('name a revealed Urban Development and the Great Lighthouse', () => {
     const urban = only(withSocialPolicy(scene(), 'Urban Development', true))
     expect(urban.notes.some((note) => note.includes('Urban Development'))).toBe(true)
 

@@ -684,6 +684,30 @@ describe('the production a city builds with', () => {
     expect(optionsOf(put(ready(), CASH1981, 'markers/caravan', 2, 1)).production).toBe(5)
   })
 
+  it('under Communism a city builds with the most productive city\'s production (#494)', () => {
+    // The first city's outskirts give 5; the second stands off the tile and gives nothing of its own
+    const two = put(ready(), CASH1981, 'cities/redcity2', 5, 1)
+    const communist: GameState = {
+      ...two,
+      players: two.players.map((p) => (p.playerId === CASH1981 ? { ...p, government: 'Communism' } : p)),
+    }
+    const production = (state: GameState) =>
+      buildOptionsOf(state, me(state)).map((city) => [city.production, city.productionSource])
+
+    expect(production(two)).toEqual([[5, 'estimate'], [0, 'estimate']])
+    expect(production(communist)).toEqual([[5, 'communism'], [5, 'communism']])
+    // What can be built follows: a unit card (5), which needs no square, is out of the second city's reach without the share
+    const unit = (state: GameState) =>
+      buildOptionsOf(state, me(state))[1]?.choices.find((choice) => choice.item.kind === 'unit')
+    expect(unit(two)).toBeUndefined()
+    expect(unit(communist)).toMatchObject({ cost: 5, tradeToPay: 0 })
+    // A hand set number that is lower than the shared one is not used; a higher one is what every city has
+    const second = buildOptionsOf(communist, me(communist))[1]?.cityPieceId ?? ''
+    const set = (value: number) => unwrap(setCityProductionOverride(communist, { playerId: CASH1981, pieceId: second, value }))
+    expect(production(set(2))).toEqual([[5, 'communism'], [5, 'communism']])
+    expect(production(set(8))).toEqual([[8, 'communism'], [8, 'override']])
+  })
+
   it('the reason for a missing production says the caravan is counted', () => {
     expect(reasonFor(optionsOf(put(ready(['Printing Press'], 0), CASH1981, 'markers/caravan', 1, 1)), UNIVERSITY)).toMatch(
       /has 7 \(the estimate, plus 2 from the caravan\)/,
