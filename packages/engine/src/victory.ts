@@ -15,7 +15,7 @@ import { coinSourcesOf, totalCoins } from './coins.js'
 import { CULTURE_VICTORY_STEP } from './board.js'
 import { cultureMarkerOf } from './culture-track.js'
 import { SPACE_FLIGHT } from './actions/player.js'
-import { appendInfoLog, appendPublicLog } from './log.js'
+import { appendInfoLog, appendLog } from './log.js'
 import { findPlayer } from './state.js'
 import type { GameState, Playerhand } from './state.js'
 import { gameHasStarted, turnOrderOf } from './turn.js'
@@ -56,10 +56,19 @@ export function victoriesReached(before: GameState, after: GameState, playerId: 
 }
 
 /**
- * Announces the economic victories the action reached (the reducers have already written the others) and, in a game against the
- * computer, ends the game. Returns `after` itself when the action reached no victory it has to act on. Several players can win with one action (techs are revealed
- * together): the one first in turn order wins (FAQ 2.0 p. 2), in the turn the action was made in. A capital taken comes before
- * that: the battle is won before anything it frees can count.
+ * A System line, so it never reads as the player playing on, with the time of the action that caused it, so a cancellation
+ * counts it as that action's own line and not as later play (as `pyramids-blockade.ts` does).
+ */
+function announce(state: GameState, before: GameState, message: string): GameState {
+  const at = state.log.slice(before.log.length).at(-1)?.createdAt ?? null
+  return appendLog(state, { username: 'System', publicLog: `System: ${message}`, ...(at === null ? {} : { createdAt: at }) })
+}
+
+/**
+ * Announces the economic victories the action reached (the reducers have already written the others) and, in a game against
+ * the computer, ends the game. Returns `after` itself when the action reached no victory it has to act on. Several players
+ * can win with one action (techs are revealed together): the one first in turn order wins (FAQ 2.0 p. 2), in the turn the
+ * action was made in. A capital taken comes before that: the battle is won before anything it frees can count.
  */
 export function settleVictory(before: GameState, after: GameState): GameState {
   if (before === after || !before.active || !after.active || !gameHasStarted(after)) return after
@@ -70,7 +79,7 @@ export function settleVictory(before: GameState, after: GameState): GameState {
   let next = after
   for (const { player, kinds } of reached) {
     if (!kinds.includes('economic')) continue
-    next = appendPublicLog(next, player.username, player.playerId, `has ${coinsOf(after, player)} coins: an Economic victory`)
+    next = announce(next, before, `${player.username} has ${coinsOf(after, player)} coins: an Economic victory`)
   }
   const winner = (reached.find(({ kinds }) => kinds.includes('military')) ?? reached[0])?.player
   if (after.vsComputer !== true || winner === undefined) return next

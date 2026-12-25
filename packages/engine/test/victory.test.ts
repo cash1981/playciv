@@ -1,7 +1,7 @@
 /**
- * Every victory is announced, and the first one ends a game against the computer (human, 2026-12-25). `settleVictory` compares the state before and
- * after an action; the server runs it after every one (`packages/server/test/victory-api.test.ts`). The capital that falls is
- * tested with its battle in `loot-board.test.ts`.
+ * Every victory is announced, and the first one ends a game against the computer (human, 2026-12-25). `settleVictory`
+ * compares the state before and after an action; the server runs it after every one
+ * (`packages/server/test/victory-api.test.ts`). The capital that falls is tested with its battle in `loot-board.test.ts`.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -40,7 +40,7 @@ describe('the economic victory', () => {
     expect(COINS_FOR_ECONOMIC_VICTORY).toBe(15)
     expect(after).toMatchObject({ active: false, winner: 'cash1981' })
     expect(added(acted, after)).toEqual([
-      'cash1981 has 15 coins: an Economic victory',
+      'System: cash1981 has 15 coins: an Economic victory',
       'System: cash1981 won the game! Congratulations!',
       'System: The victory Ended this game',
     ])
@@ -124,7 +124,7 @@ describe('a game between people', () => {
     const before = sheet(sotTurn(), 14)
     const acted = sheet(before, 15)
     const after = settleVictory(before, acted)
-    expect(added(acted, after)).toEqual(['cash1981 has 15 coins: an Economic victory'])
+    expect(added(acted, after)).toEqual(['System: cash1981 has 15 coins: an Economic victory'])
     expect(after).toMatchObject({ active: true, winner: null })
     const more = sheet(after, 16)
     expect(settleVictory(after, more)).toBe(more)

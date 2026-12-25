@@ -1,6 +1,7 @@
 /**
  * Victories over HTTP (human, 2026-12-25). Between people one is only announced. Against the computer the first one ends the
- * game: the winner is named, the players are told once, nobody is asked to play on, and the game is closed. The rules are in `packages/engine/test/victory.test.ts`.
+ * game: the winner is named, the players are told once, nobody is asked to play on, and the game is closed. The rules are in
+ * `packages/engine/test/victory.test.ts`.
  */
 
 import { beforeEach, describe, expect, it } from 'vitest'

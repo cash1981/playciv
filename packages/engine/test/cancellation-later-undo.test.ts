@@ -10,6 +10,7 @@ import { performAssistedAction } from '../src/assisted.js'
 import { answerLaterUndo, applyCancellation, cancellationView, laterUndoBaselineRevision } from '../src/cancellation.js'
 import { unwrap } from '../src/result.js'
 import type { GameState } from '../src/state.js'
+import { settleVictory } from '../src/victory.js'
 
 import { player, withCardInHand, withSheetCoins } from './assisted-fixture.js'
 import { CASH1981 as A, KARANDRAS1 as B, ITCHI as C, firstCivGame } from './fixture.js'
@@ -189,6 +190,34 @@ describe('what counts as play after the cancelled action', () => {
     const stamped = { ...played, log: [...played.log.map((l) => l.id === logOf(played, 'target') ? { ...l, createdAt: '2026-12-16T10:00:00Z' } : l),
       extraLine('later', '2026-12-16T10:05:00Z')] }
     expect(unwrap(cancelWith(stamped, baseline, ids['joust'] ?? '')).cancellations?.pending).toMatchObject({ ownerId: A })
+  })
+
+  /** A's coins on the sheet are the only ones they have. */
+  const coins = (state: GameState, sheet: number): GameState => ({
+    ...state,
+    players: state.players.map((p) => p.playerId === A ? { ...p, stats: { ...p.stats, coinSources: { ...p.stats.coinSources, sheet } } } : p),
+  })
+  const announced = (state: GameState) => state.log.filter((l) => l.publicLog.endsWith('an Economic victory'))
+
+  it('does not count the Economic victory the action itself reached', () => {
+    const { baseline, played, ids } = scene()
+    const target = logOf(played, 'target')
+    const stamped = { ...played, log: played.log.map((l, i) => i >= baseline.log.length ? { ...l, createdAt: '2026-12-25T10:00:00Z' } : l) }
+    const won = settleVictory(coins(baseline, 14), coins(stamped, 15))
+    expect(announced(won)).toHaveLength(1)
+    // The server stamps what has no time yet with the time it saves
+    const saved = { ...won, log: won.log.map((l) => ({ ...l, createdAt: l.createdAt ?? '2026-12-25T10:00:01Z' })) }
+    expect(announced(saved)[0]?.createdAt).toBe(saved.log.find((l) => l.id === target)?.createdAt)
+    expect(unwrap(cancelWith(saved, coins(baseline, 14), ids['joust'] ?? '')).cancellations?.pending).toBeUndefined()
+  })
+
+  it("does not take an Economic victory another player's move gave the owner for their answer", () => {
+    const { baseline, played, ids } = scene()
+    const asked = coins(unwrap(cancelWith(drawFor(played, C), baseline, ids['joust'] ?? '')), 14)
+    expect(cancellationView(asked, A).laterUndo).not.toBeNull()
+    const won = settleVictory(asked, coins(drawFor(asked, C), 15))
+    expect(announced(won)).toHaveLength(1)
+    expect(cancellationView(won, A).laterUndo).not.toBeNull()
   })
 
   it('writes the cancelled mark on the action line once, also after the owner undoes the rest', () => {

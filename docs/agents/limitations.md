@@ -31,7 +31,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   not researched can use up a free tech that covers it. A grant spent by a reveal is not moved for a tech chosen later.
 - **Loot (human 2026-12-15):** the hut and village icons lying in the loser's player area are not moved when a hut or village is
   taken from the hand. An unlocated battle needs manual army losses. A military
-  victory does not end the game. A wonder or Great Person razed with a city may become placeable again (not verified against the
+  victory does not end a game between people. A wonder or Great Person razed with a city may become placeable again (not verified against the
   rulebook). A battle with several candidate squares or no map context has no board effects (no figures removed, no razing, 1 loot).
   The figures in a razed city's outskirts are not killed. A scout of a civilization nobody plays (the white scout) is not killed.
   The coin counters that can be taken are an assumption (`LOOTABLE_COIN_SOURCES`).
