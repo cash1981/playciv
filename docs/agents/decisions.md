@@ -1513,13 +1513,17 @@ Source: `packages/engine/src/trade-offers.ts`, `trade-collection.ts`, `trade-est
 ## City production
 
 The estimate reads the board and revealed cards only, so every viewer gets the same figures. It is never a complete count,
-and a hand-set production (any player, board-undoable) always wins.
+and a hand-set production (any player, board-undoable) wins over it, except as Communism shares (below).
 
 - Outskirts: forest 2, mountain 1, else 0 (human; forest matches base p. 26). A building replaces every icon on its square
   (p. 16) with the human's table; a Great Person marker replaces terrain; a wonder square counts 0. Enemy figures blockade.
 - Per city: Infrastructure (max 3), Despotism +1, Chichen Itza +3, Susan B. Anthony +2, Military Science +1 per 3 coins. A
-  Building Program marker doubles only the outskirts (W&W p. 7). Communism, Urban Development and
+  Building Program marker doubles only the outskirts (W&W p. 7). Urban Development and
   one-turn cards are noted, not computed.
+- Communism (#494, W&W government card): every city produces what the player's most productive city does from its
+  outskirts. A hand-set number is that city's figure and takes part in the maximum; one that is lower than, or only
+  equals, a counted city's figure is not used. One-turn boosts and the caravan stay with their city; the Building Program doubles the shared outskirts in the
+  city with the marker. Tests: `engine/test/city-production.test.ts`, `assisted-build.test.ts`, `CityCard.test.tsx`.
 - A square in two own cities counts for each, noted (legacy data; new cities cannot overlap).
 
 Source: `engine/src/city-production.ts`, `building-data.ts`, `web/src/views/CityCard.tsx`.
@@ -1541,7 +1545,7 @@ the vote undo reverses it. It covers buildings, wonders, figures and unit cards.
 - Squares: own outskirts, never a centre or city-state, allowed terrain, nothing built (see Replacing), no enemy figure
   (p. 27). One limited building per city (Market/Bank, Temple/Cathedral, Barracks/Academy; p. 16-17), whoever built it, from
   the shared supply. A shared square of two own cities may allow a second; no ruling was found, so it is not handled.
-- Production used: hand-set, then doubled, then the estimate. A Building Program marker is used up by any build and restored
+- Production used: hand-set, then doubled, then the estimate (under Communism the shared figure, see City production). A Building Program marker is used up by any build and restored
   by undo. A caravan (F&F p. 7, human) adds 2, never doubled, and every Build in the city uses it up, needed or not (except
   the Egyptians' free build); Devote and Harvest keep it.
 - **Ways to pay: We Love cards and tech boosts** (#352, human, 2026-11-27; `build-sources.ts`): a build offers how to make up

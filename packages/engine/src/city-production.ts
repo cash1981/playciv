@@ -6,7 +6,8 @@
  * every icon: the terrain is in `tile-terrain.json`, buildings in
  * `building-data.ts`, and nothing records the icons of a wonder or a great
  * person. So the number is always an estimate and `notes` names what it leaves
- * out. A number typed in by the players (`BoardPiece.productionOverride`) wins.
+ * out. A number typed in by the players (`BoardPiece.productionOverride`) wins;
+ * under Communism it takes part in finding the most productive city.
  *
  * Derived from the public board and from revealed cards only, like the combat
  * bonus and the culture hand size, so every viewer gets the same figures and the
@@ -78,6 +79,17 @@ export interface CityTrade {
   readonly notes: readonly string[]
 }
 
+/** What Communism gives every city of a player: the figure of the most productive one. */
+export interface SharedProduction {
+  /** The highest total among the player's cities, without any city's own one-turn boost. */
+  readonly amount: number
+  /** The city it comes from. */
+  readonly pieceId: string
+  readonly label: string
+  /** Whether that city's figure is a number typed in by the players. */
+  readonly setByHand: boolean
+}
+
 export interface CityProduction {
   readonly pieceId: string
   /** For example "Capital D5" or "Metropolis F8". */
@@ -99,7 +111,10 @@ export interface CityProduction {
    * `withBuildingProgram`, and a build adds it to a number set by hand too.
    */
   readonly boost: number
-  /** The outskirts plus the applied modifiers and the boost. Never a complete count; see `notes`. */
+  /**
+   * The outskirts plus the applied modifiers and the boost. Under Communism the shared figure plus this city's boost.
+   * Never a complete count; see `notes`.
+   */
   readonly estimate: number
   /**
    * What the city produces when it builds with the Building Program (Wisdom and
@@ -108,8 +123,13 @@ export interface CityProduction {
   readonly withBuildingProgram: number | null
   /** The number the players typed in, or `null`. */
   readonly override: number | null
-  /** The override plus the boost when there is an override, otherwise the estimate. */
+  /**
+   * The override plus the boost when there is an override, otherwise the estimate. Under Communism the shared figure
+   * plus this city's boost, whatever was typed in for this city.
+   */
   readonly effective: number
+  /** Set while Communism is the government: the figure every city of the player shares. */
+  readonly communism?: SharedProduction
   /** What the estimate does not count, in plain sentences. Never empty. */
   readonly notes: readonly string[]
   /** The trade around the city, counted the same way as the production, with the squares scouts send included. */
@@ -351,6 +371,39 @@ function productionBoostsOf(
 }
 
 /**
+ * Whether this city produces with the number typed in for it, which then is not doubled by the Building Program.
+ * Under Communism only a typed number that sets the shared figure counts: a lower one, or one that only equals
+ * what another city's count already gives, does not.
+ */
+export function usesOwnOverride(city: CityProduction): boolean {
+  return city.override !== null && (city.communism === undefined || (city.communism.setByHand && city.override === city.communism.amount))
+}
+
+/**
+ * Communism (Wisdom and Warfare government card): every city generates from its outskirts what the most productive
+ * one does. The modifiers are the same for every city, so the totals are compared, and a number set by hand is that
+ * city's total. One-turn boosts, the caravan and the Building Program stay with their own city; the Building Program
+ * doubles the shared outskirts.
+ */
+function shareProduction(cities: readonly CityProduction[], modifierTotal: number): readonly CityProduction[] {
+  const totalOf = (city: CityProduction): number => city.override ?? city.outskirts + modifierTotal
+  // On a tie a counted figure is preferred, so typing the number a city already shares changes nothing
+  const best = cities.reduce((top, city) =>
+    totalOf(city) > totalOf(top) || (totalOf(city) === totalOf(top) && top.override !== null && city.override === null) ? city : top,
+  )
+  const amount = totalOf(best)
+  const communism: SharedProduction = { amount, pieceId: best.pieceId, label: best.label, setByHand: best.override !== null }
+  const doubled = amount + Math.max(amount - modifierTotal, 0)
+  return cities.map((city) => ({
+    ...city,
+    communism,
+    estimate: amount + city.boost,
+    effective: amount + city.boost,
+    withBuildingProgram: city.buildingProgram ? doubled + city.boost : null,
+  }))
+}
+
+/**
  * One `CityProduction` per city piece of the player, in board order. Empty for
  * a player without a colour, who has no cities. A city's owner is the player
  * whose colour its piece has, as `cityCountOf` reads it.
@@ -374,9 +427,6 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
 
   // Notes about the player rather than a city, repeated on each city.
   const playerNotes: string[] = []
-  if (player.government === 'Communism') {
-    playerNotes.push('Communism is the government. Its effect on production is not counted.')
-  }
   if (player.socialPolicies.some((policy) => policy.name === 'Urban Development' && !policy.hidden)) {
     playerNotes.push('Urban Development is revealed. Its extra production is not counted.')
   }
@@ -419,7 +469,7 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
     )
   }
 
-  return footprints.map((footprint): CityProduction => {
+  const cities = footprints.map((footprint): CityProduction => {
     const { piece, centers, outskirts } = footprint
     const detail: OutskirtsSquare[] = []
     const tradeDetail: TradeSquare[] = []
@@ -679,4 +729,5 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
       trade: { outskirts: tradeOutskirts, detail: tradeDetail, notes: tradeNotes },
     }
   })
+  return player.government === 'Communism' ? shareProduction(cities, modifierTotal) : cities
 }
