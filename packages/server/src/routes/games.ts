@@ -67,6 +67,7 @@ import {
   checkedRuleText,
   normalizedRuleKey,
   withAutomation,
+  offeredRules,
 } from '../store/house-rules.js'
 import { recordReputation, reputationRefusal } from '../reputation.js'
 import { resultFromGame } from '../store/rating.js'
@@ -533,7 +534,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
   app.get('/api/house-rules/catalog', auth, async (c) => {
     const catalog = await context.repo.listHouseRuleCatalog()
     return c.json(
-      catalog.map(withAutomation).map(({ id, title, description, automation }) => ({
+      offeredRules(catalog).map(({ id, title, description, automation }) => ({
         id,
         title,
         description,

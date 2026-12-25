@@ -1791,11 +1791,12 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   They are fixed when the game is created and nothing edits them afterwards (human). A rule has no effect in the engine
   unless it carries an `automation` identifier.
 - Eight catalog rules are enforced (#477; the rules are the human's, the edge cases below that the issue does not
-  name are the implementation's): No Tile 13, No Relics, City next to city state, Nerf Spain, No Marie
-  Curie, Free building, Nerf Arabs and Indian starting tech. The server stamps `automation` when one is picked by its
-  catalog id and words it from the engine (`AUTOMATED_CATALOG_RULES`), whatever the stored catalog text says; an admin
-  can hide or move them but not edit their text, so the accepted text cannot disagree with the game. Games created
-  before this keep the rules as text only, and an own rule with the same wording is text only too.
+  name are the implementation's): No Tile 13, No Relics, City next to city state, Nerf Spain, No Marie Curie, Free
+  building, Nerf Arabs and Indian starting tech. The server stamps `automation` when one is picked by its catalog id
+  and words it from the engine (`AUTOMATED_CATALOG_RULES`), whatever the stored catalog text says; an admin can hide
+  or move them but not edit their text, so the accepted text cannot disagree with the game. No other catalog rule
+  can be given that wording, and a text-only one already stored with it is not offered while the enforced one is.
+  Games created before this keep the rules as text only, and an own rule with the same wording is text only too.
   - No Tile 13 and No Relics leave exploration tiles 13, and 15, 16, 17, 22 and 23, out of the deck. No Marie Curie
     leaves her out. Cards are numbered and shuffled first, so the seed gives the rest unchanged.
   - City next to city state: founding is allowed beside city-states, and each one around the new city is disbanded for

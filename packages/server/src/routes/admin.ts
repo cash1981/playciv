@@ -13,6 +13,7 @@ import {
   HOUSE_RULE_TITLE_MAX,
   checkedRuleText,
   withAutomation,
+  wordsEnforcedRule,
 } from '../store/house-rules.js'
 import { mailDay } from '../mail-failover.js'
 import {
@@ -661,6 +662,8 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
       createdAt: new Date().toISOString(),
     }
     // Two entries with the same text could not be ticked together by a creator; the repository refuses them atomically.
+    // Enforced wording is not what is stored, so it is refused here.
+    if (wordsEnforcedRule(title, description)) return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
     const created = await context.repo.createHouseRuleCatalogEntry(entry)
     if (created === 'text-taken') return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
     if (created === 'id-taken') return sendError(c, 409, 'CONFLICT', 'House rule id already exists')
@@ -699,6 +702,12 @@ export function registerAdminRoutes(app: App, context: AppContext): void {
     }
     if (Object.keys(changes).length === 0) {
       return sendError(c, 400, 'BAD_REQUEST', 'Nothing to change: give title, description, enabled or position')
+    }
+    if (changes.title !== undefined || changes.description !== undefined) {
+      const current = await context.repo.findHouseRuleCatalogEntry(id)
+      if (current !== undefined && wordsEnforcedRule(changes.title ?? current.title, changes.description ?? current.description)) {
+        return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')
+      }
     }
     const updated = await context.repo.updateHouseRuleCatalogEntry(id, changes)
     if (updated === 'text-taken') return sendError(c, 409, 'CONFLICT', 'Another house rule has the same text')

@@ -261,6 +261,41 @@ describe('rules the game enforces (issue #477)', () => {
     expect((await create(token, withRules('By name', [{ automation: 'nerfSpain' }]))).status).toBe(400)
   })
 
+  // The stored row of Nerf Arabs still has its older wording; what creators see is the engine's
+  const SHOWN = { title: 'Nerf Arabs', description: 'The Arabs start with 2 random resources from the market instead of 4.' }
+
+  it('lets no other rule be created with, or edited into, the wording it is shown under', async () => {
+    const adminToken = await admin()
+    const headers = bearer(adminToken)
+    const post = (payload: unknown) => inject(app, { method: 'POST', url: '/api/admin/house-rules', headers, payload })
+    const patch = (payload: unknown) =>
+      inject(app, { method: 'PATCH', url: '/api/admin/house-rules/hr-egypt-wonder', headers, payload })
+    expect((await post(SHOWN)).status).toBe(409)
+    expect((await post({ title: 'nerf  arabs', description: SHOWN.description.toUpperCase() })).status).toBe(409)
+    expect((await patch(SHOWN)).status).toBe(409)
+    // Half at a time: the second edit is the one that would make them alike
+    expect((await patch({ title: SHOWN.title })).status).toBe(200)
+    expect((await patch({ description: SHOWN.description })).status).toBe(409)
+  })
+
+  it('offers only the enforced one when a stored rule already has that wording', async () => {
+    await repo.createHouseRuleCatalogEntry({
+      id: 'hr-copy', ...SHOWN, enabled: true, position: 99, useCount: 0, createdAt: '2026-12-20T00:00:00.000Z',
+    })
+    const adminToken = await admin()
+    const headers = bearer(adminToken)
+    const offered = async () => {
+      const response = await inject(app, { url: '/api/house-rules/catalog', headers })
+      return ((await response.json()) as Entry[]).filter((entry) => entry.title === SHOWN.title).map((entry) => entry.id)
+    }
+    expect(await offered()).toEqual(['hr-nerf-arabs'])
+    // The admin still sees both, and with the enforced one hidden the other is an ordinary text rule again
+    const listed = (await (await inject(app, { url: '/api/admin/house-rules', headers })).json()) as Entry[]
+    expect(listed.map((entry) => entry.id)).toContain('hr-copy')
+    await inject(app, { method: 'PATCH', url: '/api/admin/house-rules/hr-nerf-arabs', headers, payload: { enabled: false } })
+    expect(await offered()).toEqual(['hr-copy'])
+  })
+
   it('refuses an admin edit of its text, and still lets it be hidden', async () => {
     const adminToken = await admin()
     const patch = (payload: Record<string, unknown>) =>
