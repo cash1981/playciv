@@ -3,6 +3,7 @@
  * where each one leads and takes the best. What it returns is run on the real game by `applyComputerMove`.
  */
 
+import { figureBelongsTo, movementOf } from '../movement.js'
 import { settleVictory, victoriesReached } from '../victory.js'
 import { findPlayer } from '../state.js'
 import type { GameState, Playerhand } from '../state.js'
@@ -122,6 +123,21 @@ function weigh(state: GameState, phase: TurnPhase, mind: Mind, few?: number): { 
   return { stay: scoreOf(state, state, mind), ranked: [...moves, ...boosts].sort((a, b) => b.score - a.score) }
 }
 
+/** A figure moves in one go: what it has left is lost once another moves, so its worthwhile moves come before any other's. */
+function goingOn(state: GameState, player: Playerhand, tried: readonly Scored[], bar: number): Scored | undefined {
+  const turn = turnStatus(state).currentTurn
+  const started = new Set(
+    state.board.pieces
+      .filter((piece) => figureBelongsTo(player, piece))
+      .filter((piece) => {
+        const movement = movementOf(piece, turn)
+        return movement !== null && !movement.locked && movement.used > 0
+      })
+      .map((piece) => piece.id),
+  )
+  return tried.find(({ move, score }) => score > bar && (move.kind === 'travel' || move.kind === 'explore') && move.pieceIds.every((id) => started.has(id)))
+}
+
 /** The barbarians it fought with go back once their battle is over. */
 const holdsOldBarbarians = (state: GameState, player: Playerhand): boolean => player.barbarians.length > 0 && state.endedBattle !== null
 
@@ -200,6 +216,8 @@ export function chooseComputerMove(
   if (phase === null) return null
   const { stay, ranked } = weigh(imagined, phase, mind, effort === 'full' ? undefined : seed)
   const cities = phase === 'MOVEMENT' ? citiesFirst(imagined, playerId, ranked, stay + WORTH_DOING, weights) : { tried: ranked }
+  const onwards = phase === 'MOVEMENT' ? goingOn(imagined, player, cities.tried, stay + WORTH_DOING) : undefined
+  if (onwards !== undefined) return onwards.move
   if (cities.urged !== undefined) return cities.urged.move
   const [best] = cities.tried
   if (best !== undefined && best.score > stay + WORTH_DOING) return best.move

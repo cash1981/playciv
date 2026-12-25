@@ -9,6 +9,7 @@ import { cultureCellCenter } from '../src/board.js'
 import { cultureMarkerOf } from '../src/culture-track.js'
 import type { Item } from '../src/item.js'
 import { turnStatus } from '../src/turn.js'
+import { movementOf } from '../src/movement.js'
 import { selfPlay } from '../src/computer/self-play.js'
 import {
   citiesFirst, coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, openingWorth, techPathWorth,
@@ -214,6 +215,25 @@ describe('the order the figures move in while a city is missing', () => {
     expect(urged?.move.kind).toBe('explore')
     expect(movedBy(state, urged!.move).every((asset) => asset.endsWith('army'))).toBe(true)
     expect(citiesFirst(state, playerId, liked, 0, { ...weights, earlyCity: 0 })).toEqual({ tried: liked })
+  }, 120_000)
+
+  it('finishes the figure it has started before it moves another, which would end its move', () => {
+    const started = (state: GameState): readonly string[] =>
+      state.board.pieces.filter((piece) => {
+        const movement = movementOf(piece, turnStatus(state).currentTurn)
+        return movement !== null && !movement.locked && movement.used > 0
+      }).map((piece) => piece.id)
+    const ofThose = (move: TriedMove['move'] | null | undefined, ids: readonly string[]): boolean =>
+      (move?.kind === 'travel' || move?.kind === 'explore') && move.pieceIds.every((id) => ids.includes(id))
+    // A moment where the started figure still has somewhere worth going, and yet some other figure's move looks better
+    const { state, playerId } = momentWhere((state, playerId, tried) => {
+      const mine = started(state).filter((id) => findPlayer(state, playerId)!.color?.toLowerCase() === pieceOf(state, id).split('/').pop()!.replace(/army|scout/, ''))
+      if (mine.length === 0) return false
+      const stay = evaluate(state, playerId, weights, readMap(state.board))
+      const [best] = [...tried].sort((a, b) => worth(b, playerId) - worth(a, playerId))
+      return !ofThose(best?.move, mine) && tried.some((option) => option.move.kind === 'travel' && ofThose(option.move, mine) && worth(option, playerId) > stay + 1)
+    })
+    expect(ofThose(chooseComputerMove(state, playerId, weights), started(state))).toBe(true)
   }, 120_000)
 
   it('takes the scout to a place for a city as soon as one is within reach, and leaves it there', () => {
