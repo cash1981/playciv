@@ -52,6 +52,15 @@ export function FaqView(): React.JSX.Element {
           </p>
         </CollapsiblePanel>
 
+        <CollapsiblePanel id="faq-computer" title="Can I play against the computer?" defaultOpen={false}>
+          <p className="faq-answer">
+            Yes. Open Turn-based games and press <strong>Play against the computer</strong>. The game starts at once, for you alone against the computer. The first victory of any kind ends it, and it counts neither in the highscore nor in the rating.
+          </p>
+          <p className="faq-answer">
+            The computer follows the same rules as you and sees only what a player in its seat would see: never your hidden cards, techs or notes. It plays while you have the game open, accepts every undo you ask for, and turns down every trade.
+          </p>
+        </CollapsiblePanel>
+
         <CollapsiblePanel id="faq-native-art" title="Where did my Native Art token go?" defaultOpen={false}>
           <p className="faq-answer">
             Native Art is revealed and discarded immediately. Your culture goes up by 3 for a hut or

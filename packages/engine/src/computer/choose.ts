@@ -5,10 +5,10 @@
 
 import { settleVictory, victoriesReached } from '../victory.js'
 import { findPlayer } from '../state.js'
-import type { GameState } from '../state.js'
+import type { GameState, Playerhand } from '../state.js'
 import { turnStatus } from '../turn.js'
 import type { TurnPhase } from '../turn.js'
-import { chooseBattleMove } from './battle.js'
+import { battleWaitsFor, chooseBattleMove } from './battle.js'
 import { answersOf, boostMoves, buildMoves, openChoices, phaseMoves, phaseToPlay, setupMoves } from './candidates.js'
 import { evaluate, readMap } from './evaluate.js'
 import type { MapKnowledge } from './evaluate.js'
@@ -104,6 +104,27 @@ export function explainComputerMove(
   return ranked.map(({ move, score }) => ({ move, gain: score - stay }))
 }
 
+/** The barbarians it fought with go back once their battle is over. */
+const holdsOldBarbarians = (state: GameState, player: Playerhand): boolean => player.barbarians.length > 0 && state.endedBattle !== null
+
+/**
+ * Whether the game waits for the computer: its turn, its part of a battle, or an answer it owes. Cheap enough to ask with every
+ * view, and nothing in it is secret, as everybody can see whom the game waits for.
+ */
+export function computerToMove(state: GameState, playerId: string): boolean {
+  const player = findPlayer(state, playerId)
+  if (!state.active || player === undefined) return false
+  if (answersOf(state, player) !== null) return true
+  if (state.battle !== null) return battleWaitsFor(state, playerId)
+  return (
+    holdsOldBarbarians(state, player) ||
+    openChoices(state, player).length > 0 ||
+    setupMoves(state, player).length > 0 ||
+    state.pendingTileOffer?.playerId === playerId ||
+    phaseToPlay(state, playerId) !== null
+  )
+}
+
 /**
  * The move the computer makes now, or `null` when the game waits for someone else. The same game gives the same move, and so
  * does a game that differs only in what the computer cannot see.
@@ -123,8 +144,7 @@ export function chooseComputerMove(state: GameState, playerId: string, weights: 
     const guesses = [imagined, ...Array.from({ length: BATTLE_GUESSES - 1 }, (_, index) => imagine(state, playerId, seed + index + 1))]
     return chooseBattleMove(guesses, playerId)
   }
-  // The barbarians it fought with go back once their battle is over
-  if (player.barbarians.length > 0 && imagined.endedBattle !== null) return { kind: 'discardBarbarians' }
+  if (holdsOldBarbarians(imagined, player)) return { kind: 'discardBarbarians' }
 
   const choices = openChoices(imagined, player)
   if (choices.length > 0) return (rank(imagined, choices, mind)[0]?.move ?? choices[0]) ?? null

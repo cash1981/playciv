@@ -20,6 +20,7 @@ import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { useInLiveLobby } from '../lib/presence.js'
 import { followLiveGame, isUrgent, LIVE_CONNECTED_MS, whenVisible } from '../lib/polling.js'
+import { useComputerOpponent } from '../lib/computerOpponent.js'
 import { useLiveAlerts } from '../lib/liveAlerts.js'
 import { LivePanel } from './LivePanel.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
@@ -622,6 +623,11 @@ export function GameView({
     [gameId, reload, onUnauthorized, player, sessionKey, tableGone],
   )
 
+  // A game against the computer goes on for as long as this page is open (issue #195)
+  const moveComputer = useCallback(async () => (await api.moveComputer(gameId)).rev, [gameId])
+  const reloadQuietly = useCallback(() => reload(true), [reload])
+  const computer = useComputerOpponent(view, { paused: busy, move: moveComputer, reload: reloadQuietly })
+
   const onLiveReady = useCallback(() => {
     void run(() => retryOnConflict(() => api.readyUp(gameId)), { playsOn: false })
   }, [run, gameId])
@@ -927,7 +933,13 @@ export function GameView({
           </h1>
           <span className="muted" style={{ fontSize: '0.9rem' }}>{displayedView.name}</span>
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
-          {displayedView.unrated === true && <span className="tag">Unrated</span>}
+          {displayedView.vsComputer === true
+            ? <span className="tag">Against the computer</span>
+            : displayedView.unrated === true && <span className="tag">Unrated</span>}
+          {computer.playing && <span className="muted" role="status">The computer is playing …</span>}
+          {computer.stopped && (
+            <button type="button" className="small info" onClick={computer.retry}>Let the computer try again</button>
+          )}
           {ended && displayedView.winner !== null && <span className="tag">ended</span>}
           <span style={{ flex: 1 }} />
           {view?.live === true && view.active && view.you !== null && <AlertSoundSwitch />}

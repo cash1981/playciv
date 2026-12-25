@@ -127,6 +127,8 @@ export interface CreateGameOptions {
   readonly timeControl?: TimeControl
   /** A game that counts nowhere in the highscore. Rated when left out. */
   readonly unrated?: boolean
+  /** A game against the computer (issue #195). It takes its seat by `joinGame`, like anybody. */
+  readonly vsComputer?: boolean
   /** The reputation needed to join; only a live game keeps it. */
   readonly minReputation?: number
 }
@@ -241,6 +243,7 @@ export function createGame(options: CreateGameOptions): GameState {
     houseRules: options.houseRules ?? [],
     pace: options.pace ?? null,
     ...(options.unrated === true ? { unrated: true } : {}),
+    ...(options.vsComputer === true ? { vsComputer: true } : {}),
     ...(options.live === true
       ? { live: true, clock: newClock(options.timeControl ?? DEFAULT_TIME_CONTROL) }
       : {}),

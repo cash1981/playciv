@@ -265,6 +265,15 @@ function fightOf(state: GameState, battle: Battle, side: BattleSideId, seed: num
  * The computer's move in the battle that is on, or `null` when the battle does not wait for it. `imagined` are guesses of the
  * same game: they agree on everything the computer can see.
  */
+/** Whether the battle waits for `playerId` to draw or to take their turn. */
+export function battleWaitsFor(state: GameState, playerId: string): boolean {
+  const { battle } = state
+  if (battle === null) return false
+  const side = (['attacker', 'defender'] as const).find((id) => battle[id].playerId === playerId)
+  if (side === undefined) return false
+  return battle.turn === side || (!hasDrawn(state, battle, side) && (findPlayer(state, playerId)?.items.some(isUnit) ?? false))
+}
+
 export function chooseBattleMove(imagined: readonly GameState[], playerId: string): ComputerMove | null {
   const [state] = imagined
   const battle = state?.battle ?? null

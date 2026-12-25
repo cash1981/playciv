@@ -341,7 +341,9 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
             {game.name}
           </a>
           {game.timeControl != null && <div className="muted list-time-control">{timeControlLabel(game.timeControl)}</div>}
-          {game.unrated === true && <div className="muted">Unrated</div>}
+          {game.vsComputer === true
+            ? <div className="muted">Against the computer</div>
+            : game.unrated === true && <div className="muted">Unrated</div>}
           {game.active && game.minReputation !== undefined && (
             <div className="muted">
               Needs {game.minReputation}% reputation

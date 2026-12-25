@@ -1942,7 +1942,7 @@ export interface GameState {
   readonly live?: boolean
   /**
    * A game against the computer (issue #195): the first victory of any kind ends it (`settleVictory`, human 2026-12-25). Absent on
-   * a game between people, which only a military victory ends by itself. Nothing creates such a game yet.
+   * a game between people, which only a military victory ends by itself.
    */
   readonly vsComputer?: boolean
   /** The ready check of a full live game that has not started yet; `null` or absent when none is running. */
@@ -2833,6 +2833,8 @@ export interface PlayerView {
   readonly pace: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** Set only for a game against the computer (issue #195). */
+  readonly vsComputer?: boolean
   /** Set only for a live game that asks for a reputation to join. */
   readonly minReputation?: number
   /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
@@ -3172,6 +3174,7 @@ export function toPlayerView(
     houseRules: state.houseRules,
     pace: state.pace ?? null,
     ...(state.unrated === true ? { unrated: true } : {}),
+    ...(state.vsComputer === true ? { vsComputer: true } : {}),
     ...(state.minReputation === undefined ? {} : { minReputation: state.minReputation }),
     ...liveViewOf(state),
     ...(state.refusedPlayerIds?.includes(viewerId) === true ? { refusedYou: true as const } : {}),
