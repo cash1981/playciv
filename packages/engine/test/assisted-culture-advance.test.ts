@@ -477,7 +477,7 @@ describe('a choice of reward', () => {
 })
 
 describe('step 21, the Culture Victory space', () => {
-  it('draws a level 3 card, writes the public Culture Victory line and ends nothing', () => {
+  it('draws a level 3 card, writes the public Culture Victory line and leaves ending the game to settleVictory', () => {
     const ready = advanceTurn({ step: 20 })
     const [card] = topCards(ready, 'CULTURE_3', 1)
     const done = advance(ready, 'req-1')

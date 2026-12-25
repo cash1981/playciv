@@ -828,7 +828,7 @@ export function performAdvance(
           privateLog: privateText,
           createdAt: context.at ?? null,
         })
-  // Reaching the last panel changes nothing else: no winner, no end of the game.
+  // Only the line: `settleVictory` ends the game after the action.
   const logged =
     to.step === CULTURE_VICTORY_STEP
       ? appendLog(withPrivate, {

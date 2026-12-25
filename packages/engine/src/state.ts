@@ -2161,7 +2161,7 @@ export interface EndedBattle {
   readonly conquest?: { readonly offerIds: readonly string[]; readonly pending: readonly PendingConquest[] }
   /** The loot claim this end made for the winner. Undoing the end removes it, and is refused once anything was taken from it. */
   readonly lootClaimId?: string
-  /** Set when the attacker beat a defended capital: the attacker's player id. A military victory is a line and a banner, never the end of the game. */
+  /** Set when the attacker beat a defended capital: the attacker's player id. `settleVictory` ends the game on it. */
   readonly militaryVictory?: string
   /** The loser's figures on the battle square that the end killed, taken off the board; an undo puts them back. */
   readonly killedFigures?: readonly RemovedPiece[]

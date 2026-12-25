@@ -298,10 +298,10 @@ describe('the military victory banner', () => {
   const viewOf = (battle: unknown): PlayerView =>
     ({ you: { playerId: 'me', username: 'Alice' }, opponents: [{ playerId: 'them', username: 'Bob' }], lastBattle: battle }) as unknown as PlayerView
 
-  it('names the winner by username and says nobody asks for loot', () => {
+  it('names the winner by username', () => {
     render(<MilitaryVictoryBanner view={viewOf(lastBattle('them'))} />)
     expect(
-      screen.getByText('Bob won by a military victory: the capital was taken. There is no loot; end the game from the game menu.'),
+      screen.getByText('Bob won by a military victory: the capital was taken.'),
     ).toBeTruthy()
   })
 

@@ -4,7 +4,7 @@
  */
 
 import type { EngineError, GameState, PlayerView, Playerhand } from '@civ/engine'
-import { breaksTileOffer, completeKick, expireTradeOffers, kickIsOverdue, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, renameSeats, tickClock, toPlayerView } from '@civ/engine'
+import { breaksTileOffer, completeKick, expireTradeOffers, kickIsOverdue, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, renameSeats, settleVictory, tickClock, toPlayerView } from '@civ/engine'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
@@ -403,10 +403,13 @@ export async function applyToGame(
   const greatPersonsReconciled = options.record === false
     ? result.value
     : reconcilePyramidsBlockade(reconcileGreatPersonBlockades(result.value), given)
-  const reconciled = expireTradeOffers(
+  const expired = expireTradeOffers(
     options.snapshotRewind === true ? greatPersonsReconciled : reconcileHenryFordMovement(given, greatPersonsReconciled),
     now,
   )
+  // Last, on the state as it will be saved: the first victory ends the game, wherever the 15th coin came from
+  const reconciled = options.record === false ? expired : settleVictory(given, expired)
+  const wonNow = reconciled !== expired
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
     return c.json(liveView(renameSeats(given, usernames), currentPlayer(c).id))
@@ -485,6 +488,15 @@ export async function applyToGame(
     await context.notifications.killVotesOpened(current, stamped, currentPlayer(c).id)
   } catch (error) {
     console.error('Mailing the players asked about a Great Person kill failed', error)
+  }
+
+  // The routes that end a game themselves tell the players in their own hook; a victory can come from any route
+  if (wonNow) {
+    try {
+      await context.notifications.gameEnded(stamped)
+    } catch (error) {
+      console.error('Mailing the players that the game has ended failed', error)
+    }
   }
 
   if (options.after !== undefined) {

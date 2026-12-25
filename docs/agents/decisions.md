@@ -318,6 +318,22 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
 
 Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-defence.ts` and related tests.
 
+## Victories
+
+- **The first victory reached wins and ends the game** (human, 2026-12-25; replaces the earlier ruling that players name the
+  winner and end the game themselves): 15 coins (Economic), Space Flight revealed (Tech), the Culture Victory space (Culture) or
+  a defended capital taken (Military). It is the base rules' own timing ("immediately wins", p. 22-23 and 26; F&F p. 6).
+- **Checked once, after every action**, by comparing the state before and after (`settleVictory`, called last in
+  `applyToGame`). Coins change in many reducers and some are read from the board: an enemy leaving a coin square can give the
+  15th (FAQ 2.0 p. 2). The coins are the public total of the status board, so invested coins (F&F p. 12) and a blockaded Panama
+  Canal (FAQ p. 4) do not count. Changes made by hand count too.
+- **Several winners in one action** (techs are revealed together): the first in turn order wins (FAQ p. 2), in the order of the
+  turn the action was made in. A capital taken comes before the others in the same action.
+- Only a victory the action reached counts, so a game already past one when this came is not ended by an unrelated action.
+- The players get the usual "Game ended" mail, and nobody is mailed that it is their turn. A player can still end a game by hand.
+
+Source: `packages/engine/src/victory.ts`; tests `victory.test.ts`, server `victory-api.test.ts`.
+
 ## Cancellation
 
 Cancellation (#301, #336; human) takes effect at once, as an event that rewinds the game. There is no dispute, response
@@ -525,7 +541,7 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   keeps the battle, and the loser's scouts die with the armies. The Undo of the move puts the scouts back and takes the claim away.
   The kill needs no battle, so a battle that is on (between anyone) does not stop it, on the move or on a Redo.
 - **Capital.** An attacker who beats a defended capital wins by a military victory: a public line and a banner, no loot, and the
-  game is not ended (the human ends it from the game menu, like the Culture and Tech victory).
+  game ends (see "Victories").
 - **Winner's armies** (base rules p. 25). On a known battle square or confirmed village, remove one army per two
   unsaved casualties of the winner, including replaced units. Always leave the last army. Nightingale spares saved
   units even when played just after the battle (table ruling). Only cards recovered from the discard pile count then,
@@ -600,9 +616,7 @@ rule.
   - Event spaces draw 1 (+1 Mysticism); Great Person spaces draw 1 (+1 Organized Religion, +1 Greeks). The player keeps one
     through a stored private choice, which a refresh resumes and never redraws. The advance may repeat in a turn, but not
     while a choice is pending.
-  - Space 21 draws a level III card and logs Culture Victory; it does not end the game or set a winner (human). Space
-    Flight's first reveal likewise only logs a Tech victory (human): a Military victory can still be won, also by another
-    player in the same turn, so players name the winner when they end the game.
+  - Space 21 draws a level III card and logs Culture Victory, which ends the game (see "Victories").
   - The phase is City Management, an assumption the human has not confirmed.
   - Undo moves the marker back, refunds and returns all drawn cards with a reshuffle; refused if a kept card left the hand.
 - **Card choice publicity (#304):** the public line names the cards not kept, which are already on the public discard pile;
