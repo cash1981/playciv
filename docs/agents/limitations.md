@@ -176,6 +176,16 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - The front page and the live lobby parse the full state of each running live game on every refresh, and index every active
   game to count the turn-based ones.
 
+## Computer opponent
+
+- **It plays only while the person has the game open:** there is no job behind it.
+- **CPU time on Cloudflare:** a decision takes a few milliseconds, but the heaviest (many figures in Movement) took over 100 ms on a
+  laptop. The Workers Free plan allows 10 ms for each request, so there some moves can fail and be replaced by the `quick` one, and the
+  computer plays worse. The Paid plan has room enough.
+- One person against one computer. It does not trade, talk, or play the cards and techs that need the other player's answer or a
+  judgement the evaluation cannot make (`LEFT_ALONE` in `candidates.ts`).
+- It looks one move ahead and guards little against the opponent's plan: a person racing for coins is not held back.
+
 ## Scope
 
 - No tournaments or websockets; refresh polls.

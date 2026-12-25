@@ -24,7 +24,7 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 - **Branch:** `feat/computer-opponent` (on top of `feat/economic-victory`)
 - **Brief:** `docs/agents/tasks/computer-opponent.md`
 - **Status:** in progress
-- **Claimed paths:** `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts`, the create-game form and a small driver in `packages/web/src/views/GameView.tsx`
+- **Claimed paths:** `packages/engine/src/computer/`, `packages/engine/scripts/`, `packages/engine/data/computer-weights.json`, small edits in `actions/{arena,game}.ts`, `blockade.ts`, `terrain.ts`, `wonder-effects.ts`, `create-game.ts` and `state.ts`; `packages/server/src/routes/{computer,games}.ts`, `app.ts`, `context.ts`; `packages/web/src/lib/{api,computerOpponent}.ts`, `views/{LandingView,GameView,GameList,FaqView}.tsx`
 - **Notes:** release with the branch's last commit
 
 ## Format

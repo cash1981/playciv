@@ -11,14 +11,16 @@ import type { PlayerView } from '@civ/engine'
 export const COMPUTER_PAUSE_MS = 500
 /** Failures in a row before the player is asked to try again: a single one is often just the network. */
 const MOST_FAILURES = 3
+/** After this many it is asked for a simple move, in case the good one is more than the server has time for. */
+const FAILURES_BEFORE_QUICK = 2
 
 export type ComputerView = Pick<PlayerView, 'rev' | 'active' | 'vsComputer'> & { readonly you: unknown; readonly computerToMove?: boolean }
 
 interface Options {
   /** True while the player's own action is on its way: the computer waits for it. */
   readonly paused: boolean
-  /** Asks the server for one move and answers with the revision after it. */
-  readonly move: () => Promise<number>
+  /** Asks the server for one move, a simple one when `quick`, and answers with the revision after it. */
+  readonly move: (quick: boolean) => Promise<number>
   readonly reload: () => Promise<unknown>
 }
 
@@ -43,7 +45,7 @@ export function useComputerOpponent(view: ComputerView | null, { paused, move, r
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const after = await move()
+          const after = await move(failures >= FAILURES_BEFORE_QUICK)
           if (gone) return
           setFailures(0)
           // It had nothing to do after all: asking again would go on for ever

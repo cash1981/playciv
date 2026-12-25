@@ -3,7 +3,7 @@
 import { COMPUTER_PLAYER_ID, computerStep, hasComputerSeat } from '@civ/engine'
 
 import type { App } from '../app.js'
-import { applyToGame, authenticateWith, currentPlayer } from '../context.js'
+import { applyToGame, asRecord, authenticateWith, currentPlayer } from '../context.js'
 import type { AppContext } from '../context.js'
 import { sendError } from '../errors.js'
 
@@ -13,6 +13,8 @@ export function registerComputerRoutes(app: App, context: AppContext): void {
   /**
    * Makes the computer's next move and answers with the game as the caller sees it. When the computer has nothing to do, nothing
    * is changed or saved and `rev` stays the same. There is no timer behind the game: nobody has the page open, nobody plays.
+   * `quick` asks for a simple move. The same position always takes the same work, so a move too heavy for the server to finish
+   * would otherwise hold the game for ever.
    */
   app.post('/api/games/:gameId/computer', auth, async (c) => {
     const gameId = c.req.param('gameId')
@@ -23,12 +25,13 @@ export function registerComputerRoutes(app: App, context: AppContext): void {
     if (!game.players.some((player) => player.playerId === currentPlayer(c).id)) {
       return sendError(c, 403, 'NO_ACCESS', 'Only the person playing the computer can ask it to move')
     }
+    const { quick } = asRecord(await c.req.json().catch(() => ({})))
     return applyToGame(
       context,
       c,
       gameId,
       (state) => {
-        const step = computerStep(state, COMPUTER_PLAYER_ID, new Date().toISOString())
+        const step = computerStep(state, COMPUTER_PLAYER_ID, new Date().toISOString(), undefined, quick === true)
         return step.ok ? { ok: true, value: step.value.state } : step
       },
       undefined,

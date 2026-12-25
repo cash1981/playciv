@@ -125,13 +125,38 @@ export function computerToMove(state: GameState, playerId: string): boolean {
   )
 }
 
+/** The first of the moves the game accepts. */
+const firstLegal = (state: GameState, moves: readonly ComputerMove[], playerId: string): ComputerMove | null =>
+  moves.find((move) => applyComputerMove(state, playerId, move).ok) ?? null
+
+/**
+ * A move that needs next to no thought, for when there is no time for a good one: the first legal answer where one is owed, and
+ * otherwise the end of the phase.
+ */
+function quickMove(state: GameState, player: Playerhand, seed: number): ComputerMove | null {
+  const { playerId } = player
+  const answer = answersOf(state, player)
+  if (answer !== null) return answer
+  if (state.battle !== null) return chooseBattleMove([imagine(state, playerId, seed)], playerId, 0)
+  if (holdsOldBarbarians(state, player)) return { kind: 'discardBarbarians' }
+  const owed = [openChoices(state, player), setupMoves(state, player)].find((moves) => moves.length > 0)
+  if (owed !== undefined) return firstLegal(state, owed, playerId)
+  if (state.pendingTileOffer?.playerId === playerId) return { kind: 'chooseTile', offerId: state.pendingTileOffer.preview.offerId, choice: 0 }
+  const phase = phaseToPlay(state, playerId)
+  return phase === null ? null : { kind: 'endPhase', phase, turnNumber: turnStatus(state).currentTurn }
+}
+
 /**
  * The move the computer makes now, or `null` when the game waits for someone else. The same game gives the same move, and so
  * does a game that differs only in what the computer cannot see.
  */
-export function chooseComputerMove(state: GameState, playerId: string, weights: Weights = DEFAULT_WEIGHTS): ComputerMove | null {
+export function chooseComputerMove(state: GameState, playerId: string, weights: Weights = DEFAULT_WEIGHTS, quick = false): ComputerMove | null {
   if (!state.active) return null
   const seed = publicSeed(state, playerId)
+  if (quick) {
+    const self = findPlayer(state, playerId)
+    return self === undefined ? null : quickMove(state, self, seed)
+  }
   const imagined = imagine(state, playerId, seed)
   const player = findPlayer(imagined, playerId)
   if (player === undefined) return null
@@ -170,10 +195,17 @@ export interface ComputerStep {
 
 /**
  * Makes one move for the computer. A choice the real game refuses (its guess was wrong) ends the phase instead, so the
- * computer never stands still. The victory check is part of it, as for a person's move.
+ * computer never stands still. The victory check is part of it, as for a person's move. `quick` takes a simple move instead of a
+ * good one, at a fraction of the work.
  */
-export function computerStep(state: GameState, playerId: string, at?: string, weights: Weights = DEFAULT_WEIGHTS): Result<ComputerStep, EngineError> {
-  const move = chooseComputerMove(state, playerId, weights)
+export function computerStep(
+  state: GameState,
+  playerId: string,
+  at?: string,
+  weights: Weights = DEFAULT_WEIGHTS,
+  quick = false,
+): Result<ComputerStep, EngineError> {
+  const move = chooseComputerMove(state, playerId, weights, quick)
   if (move === null) return ok({ state, move: null })
   const applied = applyComputerMove(state, playerId, move, at)
   if (applied.ok) return ok({ state: settleVictory(state, applied.value), move })

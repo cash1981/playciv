@@ -327,8 +327,8 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
   says so when the totals as they stand take a capital. Either combatant may press it, as in any battle.
 - **Between people, live or turn-based, the other three do not end the game or set a winner** (human, 2026-12-25): the players
   do that.
-- **Against the computer the first victory of any kind wins and ends the game** (human, 2026-12-25; `GameState.vsComputer`, which
-  nothing sets yet, issue #195). It is the base rules' own timing ("immediately wins", p. 22-23 and 26; F&F p. 6).
+- **Against the computer the first victory of any kind wins and ends the game** (human, 2026-12-25; `GameState.vsComputer`, see
+  "Computer opponent"). It is the base rules' own timing ("immediately wins", p. 22-23 and 26; F&F p. 6).
 - When a victory ends a game, the players get the usual "Game ended" mail (a live game sends none) and nobody is mailed that it is
   their turn.
 - **Checked once, after every action**, by comparing the state before and after (`settleVictory`, called last in
@@ -2003,6 +2003,32 @@ Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/
   reload instead of going blank.
 - **Styles stay in one file, in a fixed order** (`pageStyles.ts`): a style sheet that came with its page would apply
   after the site's rules instead of before. Add a new style sheet to that list; `pageStyles.test.ts` fails otherwise.
+
+## Computer opponent
+
+Asked for by the human (issue #195, 2026-12-25): one person against the computer, turn-based.
+
+- **It cannot cheat.** Before each decision `imagine` replaces everything the computer's seat cannot see (the opponent's hidden
+  cards, techs and policies, the order of the decks, private notes and log lines, the seed) with a guess shuffled from the same
+  pool, seeded by public facts only. Everything after that sees the guess and never the real game. A test changes the hidden
+  parts and expects the same decision.
+- **It gets no rules of its own.** A `ComputerMove` names an existing reducer and its input. A move the real game refuses because
+  the guess was wrong ends the phase instead.
+- **How it decides:** each legal move of the phase is tried on the imagined game, `evaluate` scores where it leads, and the best
+  one is made if it beats leaving it; otherwise the phase ends. It does not search further ahead: distances to huts, villages, city
+  sites and enemy cities stand in for later turns. Battles are searched properly (alpha-beta over eight imagined hands).
+- **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.
+- **It learns only when it is trained**, never from games people play. `pnpm train:computer [minutes]` nudges all the numbers
+  of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
+  a separate match, with odds of 40 to 1 against luck. The file is reviewed and committed like code.
+- **One move for each request** (`POST /api/games/:id/computer`), asked for by the open page of the person playing, so each move is
+  saved, logged and seen. The same position gives the same move and the same work, so after two failures the page asks for a
+  `quick` move (the first legal answer, or the end of the phase): a move too heavy for the server cannot hold the game.
+- **Unrated, always**, and it mails nobody: the result says nothing about the person's play against people. It cannot be withdrawn
+  from, only ended or deleted. The computer agrees to every undo and declines every trade offer.
+
+Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts`, `packages/web/src/lib/computerOpponent.ts`; tests
+`computer.test.ts`, server `computer-games.test.ts`, web `computerOpponent.test.ts`.
 
 ## Unrated games
 

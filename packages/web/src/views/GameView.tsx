@@ -624,7 +624,7 @@ export function GameView({
   )
 
   // A game against the computer goes on for as long as this page is open (issue #195)
-  const moveComputer = useCallback(async () => (await api.moveComputer(gameId)).rev, [gameId])
+  const moveComputer = useCallback(async (quick: boolean) => (await api.moveComputer(gameId, quick)).rev, [gameId])
   const reloadQuietly = useCallback(() => reload(true), [reload])
   const computer = useComputerOpponent(view, { paused: busy, move: moveComputer, reload: reloadQuietly })
 

@@ -77,6 +77,15 @@ describe('a game against the computer', () => {
     expect(revisions.slice(-1)[0]?.actor).toEqual({ playerId: COMPUTER_PLAYER_ID, username: 'Computer' })
   })
 
+  it('also makes simple moves, for when a good one is too much work', async () => {
+    const { post, create } = await setUp()
+    const id = await create()
+    const before = ((await (await post(`/api/games/${id}/computer`)).json()) as View).rev
+    const response = await post(`/api/games/${id}/computer`, { quick: true })
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as View).rev).toBeGreaterThan(before)
+  })
+
   it('shows the person nothing of what the computer holds', async () => {
     const { repo, post, create } = await setUp()
     const id = await create()

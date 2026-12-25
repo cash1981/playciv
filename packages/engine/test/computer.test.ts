@@ -103,6 +103,19 @@ describe('the computer against itself', () => {
   })
 })
 
+describe('a simple move, for when a good one is too much work', () => {
+  it('always finds one, so the game goes on, but it plays worse', () => {
+    const quick = selfPlay({
+      seed: 'computer-quick',
+      weights: [DEFAULT_WEIGHTS, DEFAULT_WEIGHTS],
+      maxTurns: 30,
+      step: (state, seat, playerId) => computerStep(state, playerId, undefined, DEFAULT_WEIGHTS, seat === 1),
+    })
+    expect(quick.stuck).toBeNull()
+    expect(quick.winner).toBe(0)
+  }, 60_000)
+})
+
 describe('what the computer knows', () => {
   it('imagines the same game whatever the hidden cards, techs, notes and seed are', () => {
     for (const { state, playerId } of sample()) {

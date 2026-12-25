@@ -194,7 +194,7 @@ const depthFor = (fight: Fight): number => {
 }
 
 /** The mean worth of each placement over the imagined hands, best first. `fights` differ only in the opponent's hand. */
-export function rankPlacements(fights: readonly Fight[]): readonly { readonly unitId: string; readonly front: number; readonly worth: number }[] {
+export function rankPlacements(fights: readonly Fight[], depth?: number): readonly { readonly unitId: string; readonly front: number; readonly worth: number }[] {
   const [first] = fights
   if (first === undefined) return []
   return placementsOf(first)
@@ -202,7 +202,7 @@ export function rankPlacements(fights: readonly Fight[]): readonly { readonly un
       const worth = fights.reduce((sum, fight) => {
         const unit = fight.mine.find((candidate) => candidate.id === placement.unit.id) ?? placement.unit
         const next = flipped(placed(fight, { unit, front: placement.front }))
-        return sum - search(next, depthFor(next), -Infinity, Infinity)
+        return sum - search(next, depth ?? depthFor(next), -Infinity, Infinity)
       }, 0)
       return { unitId: placement.unit.id, front: placement.front, worth: worth / fights.length }
     })
@@ -272,9 +272,10 @@ export function battleWaitsFor(state: GameState, playerId: string): boolean {
 
 /**
  * The computer's move in the battle that is on, or `null` when the battle does not wait for it. `imagined` are guesses of the
- * same game: they agree on everything the computer can see.
+ * same game: they agree on everything the computer can see. `depth` is how many replies to look ahead; as many as there is time
+ * for when absent.
  */
-export function chooseBattleMove(imagined: readonly GameState[], playerId: string): ComputerMove | null {
+export function chooseBattleMove(imagined: readonly GameState[], playerId: string, depth?: number): ComputerMove | null {
   const [state] = imagined
   const battle = state?.battle ?? null
   if (state === undefined || battle === null) return null
@@ -300,7 +301,7 @@ export function chooseBattleMove(imagined: readonly GameState[], playerId: strin
   if (playedThisTurn) return { kind: 'endBattleTurn' }
 
   const fights = imagined.map((guess, index) => fightOf(guess, battle, side, index))
-  const [best] = rankPlacements(fights.map(({ fight }) => fight))
+  const [best] = rankPlacements(fights.map(({ fight }) => fight), depth)
   const unit = hand.find((candidate) => candidate.id === best?.unitId)
   if (best === undefined || unit === undefined) return { kind: 'endBattleTurn' }
   const positions = fights[0]?.positions ?? []

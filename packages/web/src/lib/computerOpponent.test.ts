@@ -8,7 +8,7 @@ import type { ComputerView } from './computerOpponent.js'
 
 const waiting: ComputerView = { rev: 5, active: true, vsComputer: true, you: {}, computerToMove: true }
 
-function setUp(first: ComputerView | null, move = vi.fn(async () => 6), paused = false) {
+function setUp(first: ComputerView | null, move = vi.fn(async (_quick: boolean) => 6), paused = false) {
   const reload = vi.fn(async () => undefined)
   const hook = renderHook(
     (props: { view: ComputerView | null; paused: boolean }) => useComputerOpponent(props.view, { paused: props.paused, move, reload }),
@@ -63,10 +63,12 @@ describe('useComputerOpponent', () => {
   })
 
   it('gives up after three failures in a row and goes on when the player asks', async () => {
-    const move = vi.fn(async (): Promise<number> => { throw new Error('offline') })
+    const move = vi.fn(async (_quick: boolean): Promise<number> => { throw new Error('offline') })
     const { result } = setUp(waiting, move)
     for (let round = 0; round < 10; round++) await pass(COMPUTER_PAUSE_MS * 3)
     expect(move).toHaveBeenCalledTimes(3)
+    // The last try asks for a simple move, in case the good one is too much work for the server
+    expect(move.mock.calls).toEqual([[false], [false], [true]])
     expect(result.current).toMatchObject({ playing: false, stopped: true })
     move.mockImplementation(async () => 6)
     act(() => { result.current.retry() })
@@ -75,7 +77,7 @@ describe('useComputerOpponent', () => {
   })
 
   it('does not ask for ever when the computer has nothing to do', async () => {
-    const { result, move } = setUp(waiting, vi.fn(async () => 5))
+    const { result, move } = setUp(waiting, vi.fn(async (_quick: boolean) => 5))
     for (let round = 0; round < 10; round++) await pass(COMPUTER_PAUSE_MS * 3)
     expect(move).toHaveBeenCalledTimes(1)
     expect(result.current.stopped).toBe(true)
