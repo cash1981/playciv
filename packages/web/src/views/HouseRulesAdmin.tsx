@@ -247,6 +247,7 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
                   <div className="house-rule-admin-text">
                     <strong>{rule.title}</strong>
                     <span>{rule.description}</span>
+                    {rule.automation !== undefined && <span>Automated by the game: its text is fixed.</span>}
                     <span>
                       Used {times(rule.useCount)}
                       {rule.enabled ? '' : ' · Hidden from creators'}
@@ -263,9 +264,11 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
                       />
                       Enabled
                     </label>
-                    <button type="button" disabled={busy} aria-label={`Edit ${rule.title}`} onClick={() => setEditingId(rule.id)}>
-                      Edit
-                    </button>
+                    {rule.automation === undefined && (
+                      <button type="button" disabled={busy} aria-label={`Edit ${rule.title}`} onClick={() => setEditingId(rule.id)}>
+                        Edit
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy || index === 0}

@@ -57,6 +57,7 @@ deployment reports do not establish present health.
   (Cancel moves nothing); a stolen tech is learned in the free-tech popup in Movement only, once per turn.
 - Setup (#374): a Setup tab first in "Your actions" until turn 1 (capital, figures, policy, American great person, starting trade, Egypt's wonder); Start of Turn is refused until it is done. French policy and the cap are #378.
 - House rules (#402): an admin catalog plus the creator's own text, fixed at creation, shown in the table, Join dialog and game.
+  Eight catalog rules are enforced by the game (#477).
 - Live games (#473, first part): a front page with Live and Turn-based choices, who is online, a live lobby, a 60-second
   ready check, a vote to end, clocks, kick and leaving (all others win). Sound and tab alerts, changes pushed over a WebSocket, and a reputation percentage a table can ask a minimum of. Needs migrations `0010_presence.sql` and `0011_reputation.sql`. An unstarted table idle for an hour is deleted (ten-minute cron).
 - Unrated games: chosen at creation, counted nowhere in the highscore.

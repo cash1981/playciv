@@ -305,7 +305,7 @@ export interface BroadcastRunDto {
 
 /** One entry of `POST /api/games` `houseRules`: a built-in, a catalog rule or the creator's own wording. */
 export type HouseRuleInput =
-  | { readonly automation: NonNullable<HouseRule['automation']> }
+  | { readonly automation: 'tileChoice' }
   | { readonly catalogId: string }
   | { readonly title: string; readonly description: string }
 
@@ -314,6 +314,8 @@ export interface HouseRuleCatalogDto {
   readonly id: string
   readonly title: string
   readonly description: string
+  /** Set on a rule the game enforces (issue #477); its text cannot be edited. */
+  readonly automation?: HouseRule['automation']
 }
 
 /** A catalog rule as the admin sees it, disabled ones included. */

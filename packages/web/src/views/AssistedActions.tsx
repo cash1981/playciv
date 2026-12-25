@@ -1291,6 +1291,7 @@ export function hasActionsPanel(view: PlayerView): boolean {
     // A cancellation of the viewer's action that asks whether to undo what was played after it
     view.cancellations?.laterUndo != null ||
     (view.you?.startOfTurn?.spanish ?? null) !== null ||
+    (view.you?.startOfTurn?.houseFreeBuildings?.length ?? 0) > 0 ||
     // The setup before turn 1 (#374) is the first tab of the panel
     (view.you?.setup ?? null) !== null ||
     (view.you?.cities?.length ?? 0) > 0

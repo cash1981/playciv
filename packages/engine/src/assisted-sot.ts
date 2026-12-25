@@ -51,9 +51,11 @@ import { RESOURCE_KINDS, resourceName } from './tile-icons.js'
 import type { ResourceKind } from './tile-icons.js'
 import { placeFreeBuilding, reverseFreeBuilding, withArticle } from './assisted-free-building.js'
 import { replacingText } from './assisted-replace.js'
-import { spanishAvailabilityWith, spanishBuildBlock } from './assisted-spanish.js'
+import { spanishAvailabilityWith, spanishBuildBlock, spanishChoicesOf } from './assisted-spanish.js'
+import { houseFreeBuildingViews } from './assisted-house-free-building.js'
+import { hasHouseRule } from './house-rules.js'
 import { greatWallViewOf, hangingGardensViewOf, tajMahalViewOf } from './assisted-wonder-free.js'
-import { basicBuildingChoicesOf, freeBuildingChoicesOf } from './build-options.js'
+import { freeBuildingChoicesOf } from './build-options.js'
 import { activeGreatPerson } from './great-person-effects.js'
 import { cityProductionsOf } from './city-production.js'
 import { coinSourcesOf, findCoinSource, withCoinSource } from './coins.js'
@@ -1246,7 +1248,7 @@ export function startOfTurnViewOf(state: GameState, player: Playerhand): StartOf
       spanishBuildBlock(state, player) === undefined
         ? (() => {
             // Once: the availability and the choices both need them
-            const basic = basicBuildingChoicesOf(state, player)
+            const basic = spanishChoicesOf(state, player)
             const availability = spanishAvailabilityWith(state, player, basic)
             return {
               ...now(availability),
@@ -1254,6 +1256,7 @@ export function startOfTurnViewOf(state: GameState, player: Playerhand): StartOf
             }
           })()
         : null,
+    ...(hasHouseRule(state, 'freeBuilding') ? { houseFreeBuildings: houseFreeBuildingViews(state, player) } : {}),
     tajMahal: tajMahalViewOf(state, player),
     greatWall: greatWallViewOf(state, player),
     hangingGardens: hangingGardensViewOf(state, player),

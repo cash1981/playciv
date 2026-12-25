@@ -7,6 +7,8 @@
  * away.
  */
 
+import type { HouseFreeBuildKind } from './house-free-building.js'
+import type { HouseRuleAutomation } from './house-rules.js'
 import type { GameClock, TimeControl } from './clock.js'
 import type { HutItem, Item, SocialPolicyItem, TechItem, UnitItem, CivItem, PyramidPlacement, VillageItem } from './item.js'
 import { isUnit } from './item.js'
@@ -568,6 +570,8 @@ export type AssistedActionKind =
   | 'setupGreatPerson'
   // The Spanish free basic building for a tile explored (assisted-spanish.ts); its effect is `gianniniBuild`'s
   | 'spanishBuild'
+  // The "Free building" house rule, one per tech (assisted-house-free-building.ts); its effect is `gianniniBuild`'s too
+  | HouseFreeBuildKind
   | 'foundCity'
   | 'assignScout'
   // The answer to a conquest offer (the Romans' free advance, the Chinese 3 culture, or no thanks): `conquest.ts`
@@ -827,7 +831,9 @@ export type AssistedEffect =
       readonly square: { readonly column: number; readonly row: number; readonly label: string }
       /** A city-state that stood on the square and was destroyed (+3 culture), as it stood. */
       readonly cityState: { readonly piece: BoardPiece; readonly historyId: string } | null
-      /** The culture the destroyed city-state gave. */
+      /** City-states next to the square that the house rule "City next to city state" disbanded. */
+      readonly disbanded?: readonly { readonly piece: BoardPiece; readonly historyId: string }[]
+      /** The culture the destroyed and disbanded city-states gave. */
       readonly culture: number
       /** The huts a Zulu city explored at once: the collection's board entry, the token and where it lay, and the card. */
       readonly huts?: readonly {
@@ -1859,10 +1865,10 @@ export interface CivRevealSetup {
 
 /**
  * House rules are public before joining and fixed at creation. Catalog and creator text have no engine effect.
- * Only a built-in rule carries an automation identifier.
+ * Only a rule the game enforces carries an automation identifier (`house-rules.ts`).
  */
 export interface HouseRule {
-  readonly automation?: 'tileChoice'
+  readonly automation?: HouseRuleAutomation
   readonly id: string
   readonly title: string
   readonly description: string
@@ -2589,6 +2595,8 @@ export interface ScoutView {
     readonly reasons: readonly string[]
     /** Huts a Zulu city explores at once. */
     readonly zuluHuts: readonly string[]
+    /** Squares of the city-states next to it that founding disbands (house rule "City next to city state"). */
+    readonly cityStates?: readonly string[]
   }
 }
 
@@ -2658,6 +2666,14 @@ export interface StartOfTurnView {
    * buildings (unlocked or not) with every legal square of the viewer's cities.
    */
   readonly spanish: (NowAnswer & { readonly choices: readonly FreeBuildingChoice[] }) | null
+  /**
+   * The "Free building" house rule: one entry per tech whose free building is still to be built, with the building and
+   * every legal square of the viewer's cities. Absent in a game without the rule. Own view only.
+   */
+  readonly houseFreeBuildings?: readonly (NowAnswer & {
+    readonly techName: string
+    readonly choices: readonly FreeBuildingChoice[]
+  })[]
   /** Taj Mahal's free building, `null` unless the viewer owns an active Taj Mahal. The choices are like Giannini's. */
   readonly tajMahal: (NowAnswer & { readonly choices: readonly FreeBuildingChoice[] }) | null
   /** The Great Wall's free City Walls: the own cities that may take them. `null` unless the viewer owns an active Great Wall. */

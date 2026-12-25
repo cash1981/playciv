@@ -11,14 +11,16 @@ import { DEFAULT_TIME_CONTROL, newClock } from './clock.js'
 import type { TimeControl } from './clock.js'
 import gamedataWaw from '../data/gamedata-faf-waw.json' with { type: 'json' }
 
-import { createBoardForPlayers } from './board.js'
+import { createBoardForPlayers, tileAssetIdForNumber } from './board.js'
 import type { CultureEventReference, GameDataFile, GreatPersonReference, WonderReference } from './gamedata.js'
 import { cultureEventReference, greatPersonReference, readDeck, wonderReference } from './gamedata.js'
-import type { Item, SocialPolicyItem, TechItem } from './item.js'
+import type { CivItem, Item, SocialPolicyItem, TechItem } from './item.js'
 import type { Rng } from './random.js'
 import { nextIntBetween, nextId, seedFrom, shuffle } from './random.js'
 import { deriveLogSecret } from './log.js'
 import type { GameState, GameType, HouseRule, Playerhand } from './state.js'
+import { hasHouseRule } from './house-rules.js'
+import { tileHasRelic } from './tile-icons.js'
 import { DEFAULT_PLAYER_STATS } from './state.js'
 import { DEFAULT_GOVERNMENT } from './government.js'
 import type { GamePace } from './game-pace.js'
@@ -216,6 +218,20 @@ export function createGame(options: CreateGameOptions): GameState {
   )
   const relabel = (itemNumber: number): number => labels[itemNumber - 1] ?? itemNumber
 
+  // House rules that change the decks (issue #477). The cards are numbered and shuffled first and left out after,
+  // so a game with a rule draws the rest in the order the same seed gives without it.
+  const rules = { houseRules: options.houseRules ?? [] }
+  const banned = (item: Item): boolean => {
+    if (item.kind === 'greatperson') return hasHouseRule(rules, 'noMarieCurie') && item.name === 'Marie Curie'
+    if (item.kind !== 'tile') return false
+    if (hasHouseRule(rules, 'noTile13') && item.name === '13') return true
+    const assetId = tileAssetIdForNumber(Number(item.name))
+    return hasHouseRule(rules, 'noRelics') && assetId !== undefined && tileHasRelic(assetId)
+  }
+  /** Indian starting tech: Mysticism instead of Agriculture, under the same ids. The metropolis is setup's, unchanged. */
+  const startingTechOf = (civ: CivItem): TechItem =>
+    hasHouseRule(rules, 'indiaMysticism') && civ.name === 'Indians' ? { ...civ.startingTech, name: 'Mysticism' } : civ.startingTech
+
   return {
     id: gameId,
     name: options.name,
@@ -231,11 +247,13 @@ export function createGame(options: CreateGameOptions): GameState {
     ...(options.live === true && options.minReputation !== undefined ? { minReputation: options.minReputation } : {}),
     active: true,
     winner: null,
-    items: numberedItems.map((item) =>
-      item.kind === 'civ'
-        ? { ...item, itemNumber: relabel(item.itemNumber), startingTech: { ...item.startingTech, itemNumber: relabel(item.startingTech.itemNumber) } }
-        : { ...item, itemNumber: relabel(item.itemNumber) },
-    ),
+    items: numberedItems
+      .filter((item) => !banned(item))
+      .map((item) =>
+        item.kind === 'civ'
+          ? { ...item, itemNumber: relabel(item.itemNumber), startingTech: { ...startingTechOf(item), itemNumber: relabel(item.startingTech.itemNumber) } }
+          : { ...item, itemNumber: relabel(item.itemNumber) },
+      ),
     discardedItems: [],
     withdrawnPlayers: [],
     publicTurns: {},

@@ -1787,8 +1787,29 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   The server accepts `{ automation: 'tileChoice' }` in `houseRules` and supplies the public wording. Only this
   identifier enables the behavior described under “Tile choice” above. The Join dialog and game show the
   automation label. The rule uses the same duplicate checks, usage tracking and creation-time snapshot as other rules.
-- Catalog and custom house rules are plain text, a title (1-60 characters) and a description (1-500), any number of them (human: no limit), with no
-  effect in the engine. They are fixed when the game is created and nothing edits them afterwards (human).
+- Catalog and custom house rules are a title (1-60 characters) and a description (1-500), any number of them (human: no limit).
+  They are fixed when the game is created and nothing edits them afterwards (human). A rule has no effect in the engine
+  unless it carries an `automation` identifier.
+- Eight catalog rules are enforced (#477; the rules are the human's, the edge cases below that the issue does not
+  name are the implementation's): No Tile 13, No Relics, City next to city state, Nerf Spain, No Marie Curie, Free
+  building, Nerf Arabs and Indian starting tech. The server stamps `automation` when one is picked by its catalog id
+  and words it from the engine (`AUTOMATED_CATALOG_RULES`), whatever the stored catalog text says; an admin can hide
+  or move them but not edit their text, so the accepted text cannot disagree with the game. No other catalog rule
+  can be given that wording, and a text-only one already stored with it is not offered while the enforced one is.
+  Games created before this keep the rules as text only, and an own rule with the same wording is text only too.
+  - No Tile 13 and No Relics leave exploration tiles 13, and 15, 16, 17, 22 and 23, out of the deck. No Marie Curie
+    leaves her out. Cards are numbered and shuffled first, so the seed gives the rest unchanged.
+  - City next to city state: founding is allowed beside city-states, and each one around the new city is disbanded for
+    3 culture, as one on its square already is. Undo stands them up again, and the board Undo cannot then step back past
+    it (in every game, rule or not). Growing into a metropolis is unchanged.
+  - Nerf Spain: the Spanish exploration credit can be spent only in the capital.
+  - Nerf Arabs: two different random resources from those in supply (issue #477 says random; the old catalog text said
+    "optional"). They are seeded from the game's secret, so undoing and repeating the reveal gives the same two.
+  - Indian starting tech: Mysticism replaces Agriculture; the starting metropolis is unchanged.
+  - Free building: each revealed tech that unlocks a building without a star gives that building once, unpaid, on a
+    square the player picks with Build's placement rules (or its upgrade once that is unlocked). The starting tech gives
+    none (implementation's reading of "learns"), and neither does a hidden tech. The credit waits until used. A tech whose free building stands cannot be
+    removed until the build is undone, or a player could swap techs and collect a second building.
 - Joining is the acceptance (human; the BoardGameArena model): the Join dialog shows the rules with "By joining you
   accept these rules.", there is no checkbox and nothing about acceptance is stored. A View button beside Join, also for
   signed-out visitors, shows them without joining. The games table lost its Type column (every game is Wisdom and

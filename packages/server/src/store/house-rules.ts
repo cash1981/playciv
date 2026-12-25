@@ -4,6 +4,9 @@
  * `0009_house_rules.sql` seeds D1 with the same rows, and a test keeps the two from drifting apart.
  */
 
+import { AUTOMATED_CATALOG_RULES, automatedCatalogRule } from '@civ/engine'
+import type { CatalogAutomation } from '@civ/engine'
+
 /** A rule in the admin-managed catalog. Creators pick from the enabled ones. */
 export interface HouseRuleCatalogEntry {
   readonly id: string
@@ -14,6 +17,36 @@ export interface HouseRuleCatalogEntry {
   /** Games created with this catalog rule, maintained when the game is created. */
   readonly useCount: number
   readonly createdAt: string
+}
+
+/**
+ * A catalog entry as creators and admins see it. A rule the game enforces (issue #477) is worded by the engine and
+ * carries its `automation`, so no stored or edited text can disagree with what happens in the game.
+ */
+export function withAutomation(entry: HouseRuleCatalogEntry): HouseRuleCatalogEntry & { readonly automation?: CatalogAutomation } {
+  const automated = automatedCatalogRule(entry.id)
+  return automated === undefined ? entry : { ...entry, ...automated }
+}
+
+/**
+ * Whether this is the wording an enforced rule is shown under. The stores keep two texts unique on what is stored,
+ * which need not be what is shown (an older or edited row), so no other rule may be given an enforced wording.
+ */
+export function wordsEnforcedRule(title: string, description: string): boolean {
+  const key = normalizedRuleKey(title, description)
+  return Object.values(AUTOMATED_CATALOG_RULES).some((rule) => normalizedRuleKey(rule.title, rule.description) === key)
+}
+
+/**
+ * The entries creators are offered: each with its automation, less a text-only rule worded like an enforced one that
+ * is offered too. Such a row could be stored before the enforced wording applied, and the two cannot be told apart.
+ */
+export function offeredRules(entries: readonly HouseRuleCatalogEntry[]) {
+  const shown = entries.map(withAutomation)
+  const enforced = new Set(
+    shown.filter((entry) => entry.automation !== undefined).map((entry) => normalizedRuleKey(entry.title, entry.description)),
+  )
+  return shown.filter((entry) => entry.automation !== undefined || !enforced.has(normalizedRuleKey(entry.title, entry.description)))
 }
 
 export interface HouseRuleCatalogUpdate {

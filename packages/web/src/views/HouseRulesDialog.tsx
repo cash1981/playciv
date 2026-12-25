@@ -186,9 +186,12 @@ export function HouseRulesDialog({ live = false, value, onDone, onCancel, return
   const filled = drafts.filter((draft) => draft.title.trim() !== '' || draft.description.trim() !== '')
   const doneCount = catalogIds.length + filled.length + (tileChoice ? 1 : 0)
   const chosenFromList = (catalog ?? []).filter((rule) => catalogIds.includes(rule.id))
-  // The cards: the ticked ones first and always shown, the others a page at a time
-  const chosenCards = chosenFromList
-  const otherCards = (catalog ?? []).filter((rule) => !catalogIds.includes(rule.id))
+  // Rules the game enforces stand together under "Automated by the game"; the rest are text the players keep
+  const automatedCards = (catalog ?? []).filter((rule) => rule.automation !== undefined)
+  // The text cards: the ticked ones first and always shown, the others a page at a time
+  const chosenCards = chosenFromList.filter((rule) => rule.automation === undefined)
+  const textCards = (catalog ?? []).filter((rule) => rule.automation === undefined)
+  const otherCards = textCards.filter((rule) => !catalogIds.includes(rule.id))
   const pageCount = Math.max(1, Math.ceil(otherCards.length / CARDS_PER_PAGE))
   const page = Math.min(pageIndex, pageCount - 1)
   const pageCards = otherCards.slice(page * CARDS_PER_PAGE, (page + 1) * CARDS_PER_PAGE)
@@ -278,20 +281,23 @@ export function HouseRulesDialog({ live = false, value, onDone, onCancel, return
           Everyone can read these rules before joining. They are fixed when you create the game.
         </p>
 
-        {live && (
+        {(live || automatedCards.length > 0) && (
           <section className="house-rules-section" aria-labelledby={`${idPrefix}-automatic`}>
             <h3 id={`${idPrefix}-automatic`}>Automated by the game</h3>
-            <label className={`house-rule-card${tileChoice ? ' selected' : ''}`}>
-              <input
-                type="checkbox"
-                checked={tileChoice}
-                onChange={(event) => setTileChoice(event.target.checked)}
-              />
-              <span className="house-rule-card-text">
-                <strong>{TILE_CHOICE_RULE.title}</strong>
-                <span>{TILE_CHOICE_RULE.description}</span>
-              </span>
-            </label>
+            {live && (
+              <label className={`house-rule-card${tileChoice ? ' selected' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={tileChoice}
+                  onChange={(event) => setTileChoice(event.target.checked)}
+                />
+                <span className="house-rule-card-text">
+                  <strong>{TILE_CHOICE_RULE.title}</strong>
+                  <span>{TILE_CHOICE_RULE.description}</span>
+                </span>
+              </label>
+            )}
+            {automatedCards.length > 0 && <ul className="house-rule-cards">{automatedCards.map(renderCard)}</ul>}
           </section>
         )}
 
@@ -321,8 +327,10 @@ export function HouseRulesDialog({ live = false, value, onDone, onCancel, return
               {catalogClash[0]} and {catalogClash[1]} are the same rule. Untick one of them.
             </p>
           )}
-          {catalog !== null && catalog.length === 0 && <p className="muted">There are no rules in the list yet.</p>}
-          {catalog !== null && catalog.length > 0 && (
+          {catalog !== null && textCards.length === 0 && (
+            <p className="muted">{catalog.length === 0 ? 'There are no rules in the list yet.' : 'There are no other rules in the list.'}</p>
+          )}
+          {catalog !== null && textCards.length > 0 && (
             <>
               {/* Ticked rules stay together at the top, outside the pages, so none is lost on another page */}
               {chosenCards.length > 0 && (

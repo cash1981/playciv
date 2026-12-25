@@ -11,7 +11,7 @@ import { resetPendingRequestIds } from './AssistedActions.js'
 import type { Run } from './GameView.js'
 import { MapPickerContext } from './mapPick.js'
 import type { MapPicker } from './mapPick.js'
-import { PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
+import { HouseFreeBuilds, PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
 import { ToastRegion } from './ToastRegion.js'
 
 beforeEach(() => {
@@ -670,6 +670,11 @@ describe('scouts and cities', () => {
   it('tells a Zulu player about the hut next to the new city', () => {
     renderChoices(viewOf(sotWith({ scouts: [scout({ found: { ok: true, reasons: [], zuluHuts: ['F5'] } })] as never })))
     expect(screen.getByText(/The Zulu explore the huts next to the city \(F5\) at once, when a hut card is left/)).toBeTruthy()
+  })
+
+  it('says which city-states founding disbands', () => {
+    renderChoices(viewOf(sotWith({ scouts: [scout({ found: { ok: true, reasons: [], zuluHuts: [], cityStates: ['F5'] } })] as never })))
+    expect(screen.getByText('Founding here disbands the city-state on F5 for 3 culture.')).toBeTruthy()
   })
 
   it('is hidden outside the Start of Turn', () => {
@@ -1366,5 +1371,43 @@ describe('PyramidsGovernmentChoice', () => {
     render(<PyramidsGovernmentChoice gameId="g1" view={view(['Republic', 'Monarchy'])} busy={false} readOnly={false} run={run} />)
     expect(screen.getByRole('button', { name: 'Take Republic' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Take Monarchy' })).toBeTruthy()
+  })
+})
+
+describe('Free building house rule', () => {
+  const free = {
+    techName: 'Pottery',
+    status: 'ready',
+    reason: 'Pottery gives you a Granary for free in one of your cities.',
+    choices: [
+      { assetId: 'buildings/granary', label: 'Granary', squares: [{ cityPieceId: 'c1', cityLabel: 'Capital B3', column: 2, row: 2, label: 'C3' }] },
+    ],
+  }
+  const view = (list: readonly unknown[]) => viewOf(sotWith({ houseFreeBuildings: list } as unknown as Partial<StartOfTurn>))
+
+  it('is absent without the rule', () => {
+    render(<HouseFreeBuilds gameId="g1" view={viewOf(sotWith())} busy={false} readOnly={false} run={run} />)
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('has a picker per tech and sends the tapped square to that tech\'s action', async () => {
+    const send = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as PlayerView)
+    const board = boardPicker()
+    render(
+      <MapPickerContext.Provider value={board.picker}>
+        <HouseFreeBuilds gameId="g1" view={view([free])} busy={false} readOnly={false} run={run} />
+      </MapPickerContext.Provider>,
+    )
+    const section = screen.getByRole('region', { name: 'Pottery: a free building' })
+    fireEvent.change(within(section).getByRole('combobox', { name: 'Building' }), { target: { value: 'buildings/granary' } })
+    await board.pick('C3')
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith('g1', 'houseFreeBuild:Pottery', expect.any(String), 6, {
+        cityPieceId: 'c1',
+        assetId: 'buildings/granary',
+        column: 2,
+        row: 2,
+      }),
+    )
   })
 })

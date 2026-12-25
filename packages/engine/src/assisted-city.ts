@@ -141,6 +141,17 @@ export const foundCity: AssistedActionDefinition = {
       working = removed.value
       destroyed = { piece: cityState, historyId: entry.id }
     }
+    // House rule "City next to city state" (issue #477): those around the new city are disbanded too, 3 culture each
+    const disbanded: { readonly piece: BoardPiece; readonly historyId: string; readonly square: string }[] = []
+    for (const next of check.cityStates) {
+      const piece = working.board.pieces.find((candidate) => candidate.id === next.pieceId)
+      if (piece === undefined) continue
+      const removed = removePiece(working, { playerId: player.playerId, pieceId: piece.id, ...at })
+      const entry = removed.ok ? removed.value.board.history.at(-1) : undefined
+      if (!removed.ok || entry === undefined) return fail('The city-state could not be taken off the map.')
+      working = removed.value
+      disbanded.push({ piece, historyId: entry.id, square: next.square })
+    }
 
     // The city marker, unwalled side up, in the middle of the square
     const centreX = (cell.column + 0.5) * state.board.squareSize
@@ -159,7 +170,7 @@ export const foundCity: AssistedActionDefinition = {
     const cityPiece = cityEntry.change.piece
     working = placed
 
-    const culture = destroyed === null ? 0 : CITY_STATE_CULTURE
+    const culture = CITY_STATE_CULTURE * ((destroyed === null ? 0 : 1) + disbanded.length)
     if (culture > 0) {
       const holder = playerOf(working, player.playerId) ?? player
       working = withPlayerHand(working, { ...holder, stats: { ...holder.stats, culture: holder.stats.culture + culture } })
@@ -189,13 +200,21 @@ export const foundCity: AssistedActionDefinition = {
     const holder = playerOf(working, player.playerId) ?? player
     const policyNote = socialPolicySlots(working, holder).free > 0 ? ', and may now adopt another social policy' : ''
     const withFigure = figure.assetId.endsWith('army') ? 'an army' : 'a scout'
-    const lineIds = [figureEntry.id, cityEntry.id, destroyed?.historyId, ...huts.map((hut) => hut.historyId)]
+    const lineIds = [figureEntry.id, cityEntry.id, destroyed?.historyId, ...disbanded.map((one) => one.historyId), ...huts.map((hut) => hut.historyId)]
+    const cityStateText =
+      culture === 0
+        ? ''
+        : (destroyed === null ? '' : ', destroying the city-state there') +
+          (disbanded.length === 0
+            ? ''
+            : `${destroyed === null ? ',' : ' and'} disbanding the ${disbanded.length === 1 ? 'city-state' : 'city-states'} on ${joinList(disbanded.map((one) => one.square))}`) +
+          ` (+${culture} (${holder.stats.culture}) culture)`
     const founded = appendLog(working, {
       username: player.username,
       playerId: player.playerId,
       publicLog:
         `${player.username} founded a city on ${square} with ${withFigure}` +
-        (destroyed === null ? '' : `, destroying the city-state there (+${CITY_STATE_CULTURE} (${holder.stats.culture}) culture)`) +
+        cityStateText +
         hutText +
         policyNote,
       privateLog: '',
@@ -230,6 +249,7 @@ export const foundCity: AssistedActionDefinition = {
         historyId: cityEntry.id,
         square: { column: cell.column, row: cell.row, label: square },
         cityState: destroyed,
+        ...(disbanded.length === 0 ? {} : { disbanded: disbanded.map(({ piece, historyId }) => ({ piece, historyId })) }),
         culture,
         ...(huts.length === 0 ? {} : { huts }),
         advance: advance !== null && advance.ok ? advance.value.effect : null,
@@ -265,7 +285,7 @@ export const foundCity: AssistedActionDefinition = {
     }
     if (player.stats.culture < effect.culture) {
       return blockedBy(
-        `Only ${player.stats.culture} culture is left, so the ${effect.culture} culture from the city-state on ${effect.square.label} cannot be taken back. It has been spent, or the counter was changed by hand.`,
+        `Only ${player.stats.culture} culture is left, so the ${effect.culture} culture from the ${effect.disbanded === undefined ? `city-state on ${effect.square.label}` : `city-states taken for the city on ${effect.square.label}`} cannot be taken back. It has been spent, or the counter was changed by hand.`,
       )
     }
 
@@ -323,6 +343,7 @@ export const foundCity: AssistedActionDefinition = {
     if (!removed.ok) return blockedBy('The city could not be taken off the board.')
     working = removed.value
     if (effect.cityState !== null) working = placeBack(working, current, effect.cityState.piece, at)
+    for (const one of effect.disbanded ?? []) working = placeBack(working, current, one.piece, at)
     working = placeBack(working, current, effect.figure, at)
     const back = playerOf(working, player.playerId) ?? current
     working = withPlayerHand(working, {
@@ -333,7 +354,11 @@ export const foundCity: AssistedActionDefinition = {
       state: working,
       text:
         `${player.username}'s city on ${effect.square.label} was undone: the scout is back` +
-        (effect.cityState === null ? '' : ' and the city-state stands again') +
+        (effect.cityState === null && effect.disbanded === undefined
+          ? ''
+          : (effect.cityState === null ? 0 : 1) + (effect.disbanded?.length ?? 0) === 1
+            ? ' and the city-state stands again'
+            : ' and the city-states stand again') +
         (returned.length === 0 ? '' : `, and ${returned.join(' and ')} went back to ${effect.square.label}`) +
         (effect.advance === null ? '' : ', and the free advance was taken back') +
         (effect.culture > 0 ? `, ${effect.culture} (${playerOf(working, player.playerId)?.stats.culture ?? 0}) culture removed` : ''),
@@ -471,6 +496,7 @@ export function scoutViewsOf(state: GameState, player: Playerhand): readonly Sco
             ? [...check.reasons, ...(stopped === undefined ? [] : [stopped])]
             : ['Only a scout can found a city (an army can under the Republic).'],
           zuluHuts: check.zuluHuts,
+          ...(check.cityStates.length === 0 ? {} : { cityStates: check.cityStates.map((one) => one.square) }),
         },
       },
     ]

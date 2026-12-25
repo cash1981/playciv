@@ -57,8 +57,11 @@ import {
 } from '../log.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
-import { shuffle } from '../random.js'
+import { seedFrom, shuffle } from '../random.js'
+import { hasHouseRule } from '../house-rules.js'
+import { freeBuildingTechBlock } from '../house-free-building.js'
 import { RESOURCE_KINDS } from '../tile-icons.js'
+import type { ResourceKind } from '../tile-icons.js'
 import { applyTechRevealAbilities, undoTechRevealAbilities } from '../tech-reveal-abilities.js'
 import type { SheetName } from '../sheet-name.js'
 import { ALL_WONDERS } from '../sheet-name.js'
@@ -314,6 +317,9 @@ export function removeTech(state: GameState, input: ChooseTechInput): ActionResu
 
   const tech = player.techsChosen.find((candidate) => candidate.name === input.techName)
   if (tech === undefined) return err({ kind: 'ITEM_NOT_FOUND' })
+
+  const freeBuilding = freeBuildingTechBlock(state, player.playerId, tech.name)
+  if (freeBuilding !== undefined) return err({ kind: 'RESEARCH_REFUSED', reason: freeBuilding })
 
   // Issue #158: the counter must not outlive the card that holds it. Removing
   // a tech is a correction path — FFG rules never take one away — so a mistyped
@@ -892,7 +898,17 @@ function placeArabResources(state: GameState, player: Playerhand, civ: CivItem):
   let next = state
   const taken: string[] = []
   const missing: string[] = []
-  for (const kind of RESOURCE_KINDS) {
+  const nerfed = hasHouseRule(state, 'nerfArabs')
+  const inSupply = (kind: ResourceKind): boolean => {
+    const asset = findBoardAsset(`resources/${kind}`)
+    return asset !== undefined && (remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers) ?? Infinity) > 0
+  }
+  // Nerf Arabs (issue #477): two random kinds of those in supply. Seeded from the game's secret, so nobody can foresee
+  // them and undoing the reveal and revealing again gives the same two.
+  const wanted: readonly ResourceKind[] = nerfed
+    ? shuffle(RESOURCE_KINDS.filter(inSupply), seedFrom(`${state.logSecret}:arabs:${player.playerId}`))[0].slice(0, 2)
+    : RESOURCE_KINDS
+  for (const kind of wanted) {
     const asset = findBoardAsset(`resources/${kind}`)
     if (asset === undefined || (remainingBoardAssetCount(asset, next.board.pieces, next.numOfPlayers) ?? Infinity) <= 0) {
       missing.push(kind)
@@ -911,7 +927,7 @@ function placeArabResources(state: GameState, player: Playerhand, civ: CivItem):
     next,
     player.username,
     player.playerId,
-    `starts with one of each resource from the market as the Arabs (${taken.map(capitalised).join(', ') || 'none'})` +
+    `starts with ${nerfed ? 'two random resources' : 'one of each resource'} from the market as the Arabs (${taken.map(capitalised).join(', ') || 'none'})` +
       (missing.length === 0 ? '' : `; the market has no ${missing.map(capitalised).join(', ')} left`),
   )
 }

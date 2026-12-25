@@ -39,7 +39,7 @@ import { turnTitle } from './ChatOrdersPanel.js'
 import { goToPanel } from './PhaseSummary.js'
 import { PlayableCardList } from './PlayableCards.js'
 import { SetupPanel } from './SetupPanel.js'
-import { PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
+import { HouseFreeBuilds, PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
 import { focusPlayer, notYourTurnQuestion } from './turnFocus.js'
 import { NoResearch } from './NoResearch.js'
 import { TechPanel } from './TechPanel.js'
@@ -204,6 +204,8 @@ export function PhaseActionsPanel({
     (view.you.lootClaims ?? []).filter((claim) => claim.open).length +
     // A free building the Spanish earned by exploring: asked for here, in any phase
     (view.you.startOfTurn?.spanish != null ? 1 : 0) +
+    // The "Free building" house rule: one per tech still owed
+    (view.you.startOfTurn?.houseFreeBuildings?.length ?? 0) +
     // Military Tradition's free unit for an army just built
     (freeUnitOffers(view).length > 0 ? 1 : 0)
   const title =
@@ -281,6 +283,7 @@ export function PhaseActionsPanel({
         <ChineseSavePrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <FreeUnitPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
         <SpanishFreeBuild gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
+        <HouseFreeBuilds gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
         {(() => {
           const arrived = grants?.find((grant) => grant.id === waitingGrants[0])
           return arrived === undefined ? null : (

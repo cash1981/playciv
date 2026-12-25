@@ -66,6 +66,8 @@ import {
   HOUSE_RULE_TITLE_MAX,
   checkedRuleText,
   normalizedRuleKey,
+  withAutomation,
+  offeredRules,
 } from '../store/house-rules.js'
 import { recordReputation, reputationRefusal } from '../reputation.js'
 import { resultFromGame } from '../store/rating.js'
@@ -433,7 +435,7 @@ async function readHouseRules(
   const raw = body['houseRules']
   if (raw === undefined) return []
   if (!Array.isArray(raw)) return 'houseRules must be a list'
-  const catalog = new Map((await context.repo.listHouseRuleCatalog()).map((entry) => [entry.id, entry]))
+  const catalog = new Map((await context.repo.listHouseRuleCatalog()).map((entry) => [entry.id, withAutomation(entry)]))
   const rules: HouseRule[] = []
   const catalogIds = new Set<string>()
   // Catalog and own rules share one set: an own rule that repeats a picked catalog rule's text is a duplicate too.
@@ -465,7 +467,13 @@ async function readHouseRules(
       if (seenKeys.has(catalogKey)) return `The house rule ${found.title} is listed twice`
       catalogIds.add(found.id)
       seenKeys.add(catalogKey)
-      rules.push({ id: newId(), title: found.title, description: found.description, catalogId: found.id })
+      rules.push({
+        id: newId(),
+        title: found.title,
+        description: found.description,
+        catalogId: found.id,
+        ...(found.automation === undefined ? {} : { automation: found.automation }),
+      })
       continue
     }
     const title = checkedRuleText(record['title'], HOUSE_RULE_TITLE_MAX)
@@ -525,7 +533,14 @@ export function registerGameRoutes(app: App, context: AppContext): void {
   /** The rules a creator can pick from (issue #402), in the admin's order; disabled ones are not offered. */
   app.get('/api/house-rules/catalog', auth, async (c) => {
     const catalog = await context.repo.listHouseRuleCatalog()
-    return c.json(catalog.map(({ id, title, description }) => ({ id, title, description })))
+    return c.json(
+      offeredRules(catalog).map(({ id, title, description, automation }) => ({
+        id,
+        title,
+        description,
+        ...(automation === undefined ? {} : { automation }),
+      })),
+    )
   })
 
   /** Java: `GameResource.createGame` with `CreateNewGameDTO`. */

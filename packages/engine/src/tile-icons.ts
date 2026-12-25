@@ -110,3 +110,6 @@ export function tileTokenSquares(assetId: string): readonly TileTokenSquare[] {
   const relic = TILE_RELICS[assetId]
   return relic === undefined ? printed : [...printed, { row: relic.row, column: relic.column, assetId: relic.relic }]
 }
+
+/** Whether a relic is printed on the tile (the "No Relics" house rule leaves those out of the deck). */
+export const tileHasRelic = (assetId: string): boolean => TILE_RELICS[assetId] !== undefined

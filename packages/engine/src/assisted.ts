@@ -2025,6 +2025,7 @@ import { agriculture } from './assisted-agriculture.js'
 import { RELIC_ACTIONS } from './assisted-relics.js'
 import { AZTEC_ACTIONS } from './assisted-aztecs.js'
 import { SPANISH_ACTIONS } from './assisted-spanish.js'
+import { HOUSE_FREE_BUILDING_ACTIONS } from './assisted-house-free-building.js'
 import { SETUP_ACTIONS } from './assisted-setup.js'
 import { MILITARY_TRADITION_ACTIONS, militaryTraditionUndoBlock } from './assisted-military-tradition.js'
 import { BARBARIAN_ACTIONS } from './assisted-barbarian.js'
@@ -2068,6 +2069,7 @@ export const ASSISTED_ACTIONS: readonly AssistedActionDefinition[] = [
   ...RELIC_ACTIONS,
   ...AZTEC_ACTIONS,
   ...SPANISH_ACTIONS,
+  ...HOUSE_FREE_BUILDING_ACTIONS,
   ...SETUP_ACTIONS,
   ...CITY_ACTIONS,
   ...CONQUEST_ACTIONS,
@@ -2386,6 +2388,8 @@ export function reverseAssistedAction(
     advanceEffectOf(record) !== undefined ||
     // A Zulu city explored huts: the reversal moved the tokens back to their squares and the cards back to the deck
     (effect.kind === 'foundCity' && effect.huts !== undefined && effect.huts.length > 0) ||
+    // The city-states it took stand again: the board Undo must not take them off without the culture
+    (effect.kind === 'foundCity' && (effect.cityState !== null || effect.disbanded !== undefined)) ||
     effect.kind === 'steamPower' ||
     (effect.kind === 'playCard' &&
       (effect.galileo !== undefined || effect.cardMove !== undefined || effect.harbors !== undefined || effect.disaster !== undefined || effect.encampment !== undefined || effect.defection !== undefined || effect.sabotage !== undefined ||
