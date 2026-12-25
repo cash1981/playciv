@@ -451,3 +451,15 @@ describe('tile choice', () => {
     expect(tilesOn(last)).toBe(tilesOn(state) + 1)
   })
 })
+
+describe('exploring and moving on in one go (human, 2026-12-26)', () => {
+  it('ends the move of a figure that explored once another figure explores', () => {
+    const state = place(place(withStartTile(game()), 'figures/redarmy', 3, 1), 'figures/redscout', 3, 3)
+    const idOf = (kind: string, from: GameState): string => from.board.pieces.find((piece) => piece.assetId === `figures/red${kind}`)!.id
+    const first = unwrap(exploreSquare(state, { playerId: CASH1981, pieceId: idOf('army', state), column: 4, row: 1 }))
+    const second = unwrap(exploreSquare(first, { playerId: CASH1981, pieceId: idOf('scout', first), column: 3, row: 4 }))
+    const armyIn = (from: GameState) => movementOf(from.board.pieces.find((piece) => piece.id === idOf('army', from))!, 1)
+    expect(armyIn(first)).toMatchObject({ used: 1, locked: false })
+    expect(armyIn(second)).toMatchObject({ used: 1, locked: true })
+  })
+})

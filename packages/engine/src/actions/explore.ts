@@ -39,6 +39,8 @@ export interface ExploreSquareInput {
   readonly at?: string
   /** False when the caller writes the public line itself (a group exploration names all its figures in one). */
   readonly announce?: boolean
+  /** The figures moving together when this is one step of a stack's move; alone when absent. The caller's, never a request's. */
+  readonly together?: readonly string[]
 }
 
 export function exploreSquare(state: GameState, input: ExploreSquareInput): Result<GameState, EngineError> {
@@ -103,6 +105,7 @@ export function exploreSquare(state: GameState, input: ExploreSquareInput): Resu
     y: piece.y,
     movementFrom: piece.movement ?? null,
     movementTo: movement,
+    together: input.together ?? [piece.id],
     description: `explored ${square} with ${piece.label} at ${locationOf(state.board, areasFor(state), piece)} (1 movement)`,
     ...(input.at === undefined ? {} : { at: input.at }),
   })

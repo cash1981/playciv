@@ -414,6 +414,15 @@ export type BoardChange =
         readonly to: PieceMovement | null
       }
       /**
+       * The mover's other figures that had started a move and not finished it: a figure moves in one go, so this move ends
+       * theirs. In the same entry, so that one Undo gives the movement back.
+       */
+      readonly stilled?: readonly {
+        readonly pieceId: string
+        readonly from: PieceMovement | null
+        readonly to: PieceMovement
+      }[]
+      /**
        * The map squares an enforced move entered, in order and excluding the start (issue #362). Absent on a
        * move recorded with only its endpoints: such a route is never reconstructed, because several were possible.
        */
@@ -1410,6 +1419,8 @@ export function applyChange(
       const piece = pieces.find((candidate) => candidate.id === change.pieceId)
       if (piece === undefined) return pieces
       const rest = withoutPiece(pieces, piece.id).map((other) => {
+        const stilled = change.stilled?.find((candidate) => candidate.pieceId === other.id)
+        if (stilled !== undefined) return withMovement(other, stilled.to)
         const token = change.tokens?.find((candidate) => candidate.pieceId === other.id)
         return token === undefined ? other : { ...other, x: token.to.x, y: token.to.y }
       })
@@ -1475,6 +1486,8 @@ export function revertChange(
       const restored = { ...piece, x: change.from.x, y: change.from.y }
       return insertAt(
         withoutPiece(pieces, piece.id).map((other) => {
+          const stilled = change.stilled?.find((candidate) => candidate.pieceId === other.id)
+          if (stilled !== undefined) return withMovement(other, stilled.from)
           const token = change.tokens?.find((candidate) => candidate.pieceId === other.id)
           return token === undefined ? other : { ...other, x: token.from.x, y: token.from.y }
         }),

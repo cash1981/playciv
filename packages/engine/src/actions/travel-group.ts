@@ -132,6 +132,7 @@ export function travelGroup(state: GameState, input: TravelGroupInput): Result<G
       row: input.row,
       route: input.route,
       announce: false,
+      together: input.pieceIds,
       ...(input.disband === true ? { disband: true } : {}),
       ...(isLead && input.collectToken === true ? { collectToken: true } : {}),
       ...(isLead && input.fightVillage === true ? { fightVillage: true } : {}),
@@ -177,6 +178,7 @@ export function exploreGroup(state: GameState, input: ExploreGroupInput): Result
     column: input.column,
     row: input.row,
     announce: false,
+    together: input.pieceIds,
     ...(input.at === undefined ? {} : { at: input.at }),
   })
   if (!explored.ok) return explored

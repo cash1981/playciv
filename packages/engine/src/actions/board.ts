@@ -659,6 +659,8 @@ export function movePieceUnchecked(
 export interface TravelFigureInput {
   readonly playerId: string
   readonly pieceId: string
+  /** The figures moving together when this is one step of a stack's move; alone when absent. The caller's, never a request's. */
+  readonly together?: readonly string[]
   /** False when the caller writes the public log line itself (a group move names all its figures in one). */
   readonly announce?: boolean
 
@@ -694,11 +696,33 @@ export interface MoveFigureWithMovementInput {
   readonly movementTo: PieceMovement | null
   /** The squares entered, for an enforced route (issue #362). */
   readonly route?: readonly Cell[]
+  /**
+   * Set when this spends movement by travel or exploring: the figures moving together, this one among them. The player's
+   * other figures that are part way through a move lose the rest of it.
+   */
+  readonly together?: readonly string[]
   /** What the history line says, after the actor's name and a space. */
   readonly description: string
   readonly at?: string
   /** The game this walk was made from (`BoardChange`); only ordinary travel passes it. */
   readonly rev?: number
+}
+
+/** The player's figures, `moving` aside, that have spent movement this turn and have some left, each with that taken away. */
+function partWay(
+  state: GameState,
+  playerId: string,
+  moving: readonly string[],
+): readonly { readonly pieceId: string; readonly from: PieceMovement | null; readonly to: PieceMovement }[] {
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return []
+  const turnNumber = turnStatus(state).currentTurn
+  return state.board.pieces.flatMap((piece) => {
+    if (moving.includes(piece.id) || !figureBelongsTo(player, piece)) return []
+    const spent = movementOf(piece, turnNumber)
+    if (spent === null || spent.locked || spent.used === 0) return []
+    return [{ pieceId: piece.id, from: piece.movement ?? null, to: { turn: turnNumber, used: spent.used, locked: true, reason: 'travel' as const } }]
+  })
 }
 
 /**
@@ -723,7 +747,13 @@ export function moveFigureWithMovementUnchecked(
           return { ...rest, x, y }
         })()
       : { ...piece, x, y, movement: input.movementTo }
-  const others = state.board.pieces.filter((candidate) => candidate.id !== piece.id)
+  const stilled = input.together === undefined ? [] : partWay(state, input.playerId, input.together)
+  const others = state.board.pieces
+    .filter((candidate) => candidate.id !== piece.id)
+    .map((candidate) => {
+      const closed = stilled.find((entry) => entry.pieceId === candidate.id)
+      return closed === undefined ? candidate : { ...candidate, movement: closed.to }
+    })
   const pieces = [...others, moved]
 
   return record(input, {
@@ -736,6 +766,7 @@ export function moveFigureWithMovementUnchecked(
       to: { x, y },
       fromIndex,
       movement: { from: input.movementFrom, to: input.movementTo },
+      ...(stilled.length === 0 ? {} : { stilled }),
       ...(input.route === undefined ? {} : { route: input.route.map(({ column, row }) => ({ column, row })) }),
       ...(input.rev === undefined ? {} : { rev: input.rev }),
     },
@@ -876,7 +907,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
     movementFrom: piece.movement ?? null,
     movementTo: movement,
     ...(route === undefined ? {} : { route }),
-    ...(input.replayed === true ? {} : { rev: state.rev }),
+    ...(input.replayed === true ? {} : { rev: state.rev, together: input.together ?? [piece.id] }),
     description: travelSentence(piece.label, locationOf(state.board, areas, piece), destination, route),
     ...(input.at === undefined ? {} : { at: input.at }),
   })
