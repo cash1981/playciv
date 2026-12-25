@@ -7,7 +7,7 @@ import './TileChoiceDialog.css'
 interface Props {
   readonly offer: TileOffer['preview']
   readonly busy: boolean
-  readonly onChoose: (index: number) => void
+  readonly onChoose: (offerId: number, index: number) => void
 }
 
 export function TileChoiceDialog({ offer, busy, onChoose }: Props): React.JSX.Element {
@@ -17,10 +17,10 @@ export function TileChoiceDialog({ offer, busy, onChoose }: Props): React.JSX.El
     <button type="button" className="primary" onClick={() => setOpen(true)}>Resume tile choice · {offer.square}</button>
   )
   return (
-    <ChoiceDialog title={`First exploration · ${offer.square}`} okLabel="Place tile" okDisabled={picked === null || busy}
-      onOk={() => { if (picked !== null && !busy) onChoose(picked) }} onCancel={() => setOpen(false)}>
+    <ChoiceDialog title={`Explore · ${offer.square}`} okLabel="Place tile" okDisabled={picked === null || busy}
+      onOk={() => { if (picked !== null && !busy) onChoose(offer.offerId, picked) }} onCancel={() => setOpen(false)}>
       <p>Choose one tile for {offer.square}. Only you see these options. The other goes back into the shuffled deck.</p>
-      <div className="first-tile-pair">
+      <div className="tile-choice-pair">
         {offer.assets.map((id, index) => {
           const tile = findBoardAsset(id)
           return (

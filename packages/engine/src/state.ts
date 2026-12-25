@@ -1851,11 +1851,15 @@ export interface CivRevealSetup {
  * Only a built-in rule carries an automation identifier.
  */
 export interface HouseRule {
-  readonly automation?: 'firstTileChoice'
+  readonly automation?: 'tileChoice'
   readonly id: string
   readonly title: string
   readonly description: string
   readonly catalogId: string | null
+}
+
+export function usesTileChoice(state: GameState): boolean {
+  return state.live === true && state.houseRules.some((rule) => rule.automation === 'tileChoice')
 }
 
 /** Who has confirmed a live game may start, and until when the others can. */
@@ -1934,11 +1938,8 @@ export interface GameState {
   readonly forfeit?: Forfeit
   /** The house rules chosen at creation (issue #402). Public, never changed afterwards; `[]` for none. */
   readonly houseRules: readonly HouseRule[]
-  /** Live opt-in. Keep pending identities and the list of participants on the server. */
-  readonly firstTileChoice?: {
-    readonly used: readonly string[]
-    readonly pending?: import('./actions/first-exploration.js').TileOffer
-  }
+  /** Only the explorer sees the preview. Deck identities stay on the server. */
+  readonly pendingTileOffer?: import('./actions/tile-choice.js').TileOffer
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
   readonly pace: GamePace | null
   /** Chosen at creation and never changed: the game counts nowhere in the highscore. Absent on a rated game. */
@@ -2784,7 +2785,7 @@ export interface PlayerView {
   readonly activeTurn: ActiveTurnStatus | null
   readonly techs: readonly TechItem[]
   /** Only the exploring seat sees the preview. It is never part of the shared board or its history. */
-  readonly board: Board & { readonly tileOffer?: import('./actions/first-exploration.js').TileOffer['preview'] }
+  readonly board: Board & { readonly tileOffer?: import('./actions/tile-choice.js').TileOffer['preview'] }
   /** Derived from the player list, so it cannot drift out of step. */
   readonly boardAreas: readonly BoardArea[]
   /**
@@ -3108,8 +3109,8 @@ export function toPlayerView(
       .map((player) => opaque(state, player, viewerId)),
     activeTurn: activeTurnStatus(state),
     techs: state.techs,
-    board: player && state.active && state.firstTileChoice?.pending?.playerId === viewerId
-      ? { ...state.board, tileOffer: state.firstTileChoice.pending.preview }
+    board: player && state.active && state.pendingTileOffer?.playerId === viewerId
+      ? { ...state.board, tileOffer: state.pendingTileOffer.preview }
       : state.board,
     boardAreas: boardAreas(state.board, state.players),
     blockadedPieceIds: blockadedPieceIds(state),

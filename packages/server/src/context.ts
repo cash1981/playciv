@@ -355,9 +355,9 @@ export async function applyToGame(
   if (!result.ok) return sendEngineError(c, result.error)
 
   // Keep a private preview bound to the original board and turn. Chat, notes and Live controls still work.
-  const offer = given.firstTileChoice?.pending
+  const offer = given.pendingTileOffer
   const after = result.value
-  if (offer && after.active && after.firstTileChoice?.pending) {
+  if (offer && after.active && after.pendingTileOffer) {
     const turn = activeTurnStatus(after)
     const tiles = after.items.filter(item => item.sheetName === 'TILES')
     if (turn?.playerId !== offer.playerId || turn.phase !== 'MOVEMENT' ||

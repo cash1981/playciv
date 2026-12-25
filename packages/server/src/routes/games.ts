@@ -10,7 +10,7 @@ import type {
   TimeControl,
 } from '@civ/engine'
 import {
-  FIRST_TILE_CHOICE_RULE,
+  TILE_CHOICE_RULE,
   REPUTATION_MINIMUMS,
   availablePlayerColors,
   canInitiateUndo,
@@ -417,7 +417,7 @@ async function readHouseRules(
   body: Record<string, unknown>,
   context: AppContext,
 ): Promise<readonly HouseRule[] | string> {
-  if ('firstTileChoice' in body) return 'Select first tile choice in House rules.'
+  if ('tileChoice' in body || 'firstTileChoice' in body) return 'Select tile choice in House rules.'
   const raw = body['houseRules']
   if (raw === undefined) return []
   if (!Array.isArray(raw)) return 'houseRules must be a list'
@@ -430,15 +430,15 @@ async function readHouseRules(
     const record = asRecord(entry)
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return 'Each house rule must be an object'
     if ('automation' in record) {
-      if (Object.keys(record).length !== 1 || record['automation'] !== FIRST_TILE_CHOICE_RULE.automation) {
+      if (Object.keys(record).length !== 1 || record['automation'] !== TILE_CHOICE_RULE.automation) {
         return 'Invalid automated house rule'
       }
-      if (body['live'] !== true) return 'First tile choice is a Live house rule.'
-      const { title, description } = FIRST_TILE_CHOICE_RULE
+      if (body['live'] !== true) return 'Tile choice is a Live house rule.'
+      const { title, description } = TILE_CHOICE_RULE
       const key = normalizedRuleKey(title, description)
       if (seenKeys.has(key)) return `The house rule ${title} is listed twice`
       seenKeys.add(key)
-      rules.push({ id: newId(), catalogId: null, ...FIRST_TILE_CHOICE_RULE })
+      rules.push({ id: newId(), catalogId: null, ...TILE_CHOICE_RULE })
       continue
     }
     if ('catalogId' in record) {

@@ -88,7 +88,7 @@ describe('LandingView house rules (issue #402)', () => {
     expect(rulesButton().textContent).toBe('House rules: None')
 
     fireEvent.click(rulesButton())
-    expect(screen.queryByRole('checkbox', { name: /First exploration/ })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /Every exploration/ })).toBeNull()
     fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
     fireEvent.change(screen.getByLabelText('Title for rule 1'), { target: { value: 'Mine' } })
@@ -463,8 +463,8 @@ it('keeps the automated Live rule in the house rules draft until Done and submit
   apiMocks.createGame.mockClear()
   render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
   const rules = () => screen.getByRole('button', { name: /^House rules:/ })
-  const option = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /First exploration/ })
-  expect(screen.queryByText(/First exploration/)).toBeNull()
+  const option = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /Every exploration/ })
+  expect(screen.queryByText(/Every exploration/)).toBeNull()
   fireEvent.click(rules())
   expect(option().checked).toBe(false)
   fireEvent.click(option())
@@ -481,7 +481,7 @@ it('keeps the automated Live rule in the house rules draft until Done and submit
   fireEvent.click(screen.getByRole('button', { name: 'Done (2)' }))
   fireEvent.click(screen.getByRole('button', { name: 'Create' }))
   await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
-    '', 4, 'Green', undefined, [{ automation: 'firstTileChoice' }, { catalogId: 'c1' }], null, true,
+    '', 4, 'Green', undefined, [{ automation: 'tileChoice' }, { catalogId: 'c1' }], null, true,
     { bankSeconds: 3600, incrementSeconds: 60 }))
   await waitFor(() => expect(rules().textContent).toBe('House rules: None'))
 })

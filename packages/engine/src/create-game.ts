@@ -223,9 +223,6 @@ export function createGame(options: CreateGameOptions): GameState {
     createdAt: options.createdAt ?? null,
     numOfPlayers: options.numOfPlayers,
     houseRules: options.houseRules ?? [],
-    ...(options.live && options.houseRules?.some((rule) => rule.automation === 'firstTileChoice')
-      ? { firstTileChoice: { used: [] } }
-      : {}),
     pace: options.pace ?? null,
     ...(options.unrated === true ? { unrated: true } : {}),
     ...(options.live === true

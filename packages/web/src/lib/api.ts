@@ -1258,8 +1258,8 @@ export const api = {
       ...(options.collectToken ? { collectToken: true } : {}),
       ...(options.fightVillage ? { fightVillage: true } : {}),
     }),
-  chooseFirstTile: (gameId: string, choice: number) =>
-    post<PlayerView>(`/api/games/${gameId}/board/first-tile`, { choice }),
+  chooseTile: (gameId: string, offerId: number, choice: number) =>
+    post<PlayerView>(`/api/games/${gameId}/board/tile-choice`, { offerId, choice }),
   /** The same figures explore the fog next to their square together: one tile, 1 movement each. */
   exploreGroup: (gameId: string, pieceIds: readonly string[], column: number, row: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/explore-group`, { pieceIds, column, row }),

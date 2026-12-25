@@ -1782,8 +1782,8 @@ export function BoardView({
       aria-labelledby={`${BOARD_PANEL_ID}-heading`}
     >
       {!readOnly && board.tileOffer && (
-        <TileChoiceDialog offer={board.tileOffer} busy={busy}
-          onChoose={choice => void run(() => api.chooseFirstTile(gameId, choice))} />
+        <TileChoiceDialog key={board.tileOffer.offerId} offer={board.tileOffer} busy={busy}
+          onChoose={(offerId, choice) => void run(() => api.chooseTile(gameId, offerId, choice))} />
       )}
       <div className="row">
         <h2 id={`${BOARD_PANEL_ID}-heading`} style={{ margin: 0 }}>Civilization Boardgame</h2>
@@ -2177,7 +2177,7 @@ export function BoardView({
                       if (outOfTurnQuestion !== null && !window.confirm(outOfTurnQuestion)) return
                       if (
                         !window.confirm(
-                          `Spend 1 movement${grouped ? ' with each figure of the group' : ''} to explore ${cell.label}? The next map tile is drawn and placed there.`,
+                          `Spend 1 movement${grouped ? ' with each figure of the group' : ''} to explore ${cell.label}?`,
                         )
                       ) {
                         return

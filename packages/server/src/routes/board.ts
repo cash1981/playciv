@@ -26,7 +26,7 @@ import {
   sendToBack,
   beginExploration,
   travelFigureCollecting,
-  chooseFirstTile,
+  chooseTile,
   travelGroup,
   undoLastBoardChange,
 } from '@civ/engine'
@@ -250,12 +250,14 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     )
   })
 
-  app.post('/api/games/:gameId/board/first-tile', auth, async (c) => {
+  app.post('/api/games/:gameId/board/tile-choice', auth, async (c) => {
     const body = asRecord(await c.req.json().catch(() => ({})))
     const choice = body['choice']
+    const offerId = optionalNumber(body, 'offerId')
+    if (offerId === undefined || !Number.isInteger(offerId)) return sendError(c, 400, 'BAD_REQUEST', 'Missing tile offer.')
     if (choice !== 0 && choice !== 1) return sendError(c, 400, 'BAD_REQUEST', 'Choose tile 0 or 1.')
     return applyToGame(context, c, c.req.param('gameId'), state =>
-      chooseFirstTile(state, currentPlayer(c).id, choice, now()))
+      chooseTile(state, currentPlayer(c).id, offerId, choice, now()))
   })
 
   app.post('/api/games/:gameId/board/pieces/:pieceId/explore', auth, async (c) => {

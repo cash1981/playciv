@@ -17,8 +17,8 @@ afterEach(cleanup)
 
 describe('HouseRulesView', () => {
   it('marks only built-in automation before joining, even when someone copies its wording', () => {
-    const text = { title: 'First exploration', description: 'Choose one tile.' }
-    render(<HouseRulesView rules={[rule({ id: 'a', ...text }), rule({ id: 'b', ...text, automation: 'firstTileChoice' })]} />)
+    const text = { title: 'Every exploration', description: 'Choose one tile.' }
+    render(<HouseRulesView rules={[rule({ id: 'a', ...text }), rule({ id: 'b', ...text, automation: 'tileChoice' })]} />)
     const [manual, automatic] = screen.getAllByRole('listitem')
     expect(manual?.textContent).not.toContain('Automated by the game')
     expect(automatic?.textContent).toContain('Automated by the game')
