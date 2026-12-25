@@ -114,8 +114,7 @@ export interface CreateGameOptions {
    */
   readonly createdAt?: string | null
   /**
-   * House rules (issue #402). The caller supplies the ids, so the engine stays free of randomness; they are text
-   * only and stay as given for the life of the game.
+   * House rules (issue #402). The caller supplies the ids and public wording, fixed for the life of the game.
    */
   readonly houseRules?: readonly HouseRule[]
   /** Expected play pace (issue #448). Pure metadata; defaults to `null` when unspecified. */

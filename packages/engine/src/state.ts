@@ -1096,6 +1096,8 @@ export type AssistedEffect =
         readonly card?: Item
         /** The line written when a waiting kill was carried out: part of the card play, not later play. */
         readonly resultLogId?: string
+        /** The figures whose walks were taken back to strike them (server only needs it, to cancel the card). */
+        readonly pulledBack?: readonly string[]
       }
       /** Sabotage, Catastrophe, Disaster: the buildings destroyed; they leave the board and return to the market. */
       readonly sabotage?: {
@@ -1136,6 +1138,8 @@ export type AssistedEffect =
       readonly kind: 'communism'
       readonly square: { readonly column: number; readonly row: number }
       readonly spent: SpentResource
+      /** The figures of other players that had walked on and were put back on the square. */
+      readonly pulledBack?: readonly string[]
     }
   | {
       /** Mathematics or Ballistics: the Iron paid and the wounds it owes in the battle (`Battle.techWounds`). */
@@ -1792,6 +1796,8 @@ export interface AvailableAction {
   readonly label: string
   /** The phase tab the button belongs to; `'ANY'` for an action that works in every phase. */
   readonly phase: TurnPhase | 'ANY'
+  /** Listed under every phase tab, as it is played in any player's movement. */
+  readonly anyPlayersMovement?: boolean
   /** The heading it is listed under in its tab. */
   readonly group: string
   /** What the button says when "Use <label>" is not it. */
@@ -1852,15 +1858,19 @@ export interface CivRevealSetup {
 }
 
 /**
- * A house rule (issue #402): plain text the creator attached to the game. It has no effect in the engine and never
- * changes after creation. `catalogId` names the admin catalog rule it was copied from, `null` for the creator's own
- * wording. Public by design: anyone may read it before joining.
+ * House rules are public before joining and fixed at creation. Catalog and creator text have no engine effect.
+ * Only a built-in rule carries an automation identifier.
  */
 export interface HouseRule {
+  readonly automation?: 'tileChoice'
   readonly id: string
   readonly title: string
   readonly description: string
   readonly catalogId: string | null
+}
+
+export function usesTileChoice(state: Pick<GameState, 'live' | 'houseRules'>): boolean {
+  return state.live === true && state.houseRules.some((rule) => rule.automation === 'tileChoice')
 }
 
 /** Who has confirmed a live game may start, and until when the others can. */
@@ -1937,8 +1947,12 @@ export interface GameState {
   /** The usernames that won, when a live game ended by a kick or by leaving. `winner` is then their names joined. */
   readonly winners?: readonly string[]
   readonly forfeit?: Forfeit
-  /** The house rules chosen at creation (issue #402). Text only, public, never changed afterwards; `[]` for none. */
+  /** The house rules chosen at creation (issue #402). Public, never changed afterwards; `[]` for none. */
   readonly houseRules: readonly HouseRule[]
+  /** Only the explorer sees the preview. Deck identities stay on the server. */
+  readonly pendingTileOffer?: import('./actions/tile-choice.js').TileOffer
+  /** The pairs behind the tiles placed under the tile choice rule, for Undo. Server only. */
+  readonly chosenTileOffers?: readonly import('./actions/tile-choice.js').ChosenTile[]
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
   readonly pace: GamePace | null
   /** Chosen at creation and never changed: the game counts nowhere in the highscore. Absent on a rated game. */
@@ -2339,6 +2353,17 @@ export interface PublicHandCounts {
   readonly units: number
 }
 
+/**
+ * One card of an opponent's hand as the table may see it: the number every public line about it carries, and a culture
+ * card's level, which its back shows. Never the card itself, and no id.
+ */
+export interface OpaqueHandCard {
+  readonly category: keyof PublicHandCounts
+  /** Absent in an old game whose numbers give the cards away (`numberedInCatalogueOrder`). */
+  readonly itemNumber?: number
+  readonly cultureLevel?: 1 | 2 | 3
+}
+
 export interface OpaquePlayerhand {
   readonly playerId: string
   readonly username: string
@@ -2351,6 +2376,8 @@ export interface OpaquePlayerhand {
   readonly numberOfItemsInHand: number
   /** Counts of the five public hand categories; no item data or order. */
   readonly publicHand: PublicHandCounts
+  /** The same cards one by one, ordered by item number (by category and level where no number is sent): never in draw order. */
+  readonly handCards: readonly OpaqueHandCard[]
   /** How many of the hand's units are of each type; the unit type is on the card back, so it is public. */
   readonly unitTypes: Readonly<Record<UnitType, number>>
   readonly numberOfTechsChosen: number
@@ -2406,6 +2433,32 @@ export interface OpaquePlayerhand {
   readonly cities: readonly CityProduction[]
 }
 
+/**
+ * A game created before item numbers were shuffled (November 2026) numbered its cards in catalogue order, the technologies
+ * last: there one known number gives away which card every other number is.
+ */
+const numberedInCatalogueOrder = (state: GameState): boolean =>
+  state.techs.length > 8 && state.techs.every((tech, index) => tech.itemNumber > (state.techs[index - 1]?.itemNumber ?? -Infinity))
+
+function opaqueHandCards(items: readonly Item[], numbered: boolean): readonly OpaqueHandCard[] {
+  const cards = items
+    .flatMap((item): (OpaqueHandCard & { readonly itemNumber: number })[] => {
+      const { itemNumber } = item
+      if (item.kind === 'cultureI') return [{ category: 'cultureCards', itemNumber, cultureLevel: 1 }]
+      if (item.kind === 'cultureII') return [{ category: 'cultureCards', itemNumber, cultureLevel: 2 }]
+      if (item.kind === 'cultureIII') return [{ category: 'cultureCards', itemNumber, cultureLevel: 3 }]
+      if (item.kind === 'hut') return [{ category: 'huts', itemNumber }]
+      if (item.kind === 'village') return [{ category: 'villages', itemNumber }]
+      if (item.kind === 'greatperson') return [{ category: 'greatPersons', itemNumber }]
+      return isUnit(item) ? [{ category: 'units', itemNumber }] : []
+    })
+  if (numbered) return cards.sort((a, b) => a.itemNumber - b.itemNumber)
+  // Sorted by category and level: the order by number would say as much as the number does, and hand order shows the draws
+  return cards
+    .map(({ itemNumber: _hidden, ...card }): OpaqueHandCard => card)
+    .sort((a, b) => a.category.localeCompare(b.category) || (a.cultureLevel ?? 0) - (b.cultureLevel ?? 0))
+}
+
 function opaque(state: GameState, player: Playerhand, viewerId: string): OpaquePlayerhand {
   const oracleSight = oracleSightOf(state, viewerId, player.playerId)
   return {
@@ -2424,6 +2477,7 @@ function opaque(state: GameState, player: Playerhand, viewerId: string): OpaqueP
       greatPersons: player.items.filter((item) => item.kind === 'greatperson').length,
       units: player.items.filter(isUnit).length,
     },
+    handCards: opaqueHandCards(player.items, !numberedInCatalogueOrder(state)),
     unitTypes: {
       infantry: player.items.filter((item) => item.kind === 'infantry').length,
       artillery: player.items.filter((item) => item.kind === 'artillery').length,
@@ -2783,8 +2837,8 @@ export interface PlayerView {
   /** Whose turn it is and which phase they should be working on. */
   readonly activeTurn: ActiveTurnStatus | null
   readonly techs: readonly TechItem[]
-  /** The board is public — everyone sees the same pieces. */
-  readonly board: Board
+  /** Only the exploring seat sees the preview. It is never part of the shared board or its history. */
+  readonly board: Board & { readonly tileOffer?: import('./actions/tile-choice.js').TileOffer['preview'] }
   /** Derived from the player list, so it cannot drift out of step. */
   readonly boardAreas: readonly BoardArea[]
   /**
@@ -2920,9 +2974,10 @@ export function mayJoinGame(state: GameState, viewerId: string | undefined): boo
 /**
  * The final arena of an ended battle, public to every viewer. Its units were
  * face up in the arena while the battle ran; what is new is that their cards
- * are now back in hidden hands. So no id survives: card, slot and battle ids
- * and the card's log number would let a viewer follow those cards in the hand
- * and the log. Departed units are left out, except the ones Florence Nightingale saved (`savedDeparted`).
+ * are now back in hidden hands. So no id survives: no card, slot or battle id,
+ * and not the card's log number. The log lines and the numbers on face-down
+ * hand cards can still tell which card is which.
+ * Departed units are left out, except the ones Florence Nightingale saved (`savedDeparted`).
  */
 export interface LastBattleView {
   readonly endedBy: string
@@ -3108,7 +3163,9 @@ export function toPlayerView(
       .map((player) => opaque(state, player, viewerId)),
     activeTurn: activeTurnStatus(state),
     techs: state.techs,
-    board: state.board,
+    board: player && state.active && state.pendingTileOffer?.playerId === viewerId
+      ? { ...state.board, tileOffer: state.pendingTileOffer.preview }
+      : state.board,
     boardAreas: boardAreas(state.board, state.players),
     blockadedPieceIds: blockadedPieceIds(state),
     communismLocks: communismLocksOf(state),

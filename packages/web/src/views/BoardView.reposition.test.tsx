@@ -92,13 +92,13 @@ describe('the movement range', () => {
     expect((await screen.findAllByRole('button', { name: /Route Red army to/ })).length).toBeGreaterThan(0)
   })
 
-  it('is not drawn in any other phase, and the figure still cannot be moved freely', async () => {
+  it('is not drawn in any other phase, where the figure can be dragged by hand but has no Move button', async () => {
     const { container } = renderBoard({ movementOverlay: false })
     selectArmy(container)
-    await screen.findByText(/moves by the Movement rules in the Movement phase/)
+    await screen.findByText(/to place it there by hand: no movement is used, and the log says so/)
     expect(screen.queryAllByRole('button', { name: /Route Red army to/ })).toEqual([])
     expect(container.querySelector('.board-move-cell')).toBeNull()
-    // The free Move button would bypass the Movement rules, so a movement figure has none
+    // Dragging is the only way by hand: a tap on a square never takes a figure there
     expect(screen.queryByRole('button', { name: 'Move' })).toBeNull()
   })
 })
@@ -237,18 +237,49 @@ describe('repositioning a built figure', () => {
     expect(reposition).not.toHaveBeenCalled()
   })
 
-  it('springs back when it is dropped on a square that is not offered', async () => {
+  it('is placed by hand, not repositioned, when it is dropped on a square that is not offered', async () => {
     const reposition = vi.spyOn(api, 'repositionBuiltFigure').mockResolvedValue({} as PlayerView)
     const move = vi.spyOn(api, 'movePiece').mockResolvedValue({} as PlayerView)
     const { container } = renderBoard({ movementOverlay: false, repositionFigures: [SQUARES] })
     dragArmy(container, 2)
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(reposition).not.toHaveBeenCalled()
+    expect(move).toHaveBeenCalledTimes(1)
+  })
+
+  it('springs back in the Movement phase when it is dropped on another square, and asks first out of turn', async () => {
+    const move = vi.spyOn(api, 'movePiece').mockResolvedValue({} as PlayerView)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const moving = renderBoard({})
+    dragArmy(moving.container, 2)
+    await new Promise((resolve) => setTimeout(resolve, 50))
     expect(move).not.toHaveBeenCalled()
+    expect(confirm).not.toHaveBeenCalled()
+    moving.unmount()
+
+    const { container } = renderBoard({ movementOverlay: false, outOfTurnQuestion: 'It is not your turn. Bob is up. Do it anyway?' })
+    dragArmy(container, 2)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(confirm).toHaveBeenCalledWith('It is not your turn. Bob is up. Do it anyway?')
+    expect(move).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  it('springs back off the blue squares while the figure still has to be put next to a new city', async () => {
+    const reposition = vi.spyOn(api, 'repositionBuiltFigure').mockResolvedValue({} as PlayerView)
+    const move = vi.spyOn(api, 'movePiece').mockResolvedValue({} as PlayerView)
+    const { container } = renderBoard({ movementOverlay: false, repositionFigures: [{ ...SQUARES, required: true }] })
+    dragArmy(container, 2)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(reposition).not.toHaveBeenCalled()
+    expect(move).not.toHaveBeenCalled()
+    expect(screen.queryByText(/to place it there by hand/)).toBeNull()
   })
 
   it('does not reposition a figure that is not in the list, even when dropped on an offered square', async () => {
     const reposition = vi.spyOn(api, 'repositionBuiltFigure').mockResolvedValue({} as PlayerView)
+    // It is an ordinary figure, so the drop places it by hand
+    vi.spyOn(api, 'movePiece').mockResolvedValue({} as PlayerView)
     const { container } = renderBoard({ movementOverlay: false, repositionFigures: [{ ...SQUARES, pieceId: 'someone-else' }] })
     dragArmy(container, 1)
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -258,7 +289,7 @@ describe('repositioning a built figure', () => {
   it('offers nothing for a figure that is not in the list', async () => {
     const other = renderBoard({ movementOverlay: false, repositionFigures: [{ ...SQUARES, pieceId: 'someone-else' }] })
     selectArmy(other.container)
-    await screen.findByText(/moves by the Movement rules/)
+    await screen.findByText(/to place it there by hand/)
     expect(screen.queryAllByRole('button', { name: /Put Red army on/ })).toEqual([])
   })
 })

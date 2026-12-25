@@ -26,6 +26,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
+import { TileChoiceDialog } from './TileChoiceDialog.js'
 import { MoveChoiceDialog } from './MoveChoiceDialog.js'
 import type { MoveAnswer, MoveQuestion } from './MoveChoiceDialog.js'
 
@@ -133,7 +134,7 @@ interface StackTap {
 
 interface Props {
   readonly gameId: string
-  readonly board: Board
+  readonly board: PlayerView['board']
   readonly numOfPlayers: number
   readonly areas: readonly BoardArea[]
   readonly busy: boolean
@@ -178,6 +179,8 @@ interface Props {
   readonly repositionFigures?: readonly RepositionableFigure[]
   /** Asked before a figure moves or explores when it is not the viewer's turn; `null` when it is. */
   readonly outOfTurnQuestion?: string | null
+  /** Set when the tile choice house rule is on: whether the viewer may explore right now (#497). */
+  readonly tileChoice?: { readonly mayExplore: boolean }
   /** The player status sidebar, drawn to the right of the map (below it on a narrow screen). */
   readonly statusSidebar?: ReactNode
   readonly run: (action: () => Promise<PlayerView | unknown>) => Promise<void>
@@ -455,6 +458,7 @@ export function BoardView({
   movementOverlay = true,
   repositionFigures = [],
   outOfTurnQuestion = null,
+  tileChoice,
   statusSidebar,
   run,
 }: Props): React.JSX.Element {
@@ -507,9 +511,16 @@ export function BoardView({
     /** Fog next to `to`: the figure explores it once it has arrived, for 1 more movement. */
     readonly exploreAfter?: Cell
   } | null>(null)
+  /** The square last tapped that the drawn route could not take. It holds for that draft only: any change makes a new one. */
+  const [refused, setRefused] = useState<{ readonly draft: object; readonly cell: Cell } | null>(null)
   useEffect(() => {
     setRouteDraft((current) => (current !== null && current.pieceId !== selectedId ? null : current))
   }, [selectedId])
+  // Under the house rule nobody explores outside their own Movement phase, so no walk towards it is kept either
+  const mayExplore = tileChoice?.mayExplore ?? true
+  useEffect(() => {
+    if (!mayExplore) setRouteDraft((current) => (current?.exploreAfter === undefined ? current : null))
+  }, [mayExplore])
   /**
    * A stack of the viewer's figures is selected as a group first. Each further tap on it (or the Moving button) picks
    * one figure alone, then the next, and after the last the group again. `anchorId` is the figure the round started
@@ -1024,6 +1035,8 @@ export function BoardView({
     routeDraft !== null && selected !== null && routeDraft.pieceId === selected.id && selectedMovement !== null
       ? routeDraft
       : null
+  /** A route with something drawn in it, or a waypoint being picked: a stray tap on the map does not throw it away. */
+  const keepsRoute = draft !== null && (draft.addingWaypoint || draft.via.length > 0)
   /** What the figures that walk the previewed route have left: the armies alone when the scouts stay behind. */
   const routeMovement = draft !== null && armiesOptions !== null && scoutsStayAt(draft.to) ? armiesOptions : selectedMovement
   /** What the board's labels call the figure(s) that would walk to `cell`. */
@@ -1083,9 +1096,16 @@ export function BoardView({
     [draft, planDraft, routePlan],
   )
   const continuingKeys = useMemo(
-    () => new Set(draft === null || draft.addingWaypoint ? [] : moveSquares.filter((cell) => continuationVia(cell) !== null).map((cell) => `${cell.column},${cell.row}`)),
+    () => new Set(draft === null ? [] : moveSquares.filter((cell) => continuationVia(cell) !== null).map((cell) => `${cell.column},${cell.row}`)),
     [continuationVia, draft, moveSquares],
   )
+  // While a waypoint is being added, a square that cannot be walked through on the way can still be the stop after the
+  // destination (a hut, or a square Communism has locked): it is offered as that
+  const shownMoveSquares = useMemo(() => {
+    if (draft?.addingWaypoint !== true) return moveSquares
+    const through = new Set(waypointSquares.map((cell) => `${cell.column},${cell.row}`))
+    return moveSquares.filter((cell) => !through.has(`${cell.column},${cell.row}`) && continuingKeys.has(`${cell.column},${cell.row}`))
+  }, [continuingKeys, draft, moveSquares, waypointSquares])
   /** Whether Remove last stop leaves a route that can end where it now ends (a crossing-only waypoint cannot). */
   const canStepBack = useMemo(() => {
     if (draft === null || draft.via.length === 0) return false
@@ -1095,7 +1115,7 @@ export function BoardView({
   // Fog the figure cannot explore from where it stands but can reach: it walks to the nearest square next to it, then
   // explores. Never through a square that ends the move (hut, village, enemy), and only with 1 movement to spare.
   const exploreAhead = useMemo(() => {
-    if (selectedPlaying || selectedMovement === null) return []
+    if (!mayExplore || selectedPlaying || selectedMovement === null) return []
     const adjacentNow = new Set(selectedMovement.explore.map((cell) => `${cell.column},${cell.row}`))
     const found = new Map<string, { readonly fog: Cell; readonly from: Cell; readonly distance: number }>()
     for (const destination of selectedMovement.destinations) {
@@ -1114,7 +1134,7 @@ export function BoardView({
       }
     }
     return [...found.values()]
-  }, [board, selectedMovement, selectedPlaying])
+  }, [mayExplore, board, selectedMovement, selectedPlaying])
   const routeOpen = draft !== null
   useEffect(() => {
     if (!routeOpen) return
@@ -1211,13 +1231,33 @@ export function BoardView({
   /**
    * The draft after tapping destination `cell`. A route already previewed is continued: its old destination becomes
    * the last waypoint, so the way the player drew stays. A square the route already passes, a walk-and-explore
-   * preview or a continuation with no legal route start over with the shortest way to `cell`.
+   * preview, or a route of one stop with no legal way on, starts over with the shortest way to `cell`. A route with
+   * waypoints that cannot go on to `cell` is kept (`null`), and the bar says why.
    */
-  const extendedDraft = (pieceId: string, cell: Cell): NonNullable<typeof routeDraft> => {
+  const extendedDraft = (pieceId: string, cell: Cell): NonNullable<typeof routeDraft> | null => {
     const via = continuationVia(cell)
-    return draft !== null && via !== null
-      ? { pieceId, via: [...via], to: cell, addingWaypoint: false }
-      : { pieceId, via: [], to: cell, addingWaypoint: false }
+    if (draft !== null && via !== null) return { pieceId, via: [...via], to: cell, addingWaypoint: false }
+    return refuses(cell) ? null : { pieceId, via: [], to: cell, addingWaypoint: false }
+  }
+  /** Whether a tap on `cell` leaves the route as it is: it has waypoints, and can neither go on there nor passes it. */
+  const refuses = (cell: Cell): boolean =>
+    draft !== null && draft.via.length > 0 && draft.exploreAfter === undefined && routePlan?.ok === true &&
+    ![...routePlan.route, draft.to].some((step) => step.column === cell.column && step.row === cell.row) &&
+    continuationVia(cell) === null
+  /** Why the route drawn cannot go on to `cell`. */
+  const noWayOn = (cell: Cell): string => {
+    const name = (at: Cell) => `${columnLabel(at.column)}${at.row + 1}`
+    const why = (): string => {
+      if (draft === null || routePlan?.ok !== true) return 'there is no legal way on to it'
+      const end = draft.to
+      if (movementLocks.some((lock) => lock.column === end.column && lock.row === end.row)) return `${name(end)} is locked by Communism, so the move ends there`
+      if (routeMovement !== null && routePlan.route.length >= routeMovement.remaining) return 'all the movement is used'
+      // A hut, village, relic or enemy square may end the walk: the engine says whether any square can follow it
+      const goesOn = [[0, -1], [-1, 0], [1, 0], [0, 1]].some(([column, row]) =>
+        planDraft([...draft.via, end], { column: end.column + (column ?? 0), row: end.row + (row ?? 0) })?.ok === true)
+      return goesOn ? 'there is no legal way on to it with the movement left' : `the route cannot go on from ${name(end)}`
+    }
+    return `${name(cell)} cannot be added: ${why()}.`
   }
   /** Sends the previewed route: the Move button, or a second tap on the chosen destination. */
   const confirmRoute = async (): Promise<void> => {
@@ -1553,6 +1593,9 @@ export function BoardView({
     }
 
     if (selected === null) return
+    // A route being drawn is not thrown away by a tap on a map square that is no target: Cancel and Escape drop it
+    const onMap = isMapCell(board, Math.floor(x / board.squareSize), Math.floor((y - mapStart) / board.squareSize))
+    if (keepsRoute && onMap) return
     if (!isMapTile(selected)) {
       // Not armed (it was just dragged): a tap elsewhere only clears it.
       setSelectedId(null)
@@ -1576,8 +1619,9 @@ export function BoardView({
   // --- moving a piece on the board -----------------------------------------
 
   /**
-   * A figure standing on the map, anyone's. It never changes square by a drag, a tap or the arrow keys, in any phase: it
-   * travels with Movement (the highlighted squares and the route preview). Arranging it inside its own square stays free.
+   * A figure standing on the map, anyone's. It travels with Movement (the highlighted squares and the route preview).
+   * Arranging it inside its own square stays free, and outside the Movement phase the viewer can drag their own figure
+   * to another square by hand. A tap or the arrow keys never change its square.
    */
   function isMapFigure(piece: BoardPiece): boolean {
     return piece.category === 'figure' && mapCellOf(board, piece) !== null
@@ -1600,6 +1644,9 @@ export function BoardView({
    */
   function surfaceOwnsTap(piece: BoardPiece, pointerType: string): boolean {
     if (explicitMoveId !== null && piece.id !== explicitMoveId) return true
+    // While a route is worth keeping, a tap beside the targets must not select what lies there and drop it: a tile, a hut,
+    // a city or a marker. A figure is still picked, that being how another one is moved
+    if (keepsRoute && (tileTapsSurface(piece) || (piece.category !== 'figure' && mapCellOf(board, piece) !== null))) return true
     return pointerType !== 'mouse' && tileTapsSurface(piece)
   }
 
@@ -1632,8 +1679,7 @@ export function BoardView({
     // A figure of the selected stack: the press is a step round the stack, not a new selection
     const stackTap = stackTapFor(piece)
     setSelectedId(piece.id)
-    // A map figure (anyone's) moves to another square through Movement, never by hand (issue #302); a drag only
-    // arranges it in its own square.
+    // A map figure (anyone's) is never armed by a tap: it travels through Movement, or is dragged (see the drop).
     const movementPiece = isMapFigure(piece)
     if (event.pointerType !== 'mouse' && selectedId !== piece.id && stackTap === undefined) {
       // The first touch marks the piece and, for anything but a map tile, arms
@@ -1740,9 +1786,22 @@ export function BoardView({
         putBuiltFigureOn(piece, target)
         return
       }
-      // Arranged inside its own square, with no movement spent; a drop in another square springs back.
+      // Arranged inside its own square, with no movement spent.
       const spot = arrangeWithinSquare(board, piece, drag.x, drag.y)
-      if (spot !== undefined) void run(() => api.movePiece(gameId, piece.id, spot[0], spot[1], false))
+      if (spot !== undefined) {
+        void run(() => api.movePiece(gameId, piece.id, spot[0], spot[1], false))
+        return
+      }
+      // Outside the Movement phase the viewer's own figure can be put on another square by hand, with no movement spent
+      // (human 2026-12-23). In the Movement phase, for anyone else's figure, and for one that still has to be put next to a
+      // new city, the drop springs back.
+      if (placedHere?.required === true && placedHere.squares.length > 0) return
+      const centreX = drag.x + piece.width / 2
+      const centreY = drag.y + piece.height / 2
+      if (movementOverlay || movementOptionsFor(piece) === null) return
+      if (mapCellOf(board, { ...piece, x: drag.x, y: drag.y }) === null || !terrainAllows(piece.assetId, centreX, centreY, piece)) return
+      if (outOfTurnQuestion !== null && !window.confirm(outOfTurnQuestion)) return
+      void run(() => api.movePiece(gameId, piece.id, drag.x, drag.y, false))
       return
     }
     // Cancelled, the piece springs back: the board is unchanged and the drag is already cleared.
@@ -1767,6 +1826,10 @@ export function BoardView({
       tabIndex={-1}
       aria-labelledby={`${BOARD_PANEL_ID}-heading`}
     >
+      {!readOnly && board.tileOffer && (
+        <TileChoiceDialog key={board.tileOffer.offerId} offer={board.tileOffer} busy={busy}
+          onChoose={(offerId, choice) => void run(() => api.chooseTile(gameId, offerId, choice))} />
+      )}
       <div className="row">
         <h2 id={`${BOARD_PANEL_ID}-heading`} style={{ margin: 0 }}>Civilization Boardgame</h2>
         <span style={{ flex: 1 }} />
@@ -2040,8 +2103,8 @@ export function BoardView({
                   />
                 )}
 
-                {draft?.addingWaypoint === true
-                  ? waypointSquares.map((cell) => (
+                {draft?.addingWaypoint === true &&
+                  waypointSquares.map((cell) => (
                       <button
                         key={`waypoint-${cell.column}-${cell.row}`}
                         type="button"
@@ -2063,8 +2126,8 @@ export function BoardView({
                       >
                         <span aria-hidden="true">{columnLabel(cell.column)}{cell.row + 1}</span>
                       </button>
-                    ))
-                  : moveSquares.map((cell) => {
+                    ))}
+                {shownMoveSquares.map((cell) => {
                       // While a walk-and-explore is previewed, its walk-to square is not the chosen move: tapping it asks for the plain move
                       const chosen = draft?.to.column === cell.column && draft.to.row === cell.row && draft.exploreAfter === undefined
                       const continuing = !chosen && continuingKeys.has(`${cell.column},${cell.row}`)
@@ -2076,7 +2139,9 @@ export function BoardView({
                           data-move-column={cell.column}
                           data-move-row={cell.row}
                           aria-label={
-                            continuing
+                            !chosen && refuses(cell)
+                              ? `${cell.label} cannot be added to the route`
+                              : continuing
                               ? `Continue the route with ${moverNameAt(cell)} to ${cell.label}${cell.contact === true ? ', onto another player’s figures' : ''}`
                               : `Route ${moverNameAt(cell)} to ${cell.label}, ${cell.distance} ${
                                   cell.distance === 1 ? 'square' : 'squares'
@@ -2084,7 +2149,9 @@ export function BoardView({
                           }
                           aria-pressed={chosen}
                           title={`${cell.label} · ${
-                            continuing ? 'continues the route' : `${cell.distance} ${cell.distance === 1 ? 'square' : 'squares'}`
+                            !chosen && refuses(cell)
+                              ? 'cannot be added to the route'
+                              : continuing ? 'continues the route' : `${cell.distance} ${cell.distance === 1 ? 'square' : 'squares'}`
                           }${cell.contact === true ? ` · ${contactNote(cell)}` : ''}`}
                           disabled={busy || readOnly}
                           style={{
@@ -2101,7 +2168,9 @@ export function BoardView({
                               void confirmRoute()
                               return
                             }
-                            setRouteDraft(extendedDraft(selected.id, cell))
+                            const next = extendedDraft(selected.id, cell)
+                            if (next !== null) setRouteDraft(next)
+                            else if (routeDraft !== null) setRefused({ draft: routeDraft, cell })
                           }}
                           onPointerDown={(event) => event.stopPropagation()}
                         >
@@ -2137,7 +2206,7 @@ export function BoardView({
                   </button>
                 ))}
 
-                {(selectedPlaying ? [] : (selectedMovement?.explore ?? [])).map((cell) => (
+                {(selectedPlaying || !mayExplore ? [] : (selectedMovement?.explore ?? [])).map((cell) => (
                   <button
                     key={`explore-${cell.column}-${cell.row}`}
                     type="button"
@@ -2159,7 +2228,7 @@ export function BoardView({
                       if (outOfTurnQuestion !== null && !window.confirm(outOfTurnQuestion)) return
                       if (
                         !window.confirm(
-                          `Spend 1 movement${grouped ? ' with each figure of the group' : ''} to explore ${cell.label}? The next map tile is drawn and placed there.`,
+                          `Spend 1 movement${grouped ? ' with each figure of the group' : ''} to explore ${cell.label}?${tileChoice === undefined ? ' The next map tile is drawn and placed there.' : ''}`,
                         )
                       ) {
                         return
@@ -2319,6 +2388,8 @@ export function BoardView({
                 <>{routePlan?.ok === false ? routePlan.reason : 'No route.'}</>
               )}
               {draft.addingWaypoint && ' Tap a square to route through it.'}
+              {draft.addingWaypoint && shownMoveSquares.length > 0 && ' Any other marked square becomes the next stop.'}
+              {refused?.draft === draft && refuses(refused.cell) && ` ${noWayOn(refused.cell)}`}
             </p>
             {tooSmallToTap && (
               <p className="route-bar-hint">
@@ -2479,10 +2550,11 @@ export function BoardView({
                         : `Built this turn: click a blue square to put ${selected.label} somewhere else around its city. No Undo, no trade and no movement is spent, until you end City Management.`}
                     </span>
                   )}
-                  <span className="muted">
-                    {selected.label} moves by the Movement rules in the Movement phase, where its range is shown. Drag it or use the
-                    arrow keys to shift it inside its square.
-                  </span>
+                  {reposition?.required !== true && <span className="muted">
+                    {movementOverlay
+                      ? `${selected.label} moves by the Movement rules in the Movement phase, where its range is shown. Drag it or use the arrow keys to shift it inside its square.`
+                      : `Drag ${selected.label} to another square to place it there by hand: no movement is used, and the log says so. The arrow keys shift it inside its square.`}
+                  </span>}
                 </div>
               )}
               <p style={{ margin: '0 0 0.5rem' }}>

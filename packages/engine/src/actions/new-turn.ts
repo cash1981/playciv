@@ -91,25 +91,54 @@ export function revealLateResearch(state: GameState, endingTurn: number, at: str
   return revealed === state ? state : payArchimedesAfterResearch(revealed, endingTurn, at)
 }
 
+/** What the turn change did to one player's trade. */
+interface TradeReset {
+  readonly playerId: string
+  readonly username: string
+  readonly before: number
+  readonly after: number
+}
+
 /**
  * A player who chose a tech during the ending turn's Research phase used their
  * trade: when the next turn's Start of Turn begins, their trade goes down to
  * their coin total (and never above the trade track). A player who only ended
  * Research without choosing a tech keeps the trade they had. Start of Turn can
- * then add to it.
+ * then add to it. Every change is a public log line, since trade and coins are
+ * public and the drop must not look like it never happened.
  */
-function resetTradeToCoins(state: GameState, endingTurn: number): GameState {
+function resetTradeToCoins(state: GameState, endingTurn: number): { readonly state: GameState; readonly changed: readonly TradeReset[] } {
+  const changed: TradeReset[] = []
   const players = state.players.map((player) => {
     const researched = Object.values(player.researchTurns).includes(endingTurn)
     if (!researched) return player
     const ceiling = tradeCeilingOf(player.civilization?.name)
     const coins = Math.max(totalCoins(coinSourcesOf(state, player)), 0)
     const trade = Math.min(ceiling, coins)
-    return player.stats.trade === trade
-      ? player
-      : { ...player, stats: { ...player.stats, trade } }
+    if (player.stats.trade === trade) return player
+    changed.push({ playerId: player.playerId, username: player.username, before: player.stats.trade, after: trade })
+    return { ...player, stats: { ...player.stats, trade } }
   })
-  return players.some((player, index) => player !== state.players[index]) ? { ...state, players } : state
+  return { state: changed.length === 0 ? state : { ...state, players }, changed }
+}
+
+/** `lost 5` or `gained 2`: how trade went from one value to another. */
+const tradeChange = (before: number, after: number): string =>
+  after < before ? `lost ${before - after}` : `gained ${after - before}`
+
+/**
+ * One public line for each reset, written after the city trade collected ahead, so the last total
+ * in the line is the one on the dial.
+ */
+function logTradeResets(state: GameState, changed: readonly TradeReset[], endingTurn: number): GameState {
+  return changed.reduce<GameState>((next, reset) => {
+    const dial = next.players.find((player) => player.playerId === reset.playerId)?.stats.trade ?? reset.after
+    const fromCities = dial === reset.after ? '' : `, then ${tradeChange(reset.after, dial)} (${dial}) from their cities`
+    const message = `Turn ${endingTurn} - ${reset.username} ${tradeChange(reset.before, reset.after)} (${reset.after}) trade: after research, trade is set to their coins${fromCities}`
+    // No `playerId`, as for the turn line: whoever ended Research last wrote this, so it must not count as the owner
+    // playing on (which would answer an open question about undoing what came after a cancellation)
+    return appendLog(next, { username: 'System', publicLog: message })
+  }, state)
 }
 
 /**
@@ -159,7 +188,8 @@ function startTurn(
 ): GameState {
   if (state.turnStarters[turnNumber] !== undefined) return state
 
-  const reset = collectAheadTrade(resetTradeToCoins(revealResearch(state, turnNumber - 1), turnNumber - 1), turnNumber)
+  const coins = resetTradeToCoins(revealResearch(state, turnNumber - 1), turnNumber - 1)
+  const reset = logTradeResets(collectAheadTrade(coins.state, turnNumber), coins.changed, turnNumber - 1)
   const current = startPlayerOf(reset)
   const starter =
     current === undefined ? undefined : seatAfter(bySeat(reset.players), current.playernumber)

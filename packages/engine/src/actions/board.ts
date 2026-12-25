@@ -55,7 +55,7 @@ import { cityFootprintsOf, mapCellOf, pieceColorOf } from '../blockade.js'
 import { replaySheet, replaySheetApplied, sheetChangesOf, withSheetChanges } from '../coin-marker.js'
 import type { SheetChange } from '../coin-marker.js'
 import type { Cell } from '../blockade.js'
-import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, disbandOfferAt, enemyCityCentredAt, figureKindOf } from '../disband.js'
+import { CARAVAN_ASSET_ID, FORTIFICATION_ASSET_ID, cityCentredAt, disbandOfferAt, enemyCityCentredAt, figureKindOf } from '../disband.js'
 import type { DisbandOffer } from '../disband.js'
 import type { EngineError } from '../errors.js'
 import { MAX_PRODUCTION_OVERRIDE } from '../limits.js'
@@ -72,6 +72,7 @@ import { redoScoutKill, scoutKillUndoBlock, undoScoutKill, undoneScoutKillEnding
 import { findPlayer, hasUserAccess, withPlayer } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
+import { repositionableFiguresOf } from '../build-reposition.js'
 import { stackingLimitOf } from '../great-person-effects.js'
 import {
   checkRoute,
@@ -285,6 +286,11 @@ export function announceManualBoardChange(
     const areas = areasFor(before)
     const place = (point: { readonly x: number; readonly y: number }): string => locationOf(before.board, areas, { ...piece, ...point })
     if (place(change.from) === place(change.to)) return after
+    // A figure put on another square by hand says so: it did not travel
+    const onMap = (point: { readonly x: number; readonly y: number }): boolean => mapCellOf(before.board, { ...piece, ...point }) !== null
+    if (publicLog === undefined && piece.category === 'figure' && onMap(change.from) && onMap(change.to)) {
+      publicLog = `${actorLabel(actor)} placed ${piece.label} on ${place(change.to)} by hand (from ${place(change.from)}), without using movement`
+    }
   } else if (change.kind !== 'place' && change.kind !== 'remove' && change.kind !== 'rotate' && change.kind !== 'owner' && change.kind !== 'productionOverride') {
     return after
   }
@@ -497,6 +503,37 @@ export interface MovePieceInput {
 }
 
 /**
+ * Why `figure` may not be put on `cell` by hand, or `undefined` when it may. By hand means without spending movement
+ * (human 2026-12-23): only the player's own figure, and not while their Movement phase is the open one (the figure
+ * travels then). It does not get round the rules on where a figure may be: never the centre of a city, never out of a
+ * square Communism has locked, never into outskirts the Brandenburg Gate guards, and not while the figure still has to
+ * be put next to a new city. Nothing else happens on the square: no hut, village or battle.
+ */
+function handPlacementRefusal(state: GameState, playerId: string, figure: BoardPiece, cell: Cell): string | undefined {
+  const player = findPlayer(state, playerId)
+  if (player === undefined || !figureBelongsTo(player, figure)) return `${figure.label} is not one of your figures.`
+  if (openPhaseOf(state, playerId) === 'MOVEMENT') {
+    return 'In your Movement phase a figure travels: tap a destination, then Move.'
+  }
+  const colour = player.color?.toLowerCase() ?? ''
+  if (cityCentredAt(state.board, colour, cell) !== undefined || enemyCityCentredAt(state.board, colour, cell) !== undefined) {
+    return `${figure.label} cannot stand on the centre of a city.`
+  }
+  const from = mapCellOf(state.board, figure)
+  const same = (a: Cell, b: Cell | null): boolean => b !== null && a.column === b.column && a.row === b.row
+  if (communismLocksOf(state).some((locked) => same(locked, from))) {
+    return `${figure.label} is locked by Communism this turn and may not leave its square.`
+  }
+  if (brandenburgForbiddenFor(state, playerId).some((guarded) => same(guarded, cell))) {
+    return `${figure.label} cannot end there: the Brandenburg Gate guards those outskirts.`
+  }
+  const waiting = repositionableFiguresOf(state, player).some(
+    (entry) => entry.pieceId === figure.id && entry.required === true && entry.squares.length > 0,
+  )
+  return waiting ? `${figure.label} stands on your new city: put it on one of the blue squares first.` : undefined
+}
+
+/**
  * Moves a piece. Ordinary pieces come to the top, while map tiles remain in
  * the bottom tile stratum so they cannot cover pieces placed on them.
  */
@@ -509,17 +546,15 @@ export function movePiece(state: GameState, input: MovePieceInput): ActionResult
   if (moved === undefined) {
     return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId })
   }
-  // A figure on the map never changes square by a free move, in any phase and for anyone: it travels by the Movement rules
-  // (`travelFigure`, `travelGroup`). Arranging inside its own square, and moving to or from a player area, stay free.
+  // A figure that changes map square without travelling: its owner's correction by hand, outside their Movement phase.
+  // Arranging inside its own square, and moving to or from a player area, stay free.
   if (before?.category === 'figure') {
     const fromCell = mapCellOf(state.board, before)
     const after = moved.board.pieces.find((piece) => piece.id === input.pieceId)
     const toCell = after === undefined ? null : mapCellOf(moved.board, after)
     if (fromCell !== null && toCell !== null && (fromCell.column !== toCell.column || fromCell.row !== toCell.row)) {
-      return err({
-        kind: 'FIGURE_MOVE_ILLEGAL',
-        reason: 'A figure on the map moves with Movement (tap a destination, then Move). Dragging only arranges it inside its own square.',
-      })
+      const reason = handPlacementRefusal(state, input.playerId, before, toCell)
+      if (reason !== undefined) return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason })
     }
   }
   // Only a marker that arrives on a square replaces what is there: a nudge or a re-drop on its own square leaves it alone
@@ -644,6 +679,8 @@ export interface TravelFigureInput {
   /** The move ends the figure's movement for the turn whatever the square, as taking a relic does. */
   readonly endsMove?: boolean
   readonly at?: string
+  /** A walk made again by a rewind (Communism): no game was saved before it, so it cannot be rewound to. */
+  readonly replayed?: boolean
 }
 
 export interface MoveFigureWithMovementInput {
@@ -660,6 +697,8 @@ export interface MoveFigureWithMovementInput {
   /** What the history line says, after the actor's name and a space. */
   readonly description: string
   readonly at?: string
+  /** The game this walk was made from (`BoardChange`); only ordinary travel passes it. */
+  readonly rev?: number
 }
 
 /**
@@ -698,9 +737,37 @@ export function moveFigureWithMovementUnchecked(
       fromIndex,
       movement: { from: input.movementFrom, to: input.movementTo },
       ...(input.route === undefined ? {} : { route: input.route.map(({ column, row }) => ({ column, row })) }),
+      ...(input.rev === undefined ? {} : { rev: input.rev }),
     },
     description: input.description,
   })
+}
+
+/**
+ * A walk made again as far as `route` goes, for a Defection that strikes the figure part of the way: the figure is put on
+ * the last square whether or not it could end its move there (`pull-back.ts`).
+ */
+export function placeWalkedFigure(
+  state: GameState,
+  input: { readonly playerId: string; readonly pieceId: string; readonly route: readonly Cell[]; readonly at?: string },
+): ActionResult {
+  const piece = findPiece(state.board, input.pieceId)
+  const square = input.route.at(-1)
+  if (piece === undefined || square === undefined) return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId })
+  const turnNumber = turnStatus(state).currentTurn
+  const [x, y] = figureSpotIn(state.board, square, piece)
+  const moved = moveFigureWithMovementUnchecked(state, {
+    playerId: input.playerId,
+    pieceId: piece.id,
+    x,
+    y,
+    movementFrom: piece.movement ?? null,
+    movementTo: { turn: turnNumber, used: (movementOf(piece, turnNumber)?.used ?? 0) + input.route.length, locked: false, reason: 'travel' },
+    route: input.route,
+    description: `moved ${piece.label} to ${squareName(square)}`,
+    ...(input.at === undefined ? {} : { at: input.at }),
+  })
+  return moved === undefined ? err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: input.pieceId }) : ok(moved)
 }
 
 /**
@@ -809,6 +876,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
     movementFrom: piece.movement ?? null,
     movementTo: movement,
     ...(route === undefined ? {} : { route }),
+    ...(input.replayed === true ? {} : { rev: state.rev }),
     description: travelSentence(piece.label, locationOf(state.board, areas, piece), destination, route),
     ...(input.at === undefined ? {} : { at: input.at }),
   })

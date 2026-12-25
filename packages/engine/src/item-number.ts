@@ -9,6 +9,10 @@
  * number of a card returned for someone else. It is a keyed permutation of the
  * counter instead, in a range of its own that no plain number reaches. This takes
  * nothing from the random source, so shuffles and seeds are unchanged.
+ *
+ * The rest of that deck is numbered anew with it. Numbers show on the face-down
+ * cards in an opponent's hand, so if only the returned card had a number in that
+ * range, drawing it again would say which card it is.
  */
 
 import type { Item } from './item.js'
@@ -35,16 +39,20 @@ function renumbered(secret: string, counter: number): number {
 
 /**
  * The deck with `cards` added, face down and owned by no one, and the counter to go with it. Spread it into the next
- * state: `{ ...next, ...deckWith(state, cards) }`. Only the shuffled decks are renumbered; huts, villages and the
- * rest are never discarded into a deck and keep the number the board shows.
+ * state: `{ ...next, ...deckWith(state, cards) }`. Every card of a shuffled deck that gets one back is renumbered; huts,
+ * villages and the rest are never discarded into a deck and keep the number the board shows.
  */
 export function deckWith(state: GameState, cards: readonly Item[]): Pick<GameState, 'items' | 'itemCounter'> {
   let counter = state.itemCounter
+  const renumber = (card: Item): Item => {
+    counter += 1
+    return { ...card, itemNumber: renumbered(state.logSecret, counter) }
+  }
   const back = cards.map((card): Item => {
     const hidden: Item = { ...card, hidden: true, ownerId: null }
-    if (!SHUFFLABLE_ITEMS.has(card.sheetName)) return hidden
-    counter += 1
-    return { ...hidden, itemNumber: renumbered(state.logSecret, counter) }
+    return SHUFFLABLE_ITEMS.has(card.sheetName) ? renumber(hidden) : hidden
   })
-  return { items: [...state.items, ...back], itemCounter: counter }
+  const touched = new Set(cards.map((card) => card.sheetName).filter((sheet) => SHUFFLABLE_ITEMS.has(sheet)))
+  const kept = state.items.map((card) => (touched.has(card.sheetName) ? renumber(card) : card))
+  return { items: [...kept, ...back], itemCounter: counter }
 }

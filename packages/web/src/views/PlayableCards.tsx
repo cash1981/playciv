@@ -42,6 +42,7 @@ import { pressOnce } from './AssistedActions.js'
 import type { Run } from './GameView.js'
 import { ChoiceDialog } from './ChoiceDialog.js'
 import { ActionCardThumb } from './ActionCardThumb.js'
+import { cultureLevelOf } from './ItemCard.js'
 import { HelpHint } from './HelpHint.js'
 import { useMapPicker } from './mapPick.js'
 import type { CardRoutePreview, MapPicker } from './mapPick.js'
@@ -50,7 +51,10 @@ import './PlayableCards.css'
 
 /** What a Defection card kills when the player has not chosen: the first figures of the first owner, else the Great Person. */
 const defaultStrike = (square: DefectionSquare, kills: number): readonly string[] => {
-  const figures = square.figures.filter((figure) => figure.kind === 'figure')
+  const all = square.figures.filter((figure) => figure.kind === 'figure')
+  // A figure whose strike takes moves back is ticked only when there is no other
+  const standing = all.filter((figure) => figure.undoes !== true)
+  const figures = standing.length > 0 ? standing : all
   const first = figures[0]
   if (first === undefined) return square.figures.slice(0, 1).map((figure) => figure.id)
   return figures.filter((figure) => figure.ownerId === first.ownerId).slice(0, kills).map((figure) => figure.id)
@@ -454,7 +458,7 @@ export function PlayCardControl({
       cells: squares.map(({ column, row, label }) => ({ column, row, label })),
       describeCell: (cell) => {
         const found = squares.find((square) => square.column === cell.column && square.row === cell.row)
-        return `${card.name} on ${cell.label}: ${found?.figures.map((figure) => `${figure.ownerName}'s ${figure.label}`).join(', ') ?? 'figures'}`
+        return `${card.name} on ${cell.label}: ${found?.figures.map((figure) => `${figure.ownerName}'s ${figure.label}${figure.passed === true ? ' (walked through)' : ''}`).join(', ') ?? 'figures'}`
       },
     })
     const square = picked === null ? undefined : squares.find((candidate) => candidate.column === picked.column && candidate.row === picked.row)
@@ -1035,7 +1039,7 @@ export function PlayCardControl({
                       disabled={disabled}
                       onChange={() => setDefectionAsk({ square, picked: toggleStrike(square, picked, figure.id, defection.kills) })}
                     />{' '}
-                    {figure.ownerName}'s {figure.label}
+                    {figure.ownerName}'s {figure.label}{figure.passed === true ? ' (walked through)' : ''}
                   </label>
                 ))}
               </fieldset>
@@ -1043,7 +1047,7 @@ export function PlayCardControl({
             <p>
               {live === undefined
                 ? `Nothing of another player that ${card.name} reaches stands on ${square.label} any more. Cancel and choose again.`
-                : `${chosenFigures.length === 0 ? 'Choose what to kill.' : `${names} will be taken off the board.`} The card is played and discarded.`}
+                : `${chosenFigures.length === 0 ? 'Choose what to kill.' : `${names} will be taken off the board${chosenFigures.some((figure) => figure.passed === true) ? ` on ${square.label}, and everything done since that walk is undone, by every player` : ''}.${chosenFigures.every((figure) => figure.passed !== true) && chosenFigures.some((figure) => figure.undoes === true) ? ' If you held the card when it walked there, everything done since that walk is undone too, by every player.' : ''}`} The card is played and discarded.`}
             </p>
             {needsConsent && owner !== undefined && (
               <label className="play-card-target">
@@ -1803,6 +1807,7 @@ export function PlayableCardList({
       <ul className="playable-cards">
         {cards.map((card) => {
           const thumb = view.you?.items?.find((item) => item.id === card.itemId)
+          const level = thumb === undefined ? null : cultureLevelOf(thumb)
           return (
           <li key={card.itemId} className={`playable-card${thumb === undefined ? '' : ' has-card'}`}>
             <ActionCardThumb item={thumb} decorative help={card.description} />
@@ -1817,6 +1822,7 @@ export function PlayableCardList({
               {card.name}
             </button>{' '}
             <span className="tag">{timingLabel(card.timings)}</span>
+            {level !== null && <> <span className="tag">Level {level}</span></>}
             <PlayCardControl
               card={card}
               gameId={gameId}

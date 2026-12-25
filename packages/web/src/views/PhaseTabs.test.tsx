@@ -387,6 +387,23 @@ describe('the phase tabs', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
+  it('says it is not your turn, but not in an ended game or on your own turn', () => {
+    const behind = viewIn('CM')
+    ;(behind.activeTurn as { waitingFor: unknown }).waitingFor = [
+      { username: 'Bob', phase: 'SOT' },
+      { username: 'Alice', phase: 'CM' },
+    ]
+    const line = 'It is not your turn. Bob is up.'
+    renderPanel(behind)
+    expect(screen.getByText(line)).toBeTruthy()
+    cleanup()
+    renderPanel({ ...behind, active: false })
+    expect(screen.queryByText(line)).toBeNull()
+    cleanup()
+    renderPanel(viewIn('CM'))
+    expect(screen.queryByText(/^It is not your turn/)).toBeNull()
+  })
+
   it('does not ask "not your turn" for a card that is ready in any player\'s movement', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const play = vi.spyOn(api, 'actionWithArgs').mockResolvedValue({} as never)
@@ -644,6 +661,33 @@ describe('buttons with their own text', () => {
     renderPanel(viewIn('SOT', [cristo]))
     expect(screen.getByRole('button', { name: 'Cristo Redentor: draw two level II events' })).toBeTruthy()
     expect(screen.queryByText('Cristo Redentor, level II events')).toBeNull()
+  })
+})
+
+describe('Military Tradition\'s free unit', () => {
+  const free: Action = {
+    action: 'militaryTradition:infantry',
+    label: 'Military Tradition: free infantry unit',
+    buttonText: 'Military Tradition: draw a free infantry unit',
+    phase: 'ANY',
+    group: 'Social policies',
+    status: 'ready',
+    reason: 'Ready to use.',
+    repeatable: false,
+  }
+  const name = 'Military Tradition: draw a free infantry unit'
+
+  it('is asked for once, above the tabs, and counted as a waiting choice', () => {
+    renderPanel(viewIn('SOT', [free]))
+    expect(within(screen.getByRole('region', { name: 'Free unit' })).getByRole('button', { name })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name })).toHaveLength(1)
+    expect(screen.getByText('Your actions (1 choice waiting)')).toBeTruthy()
+  })
+
+  it('is not there when no army was just built', () => {
+    renderPanel(viewIn('SOT', [{ ...free, status: 'unavailable' }]))
+    expect(screen.queryByRole('region', { name: 'Free unit' })).toBeNull()
+    expect(screen.queryByRole('button', { name })).toBeNull()
   })
 })
 

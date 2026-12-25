@@ -11,6 +11,9 @@
  * Great Person or up to two figures in the chosen square. The figures leave the board at once, each a board entry of
  * its own whose piece and place in the stack are kept on the record, so an undo vote, or a cancel card that rewinds the
  * game, gives them back, and a counter of that cancel takes them off again with the rest of the rewound game.
+ *
+ * After the fact (human 2026-12-24): a square a figure walked through this turn may be picked too. The game goes back to
+ * before that walk, the figure walks as far as the square and is struck there (`pull-back.ts`).
  */
 
 import { mapCellOf, pieceOwnerColorLookup } from './blockade.js'
@@ -18,6 +21,8 @@ import type { Cell } from './blockade.js'
 import type { BoardPiece } from './board.js'
 import { squareLabel } from './build-options.js'
 import { putBackOnBoard, takeOffBoard } from './card-removal.js'
+import { arrivalDidSomething, piecesEverOf, walksOf } from './pull-back.js'
+import { revertChange } from './board.js'
 import type { RemovedPiece } from './card-removal.js'
 import { distanceFromOrigins, inReach, reachOrigins } from './card-reach.js'
 import { discardKilledCard, killCancellersOf, markersAwaitingKill } from './great-person-kill.js'
@@ -26,6 +31,7 @@ import { figureBelongsTo } from './movement.js'
 import { err, ok } from './result.js'
 import type { Result } from './result.js'
 import type { GameState, Playerhand } from './state.js'
+import { turnStatus } from './turn.js'
 
 /** What a Defection card reaches: how far from the player's figures and cities (`null`: anywhere), and what it kills. */
 export interface DefectionRule {
@@ -51,6 +57,10 @@ export interface DefectionFigure {
   readonly kind: 'figure' | 'greatperson'
   readonly ownerId: string
   readonly ownerName: string
+  /** It walked on from this square: striking it there takes back that walk and everything done since. */
+  readonly passed?: true
+  /** Striking it here takes back its walk and everything done since: it passed, or its arrival started or took something. */
+  readonly undoes?: true
 }
 
 /** A map square that holds something the card can strike. */
@@ -77,6 +87,8 @@ export interface DefectionEffect {
   readonly square: { readonly column: number; readonly row: number; readonly label: string }
   /** The figures taken off the board, with their place in the stack and the board entry that did it, for the undo. */
   readonly removed: readonly RemovedPiece[]
+  /** The figures whose walks were taken back to strike them: what that undid cannot be given back by hand. */
+  readonly pulledBack?: readonly string[]
   readonly waiting?: { readonly players: readonly string[]; readonly assetId: string }
   readonly card?: Item
   readonly resultLogId?: string
@@ -122,13 +134,61 @@ function candidateSquares(state: GameState, player: Playerhand, rule: DefectionR
   })
 }
 
+/** Where the player's figures and cities were before the board change at `index`, those since killed or disbanded too. */
+function originsBefore(state: GameState, player: Playerhand, index: number): readonly Cell[] {
+  const pieces = state.board.history.slice(index).reduceRight((current, entry) => revertChange(current, entry.change), state.board.pieces)
+  return reachOrigins({ ...state, board: { ...state.board, pieces } }, player)
+}
+
+/**
+ * The squares with the figures that walked through them this turn added, and the figures whose arrival did something
+ * marked: each of these is measured from where the player stood then, and striking it takes the walk back.
+ */
+function withPassed(state: GameState, player: Playerhand, rule: DefectionRule, squares: readonly DefectionSquare[]): readonly DefectionSquare[] {
+  const turnNumber = turnStatus(state).currentTurn
+  const pieces = piecesEverOf(state.board)
+  const walks = walksOf(state.board, pieces, turnNumber)
+  const lastWalks = new Map(walks.map((walk) => [walk.pieceId, walk]))
+  const bySquare = new Map(squares.map((square) => [keyOf(square), square]))
+  for (const walk of walks) {
+    const piece = pieces.get(walk.pieceId)
+    const owner = piece === undefined ? undefined : state.players.find((candidate) => candidate.playerId !== player.playerId && figureBelongsTo(candidate, piece))
+    if (piece === undefined || owner === undefined || walk.rev === undefined) continue
+    const origins = originsBefore(state, player, walk.index)
+    const reached = walk.cells.slice(0, -1).map((cell) => ({ cell, passed: true }))
+    const end = walk.cells.at(-1)
+    const standing = state.board.pieces.find((candidate) => candidate.id === piece.id)
+    const at = standing === undefined ? null : mapCellOf(state.board, standing)
+    if (end !== undefined && at !== null && lastWalks.get(piece.id) === walk && keyOf(at) === keyOf(end) && arrivalDidSomething(state.board, walk)) {
+      reached.push({ cell: end, passed: false })
+    }
+    for (const { cell, passed } of reached) {
+      const found = bySquare.get(keyOf(cell))
+      const listed = found?.figures.some((figure) => figure.id === piece.id) === true
+      // A figure that came back and stands there is struck as the board stands, and only if it is in reach now
+      if (passed && (listed || (at !== null && keyOf(at) === keyOf(cell)))) continue
+      const figure: DefectionFigure = { id: piece.id, label: piece.label, kind: 'figure', ownerId: owner.playerId, ownerName: owner.username, ...(passed ? { passed } : {}), undoes: true }
+      const distance = distanceFromOrigins(origins, cell)
+      // Out of reach back then, a figure still standing there is only struck as the board stands
+      if (!inReach(distance, rule.range)) continue
+      if (listed && found !== undefined) {
+        bySquare.set(keyOf(cell), { ...found, figures: found.figures.map((other) => other.id === piece.id ? figure : other) })
+        continue
+      }
+      bySquare.set(keyOf(cell), found === undefined
+        ? { column: cell.column, row: cell.row, label: squareLabel(cell), ...(distance === undefined ? {} : { distance }), figures: [figure] }
+        : { ...found, figures: [...found.figures, figure] })
+    }
+  }
+  return [...bySquare.values()]
+}
+
 /** The squares the card reaches that hold a figure (or Great Person) of another player, in map order. */
 export function defectionSquaresOf(state: GameState, player: Playerhand, name: string): readonly DefectionSquare[] {
   const rule = DEFECTION_RULES.get(name)
   if (rule === undefined) return []
-  return candidateSquares(state, player, rule)
-    .filter((square) => inReach(square.distance, rule.range))
-    .sort((a, b) => a.row - b.row || a.column - b.column)
+  const standing = candidateSquares(state, player, rule).filter((square) => inReach(square.distance, rule.range))
+  return [...withPassed(state, player, rule, standing)].sort((a, b) => a.row - b.row || a.column - b.column)
 }
 
 export interface AppliedDefection {

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { placePiece, setWonderOwner, travelFigure } from '../src/actions/board.js'
+import { movePiece, placePiece, setWonderOwner, travelFigure } from '../src/actions/board.js'
 import { brandenburgForbiddenFor, brandenburgZonesOf } from '../src/brandenburg.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
 import type { BoardPiece } from '../src/board.js'
@@ -66,6 +66,16 @@ const inZone = (state: GameState, moverId: string, column: number, row: number):
   brandenburgForbiddenFor(state, moverId).some((cell) => cell.column === column && cell.row === row)
 
 describe('Brandenburg Gate zones', () => {
+  it('cannot be got round by placing a figure in the guarded outskirts by hand', () => {
+    const state = place(withGate(), 'figures/redarmy', 2, 2)
+    const piece = army(state)
+    const to = (column: number) =>
+      movePiece(state, { playerId: CASH1981, pieceId: piece.id, x: piece.x + (column - 2) * SQUARE_SIZE, y: piece.y + 5 * SQUARE_SIZE, snap: false })
+    const refused = unwrapErr(to(7))
+    expect(refused.kind === 'FIGURE_MOVE_ILLEGAL' && refused.reason).toContain('Brandenburg Gate')
+    unwrap(to(5))
+  })
+
   it('guards the eight squares around the holder\'s city but not the centre', () => {
     const state = withGate()
     expect(brandenburgZonesOf(state)).toHaveLength(1)

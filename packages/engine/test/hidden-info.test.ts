@@ -207,10 +207,37 @@ describe('toPlayerView', () => {
       expect(projected).not.toHaveProperty('items')
       for (const item of hand) {
         expect(serialised).not.toContain(item.id)
-        expect(serialised).not.toContain(`"itemNumber":${item.itemNumber}`)
         expect(serialised).not.toContain(revealAll(item))
       }
+      // Each card of the five categories is its number and, for a culture card, its level: nothing else (the civ is not one)
+      const cards = projected?.handCards ?? []
+      expect(cards.map((card) => card.itemNumber)).toEqual(
+        hand.filter((item) => item.kind !== 'civ').map((item) => item.itemNumber).sort((a, b) => a - b),
+      )
+      for (const card of cards) {
+        expect(Object.keys(card).sort()).toEqual(card.category === 'cultureCards' ? ['category', 'cultureLevel', 'itemNumber'] : ['category', 'itemNumber'])
+      }
+      expect(cards.flatMap((card) => (card.cultureLevel === undefined ? [] : [card.cultureLevel])).sort()).toEqual([1, 2, 3])
+      for (const key of ['cultureCards', 'huts', 'villages', 'greatPersons', 'units'] as const) {
+        expect(cards.filter((card) => card.category === key)).toHaveLength(expected[key])
+      }
     }
+  })
+
+  it('sends no face-down numbers in an old game, where the numbers follow the card catalogue', () => {
+    let state = firstCivGame()
+    for (const sheetName of ['CULTURE_2', 'HUTS', 'CULTURE_1'] as const) {
+      state = unwrap(draw(state, { playerId: CASH1981, sheetName }))
+    }
+    // Before the numbers were shuffled, the technologies were numbered in the order of the card data
+    const old = { ...state, techs: state.techs.map((tech, index) => ({ ...tech, itemNumber: 500 + index })) }
+
+    const cards = toPlayerView(old, ITCHI).opponents.find((entry) => entry.playerId === CASH1981)?.handCards
+    expect(cards).toEqual([
+      { category: 'cultureCards', cultureLevel: 1 },
+      { category: 'cultureCards', cultureLevel: 2 },
+      { category: 'huts' },
+    ])
   })
 
   it('log entries belonging to others arrive in public form only', () => {

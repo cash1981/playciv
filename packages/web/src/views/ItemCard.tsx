@@ -21,6 +21,19 @@ export function itemImageUrl(item: Item): string | null {
   return file === null ? null : `/items/${encodeURIComponent(file)}`
 }
 
+/** A culture card's level, 1 to 3, or `null` for any other item. */
+export function cultureLevelOf(item: Item): 1 | 2 | 3 | null {
+  if (item.kind === 'cultureI') return 1
+  if (item.kind === 'cultureII') return 2
+  return item.kind === 'cultureIII' ? 3 : null
+}
+
+/** Which deck a card is from, as its caption says it. A culture card says its level. */
+export function sheetText(item: Item): string {
+  const level = cultureLevelOf(item)
+  return level === null ? item.sheetName : `Culture · Level ${level}`
+}
+
 /** A civ card's last line, "Starting Tech: Democracy (2nd level)", as on the printed tile. Shared with the revealed panel. */
 export function StartingTech({ civ }: { readonly civ: CivItem }): React.JSX.Element {
   return (
@@ -138,7 +151,7 @@ export function ItemCard({
         <strong>{label}</strong>
         <span className="muted">
           {/* 0 is no number: not yet dealt, or scrubbed from an ended battle's arena. */}
-          {item.sheetName}{item.itemNumber > 0 ? ` · #${item.itemNumber}` : ''}
+          {sheetText(item)}{item.itemNumber > 0 ? ` · #${item.itemNumber}` : ''}
         </span>
         {item.description !== null && item.description !== '' && (
           <span className="card-text">{item.description}</span>

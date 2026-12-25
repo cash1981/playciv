@@ -38,6 +38,7 @@ import type { GameState, Playerhand } from '../src/state.js'
 import { RESOURCE_KINDS, squareIconsAt, squareIconsOfCell } from '../src/tile-icons.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
+import { sotTurn } from './sot-fixture.js'
 import { moveByHand } from './free-move.js'
 
 const AT = '2026-10-10T10:00:00.000Z'
@@ -576,6 +577,15 @@ describe('the Indians', () => {
     expect(optionOf(america()).devoteToTheArts.culture).toBe(1)
   })
 
+  it('count the choice on City-state 5 as one square even when a resource is already available nearby', () => {
+    let state = put(withTile(baseGame(), 'tiles/america'), CASH1981, 'cities/redcapital2', 1, 1)
+    state = put(put(state, CASH1981, 'city-states/cs5', 8, 8), CASH1981, 'figures/redarmy', 8, 8)
+    const option = optionOf(indians(openTurn(state)))
+    expect(option.devoteToTheArts.culture).toBe(4)
+    expect(option.harvest.choices.map((choice) => choice.resource)).toEqual(RESOURCE_KINDS)
+    expect(option.harvest.choices.find((choice) => choice.resource === 'iron')?.label).toBe('Iron at A1 and I9 (City-state 5)')
+  })
+
   it('get nothing for a covered or blockaded resource', () => {
     let state = put(indians(america()), CASH1981, 'buildings/granary', 0, 0)
     state = put(state, KARANDRAS1, 'figures/bluearmy', 2, 2)
@@ -711,6 +721,97 @@ describe('what a city offers: harvest', () => {
 // ---------------------------------------------------------------------------
 // Devote to the Arts
 // ---------------------------------------------------------------------------
+
+describe('held city-states in the capital’s outskirts', () => {
+  const capital = () => openTurn(put(baseGame(), CASH1981, 'cities/redcapital2', 1, 1))
+  const hold = (state: GameState, marker: string, column: number, figure = 'redarmy') =>
+    put(put(state, CASH1981, `city-states/${marker}`, column, 8), CASH1981, `figures/${figure}`, column, 8)
+
+  it('adds both culture markers once on Devote, including one held by a scout, and undoes the gain', () => {
+    const state = put(hold(hold(capital(), 'cs2', 7), 'cs4', 8, 'redscout'), CASH1981, 'cities/redcity2', 5, 1)
+    const [home, other] = cityActionsOf(state, me(state))
+    expect(home?.devoteToTheArts).toMatchObject({
+      culture: 5,
+      parts: [
+        { amount: 1 },
+        { label: 'City-state 2 at H9', amount: 3 },
+        { label: 'City-state 4 at I9', amount: 1 },
+      ],
+      scouts: [],
+    })
+    expect(other?.devoteToTheArts.culture).toBe(1)
+    expect(home?.harvest.choices).toEqual([])
+    const next = unwrap(devote(state))
+    expect(me(next).stats.culture).toBe(me(state).stats.culture + 5)
+    expect(me(undoByVote(next, 'devote-1')).stats.culture).toBe(me(state).stats.culture)
+  })
+
+  it('offers one choice of any market resource from City-state 5, and takes only the chosen token', () => {
+    let state = put(hold(capital(), 'cs5', 8, 'redscout'), CASH1981, 'cities/redcity2', 5, 1)
+    for (let n = 0; n < 4; n++) state = put(state, CASH1981, 'resources/iron', 5 + n, 5)
+    const [home, other] = cityActionsOf(state, me(state))
+    expect(home?.harvest.choices.map((choice) => choice.resource)).toEqual(RESOURCE_KINDS)
+    expect(home?.harvest.choices.every((choice) => choice.label.includes('City-state 5') && choice.scoutPieceId === null)).toBe(true)
+    expect(other?.harvest.choices).toEqual([])
+    expect(home?.devoteToTheArts.culture).toBe(1)
+    expect(refusal(harvest(state, 'iron'))).toContain('no iron token left')
+    const next = unwrap(harvest(state, 'silk'))
+    expect(next.board.pieces).toHaveLength(state.board.pieces.length + 1)
+    expect(piecesOf(next, 'resources/silk')).toHaveLength(1)
+    expect(piecesOf(undoByVote(next, 'harvest-1'), 'resources/silk')).toHaveLength(0)
+  })
+
+  it('keeps the usual scout choice when the capital is unmarked', () => {
+    let state = put(baseGame(), CASH1981, 'cities/redcity2', 1, 1)
+    state = put(state, CASH1981, 'cities/redcity2', 5, 1)
+    state = openTurn(hold(state, 'cs5', 8, 'redscout'))
+    const cities = cityActionsOf(state, me(state))
+    expect(cities).toHaveLength(2)
+    for (const city of cities) {
+      expect(city.harvest.choices.map((choice) => choice.resource)).toEqual(RESOURCE_KINDS)
+      expect(city.harvest.choices.every((choice) => choice.scoutPieceId !== null)).toBe(true)
+      expect(city.harvest.notes.join(' ')).toContain('Your capital is not marked')
+    }
+  })
+
+  it('transfers a marker sent by a scout to just the chosen city', () => {
+    let state = put(sotTurn({ techs: ['Irrigation'] }), CASH1981, 'cities/redcapital2', 1, 1)
+    state = hold(put(state, CASH1981, 'cities/redcity2', 5, 1), 'cs5', 8, 'redscout')
+    const scoutPieceId = piecesOf(state, 'figures/redscout')[0]?.id ?? ''
+    const cityPieceId = piecesOf(state, 'cities/redcity2')[0]?.id ?? ''
+    const sent = unwrap(performAssistedAction(state, {
+      playerId: CASH1981, action: 'assignScout', requestId: 'assign-1', at: AT, payload: { scoutPieceId, cityPieceId },
+    }))
+    const [home, other] = cityActionsOf(sent, me(sent))
+    expect(home?.harvest.choices).toEqual([])
+    expect(other?.harvest.choices.map((choice) => choice.resource)).toEqual(RESOURCE_KINDS)
+    expect(other?.harvest.choices.every((choice) => choice.scoutPieceId === scoutPieceId)).toBe(true)
+  })
+
+  it('removes the choices when the garrison leaves and rejects a stale harvest', () => {
+    const state = hold(capital(), 'cs5', 8)
+    expect(optionOf(state).harvest.status).toBe('ready')
+    const empty = unwrap(undoLastBoardChange(state, CASH1981))
+    expect(optionOf(empty).harvest.choices).toEqual([])
+    expect(refusal(harvest(empty, 'silk'))).toContain('no silk icon')
+  })
+
+  it('gives nothing for a blockaded or enemy city-state', () => {
+    let state = put(hold(capital(), 'cs2', 8), KARANDRAS1, 'figures/bluearmy', 8, 8)
+    state = put(put(state, CASH1981, 'city-states/cs5', 7, 8), KARANDRAS1, 'figures/bluescout', 7, 8)
+    expect(optionOf(state).devoteToTheArts.culture).toBe(1)
+    expect(optionOf(state).harvest.choices).toEqual([])
+  })
+
+  it('replaces the underlying terrain for scouts even on a marker with no culture or resource', () => {
+    let state = put(withTile(baseGame(), 'tiles/tile01'), CASH1981, 'cities/redcapital2', 8, 8)
+    state = put(put(state, CASH1981, 'city-states/cs1', 1, 3), CASH1981, 'figures/redscout', 1, 3)
+    state = put(put(state, CASH1981, 'city-states/cs3', 2, 1), CASH1981, 'figures/redscout', 2, 1)
+    const option = optionOf(openTurn(state))
+    expect(option.devoteToTheArts).toMatchObject({ culture: 1, scouts: [] })
+    expect(option.harvest.choices).toEqual([])
+  })
+})
 
 describe('devoting a city to the arts', () => {
   it('adds the estimate to the culture stock, writes one public line and records what undo needs', () => {

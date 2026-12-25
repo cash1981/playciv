@@ -23,7 +23,7 @@ import { TURN_PHASES, TURN_PHASE_LABEL } from '@civ/engine'
 import type { TurnPhase } from '@civ/engine'
 
 import type { GameRevisionView, PlayerView } from '../lib/api.js'
-import { AssistedActionGroups, PendingRewardSection, hasActionsPanel } from './AssistedActions.js'
+import { AssistedActionGroups, PendingRewardSection, hasActionsPanel, FreeUnitPrompt, freeUnitOffers } from './AssistedActions.js'
 import type { BuildFlow } from './buildFlow.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { ChineseSavePrompt } from './ChineseSavePrompt.js'
@@ -40,12 +40,14 @@ import { goToPanel } from './PhaseSummary.js'
 import { PlayableCardList } from './PlayableCards.js'
 import { SetupPanel } from './SetupPanel.js'
 import { PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
-import { focusPlayer } from './turnFocus.js'
+import { focusPlayer, notYourTurnQuestion } from './turnFocus.js'
 import { NoResearch } from './NoResearch.js'
 import { TechPanel } from './TechPanel.js'
 import { TradeCollected, TradeOffers } from './TradeOffers.js'
 import { YourCities } from './YourCities.js'
 import './PhaseTabs.css'
+
+export { notYourTurnQuestion }
 
 const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
@@ -94,16 +96,6 @@ export function phaseStatusText(selected: TurnPhase, current: TurnPhase | null, 
   return `Not yet: you are in ${TURN_PHASE_LABEL[current]}. This phase opens when you mark the earlier ones done.`
 }
 
-/**
- * The question to ask before an action out of turn, or `null` when the viewer is the player the game
- * header names (`turnTitle`, so the two always agree) or nobody is up.
- */
-export function notYourTurnQuestion(view: PlayerView): string | null {
-  const focus = focusPlayer(view.activeTurn ?? null)
-  if (view.you === null || focus === null || focus.username === view.you.username) return null
-  return `It is not your turn. ${focus.username} is up. Do it anyway?`
-}
-
 interface Props {
   readonly gameId: string
   readonly view: PlayerView
@@ -132,6 +124,7 @@ export function PhaseActionsPanel({
   historical = null,
 }: Props): React.JSX.Element | null {
   const current = currentPhaseOf(view)
+  const focus = focusPlayer(view.activeTurn ?? null)
   const started = view.activeTurn != null
   // The Setup tab is there while the engine projects a setup for the viewer (it is `null` otherwise), and opens first
   const hasSetup = (view.you?.setup ?? null) !== null
@@ -210,7 +203,9 @@ export function PhaseActionsPanel({
     // Loot the winner has not taken yet
     (view.you.lootClaims ?? []).filter((claim) => claim.open).length +
     // A free building the Spanish earned by exploring: asked for here, in any phase
-    (view.you.startOfTurn?.spanish != null ? 1 : 0)
+    (view.you.startOfTurn?.spanish != null ? 1 : 0) +
+    // Military Tradition's free unit for an army just built
+    (freeUnitOffers(view).length > 0 ? 1 : 0)
   const title =
     choices > 0
       ? `Your actions (${choices} ${choices === 1 ? 'choice' : 'choices'} waiting)`
@@ -262,6 +257,9 @@ export function PhaseActionsPanel({
         }}
       >
         <p className="phase-turn-line">{turnTitle(view.activeTurn ?? null, view.you.username)}</p>
+        {view.active !== false && current !== null && focus !== null && focus.username !== view.you.username && (
+          <p className="assisted-warning">It is not your turn. {focus.username} is up.</p>
+        )}
 
         <EndTurn gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} onSetupTab={tab === 'SETUP'} />
 
@@ -281,6 +279,7 @@ export function PhaseActionsPanel({
         <LootPanel gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <PyramidsGovernmentChoice gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <ChineseSavePrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+        <FreeUnitPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
         <SpanishFreeBuild gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
         {(() => {
           const arrived = grants?.find((grant) => grant.id === waitingGrants[0])
@@ -408,6 +407,7 @@ function PhaseBody({
         busy={busy}
         readOnly={readOnly}
         run={run}
+        offTurnRun={offTurnRun}
         onDone={(action) => {
           if (action === 'cultureAdvance') onAdvanced()
         }}

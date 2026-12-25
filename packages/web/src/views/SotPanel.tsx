@@ -732,8 +732,10 @@ const terrainWords = (terrain: string | null): string => (terrain === null ? 'un
 function ScoutsAndCities({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Element | null {
   const playerId = view.you?.playerId ?? ''
   const { scouts, cities, cityLimit, scoutsNow } = sot
-  // No scout on the map, or nothing to do with one right now: nothing to show
-  if (scouts.length === 0 || scoutsNow.status !== 'ready') return null
+  // An army is listed only for what it can do here: the Republic lets it found a city, and the English send its square
+  const cards = scouts.filter((scout) => scout.figure !== 'army' || scout.canSend || scout.found.ok)
+  // No such figure on the map, or nothing to do with one right now: nothing to show
+  if (cards.length === 0 || scoutsNow.status !== 'ready') return null
 
   const found = (pieceId: string): void => {
     const key = `${gameId}:${playerId}:foundCity:${pieceId}`
@@ -784,7 +786,7 @@ function ScoutsAndCities({ gameId, view, busy, run, sot }: ChoiceProps): React.J
         </HelpHint>
       </h3>
       <ul className="sot-scout-list">
-        {scouts.map((scout) => (
+        {cards.map((scout) => (
           <li key={scout.pieceId} className="sot-scout">
             <strong>
               {scout.figure === 'army' ? 'Army' : 'Scout'} on {scout.square}

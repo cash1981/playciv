@@ -24,11 +24,11 @@ import {
   setWonderOwner,
   takeBackOpenBuild,
   sendToBack,
-  exploreSquare,
+  beginExploration,
   travelFigureCollecting,
-  exploreGroup,
+  chooseTile,
   travelGroup,
-  undoLastBoardChange,
+  undoBoardChange,
 } from '@civ/engine'
 
 import type { App } from '../app.js'
@@ -226,7 +226,7 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
       return sendError(c, 400, 'BAD_REQUEST', 'pieceIds must list at least two figures')
     }
     return applyToGame(context, c, gameId, (state) =>
-      exploreGroup(state, { playerId: currentPlayer(c).id, pieceIds: rawIds, column, row, at: now() }),
+      beginExploration(state, { playerId: currentPlayer(c).id, pieceIds: rawIds, column, row, at: now() }),
     )
   })
 
@@ -250,6 +250,16 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     )
   })
 
+  app.post('/api/games/:gameId/board/tile-choice', auth, async (c) => {
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const choice = body['choice']
+    const offerId = optionalNumber(body, 'offerId')
+    if (offerId === undefined || !Number.isInteger(offerId)) return sendError(c, 400, 'BAD_REQUEST', 'Missing tile offer.')
+    if (choice !== 0 && choice !== 1) return sendError(c, 400, 'BAD_REQUEST', 'Choose tile 0 or 1.')
+    return applyToGame(context, c, c.req.param('gameId'), state =>
+      chooseTile(state, currentPlayer(c).id, offerId, choice, now()))
+  })
+
   app.post('/api/games/:gameId/board/pieces/:pieceId/explore', auth, async (c) => {
     const gameId = c.req.param('gameId')
     const pieceId = c.req.param('pieceId')
@@ -262,9 +272,9 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     }
 
     return applyToGame(context, c, gameId, (state) =>
-      exploreSquare(state, {
+      beginExploration(state, {
         playerId: currentPlayer(c).id,
-        pieceId,
+        pieceIds: [pieceId],
         column,
         row,
         at: now(),
@@ -401,7 +411,7 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     const gameId = c.req.param('gameId')
     const confirmed = asRecord(await c.req.json().catch(() => ({})))['confirm'] === true
     return applyToGame(context, c, gameId, (state) =>
-      undoLastBoardChange(state, currentPlayer(c).id, { requireConfirmation: !confirmed }),
+      undoBoardChange(state, currentPlayer(c).id, { requireConfirmation: !confirmed }),
     )
   })
 

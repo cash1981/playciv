@@ -23,8 +23,17 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
 ## Privacy, projections and logs
 
 - **Log paging** (#410): live game responses carry only the newest 30 log lines (`log`, which the page does not read), replays keep their full logs; `/log/public` and `/log/private` return one page (`?page=&size=`, default 30, newest first, with the total) when `page` is given, otherwise the whole list. The Log panel pages on the server.
-- Only owners receive private hands, notes and logs; opponents see counts and revealed information.
+- Only owners receive private hands, notes and logs; opponents see counts, card numbers and revealed information.
 - Great Person placement exposes an anonymous slot, not the card name.
+- **Numbers and levels on face-down cards** (human, 2026-12-24): "Other players' hands" writes each card's item number on
+  it, and a culture card's level (1 to 3). The view carries only those (`OpaquePlayerhand.handCards`), ordered by number:
+  no id and nothing about the card. A number is random per game, and a culture card's back shows its level. A few public
+  lines name no number (a built unit), so the hand is where others learn it. A card that has been shown (a unit that
+  fought, a revealed card) and is face down in a hand again can be recognised by its number, as the log already allows.
+  Which units are in a battlehand stays hidden: the list is the whole hand either way. Own culture cards say their level
+  too. A game created before the numbers were shuffled (November 2026) numbered its cards in catalogue order, so there the
+  view sends no number and sorts by category and level (told by the technologies' numbers still rising in order). Tests:
+  `engine/test/hidden-info.test.ts`, `draw-action.test.ts`, `assisted-units.test.ts`.
 - Public totals (coins, combat, culture limits) are derived from revealed information only, even for the owner, so a total
   cannot leak private research.
 - Undo descriptions must not reveal more than the original public action.
@@ -34,8 +43,9 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
 - **Item numbers** (human): a count shuffled once per game, so a number says nothing about catalogue order or deck position;
   later items continue from the end and existing games keep their numbers. Hidden tech and policy lines use a keyed
   per-player permutation, so the same card has a different number for each player.
-- **Renumbering:** a card that goes back into a shuffled deck (reshuffled discard, undone draw or build) gets a new number,
-  so a public discard cannot be matched to a later hidden draw. The number is a keyed permutation of the item counter, not
+- **Renumbering:** a card that goes back into a shuffled deck (reshuffled discard, undone draw or build, cancellation rewind) gets a new number,
+  so a public discard cannot be matched to a later hidden draw, and so does every other card of that deck, so the new
+  number range does not single it out (a game in play before 2026-12-24 keeps the numbers it has until then). The number is a keyed permutation of the item counter, not
   the next count, because players see the counter and could predict it. A reward choice keeps the cards it discarded, so
   renumbering does not rewrite the Revealed and Discarded history; older records are named only while the card is still in
   the pile.
@@ -102,7 +112,8 @@ Worker migrations.
   `ResizeObserver` when switching modes, supports corner flip and `Esc` collapse (yielding to `defaultPrevented`, `[aria-modal="true"]`,
   `.nav-sheet`, and `.board-focus`), steps behind Focus mode and modal backdrops (`z-index: 15` under `body:has(.board-focus, .ds-backdrop, .reference-backdrop)`),
   lifts clear of `.route-bar`, and counts only newly polled chat messages from other players while collapsed. `Ctrl+Enter` / `Cmd+Enter`
-  submits the composer. Arrow keys in the floating window (or already handled) never nudge the selected piece; the paged trade-deal
+  submits the composer; in the floating window plain `Enter` does too and `Shift+Enter` is a new line (human
+  2026-12-23). On a touch device (`pointer: coarse`) Return stays a new line there and Send sends. Arrow keys in the floating window (or already handled) never nudge the selected piece; the paged trade-deal
   turn survives Pop out / Dock; on phones and short landscape the sheet stands on `.route-bar`, leaving Move / Cancel visible.
 
 Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `packages/web/src/views/ChatOrdersPanel.tsx`.
@@ -301,8 +312,8 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   undo puts a used-up marker back only while its city has no other.
 - **City-state 4** ("1 Culture & +2 Combat bonus"): +2 combat for the player whose figure stood in its square first, without
   holding the card; a later arrival does not get it. It passes only when that player has no figure left there, to the colour
-  there longest, and is not regained by returning. Derived from board history, so undo follows; the culture half is not
-  derived.
+  there longest, and is not regained by returning. Board history determines control, including after undo. Devote counts the
+  culture icon as described under **Held city-states**.
 - The palette has a single coin marker, `coin1`, named Coin.
 
 Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-defence.ts` and related tests.
@@ -605,7 +616,8 @@ rule.
 - **Great Person supply:** a card is valid only while its marker type has supply (3 per type); assisted and manual draws
   discard an invalid card faceup with a public line and draw again. The kept card stays hidden.
 - **Turn focus and warning:** the header names the player furthest behind; ties go to the turn holder. A phase-tab action, a
-  board figure move or an explore asks "It is not your turn…" when that player is someone else; navigation, Cancel, hints
+  board figure move, an explore or a Build asks "It is not your turn…" when that player is someone else (Your actions
+  also says so while the viewer has a phase open); navigation, Cancel, hints
   and End turn never ask, and neither does a Defection card while it is ready (`anyPlayersMovement`), since it is legal
   out of turn. The engine allows all of it. The engine's turn holder is unchanged and still drives the lobby
   and the out-of-turn Draw question.
@@ -728,6 +740,21 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     means some active player's open phase is Movement; with nobody there the card is `wrong-phase`. Ready cards are listed
     under every phase tab (`anyPlayersMovement`), and the public line says "(movement)". Every other rule of the cards is
     unchanged, and other Movement cards (Sabotage, Roaming Horde and the rest) stay in the owner's own Movement.
+  - **After the fact** (human, 2026-12-24; `pull-back.ts`): a square another player's figure walked through this turn may be
+    picked. The game rewinds to the saved state before that walk, the figure walks as far as the square and is struck
+    there, and **everything done since is undone**. It need not be a square it could have stopped on. Reach is measured
+    from where the player's figures stood then, those killed or disbanded since included. A figure still on its square is
+    struck as the board stands, unless its arrival started a battle (a village fight too), killed scouts or took a hut,
+    village or relic (`eventful` on the move's board entry): then that walk is taken back too, so the next bullet covers
+    only battles started some other way. Going back only adds to what the card can do: a figure still standing on the
+    square is struck as the board stands when the card was not in hand before the walk, the player was out of reach then
+    or the saved state is missing or does not match (a saved state that fails to load refuses the play, with nothing
+    changed). A passed square needs both, and is not listed for a figure that has come back and stands on it: that one is
+    struck as the board stands. Cancelling a play that went back rewinds to before it,
+    also after others have played on; an undo vote puts the figure back on the struck square. Figures that walked with a
+    struck one are back where they started, with their movement (the rules summary, 253, would leave them one square
+    short). Tests: `engine/test/defection-pull-back.test.ts`, `server/test/communism-pull-back-api.test.ts`,
+    `web/src/views/PlayableCards.test.tsx`.
   - **A figure in a battle can be struck** (game owner, 2026-12-23): another player may have started a battle before a third
     player had time to respond, so the strike is still allowed. The battle itself goes on unchanged (limitations.md).
   - Defection kills one figure (an army or a scout, chosen by the player when a stack is struck). Mass and Wholesale Defection
@@ -736,7 +763,7 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     leave the board at once, each a board entry of its own; the pieces and their places in the stack are kept on the record
     (`effect.defection.removed`). An undo vote puts them back; a cancel card rewinds the game, so they come back, and a
     counter of that cancel brings the card back with them gone again. The board Undo cannot take them back alone. What a
-    figure did before it was struck (a token drawn, a battle) is not rewound. With no figure in reach the card is not playable, and there is no "Play by hand" (human 2026-12-09: Play on the map is enough).
+    figure did before it was struck is rewound only as under **After the fact** above. With no figure in reach the card is not playable, and there is no "Play by hand" (human 2026-12-09: Play on the map is enough).
   - **Sabotage, Catastrophe and Disaster** (#352; `culture-sabotage.ts`, human 2026-12-09, the same reach as Defection): Play
     highlights on the map every square that holds a building of another player in reach, the player clicks one, and a popup
     confirms (a square with several buildings lists them to tick). Sabotage reaches 4 and Catastrophe 6 squares from the
@@ -762,8 +789,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     who fights in it (human 2026-12-09; not before a battle, unlike Gustavus); "before drawing" is not enforced, as the battlehand
     stays after a battle and cannot tell a stale hand from a drawn one. The public line names type and item number only, the player's own log the card. An undo vote and a cancel
     card put the cards back in their decks (renumbered and shuffled twice); the vote is refused once a built unit has been revealed (as the
-    Reveal of the battlehand does), is in the battlehand or an arena, or has left the hand. A cancel renumbers the drawn cards of every cancelled play
-    that drew unit cards (`renumberReturnedUnits`: the three cards, Gustavus Adolphus, Orville Wright). The web always sends units; a play without them (API only) just logs the card.
+    Reveal of the battlehand does), is in the battlehand or an arena, or has left the hand. A cancel rewind renumbers every deck it puts
+    cards back into, which covers the cards of every cancelled play. The web always sends units; a play without them (API only) just logs the card.
   - **Exchange of Ideas, Knowledge Shared and Think Tank** (#352; `culture-tech-exchange.ts`, human 2026-12-10: the other player
     gets a free tech like Thomas Edison's): "Start of Turn: Choose another player. Learn a level I (I or II, III or less) tech of
     your choice belonging to that player for free. That player then learns [...] one belonging to you for free." The play names the
@@ -806,8 +833,10 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
   it (human); Pacifism 1 culture, 2 with a scout on the map; Patronage spends 1 culture, draws an event of the marker's
   level and keeps one, and needs one advance first (human: the start space has no level); Rationalism spends 6 or 11 trade
   for a level I or II tech grant. Learning is not researching: no coins keep trade.
-- **Military Tradition** (#311): once an army was built with Build this turn, one free unit card per turn; an army placed by
-  hand does not count, and the build's undo is refused while the free unit stands on it.
+- **Military Tradition** (#311): once an army was built this turn with Build or with the Hanging Gardens' free figure, one
+  free unit card per turn; an army placed by hand does not count, and the army's undo is refused while the free unit stands
+  on it. The offer is a prompt above the phase tabs (human 2026-12-23): in Start of Turn for the Hanging Gardens' army, and
+  in City Management.
 - **Mysticism's** extra card applies to every culture draw: advance, Patronage, Cristo Redentor (human).
 - **Government:** one change per Start of Turn. A government whose tech was revealed last turn or this Start of Turn is
   direct; anything else goes through Anarchy, and from Anarchy any known government is direct. The Pyramids and Dr. Martin
@@ -827,6 +856,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
   neighbours revealed; no hut, village, relic or enemy figure adjacent (the Zulu may found next to huts); no city closer
   than three squares, diagonals included. A city-state on the square is destroyed for 3 culture; one adjacent forbids
   founding. The Romans advance one space free.
+- **Scouts and cities cards** (human 2026-12-23): an army has a card in Start of Turn only when it can found a city there or
+  send its square; otherwise it is left out.
 - **Scouts send squares** (human): a scout sends its square to one city for the turn, to the capital when not sent. That
   city counts it for production, trade, Devote and Harvest, read with no blockade (p. 26); coin icons stay manual. With no
   capital an unsent scout is offered to every city.
@@ -1020,6 +1051,12 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   allows no repeated square and charges the route's own length, so a detour costs more; the server re-checks against the
   current board. A move without a route is charged the shortest distance and records none. Waypoint planning is greedy: a
   first leg can take squares a later leg needs.
+  - **A route with stops is not dropped by a stray tap** (human, 2026-12-25): a destination that cannot follow them (the
+    last stop is locked by Communism, the movement is used, the walk cannot go on from there, or there is no legal way)
+    leaves the route and the bar says why; a route of one stop is still replaced. While adding a waypoint, a square that
+    cannot be walked through on the way (such a last-stop square) is offered as the next stop instead. With stops drawn or a
+    waypoint being picked, a tap on a tile or on any map piece but a figure does nothing; a tap on another figure still
+    picks it, and Cancel or Escape drops the route. Tests: `web/src/views/BoardView.test.tsx`.
   - A group with a scout can end on a hut or village the scout may not enter: the armies go on, the scouts stay.
   - The route is shown in board history and the public log, which is public because positions are on the board anyway. Undo
     and Redo of a move write their own lines, so the log never claims a figure stands where it does not.
@@ -1060,15 +1097,27 @@ its lead army is on the square. The board Undo of the move calls the battle off 
 - **Exploring:** fog is never walked onto nor a card destination. A figure next to fog spends 1 movement to draw the next
   tile and lay it with its arrow facing the side explored from; it can still be turned by hand. Exploring neither moves nor
   locks the figure, and any lock forbids it. A drawn tile card never enters a hand: it goes to the discard pile and the
-  Revealed history (human, #373; tiles are not reshuffled). Board Undo takes the tile back but not the card; explore, undo,
-  explore to see more tiles is accepted for now.
-- **No gates:** travel and explore have no phase or turn check, matching the shared board. The movement overlay shows only in
+  Revealed history (#373). Board Undo of a drawn tile returns its card to the tile deck and reshuffles that deck.
+- **Tile choice (Live opt-in):** a built-in automated house rule (#497), off by default. Text alone never enables it.
+  Each player privately sees two tiles on every legal Explore in Movement, even with another figure in the same phase.
+  The saved offer fixes the figures, destination and rotation. Only the explorer sees it, even after reload. Confirmation applies
+  the ordinary exploration once, charges each figure once and shuffles only the remaining tiles, including the rejected one.
+  With one tile left, place it normally. Board Undo takes the whole exploration back and reopens the choice between the
+  same two tiles (human), so a pair cannot be rerolled; it is refused once that choice could no longer be made. Each
+  reply names the offer revision so a stale click cannot place a later tile. Manual tile draws cannot bypass the choice. While somebody chooses, the explorer may not change the board; others may, unless it would
+  spoil the offer (turn, offered cards, the exploring figures or the target square). This optional house variant requires
+  the active Movement player for exploration, and the board offers none otherwise. The standard shared board is unchanged.
+- **Standard games:** travel and explore have no phase or turn check, matching the shared board. The movement overlay shows only in
   the viewer's Movement phase (human).
-- **No free moves of map figures** (human, 2026-11-30): a figure on the map, anyone's, never changes square by a free move in
-  any phase: `movePiece` refuses it with `FIGURE_MOVE_ILLEGAL`, so a drag, a tap, the arrow keys and the API all fail, and the
-  web shows no Move button for it. It moves through Movement (`travelFigure`, `travelGroup`, the route preview). Arranging it
-  inside its own square (`arrangeWithinSquare`) stays free and spends nothing; moving it to or from a player area is still
-  accepted (Build and disband need that). Tests that need a figure on another square use `moveByHand`
+- **Placing a figure by hand** (human, 2026-12-23; replaces the ban of 2026-11-30): outside their Movement phase a player can
+  drag their own figure to another square. No movement is spent, nothing happens on the square (no hut, village or battle)
+  and the public log says "placed ... by hand (from ...), without using movement". `movePiece` refuses it with
+  `FIGURE_MOVE_ILLEGAL` in the owner's Movement phase (the figure travels then: `travelFigure`, `travelGroup`, the route
+  preview), for another player's figure, onto a city centre, out of a square Communism has locked, into outskirts the
+  Brandenburg Gate guards, and while the figure still has to be put next to a new city. It may take a figure built this
+  turn away from the squares the build offered: its blue squares then go, and undoing the build may be refused, until it is back. Taps and arrow keys never change the square, and the web
+  shows no Move button. Arranging inside its own square (`arrangeWithinSquare`) stays free; moving it to or from a player
+  area is still accepted (Build and disband need that). Tests that need a figure on another square use `moveByHand`
   (`engine/test/free-move.ts`).
 - **Figures on a new city** (human, 2026-12-08): a figure of the founder's that stands on the square of a city founded this
   turn (the founding scout, or Republic army, is spent) must be put on a legal square of the new city's outskirts, under the
@@ -1081,12 +1130,37 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   the city's square with the scout; one that has since left its square stays where it is. The city counts as still on its square
   while its piece lies anywhere inside that square (a piece nudged by hand), not only on the exact founding spot. `markPhasesDone` refuses Start of Turn with `FIGURES_NOT_PLACED`
   while one still waits and a square can take it. The Start of Turn tab lists it, and the free social policy the city allows,
-  under "Still to do" with buttons to the board and the Social policy panel. Moving figures by hand in Start of Turn
-  stays refused (the entry above); this placement is the only exception. Test: `engine/test/found-city-placement.test.ts`.
+  under "Still to do" with buttons to the board and the Social policy panel. A figure that still waits cannot be placed by
+  hand (the entry above). Test: `engine/test/found-city-placement.test.ts`.
 - **Scout gathering** (rules 198, 257, 334, 341, 422–424) reads the scout's current square, so a scout moved in City
   Management gathers where it ended. The Trade phase is not re-run.
 - **Communism** (Spy, Movement): locks a chosen square for the turn, derived from the records and public; figures may enter
   but not leave it. A confirmed second use with another Spy is allowed.
+  - **Played after the fact** (human, 2026-12-24; `pull-back.ts`): it can be played while **any** player's open
+    phase is Movement, and is listed under every phase tab. On a square another player's figure has walked out of this
+    turn, that figure goes back: the game rewinds to the saved state before the first such walk (`rev` on the walk's board
+    entry), **everything done since is undone** (every player's; orders, notes and the log stay), and each figure that
+    left the square walks again only as far as it, the movement spent counted. Then the Spy is paid and the square locked.
+    The player's own figures are never walked back to the square. A replayed walk has no saved state behind it, and the
+    board Undo cannot take it back. Cancelling this Communism always rewinds to before it, also after others have played on
+    (unlike other actions), which restores the walks; an undo vote only frees the square and returns the Spy. A figure
+    whose walk cannot be made again (built or explored since, or it may not end on the square, as at the stacking limit)
+    is not put there, and the log names it, as long as another figure can be.
+    Communism revealed after the walk stays revealed. The Spy and the tech must have been the player's before the walk,
+    and a Spy spent since cannot be used, although going back would return it (the button says so).
+    It is refused, with nothing changed, when they were not, when no figure that has to go back can be put on the square, when the saved state is
+    missing or no longer matches, or when a player or a cancellation came in between. Tests:
+    `engine/test/communism-pull-back.test.ts`, `server/test/communism-pull-back-api.test.ts`,
+    `web/src/views/Communism.test.tsx`.
+  - **Forced to stop** (rules 281 and 283): the figure takes a hut or relic on the square. A village is left where it is.
+  - **A figure that came back** and stands on the square is only locked: it asks for no rewind. When another figure has to
+    go back, it walks all its walks again.
+  - **It can force a battle** (human, 2026-12-24): an army brought back onto other players' armies, or their city, after
+    flying over is in a battle with them, attacker the mover, and lone scouts there are killed, as for an ordinary move. A
+    battle already on is not replaced; the log says to start this one by hand. Arrivals are settled in the order they
+    walked, so of two rivals brought to an empty square the later one attacks. This goes against the unofficial rulings
+    152, 153, 155 and 283 of the rules summary (Communism never forces a battle); the human's ruling is what the app does.
+    A village reached this way starts no fight, and a scout is never put on another player's army.
 - **Brandenburg Gate** (rules 209–214, 333): the outskirts of the owner's cities (human) and held city-states cannot be an
   ending square for other players' figures; crossing is allowed, and the centre is not outskirts. No effect when disabled,
   unowned or blockaded. Not modelled: the Spy exception (rule 214) and the obligation to leave.
@@ -1320,7 +1394,8 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 - **Research cost and limit** (#461, rulebook p. 20-21; human): a tech chosen in an open Research phase needs 6, 11, 16,
   21 or 26 trade (level V was 27, from the old client's tooltips; 26 is the rulebook's), less the discounts. One tech per
   Research phase; Notre-Dame's second is the exception. Trade is checked, not spent: it still drops to coins when the next
-  turn starts. A free tech usable now needs no trade and is not the phase's research; one grant covers one hidden tech, matched one to one so
+  turn starts, and each player whose trade changes then gets a public log line with the amount and the new total
+  (human 2026-12-23), followed by any city trade collected ahead so the line ends on what the dial shows. A free tech usable now needs no trade and is not the phase's research; one grant covers one hidden tech, matched one to one so
   that the order of choosing or revealing does not lose or add a free tech. A reveal spends the grant that leaves the most
   other hidden free techs covered; on a tie the narrowest, and one of a single level before one of any level. A tech
   researched with trade takes no grant they need.
@@ -1547,6 +1622,11 @@ A second action asks first and the engine refuses it without that confirmation. 
 - **Held city-states** (W&W p. 9, human, #319): a city-state the player holds is part of their capital's outskirts, so the
   capital may build a figure on it (other cities, buildings and wonders may not), and its printed trade and production count
   for the capital. There is no base +1 trade per city-state.
+  On Devote, City-state 2 adds 3 culture and City-state 4 adds 1. On Harvest, City-state 5 offers one available market
+  resource of the player's choice (human ruling for the sheet's "Random Resource"). Its icon counts as one resource
+  square for the Indians. The marker replaces the terrain. A scout left there by default counts the marker only once. Sending the square
+  to another city transfers the icons to that city under the usual scout rule. Without a marked capital the usual
+  scout fallback still applies.
 - **The metropolis is the capital** (human, #319): only the capital can grow into one.
 - **Navy** (#354; human; rulings 186-189): with Navy revealed, an army built by a city action may go in the outskirts of any
   own city with a Shipyard; the building city pays and uses its action. Water still needs Sailing, Steam Power or Flight,
@@ -1643,6 +1723,9 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
   front page.
 - **Admin email opt-in** (human 2026-12-23): the user list has "Receives email" per player. Turning it on asks first, as
   the player may have unsubscribed. An already queued mail keeps the recipients it was queued with.
+- **Admin page** (issue #484): tabs Users (accounts, reputation), Email (write, mail provider) and Games (house rules,
+  clean up), one section at a time. A section loads when first opened and stays mounted, so drafts survive a tab change.
+  One email form serves both ways of sending; "Over several days" is chosen first, "Now" skips the queue.
 - Idle-turn reminders target a holder waiting over 72 hours, once per unchanged activity version; opening the game does not
   reset activity.
 - **Mail failover (#384):** Resend and Mailjet both send through one mailer. Per call it follows the admin's default
@@ -1674,7 +1757,7 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   included, and the invite list cannot be changed afterwards. A game without an invite list is public, so older games need
   no migration.
 - The creator must name exactly one fewer distinct, existing, enabled account than the number of players, since fewer would
-  leave a game that never starts. A malformed list is an error, never a quietly public game. Each invitee is mailed the game
+  leave a game that never starts. A malformed list is an error, never a quietly public game. Each invitee of a turn-based game is mailed the game
   link once, without the per-game hold. The invite field's search returns usernames only.
 - A private game stays listed for everyone, without a Join button for those not invited. Anyone with the link can still
   spectate, and a finished game still counts in the highscore; the invitation only controls who may play.
@@ -1694,7 +1777,11 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 ## House rules (#402)
 
-- A game may carry house rules: plain text, a title (1-60 characters) and a description (1-500), any number of them (human: no limit), with no
+- In Live, House rules offers “Every exploration: choose 1 of 2 tiles” under “Automated by the game”.
+  The server accepts `{ automation: 'tileChoice' }` in `houseRules` and supplies the public wording. Only this
+  identifier enables the behavior described under “Tile choice” above. The Join dialog and game show the
+  automation label. The rule uses the same duplicate checks, usage tracking and creation-time snapshot as other rules.
+- Catalog and custom house rules are plain text, a title (1-60 characters) and a description (1-500), any number of them (human: no limit), with no
   effect in the engine. They are fixed when the game is created and nothing edits them afterwards (human).
 - Joining is the acceptance (human; the BoardGameArena model): the Join dialog shows the rules with "By joining you
   accept these rules.", there is no checkbox and nothing about acceptance is stored. A View button beside Join, also for
@@ -1825,9 +1912,9 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   stays on the Free plan); the Node server does the same with `ws`. At most 100 sockets a game. Turn-based games and the
   lobby still poll. The first deploy creates the Durable Object class (migration `v1` in `wrangler.jsonc`).
   `live-socket`, `liveSocket`, `polling` and `GameView` tests.
-- **No game mail at the table:** a live game sends no "your turn", battle turn, chat or Great Person
-  kill vote mail, and no daily reminder. Invitations, joins and the
-  end of the game are mailed as for any game.
+- **No game mail at the table** (human 2026-12-23): a live game sends no game email at all: no invitation,
+  join, "your turn", battle turn, chat, Great Person kill vote, game ended or deleted mail, and no daily
+  reminder. Password reset and admin mail to all players are account mail and are unchanged.
 - **Alerts:** a seated player is told by a short tone and a mark in the tab title when the ready check waits for them,
   when the game waits for them (the running clock) and when they are being kicked. The ready check and the kick are
   repeated until answered. What is already so when the page opens makes no sound at once.
@@ -1868,7 +1955,7 @@ Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/
 - Asked for by the human 2026-12-22, for trying things out. Chosen when a game is created, live or turn-based, and never
   changed afterwards, so a result cannot be taken out of the highscore once it is known. Rated unless chosen.
 - An unrated game counts nowhere in the highscore: no wins, games played, civilization wins or rating. Everything else is
-  as in a rated game, including the winner's name in the title and the list, and the end-of-game mail.
+  as in a rated game, including the winner's name in the title and the list, and the end-of-game mail of a turn-based game.
 - `GameState.unrated` is set only on such a game, so existing saves and views are unchanged and no migration is needed.
 - The lobby list, the front page, the Join dialog and the game header say "Unrated". House rule, not FFG.
 

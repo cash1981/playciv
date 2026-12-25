@@ -418,6 +418,11 @@ export type BoardChange =
        * move recorded with only its endpoints: such a route is never reconstructed, because several were possible.
        */
       readonly route?: readonly { readonly column: number; readonly row: number }[]
+      /**
+       * `rev` of the game before the walk, which the server has saved: Communism rewinds to it. Only on a walk of
+       * ordinary travel; a walk replayed by such a rewind has none, as no game was saved before it.
+       */
+      readonly rev?: number
       /** Hut and village pieces that went with a map tile (issue #364), so an undo puts them back too. */
       readonly tokens?: readonly { readonly pieceId: string; readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number } }[]
     }
@@ -503,6 +508,12 @@ export interface BoardHistoryEntry {
    * them all back, one Redo brings them all back.
    */
   readonly group?: string
+  /**
+   * Set on a move whose arrival did more than move the figure; a Defection after the fact takes such a walk back
+   * (`pull-back.ts`). `true`: it started a battle. A string: the id of the entry the arrival added (a hut, village or relic
+   * taken, scouts killed), which counts only while that entry is still on the board.
+   */
+  readonly eventful?: true | string
   /** On the entry that laid a drawn map tile: the id of the tile card, so an Undo returns that card (and only a drawn tile's). */
   readonly drawnCard?: string
   /**

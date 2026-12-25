@@ -181,7 +181,8 @@ describe('cancellation', () => {
       history: { SOT: [{ markdown: 'Keep my draft and versions', at: '2026-11-05' }] },
     })
     expect(player(done, C).gamenote).toBe(`private-${C}`)
-    expect(done.itemCounter).toBe(current.itemCounter)
+    // The counter never goes back; the deck the rewind put back is numbered anew from it
+    expect(done.itemCounter).toBeGreaterThan(current.itemCounter)
     expect(done.log.find((l) => l.id === logOf(current, 'later'))).toMatchObject({ superseded: true })
     expect(done.log.find((l) => l.id === logOf(current, 'later'))?.publicLog).toMatch(/^Undone: /)
     expect(done.log.at(-1)?.publicLog).toContain('chose to undo everything played after')

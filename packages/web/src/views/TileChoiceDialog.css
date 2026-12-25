@@ -1,0 +1,16 @@
+.tile-choice-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin: 1rem 0.25rem;
+}
+.tile-choice-pair button {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.4rem;
+  border-radius: 0.55rem;
+  min-width: 0;
+  font-weight: bold;
+}
+.tile-choice-pair img { display: block; width: 100%; border-radius: 0.25rem; aspect-ratio: 1; }
+.tile-choice-pair button[aria-pressed=true] { outline: 3px solid #d9a644; outline-offset: 1px; }

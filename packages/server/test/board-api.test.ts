@@ -497,7 +497,7 @@ describe('history over HTTP', () => {
     expect(jump.status).toBe(400)
     expect((await jump.json() as { error: string }).error).toBe('FIGURE_MOVE_ILLEGAL')
 
-    // The free move endpoint refuses a figure that changes map square (it travels by Movement), but not a shift inside its square
+    // Outside the Movement phase the free move endpoint places the figure by hand, and the public log says no movement was used
     const freeMove = (x: number, y: number) =>
       inject(app, {
         method: 'POST',
@@ -506,8 +506,8 @@ describe('history over HTTP', () => {
         payload: { x, y, snap: false },
       })
     const away = await freeMove(square * 2 + 20, top + square + 20)
-    expect(away.status).toBe(400)
-    expect((await away.json() as { error: string }).error).toBe('FIGURE_MOVE_ILLEGAL')
+    expect(away.status).toBe(200)
+    expect((await repo.findGame(gameId))?.log.at(-1)?.publicLog).toMatch(/placed .* army on C2 by hand \(from B2\), without using movement$/)
     expect((await freeMove(square + 30, top + square + 20)).status).toBe(200)
 
     const route = [{ column: 1, row: 2 }, { column: 2, row: 2 }]

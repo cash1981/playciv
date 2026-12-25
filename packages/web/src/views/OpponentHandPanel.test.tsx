@@ -14,7 +14,14 @@ afterEach(() => {
 })
 
 function opponent(playerId: string, username: string, publicHand: PublicHandCounts): OpaquePlayerhand {
-  return { playerId, username, publicHand } as OpaquePlayerhand
+  let number = 0
+  const handCards = (Object.keys(publicHand) as (keyof PublicHandCounts)[]).flatMap((category) =>
+    Array.from({ length: publicHand[category] }, () => {
+      number += 1
+      return { category, itemNumber: number, ...(category === 'cultureCards' ? { cultureLevel: 2 as const } : {}) }
+    }),
+  )
+  return { playerId, username, publicHand, handCards } as unknown as OpaquePlayerhand
 }
 
 describe('OpponentHandPanel', () => {
@@ -47,6 +54,26 @@ describe('OpponentHandPanel', () => {
     expect(screen.queryByRole('heading', { name: 'Culture cards (1)' })).toBeNull()
     expect(screen.getByRole('heading', { name: 'Villages (1)' })).toBeTruthy()
     expect(document.querySelector('.opponent-hand img')).toBeNull()
+  })
+
+  it('writes each card\'s item number on it, and the level on a culture card', () => {
+    render(<OpponentHandPanel opponents={[opponent('one', 'Alice', { cultureCards: 1, huts: 1, villages: 0, greatPersons: 0, units: 0 })]} />)
+
+    const culture = screen.getByRole('listitem', { name: 'Face-down card, level 2, item number 1' })
+    expect(culture.textContent).toBe('Level 2#1')
+    expect(screen.getByRole('listitem', { name: 'Face-down card, item number 2' }).textContent).toBe('#2')
+  })
+
+  it('shows the level alone when the game sends no item numbers', () => {
+    const old = { ...opponent('one', 'Alice', { cultureCards: 1, huts: 0, villages: 0, greatPersons: 0, units: 0 }), handCards: [{ category: 'cultureCards' as const, cultureLevel: 2 as const }] }
+    render(<OpponentHandPanel opponents={[old]} />)
+
+    expect(screen.getByRole('listitem', { name: 'Face-down card, level 2' }).textContent).toBe('Level 2')
+  })
+
+  it('draws blank cards when the server sends no numbers yet', () => {
+    render(<OpponentHandPanel opponents={[{ playerId: 'one', username: 'Alice', publicHand: { cultureCards: 0, huts: 2, villages: 0, greatPersons: 0, units: 0 } } as OpaquePlayerhand]} />)
+    expect(screen.getAllByRole('listitem', { name: 'Face-down card' })).toHaveLength(2)
   })
 
   it('shows the unit types in the Units heading', () => {

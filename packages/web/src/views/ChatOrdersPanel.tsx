@@ -74,6 +74,10 @@ function writeFloatingCorner(corner: FloatingCorner): void {
   } catch {}
 }
 
+/** Whether the main pointer is a finger, so typing is on an on-screen keyboard. */
+const isTouchPointer = (): boolean =>
+  typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+
 function useFloatingChat(): {
   readonly floating: boolean
   readonly setFloating: (next: boolean) => void
@@ -646,9 +650,26 @@ export function ChatOrdersPanel({
 
   const authorOf = (username: string): ChatAuthor | undefined => authors?.get(username)
 
-  const send = (): void => {
-    const text = (composerEditorRef.current?.getMarkdown() ?? draft).trim()
+  // Sending makes the box read-only, which drops its focus. After a send from the keyboard it goes back, so the next
+  // message can be typed at once. Not after the Send button: on a phone that would reopen the keyboard.
+  const composerRef = useRef<HTMLFormElement>(null)
+  const refocusComposer = useRef(false)
+  useEffect(() => {
+    if (busy || !refocusComposer.current) return
+    refocusComposer.current = false
+    // Only focus that was lost: the player may have moved on while the message was on its way
+    if (document.activeElement !== null && document.activeElement !== document.body) return
+    composerRef.current?.querySelector<HTMLElement>('textarea, [contenteditable="true"]')?.focus()
+  }, [busy])
+
+  const send = (fromKeyboard = false): void => {
+    const markdown = composerEditorRef.current?.getMarkdown() ?? draft
+    const text = markdown.trim()
     if (text === '') return
+    refocusComposer.current = fromKeyboard
+    // The editor reports typing late. Without this, a quick Enter would leave the draft as it was, and clearing it
+    // below would not clear the box.
+    setDraft(markdown)
     void run(async () => {
       await api.sendChat(gameId, text)
       setDraft('')
@@ -842,15 +863,30 @@ export function ChatOrdersPanel({
 
           {canWrite && (
             <form
+              ref={composerRef}
               className="chat-orders-composer"
               onSubmit={(event) => {
                 event.preventDefault()
                 send()
               }}
+              onKeyDownCapture={(event) => {
+                // In the popup Enter sends and Shift+Enter is a new line. Captured, so the editor does not break the
+                // line first. Only from the text itself: Enter on a button keeps pressing the button.
+                if (!floating || event.key !== 'Enter' || event.shiftKey) return
+                // A touch keyboard has no Shift+Enter, so Return stays a new line there and the Send button sends.
+                // Ctrl/Cmd+Enter from a keyboard attached to it still sends, through `onKeyDown`.
+                if (isTouchPointer()) return
+                // Enter that picks an input method's word is not a send. Safari reports it only as key code 229.
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+                if ((event.target as Element).closest('textarea, [contenteditable="true"]') === null) return
+                event.preventDefault()
+                event.stopPropagation()
+                if (!busy) send(true)
+              }}
               onKeyDown={(event) => {
                 if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing && !busy) {
                   event.preventDefault()
-                  send()
+                  send(true)
                 }
               }}
             >

@@ -93,6 +93,19 @@ describe('a cancellation when play went on after the action', () => {
     expect(player(undone, B).items.some((i) => i.id === ids['joust'])).toBe(false)
   })
 
+  it('numbers the whole deck anew when a full rewind puts a drawn card back', () => {
+    const { baseline, played, ids } = scene()
+    const later = drawFor(played, C)
+    const drawn = player(later, C).items.find((item) => !player(played, C).items.some((held) => held.id === item.id))
+    if (drawn === undefined) throw new Error('no card drawn')
+    const undone = unwrap(answer(unwrap(cancelWith(later, baseline, ids['joust'] ?? '')), A, true, baseline))
+
+    const back = undone.items.find((item) => item.id === drawn.id)
+    expect(back?.itemNumber).not.toBe(drawn.itemNumber)
+    const deck = undone.items.filter((item) => item.sheetName === drawn.sheetName)
+    expect(deck.every((item) => item.itemNumber >= 100_000)).toBe(true)
+  })
+
   it('rewinds nothing and asks nothing when nothing was played after the action', () => {
     const { baseline, played, ids } = scene()
     const done = unwrap(cancelWith(played, baseline, ids['joust'] ?? ''))

@@ -2,7 +2,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GameState } from '@civ/engine'
+import { TILE_CHOICE_RULE, activeTurnStatus, createPlayerTurn, mapTop, placePiece, unwrap, usesTileChoice } from '@civ/engine'
+import type { GameState, PlayerView } from '@civ/engine'
 
 import type { App } from '../src/app.js'
 import { createTestApp } from '../src/app.js'
@@ -381,7 +382,7 @@ describe('the clock, the kick and leaving', () => {
     expect(finishedAtOf({ ...game, log: [...game.log, later] })).toBe(ending?.createdAt)
   })
 
-  it('mails nobody about a turn, a battle or the chat of a live game, whose players are at the table', async () => {
+  it('sends no game mail at all for a live game, whose players are at the table', async () => {
     const { id, anna, bo } = await startedGame()
     const before = await repo.findGame(id)
     if (before === undefined) throw new Error('game missing')
@@ -408,6 +409,10 @@ describe('the clock, the kick and leaving', () => {
         () => notifications.turnHolderChanged({ ...before, live }, { ...after, live }),
         () => notifications.battleTurnChanged({ ...after, live, battle }, first.playerId),
         () => notifications.chatPosted({ ...after, live }, first.playerId, first.username, 'hi'),
+        () => notifications.playersInvited({ ...after, live, invitedPlayerIds: [second.playerId] }, first.username, first.playerId),
+        () => notifications.playerJoined({ ...after, live }, first.playerId),
+        () => notifications.gameEnded({ ...after, live }),
+        () => notifications.gameDeleted({ ...after, live }),
       ]
       const subjects: string[][] = []
       for (const announce of each) {
@@ -417,8 +422,175 @@ describe('the clock, the kick and leaving', () => {
       }
       return subjects
     }
-    expect(await mails(true)).toEqual([[], [], []])
-    // The same three of a turn-based game do mail
-    expect(await mails(false)).toEqual([['It is your turn'], ['Your battle turn'], ['New Chat']])
+    expect(await mails(true)).toEqual([[], [], [], [], [], [], []])
+    // The same of a turn-based game do mail
+    expect(await mails(false)).toEqual([
+      ['It is your turn'],
+      ['Your battle turn'],
+      ['New Chat'],
+      [`You are invited to ${after.name}`],
+      ['Game update'],
+      ['Game ended', 'Game ended'],
+      ['Game deleted', 'Game deleted'],
+    ])
+  })
+})
+
+describe('Live tile choice', () => {
+  const { title, description, automation } = TILE_CHOICE_RULE
+  const text = { title, description }
+
+  it('never enables automation from matching free text or a standalone switch', async () => {
+    const anna = await register('anna')
+    const create = { live: true, numOfPlayers: 2 }
+    const response = await post(anna, '/api/games', { ...create, houseRules: [text] })
+    const { id } = await response.json<{ id: string }>()
+    const game = await repo.findGame(id)
+    expect(game?.houseRules).toMatchObject([text])
+    expect(game?.houseRules[0]?.automation).toBeUndefined()
+    if (!game) throw new Error('missing game')
+    expect(usesTileChoice(game)).toBe(false)
+    expect((await post(anna, '/api/games', { ...create, tileChoice: true })).status).toBe(400)
+  })
+
+  it('rejects unknown, mixed and duplicate automations in either order', async () => {
+    const anna = await register('anna')
+    for (const houseRules of [
+      [{ automation: 'unknown' }], [{ automation, ...text }], [{ automation, catalogId: 'c1' }],
+      [{ automation }, { automation }], [{ automation }, text], [text, { automation }],
+    ]) {
+      expect((await post(anna, '/api/games', { live: true, houseRules })).status).toBe(400)
+    }
+  })
+
+  it('offers another pair at C5 after E2 in the same phase and rejects a stale reply from E2', async () => {
+    const anna = await register('anna')
+    const bo = await register('bo')
+    const created = await post(anna, '/api/games', { live: true, numOfPlayers: 2, houseRules: [{ automation }] })
+    const { id } = await created.json<{ id: string }>()
+    const url = '/api/games/' + id
+    await post(bo, url + '/join')
+    for (const token of [anna, bo]) await post(token, url + '/ready')
+    const base = await repo.findGame(id)
+    if (!base) throw new Error('missing game')
+    const playerId = activeTurnStatus(base)?.playerId
+    const player = base.players.find(p => p.playerId === playerId)
+    if (!player || !playerId) throw new Error('missing starter')
+    const [me, other] = player.username === 'anna' ? [anna, bo] : [bo, anna]
+    const top = mapTop(base.board)
+    const size = base.board.squareSize
+    const assetId = 'figures/' + player.color?.toLowerCase() + 'army'
+    const board = unwrap(placePiece(base, { playerId, assetId: 'tiles/tile05', x: 0, y: top }))
+    await repo.saveGame({ ...board, players: board.players.map(seat => {
+      const t = createPlayerTurn(seat.username, 1)
+      return { ...seat, playerTurns: [{ ...t, done: { ...t.done, SOT: true, TRADE: true, CM: true } }] }
+    }) })
+    const pieces = url + '/board/pieces'
+    const choose = url + '/board/tile-choice'
+    const explore = async (x: number, y: number, column: number, row: number) => {
+      const placed = await post(me, pieces, { assetId, x: x * size + 20, y: top + y * size + 20 })
+      const army = (await placed.json<PlayerView>()).board.pieces.find(p => p.assetId === assetId && !p.movement)
+      if (!army) throw new Error('missing fresh army')
+      const opened = await post(me, pieces + '/' + army.id + '/explore', { column, row })
+      const offer = (await opened.json<PlayerView>()).board.tileOffer
+      if (!offer) throw new Error('missing tile offer')
+      return offer
+    }
+    const first = await explore(3, 1, 4, 1)
+    expect(first.square).toBe('E2')
+    const reply = { offerId: first.offerId, choice: 1 }
+    expect((await post(me, choose, reply)).status).toBe(200)
+    const second = await explore(2, 3, 2, 4)
+    expect(second.square).toBe('C5')
+    expect(second.assets).toHaveLength(2)
+    expect(second.offerId).not.toBe(first.offerId)
+    const hidden = await inject(app, { url, headers: bearer(other) })
+    expect((await hidden.json<PlayerView>()).board.tileOffer).toBeUndefined()
+    expect((await post(me, choose, reply)).status).toBe(400)
+    const resolved = await post(me, choose, { offerId: second.offerId, choice: 0 })
+    expect(resolved.status).toBe(200)
+    const result = (await resolved.json<PlayerView>()).board
+    expect(result.tileOffer).toBeUndefined()
+    expect(result.pieces.filter(p => p.category === 'tile').map(p => p.assetId))
+      .toEqual(expect.arrayContaining([first.assets[1], second.assets[0]]))
+    expect(result.pieces.filter(p => p.assetId === assetId).map(p => p.movement?.used)).toEqual([1, 1])
+
+    // Undo takes the second exploration back and offers the same two tiles again, to its owner only
+    const taken = await post(me, url + '/board/undo', { confirm: true })
+    expect(taken.status).toBe(200)
+    const again = (await taken.json<PlayerView>()).board
+    expect(again.tileOffer?.assets).toEqual(second.assets)
+    expect(again.tileOffer?.offerId).not.toBe(second.offerId)
+    expect(again.pieces.filter(p => p.assetId === assetId).map(p => p.movement?.used ?? 0)).toEqual([1, 0])
+    expect((await (await inject(app, { url, headers: bearer(other) })).json<PlayerView>()).board.tileOffer).toBeUndefined()
+    expect((await post(me, choose, { offerId: again.tileOffer?.offerId, choice: 1 })).status).toBe(200)
+  })
+
+  it('offers a separate private pair to each seat and resolves it exactly once', async () => {
+    const anna = await register('anna')
+    const bo = await register('bo')
+    const create = { numOfPlayers: 2, houseRules: [{ automation }] }
+    expect((await post(anna, '/api/games', { ...create, name: 'Not live' })).status).toBe(400)
+    const created = await post(anna, '/api/games', { ...create, live: true })
+    const { id } = await created.json<{ id: string }>()
+    const url = '/api/games/' + id
+    const lobby = await inject(app, { url: '/api/public/games' })
+    expect(await lobby.json()).toMatchObject([{ id, houseRules: [TILE_CHOICE_RULE] }])
+    expect((await post(bo, url + '/join')).status).toBe(200)
+    for (const token of [anna, bo]) await post(token, url + '/ready')
+    const load = async () => {
+      const state = await repo.findGame(id)
+      if (!state) throw new Error('missing game')
+      return state
+    }
+    const view = (token: string) => inject(app, { url, headers: bearer(token) }).then(r => r.json<PlayerView>())
+    const base = await load()
+    expect(base.houseRules).toMatchObject([TILE_CHOICE_RULE])
+    const start = activeTurnStatus(base)?.playerId
+    if (!start) throw new Error('missing starter')
+    const top = mapTop(base.board)
+    let state = unwrap(placePiece(base, { playerId: start, assetId: 'tiles/tile05', x: 0, y: top }))
+    const size = base.board.squareSize
+    const players = [...base.players].sort((a, b) => Number(b.playerId === start) - Number(a.playerId === start))
+    for (const [i, p] of players.entries()) {
+      state = unwrap(placePiece(state, { playerId: p.playerId, assetId: 'figures/' + p.color?.toLowerCase() + 'army',
+        x: (i === 0 ? 3 : 1) * size + 20, y: top + (i === 0 ? 1 : 3) * size + 20 }))
+    }
+    for (const [i, p] of players.entries()) {
+      const before = i ? await load() : state
+      await repo.saveGame({ ...before, players: before.players.map(seat => {
+        const t = createPlayerTurn(seat.username, 1)
+        return { ...seat, playerTurns: [{ ...t, done: { ...t.done, SOT: true, TRADE: true, CM: true,
+          MOVEMENT: i === 1 && seat.playerId === start } }] }
+      }) })
+      const [me, other] = p.username === 'anna' ? [anna, bo] : [bo, anna]
+      const army = before.board.pieces.find(f => f.assetId === 'figures/' + p.color?.toLowerCase() + 'army')
+      const target = i ? { column: 1, row: 4 } : { column: 4, row: 1 }
+      const response = await post(me, url + '/board/pieces/' + army?.id + '/explore', target)
+      const offered = await response.json<PlayerView>()
+      expect(response.status, JSON.stringify(offered).slice(0, 160)).toBe(200)
+      const offerId = offered.board.tileOffer?.offerId
+      const pair = offered.board.tileOffer?.assets
+      expect(pair).toHaveLength(2)
+      expect((await view(me)).board.tileOffer?.assets).toEqual(pair)
+      expect((await view(other)).board.tileOffer).toBeUndefined()
+      expect((await post(me, url + '/board/pieces', { assetId: 'tiles/tile13', x: 0, y: top })).status).toBe(409)
+      // The other player is not held up, unless they would spoil the offer
+      expect((await post(other, url + '/board/pieces', { assetId: 'figures/bluescout', x: 20, y: top + 7 * size + 20 })).status).toBe(200)
+      const onTarget = { assetId: 'tiles/tile13', x: Math.floor(target.column / 4) * 4 * size, y: top + Math.floor(target.row / 4) * 4 * size }
+      const refused = await post(other, url + '/board/pieces', onTarget)
+      expect(refused.status).toBe(409)
+      expect(await refused.json()).toMatchObject({ message: 'This has to wait until the current move is finished.' })
+      expect((await view(me)).board.tileOffer?.assets).toEqual(pair)
+      const choose = url + '/board/tile-choice'
+      expect((await post(other, choose, { offerId, choice: 1 })).status).toBe(400)
+      expect((await post(me, choose, { offerId, choice: -1 })).status).toBe(400)
+      const chosen = await post(me, choose, { offerId, choice: i })
+      expect(chosen.status).toBe(200)
+      expect((await view(other)).board.pieces.some(piece => piece.assetId === pair?.[i])).toBe(true)
+      expect((await view(me)).board.tileOffer).toBeUndefined()
+      expect((await post(me, choose, { offerId, choice: i })).status).toBe(400)
+    }
+    expect((await load()).pendingTileOffer).toBeUndefined()
   })
 })

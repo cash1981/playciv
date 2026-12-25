@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { movePiece, placePiece, redoLastBoardChange, travelFigure, undoLastBoardChange } from '../src/actions/board.js'
+import { markPhasesDone } from '../src/actions/turn.js'
+import { movePiece, announceManualBoardChange, placePiece, redoLastBoardChange, travelFigure, undoLastBoardChange } from '../src/actions/board.js'
 import { travelGroup } from '../src/actions/travel-group.js'
 import {
   SQUARE_SIZE,
@@ -443,6 +444,15 @@ describe('a metropolis on a water square (Fame and Fortune p. 10)', () => {
     if (options === null) throw new Error('expected movement options')
     return options.destinations.find((cell) => cell.column === column && cell.row === row)?.distance
   }
+
+  it('keeps a figure from being placed by hand on either of its centres', () => {
+    const state = withMetropolis(true)
+    const mine = state.board.pieces.find((piece) => piece.category === 'figure') as BoardPiece
+    for (const squares of [1, 2]) {
+      const refused = unwrapErr(movePiece(state, { playerId: CASH1981, pieceId: mine.id, x: mine.x - squares * SQUARE_SIZE, y: mine.y, snap: false }))
+      expect(refused.kind === 'FIGURE_MOVE_ILLEGAL' && refused.reason).toContain('cannot stand on the centre of a city')
+    }
+  })
 
   it('is land for movement: an army may end its move on the water square the metropolis covers', () => {
     const water = (state: GameState): string | null => terrainAt(state.board, 1.5 * SQUARE_SIZE, mapTop(state.board) + 1.5 * SQUARE_SIZE)
@@ -1007,16 +1017,41 @@ describe('figures arriving on a stack and moving as a group', () => {
     expect(Math.floor(centreOf(arrived)[0] / SQUARE_SIZE)).toBe(1)
   })
 
-  it('refuses a free move of a figure to another map square, but not arranging it inside its square or leaving the map', () => {
+  it('places the owner\'s figure by hand outside their Movement phase, spending nothing', () => {
     const base = withSpeed(place(place(game(), 'figures/redarmy', 1, 1), 'figures/bluearmy', 3, 3, KARANDRAS1), '4')
     const mine = figures(base).find((piece) => piece.assetId === 'figures/redarmy') as BoardPiece
     const theirs = figures(base).find((piece) => piece.assetId === 'figures/bluearmy') as BoardPiece
-    // A different square is refused, for the player's own figure and for another player's, whatever the phase
-    for (const piece of [mine, theirs]) {
-      const refused = unwrapErr(movePiece(base, { playerId: CASH1981, pieceId: piece.id, x: piece.x + SQUARE_SIZE, y: piece.y, snap: false }))
-      expect(refused.kind).toBe('FIGURE_MOVE_ILLEGAL')
+    const shove = (state: GameState, piece: BoardPiece) =>
+      movePiece(state, { playerId: CASH1981, pieceId: piece.id, x: piece.x + SQUARE_SIZE, y: piece.y, snap: false })
+
+    const placed = unwrap(shove(base, mine))
+    const after = placed.board.pieces.find((piece) => piece.id === mine.id) as BoardPiece
+    expect(centreOf(after)[0]).toBeGreaterThan(centreOf(mine)[0] + SQUARE_SIZE / 2)
+    expect(movementOf(after, 1)?.used ?? 0).toBe(0)
+    expect(announceManualBoardChange(base, placed, CASH1981, undefined).log.at(-1)?.publicLog).toMatch(
+      / placed Red army on C2 by hand \(from B2\), without using movement$/,
+    )
+    // Never another player's figure
+    expect(unwrapErr(shove(base, theirs)).kind).toBe('FIGURE_MOVE_ILLEGAL')
+  })
+
+  it('refuses placing a figure by hand on the centre of any city', () => {
+    let state = place(game(), 'figures/redarmy', 1, 1)
+    state = place(state, 'cities/redcity2', 3, 1)
+    state = place(state, 'cities/bluecity2', 5, 1, KARANDRAS1)
+    const [mine] = figures(state) as [BoardPiece]
+    for (const squares of [2, 4]) {
+      const refused = unwrapErr(movePiece(state, { playerId: CASH1981, pieceId: mine.id, x: mine.x + squares * SQUARE_SIZE, y: mine.y, snap: false }))
+      expect(refused.kind === 'FIGURE_MOVE_ILLEGAL' && refused.reason).toContain('cannot stand on the centre of a city')
     }
-    // A shift inside its own square is fine, and so is lifting it off the map
+  })
+
+  it('refuses placing by hand in the Movement phase, but not arranging inside the square or leaving the map', () => {
+    const start = withSpeed(place(game(), 'figures/redarmy', 1, 1), '4')
+    const base = unwrap(markPhasesDone(start, { playerId: CASH1981, turnNumber: 1, upToPhase: 'CM' }))
+    const [mine] = figures(base) as [BoardPiece]
+    const refused = unwrapErr(movePiece(base, { playerId: CASH1981, pieceId: mine.id, x: mine.x + SQUARE_SIZE, y: mine.y, snap: false }))
+    expect(refused.kind === 'FIGURE_MOVE_ILLEGAL' && refused.reason).toContain('In your Movement phase a figure travels')
     const shifted = unwrap(movePiece(base, { playerId: CASH1981, pieceId: mine.id, x: mine.x + 8, y: mine.y, snap: false }))
     expect(centreOf(shifted.board.pieces.find((piece) => piece.id === mine.id) as BoardPiece)[0]).toBeGreaterThan(centreOf(mine)[0])
     unwrap(movePiece(base, { playerId: CASH1981, pieceId: mine.id, x: 0, y: 0, snap: false }))

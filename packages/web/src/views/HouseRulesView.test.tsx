@@ -16,6 +16,14 @@ const rule = (overrides: Partial<HouseRule> & { readonly id: string }): HouseRul
 afterEach(cleanup)
 
 describe('HouseRulesView', () => {
+  it('marks only built-in automation before joining, even when someone copies its wording', () => {
+    const text = { title: 'Every exploration', description: 'Choose one tile.' }
+    render(<HouseRulesView rules={[rule({ id: 'a', ...text }), rule({ id: 'b', ...text, automation: 'tileChoice' })]} />)
+    const [manual, automatic] = screen.getAllByRole('listitem')
+    expect(manual?.textContent).not.toContain('Automated by the game')
+    expect(automatic?.textContent).toContain('Automated by the game')
+  })
+
   it('lists the title and the description of every rule in order', () => {
     render(<HouseRulesView rules={[rule({ id: 'a', title: 'No Relics', description: 'Not used.' }), rule({ id: 'b' })]} />)
     const items = within(screen.getByRole('list', { name: 'House rules' })).getAllByRole('listitem')

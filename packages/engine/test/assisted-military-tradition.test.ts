@@ -114,16 +114,16 @@ describe('when Military Tradition gives a free unit', () => {
     const state = ready()
     expect(assistedAvailability(state, CASH1981, 'militaryTradition:infantry')).toEqual({
       status: 'unavailable',
-      reason: 'Build an army figure with Build this turn first.',
+      reason: 'Build an army figure with Build or the Hanging Gardens this turn first.',
     })
     expect(assistedAvailability(buildArmy(state), CASH1981, 'militaryTradition:infantry').status).toBe('ready')
   })
 
   it('not for an army build that was undone, nor for an army put on the map by hand', () => {
     const undone = undoByVote(buildArmy(ready()), 'army-1')
-    expect(reasonOf(undone, 'infantry')).toBe('Build an army figure with Build this turn first.')
+    expect(reasonOf(undone, 'infantry')).toBe('Build an army figure with Build or the Hanging Gardens this turn first.')
     const byHand = put(ready(), 'figures/redarmy', 2, 1)
-    expect(reasonOf(byHand, 'infantry')).toBe('Build an army figure with Build this turn first.')
+    expect(reasonOf(byHand, 'infantry')).toBe('Build an army figure with Build or the Hanging Gardens this turn first.')
   })
 
   it('only with the policy adopted and revealed', () => {

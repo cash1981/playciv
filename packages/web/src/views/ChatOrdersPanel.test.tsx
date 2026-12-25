@@ -1341,6 +1341,92 @@ describe('floating chat (#436)', () => {
     expect(sendChat).toHaveBeenCalledTimes(2)
   })
 
+  it('sends with plain Enter in the floating chat, and keeps Shift+Enter for a new line', async () => {
+    await renderPanel(makeView())
+    await click(screen.getByRole('button', { name: 'Pop out' }))
+    await type('Chat message', 'from the popup')
+    const box = screen.getByLabelText('Chat message')
+
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter', shiftKey: true }) })
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 }) })
+    await act(async () => { fireEvent.keyDown(screen.getByRole('button', { name: 'Send' }), { key: 'Enter' }) })
+    expect(sendChat).not.toHaveBeenCalled()
+
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+    expect(sendChat).toHaveBeenCalledExactlyOnceWith('game', 'from the popup')
+  })
+
+  it('keeps Return as a new line on a touch device, where there is no Shift+Enter', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    await renderPanel(makeView())
+    await click(screen.getByRole('button', { name: 'Pop out' }))
+    await type('Chat message', 'first line')
+    const box = screen.getByLabelText('Chat message')
+
+    let kept = false
+    await act(async () => { kept = fireEvent.keyDown(box, { key: 'Enter' }) })
+    // Not prevented, so the box breaks the line itself
+    expect(kept).toBe(true)
+    expect(sendChat).not.toHaveBeenCalled()
+
+    await click(screen.getByRole('button', { name: 'Send' }))
+    expect(sendChat).toHaveBeenCalledExactlyOnceWith('game', 'first line')
+  })
+
+  it('clears the box after an Enter that beats the editor\'s own report of the typing', async () => {
+    const values: string[] = []
+    const LateEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(function LateEditor(props, ref) {
+      useImperativeHandle(ref, () => ({ getMarkdown: () => 'not reported yet' }))
+      values.push(props.value)
+      return <textarea aria-label={props.ariaLabel} readOnly />
+    })
+    await act(async () => {
+      render(
+        <ChatOrdersPanel
+          gameId="game"
+          view={makeView()}
+          busy={false}
+          readOnly={false}
+          run={run}
+          reloadCount={0}
+          autoRefresh={false}
+          editorComponent={LateEditor}
+        />,
+      )
+    })
+    await click(screen.getByRole('button', { name: 'Pop out' }))
+    await act(async () => { fireEvent.keyDown(screen.getByLabelText('Chat message'), { key: 'Enter' }) })
+    expect(sendChat).toHaveBeenCalledExactlyOnceWith('game', 'not reported yet')
+    expect(values).toContain('not reported yet')
+    expect(values.at(-1)).toBe('')
+  })
+
+  it('gives the box its focus back after a send from the keyboard, and not after the Send button', async () => {
+    const rendered = await renderPanel(makeView())
+    await click(screen.getByRole('button', { name: 'Pop out' }))
+    const box = (): HTMLElement => screen.getByLabelText('Chat message')
+    const sendAndLoseFocus = async (press: () => void): Promise<void> => {
+      await type('Chat message', 'next')
+      box().focus()
+      await act(async () => press())
+      // What a browser does when the box turns read-only
+      box().blur()
+      for (const busy of [true, false]) {
+        await act(async () => {
+          rendered.rerender(
+            <ChatOrdersPanel gameId="game" view={makeView()} busy={busy} readOnly={false} run={run} reloadCount={0} autoRefresh={false} editorComponent={FakeEditor} />,
+          )
+        })
+      }
+    }
+
+    await sendAndLoseFocus(() => fireEvent.keyDown(box(), { key: 'Enter' }))
+    expect(document.activeElement).toBe(box())
+
+    await sendAndLoseFocus(() => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+    expect(document.activeElement).not.toBe(box())
+  })
+
   it('keeps floating chat behind Focus mode and modals, with dvh fallback, route-bar clearance, safe-area insets, and coarse targets after mobile rules', () => {
     const css = readFileSync('src/views/FloatingChat.css', 'utf8')
     expect(css).toContain('body:has(.board-focus, .ds-backdrop, .reference-backdrop) .chat-floating')

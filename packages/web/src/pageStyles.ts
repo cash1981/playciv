@@ -4,9 +4,11 @@
  * a visitor happens to open first. A test fails when a style sheet is missing.
  */
 
+import './views/AdminView.css'
 import './views/ReputationBadge.css'
 import './views/LivePanel.css'
 import './views/AssistedActions.css'
+import './views/TileChoiceDialog.css'
 import './views/PanelStack.css'
 import './views/PhaseSummary.css'
 import './views/DisplaySettings.css'

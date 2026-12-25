@@ -117,7 +117,7 @@ describe('the registry', () => {
       expect(action.phase).toBe(
         startOfTurn.includes(action.action) || action.action.startsWith('sot:')
           ? 'SOT'
-          : action.action === 'mathematics' || action.action === 'ballistics' || action.action === 'animalHusbandryHeal' || action.action === 'biologyHeal' || action.action === 'metalworking' || action.action === 'atomicTheory' || action.action === 'agriculture' || action.action.startsWith('relic:') || action.action.startsWith('aztecs:')
+          : action.action === 'mathematics' || action.action === 'ballistics' || action.action === 'animalHusbandryHeal' || action.action === 'biologyHeal' || action.action === 'metalworking' || action.action === 'atomicTheory' || action.action === 'agriculture' || action.action.startsWith('relic:') || action.action.startsWith('aztecs:') || action.action.startsWith('militaryTradition:')
             ? 'ANY'
             : action.action === 'writing' || action.action === 'civilService' || action.action === 'massMedia'
               ? 'ANY'

@@ -1546,6 +1546,8 @@ describe('the list of cards in a phase tab', () => {
     const byName = (name: string) => rows.find((row) => row.querySelector('.playable-card-name')?.textContent === name)
     expect(byName('Bread and Circuses')?.classList.contains('has-card')).toBe(true)
     expect(byName('Bread and Circuses')?.querySelector('.action-card-thumb img')?.getAttribute('alt')).toBe('')
+    expect(byName('Bread and Circuses')?.textContent).toContain('Level 1')
+    expect(byName('Counterfeiters')?.textContent).not.toContain('Level')
     expect(byName('Counterfeiters')?.classList.contains('has-card')).toBe(false)
     expect(byName('Counterfeiters')?.querySelector('.action-card-thumb')).toBeNull()
   })
@@ -1860,6 +1862,32 @@ describe('Defection, Mass Defection and Wholesale Defection', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: ['bob'], defection: { column: 1, row: 6, pieceIds: ['army-1'] } })
+  })
+
+  it('says what a strike on a square a figure walked through undoes, and ticks a standing figure first', async () => {
+    const passed = { ...figure('army-4', 'Red army'), passed: true as const, undoes: true as const }
+    const { begin, picker } = mapWith({ column: 1, row: 6, label: 'B7' })
+    renderCard(defectionCard([{ ...lone, figures: [passed] }]), picker)
+    fireEvent.click(playButton('Defection'))
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1))
+    expect(begin.mock.calls[0]?.[0].describeCell({ column: 1, row: 6, label: 'B7' })).toBe("Defection on B7: Bob's Red army (walked through)")
+    const dialog = await screen.findByRole('dialog', { name: 'Play Defection on B7?' })
+    expect(within(dialog).getByText(/off the board on B7, and everything done since that walk is undone, by every player/)).toBeTruthy()
+    cleanup()
+
+    // Still on the square, but its arrival did something: whether that is taken back depends on when the card was drawn
+    const arrived = { ...figure('army-5', 'Red army'), undoes: true as const }
+    renderCard(defectionCard([{ ...lone, figures: [arrived] }]), mapWith({ column: 1, row: 6, label: 'B7' }).picker)
+    fireEvent.click(playButton('Defection'))
+    const standing = await screen.findByRole('dialog', { name: 'Play Defection on B7?' })
+    expect(within(standing).getByText(/taken off the board\. If you held the card when it walked there, everything done since that walk is undone too/)).toBeTruthy()
+    cleanup()
+
+    renderCard(defectionCard([{ ...lone, figures: [passed, figure('scout-9', 'Red scout')] }]), mapWith({ column: 1, row: 6, label: 'B7' }).picker)
+    fireEvent.click(playButton('Defection'))
+    const both = await screen.findByRole('dialog', { name: 'Play Defection on B7?' })
+    expect((within(both).getByRole('checkbox', { name: /Red scout/ }) as HTMLInputElement).checked).toBe(true)
+    expect(within(both).queryByText(/everything done since/)).toBeNull()
   })
 
   it('follows the square as the engine lists it now: a figure that has left disables Confirm, one that arrives is listed', async () => {

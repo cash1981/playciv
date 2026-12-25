@@ -39,6 +39,7 @@ import {
   steamPowerDestinations,
   steamPowerFiguresAt,
   steamPowerSources,
+  communismPullBackOf,
 } from '@civ/engine'
 import type { AssistedActionKind, Item, CombustionTarget, PendingRewardView, ResourcePaymentChoice, TechPicker, TurnPhase } from '@civ/engine'
 
@@ -796,13 +797,23 @@ export function AssistedActionButton({
         }
       }
     }
+    // A figure that already walked on goes back, which undoes what was done since: say so before the Spy is spent
+    const movedBack = (cell: { column: number; row: number }): string => {
+      const pull = communismPullBackOf(view.board, view.opponents, view.activeTurn?.turnNumber ?? 0, cell)
+      return pull === null ? '' : pull.figures.map((figure) => `${figure.username}'s ${figure.label}`).join(' and ')
+    }
     const picked = await mapPicker.begin({
       title: 'the Communism square',
       cells,
-      describeCell: (cell) => `Lock ${cell.label} with Communism`,
+      describeCell: (cell) => {
+        const who = movedBack(cell)
+        return `Lock ${cell.label} with Communism${who === '' ? '' : ` and move ${who} back to it`}`
+      },
     })
     if (picked === null) return
     const square = { column: picked.column, row: picked.row }
+    const who = movedBack(square)
+    if (who !== '' && !window.confirm(`Move ${who} back to ${picked.label}? Everything done since that walk is undone, by every player. A battle starts if that puts their army with another player\'s.`)) return
     const key = `${gameId}:${playerId}:communism:${square.column},${square.row}`
     if (inFlight.has(key)) return
     void pressOnce(
@@ -1286,6 +1297,32 @@ export function hasActionsPanel(view: PlayerView): boolean {
   )
 }
 
+const isFreeUnitAction = (action: AssistedActionKind): boolean => action.startsWith('militaryTradition:')
+
+/** The unit types Military Tradition offers the viewer right now: empty unless an army was just built. */
+export const freeUnitOffers = (view: PlayerView): readonly AssistedActionKind[] =>
+  (view.you?.availableActions ?? [])
+    .filter((candidate) => isFreeUnitAction(candidate.action) && candidate.status === 'ready')
+    .map((candidate) => candidate.action)
+
+/** Military Tradition's free unit, asked for as soon as the army is built, whichever phase tab is open. */
+export function FreeUnitPrompt({ gameId, view, busy, readOnly, run }: PanelProps): React.JSX.Element | null {
+  const offers = freeUnitOffers(view)
+  if (offers.length === 0) return null
+  return (
+    <section className="phase-group" aria-label="Free unit">
+      <h3 className="phase-group-title">Military Tradition: you get a free unit</h3>
+      <ul className="assisted-actions">
+        {offers.map((action) => (
+          <li key={action}>
+            <AssistedActionButton action={action} gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /**
  * The buttons of one phase, grouped under the heading each action names. Actions for
  * a card the player does not hold are left out, so the list stays short; so are blocked
@@ -1299,21 +1336,26 @@ export function AssistedActionGroups({
   busy,
   readOnly,
   run,
+  offTurnRun = run,
   phase,
   onDone,
 }: PanelProps & {
+  /** For actions played in any player's movement: `run` without the "not your turn" question. */
+  readonly offTurnRun?: PanelProps['run'] | undefined
   readonly phase: TurnPhase
   readonly onDone?: ((action: AssistedActionKind) => void) | undefined
 }): React.JSX.Element | null {
   const actions = (view.you?.availableActions ?? []).filter(
     (candidate) =>
       candidate.action !== 'cultureAdvanceSkip' &&
+      // Offered above the tabs instead, where it cannot be missed
+      !isFreeUnitAction(candidate.action) &&
       (candidate.status === 'ready' ||
         candidate.status === 'used' ||
         // The culture advance stays on the list when it is blocked, so the player sees
         // it and the reason behind its `?` instead of wondering where the button went.
         (candidate.action === 'cultureAdvance' && isBlockedHere(candidate.status))) &&
-      (candidate.phase === phase || candidate.phase === 'ANY'),
+      (candidate.phase === phase || candidate.phase === 'ANY' || candidate.anyPlayersMovement === true),
   )
   if (view.you === null || actions.length === 0) return null
   const groups = [...new Set(actions.map((candidate) => candidate.group))]
@@ -1357,7 +1399,7 @@ export function AssistedActionGroups({
                         view={view}
                         busy={busy}
                         readOnly={readOnly}
-                        run={run}
+                        run={candidate.anyPlayersMovement === true ? offTurnRun : run}
                         onDone={onDone === undefined ? undefined : () => onDone(candidate.action)}
                       />
                       </div>
