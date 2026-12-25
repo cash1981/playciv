@@ -36,6 +36,8 @@ export interface PlayerDto {
   readonly disabled: boolean
   /** Opted out of notification email. Set through the unsubscribe link or profile page. */
   readonly disableEmail: boolean
+  /** Opted in to emails when a new public game is created (issue #124). */
+  readonly notifyNewGames: boolean
   /** Display name; defaults to `username` when unset. */
   readonly name: string
   /** Optional bio text. */
@@ -51,6 +53,7 @@ export const toPlayerDto = (player: StoredPlayer): PlayerDto => ({
   role: player.role ?? 'user',
   disabled: player.disabled === true,
   disableEmail: player.disableEmail === true,
+  notifyNewGames: player.notifyNewGames === true,
   name: player.name ?? player.username,
   bio: player.bio ?? '',
   avatarUrl:
@@ -180,6 +183,7 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
     const changes: {
       name?: string | null
       bio?: string | null
+      notifyNewGames?: boolean
       disableEmail?: boolean
     } = {}
     let hasChanges = false
@@ -210,6 +214,15 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
         return sendError(c, 400, 'BAD_REQUEST', `bio must be at most ${PROFILE_BIO_MAX} characters`)
       }
       changes.bio = normalized === '' ? null : normalized
+      hasChanges = true
+    }
+
+    if (Object.hasOwn(body, 'notifyNewGames')) {
+      const value = body['notifyNewGames']
+      if (typeof value !== 'boolean') {
+        return sendError(c, 400, 'BAD_REQUEST', 'notifyNewGames must be a boolean')
+      }
+      changes.notifyNewGames = value
       hasChanges = true
     }
 

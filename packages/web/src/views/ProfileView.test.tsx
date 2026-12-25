@@ -596,7 +596,7 @@ describe('ProfileView — Notifications', () => {
     vi.mocked(api.updateProfile)
       .mockRejectedValueOnce(new Error('Could not save prefs'))
       .mockRejectedValueOnce(new ApiError(401, 'UNAUTHORIZED', 'Expired'))
-      .mockResolvedValueOnce({ ...basePlayer, disableEmail: true })
+      .mockResolvedValueOnce({ ...basePlayer, disableEmail: true, notifyNewGames: false })
 
     render(
       <ProfileView
@@ -618,19 +618,19 @@ describe('ProfileView — Notifications', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => {
-      expect(api.updateProfile).toHaveBeenLastCalledWith({ disableEmail: true })
+      expect(api.updateProfile).toHaveBeenLastCalledWith({ disableEmail: true, notifyNewGames: false })
       expect(screen.getByRole('status').textContent).toBe('Notification settings saved.')
     })
   })
 
-  it('keeps the draft across sections and saves turning email back on', async () => {
+  it('saves email notification preferences and disables new-game alerts when emails are off or missing', async () => {
     const onUpdated = vi.fn()
-    const updated: PlayerDto = { ...basePlayer, disableEmail: false }
+    const updated: PlayerDto = { ...basePlayer, disableEmail: false, notifyNewGames: true }
     vi.mocked(api.updateProfile).mockResolvedValue(updated)
 
     const { rerender } = render(
       <ProfileView
-        player={{ ...basePlayer, disableEmail: true }}
+        player={basePlayer}
         onUpdated={onUpdated}
         onUnauthorized={vi.fn()}
         onBack={vi.fn()}
@@ -640,18 +640,25 @@ describe('ProfileView — Notifications', () => {
     openSection('Notifications')
     const nav = screen.getByRole('navigation', { name: 'Profile sections' })
     expect(within(nav).getByRole('button', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page')
+    expect((screen.getByLabelText(/Receive email notifications/) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText(/Email me when a new public game is created/) as HTMLInputElement).checked).toBe(false)
 
-    fireEvent.click(screen.getByLabelText(/Receive email notifications/))
+    fireEvent.click(screen.getByLabelText(/Email me when a new public game is created/))
     openSection('Settings')
     openSection('Notifications')
-    expect((screen.getByLabelText(/Receive email notifications/) as HTMLInputElement).checked).toBe(true)
+    const receiveBox = screen.getByLabelText(/Receive email notifications/) as HTMLInputElement
+    const newGamesBox = screen.getByLabelText(/Email me when a new public game is created/) as HTMLInputElement
+    expect(newGamesBox.checked).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
-      expect(api.updateProfile).toHaveBeenCalledWith({ disableEmail: false })
+      expect(api.updateProfile).toHaveBeenCalledWith({ disableEmail: false, notifyNewGames: true })
       expect(onUpdated).toHaveBeenCalledWith(updated)
       expect(screen.getByRole('status').textContent).toBe('Notification settings saved.')
     })
+
+    fireEvent.click(receiveBox)
+    expect(newGamesBox.disabled).toBe(true)
 
     rerender(
       <ProfileView
@@ -662,6 +669,7 @@ describe('ProfileView — Notifications', () => {
       />,
     )
     expect(screen.getByText(/Your account has no email address set/)).not.toBeNull()
+    expect(newGamesBox.disabled).toBe(true)
   })
 })
 
@@ -799,6 +807,9 @@ describe('ProfileView — Credentials', () => {
 
     openSection('Notifications')
     expect(screen.getByText(/Your account has no email address set/)).not.toBeNull()
+    expect(
+      (screen.getByLabelText(/Email me when a new public game is created/) as HTMLInputElement).disabled,
+    ).toBe(true)
 
     openSection('Credentials')
     const emailFormAfter = screen.getByRole('button', { name: 'Update email' }).closest('form') as HTMLFormElement

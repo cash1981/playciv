@@ -48,6 +48,8 @@ export interface StoredPlayer {
   readonly sessionVersion?: number
   /** Set whenever a row exists in `player_avatar` (issue #124); used to bust image cache. */
   readonly avatarUpdatedAt?: string | null
+  /** Opt-in email when a new public game is created (issue #124); off by default. */
+  readonly notifyNewGames?: boolean
 }
 
 /** Image bytes stored apart from `player`, so listing accounts never loads them. */
@@ -67,6 +69,7 @@ export interface PlayerUpdate {
   readonly disableEmail?: boolean
   readonly name?: string | null
   readonly bio?: string | null
+  readonly notifyNewGames?: boolean
 }
 
 /** What a timeline row is: someone talking, a turn order, or a line from the system. */

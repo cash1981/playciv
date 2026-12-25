@@ -77,6 +77,16 @@ export const BROADCAST_PAUSE_MS = 600
  */
 export const BROADCAST_TIME_BUDGET_MS = 45_000
 
+/**
+ * Tighter batch and wall-clock budgets for best-effort new-game emails sent
+ * inline during `POST /api/games`. Game creation spends 5 subrequests before
+ * `sendInBatches`, and one `sendBatch` call can spend up to 7 subrequests
+ * under Resend 429 → Mailjet failover (chunked at 50 recipients):
+ * 5 + 5 × 7 = 40 < 50 (still up to 500 recipients per game).
+ */
+const NEW_GAME_REQUEST_BUDGET = 5
+const NEW_GAME_TIME_BUDGET_MS = 10_000
+
 /** Statuses that can be about one message in the batch; anything else is about the request. */
 const PER_MESSAGE_STATUSES: ReadonlySet<number> = new Set([400, 413, 422])
 
@@ -193,6 +203,12 @@ export interface Notifications {
    * join. Not held, since each invitee gets exactly one.
    */
   playersInvited(game: GameState, inviterUsername: string, inviterPlayerId: string): Promise<void>
+  /**
+   * Issue #124 — a public game was created: emails every enabled account with
+   * `notifyNewGames` opted in (except the creator and unsubscribed accounts),
+   * sent in batches so a Worker stays well inside its subrequest limit.
+   */
+  gameCreated(game: GameState, creatorUsername: string, creatorPlayerId: string): Promise<void>
   /** Java `GameAction.joinGame` — the other players, held until they open the game. */
   playerJoined(game: GameState, joinerPlayerId: string): Promise<void>
   /**
@@ -371,7 +387,10 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     recipients: readonly BroadcastRecipient[],
     build: (recipient: BroadcastRecipient) => OutgoingEmail,
     startedAt: number,
+    limits?: { readonly requestBudget?: number; readonly timeBudgetMs?: number },
   ): Promise<BatchOutcome> {
+    const requestBudget = limits?.requestBudget ?? BROADCAST_REQUEST_BUDGET
+    const timeBudgetMs = limits?.timeBudgetMs ?? BROADCAST_TIME_BUDGET_MS
     // A mailer without `sendBatch` is driven one mail per call, with no
     // request budget and no pause. That is only right because no mailer that
     // makes network calls lacks `sendBatch` (the no-op mailer and test doubles
@@ -395,19 +414,19 @@ export function createNotifications(config: NotificationsConfig): Notifications 
       if (group === undefined) break
 
       if (sendBatch !== undefined) {
-        if (requests >= BROADCAST_REQUEST_BUDGET) {
+        if (requests >= requestBudget) {
           queue.unshift(group)
           stopReason =
-            `Stopped after ${BROADCAST_REQUEST_BUDGET} provider requests, the most one run ` +
+            `Stopped after ${requestBudget} provider requests, the most one run ` +
             'may make. Run again with the sent addresses in the skip list.'
           break
         }
         // Spaced out, but not before the first request.
         if (requests > 0) await sleep(BROADCAST_PAUSE_MS)
-        if (clock().getTime() - startedAt >= BROADCAST_TIME_BUDGET_MS) {
+        if (clock().getTime() - startedAt >= timeBudgetMs) {
           queue.unshift(group)
           stopReason =
-            `Stopped after about ${BROADCAST_TIME_BUDGET_MS / 1000} seconds, the longest one ` +
+            `Stopped after about ${timeBudgetMs / 1000} seconds, the longest one ` +
             'run may take (it can overrun by about one request), so that the result still ' +
             'reaches you. Run again with the sent addresses in the skip list.'
           break
@@ -506,6 +525,66 @@ export function createNotifications(config: NotificationsConfig): Notifications 
       for (const playerId of game.invitedPlayerIds ?? []) {
         if (playerId === inviterPlayerId) continue
         await notify(playerId, `You are invited to ${game.name}`, body)
+      }
+    },
+
+    async gameCreated(
+      game: GameState,
+      creatorUsername: string,
+      creatorPlayerId: string,
+    ): Promise<void> {
+      // Private games only notify invitees via `playersInvited`.
+      if (game.invitedPlayerIds !== undefined) return
+      try {
+        const players = await repo.allPlayers()
+        const recipients: BroadcastRecipient[] = []
+        for (const player of players) {
+          if (player.id === creatorPlayerId) continue
+          if (player.disabled === true) continue
+          if (player.notifyNewGames !== true) continue
+          if (player.disableEmail === true) continue
+          const email = player.email?.trim() ?? ''
+          if (email === '' || !PLAUSIBLE_EMAIL.test(email)) continue
+          recipients.push({ id: player.id, username: player.username, email })
+        }
+        if (recipients.length === 0) return
+
+        const subject = `New game: ${game.name}`
+        const houseRulesLine =
+          game.houseRules.length > 0
+            ? `\nHouse rules: ${game.houseRules.map((rule) => rule.title).join(', ')}.`
+            : ''
+        const body =
+          `${creatorUsername} created a new ${game.numOfPlayers}-player game: ${game.name}.` +
+          houseRulesLine +
+          `\n\nSign in at ${appOrigin}/ to join ${game.name} in the game list.` +
+          `\nManage notification settings at ${appOrigin}/profile`
+
+        const outcome = await sendInBatches(
+          recipients,
+          (recipient) => ({
+            to: recipient.email,
+            subject,
+            text: body + unsubscribe(recipient.id),
+          }),
+          clock().getTime(),
+          { requestBudget: NEW_GAME_REQUEST_BUDGET, timeBudgetMs: NEW_GAME_TIME_BUDGET_MS },
+        )
+        if (
+          outcome.stopReason !== null ||
+          outcome.indeterminate.length > 0 ||
+          outcome.failed.length > 0
+        ) {
+          console.error(`New-game notification for ${game.id} incomplete`, {
+            sent: outcome.sent.length,
+            failed: outcome.failed.length,
+            indeterminate: outcome.indeterminate.length,
+            unsent: outcome.unsent.length,
+            stopReason: outcome.stopReason,
+          })
+        }
+      } catch (error) {
+        console.error(`New-game notification for ${game.id} failed`, error)
       }
     },
 

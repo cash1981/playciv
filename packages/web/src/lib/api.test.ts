@@ -515,11 +515,11 @@ describe('profile and credential endpoints', () => {
 
   it('sends the right methods, paths, and bodies and keeps the token on 403 INVALID_PASSWORD', async () => {
     const profile = respondWith(200, '{"id":"p1","username":"Alice"}')
-    await api.updateProfile({ name: 'Cash', bio: 'Hello', disableEmail: true })
+    await api.updateProfile({ name: 'Cash', bio: 'Hello', disableEmail: true, notifyNewGames: false })
     expect(lastCall(profile)).toEqual({
       path: '/api/auth/me',
       method: 'PATCH',
-      body: { name: 'Cash', bio: 'Hello', disableEmail: true },
+      body: { name: 'Cash', bio: 'Hello', disableEmail: true, notifyNewGames: false },
     })
 
     const upload = respondWith(200, '{"id":"p1","username":"Alice"}')

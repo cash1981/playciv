@@ -102,6 +102,7 @@ interface PlayerRow {
   readonly bio: string | null
   readonly avatar_updated_at: string | null
   readonly session_version: number
+  readonly notify_new_games: number
 }
 
 interface PlayerAvatarRow {
@@ -229,7 +230,7 @@ interface OkRow {
 }
 
 const PLAYER_SELECT = `SELECT id, username, username_lower, email, password, created_at,
-                              role, disabled, disable_email, name, bio, avatar_updated_at, session_version
+                              role, disabled, disable_email, name, bio, avatar_updated_at, session_version, notify_new_games
                        FROM player`
 
 export interface D1RepositoryOptions {
@@ -253,8 +254,8 @@ export class D1Repository implements Repository {
   async createPlayer(player: StoredPlayer): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO player (id, username, username_lower, email, password, created_at, role, disabled, disable_email, name, bio, avatar_updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO player (id, username, username_lower, email, password, created_at, role, disabled, disable_email, name, bio, avatar_updated_at, notify_new_games)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         player.id,
@@ -269,6 +270,7 @@ export class D1Repository implements Repository {
         player.name ?? null,
         player.bio ?? null,
         player.avatarUpdatedAt ?? null,
+        player.notifyNewGames === true ? 1 : 0,
       )
       .run()
   }
@@ -372,6 +374,10 @@ export class D1Repository implements Repository {
     if (changes.bio !== undefined) {
       sets.push('bio = ?')
       values.push(changes.bio)
+    }
+    if (changes.notifyNewGames !== undefined) {
+      sets.push('notify_new_games = ?')
+      values.push(changes.notifyNewGames ? 1 : 0)
     }
     if (sets.length > 0) {
       const update = this.db.prepare(`UPDATE player SET ${sets.join(', ')} WHERE id = ?`).bind(...values, id)
@@ -1950,6 +1956,7 @@ function toStoredPlayer(row: PlayerRow): StoredPlayer {
     bio: row.bio,
     avatarUpdatedAt: row.avatar_updated_at,
     sessionVersion: row.session_version,
+    notifyNewGames: row.notify_new_games !== 0,
   }
 }
 

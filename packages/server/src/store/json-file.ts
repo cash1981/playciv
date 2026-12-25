@@ -227,6 +227,7 @@ export class JsonFileRepository implements Repository {
         name: player.name ?? null,
         bio: player.bio ?? null,
         avatarUpdatedAt: player.avatarUpdatedAt ?? null,
+        notifyNewGames: player.notifyNewGames === true,
       })
     }
     if (normalizedPlayers) this.scheduleWrite()
@@ -292,6 +293,7 @@ export class JsonFileRepository implements Repository {
       name: player.name ?? null,
       bio: player.bio ?? null,
       avatarUpdatedAt: player.avatarUpdatedAt ?? null,
+      notifyNewGames: player.notifyNewGames === true,
     })
     this.scheduleWrite()
   }

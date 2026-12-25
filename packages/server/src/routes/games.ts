@@ -652,6 +652,8 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (!saved) return sendError(c, 409, 'CONFLICT', 'Game id already exists')
     if (invitedPlayerIds !== undefined) {
       await context.notifications.playersInvited(stamped, me.username, me.id)
+    } else {
+      await context.notifications.gameCreated(stamped, me.username, me.id)
     }
     return c.json(toSummary(stamped, me.id), 201)
   })

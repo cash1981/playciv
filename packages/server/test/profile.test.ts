@@ -46,10 +46,11 @@ async function register(username: string): Promise<{ token: string; player: Play
 }
 
 describe('User profile API (PATCH /api/auth/me)', () => {
-  it('defaults name to username, bio to empty string, and email on', async () => {
+  it('defaults name to username, bio to empty string, and email flags off/enabled', async () => {
     const { token, player } = await register('Alice')
     expect(player.name).toBe('Alice')
     expect(player.bio).toBe('')
+    expect(player.notifyNewGames).toBe(false)
     expect(player.disableEmail).toBe(false)
 
     const me = await inject(app, { url: '/api/auth/me', headers: bearer(token) })
@@ -57,6 +58,7 @@ describe('User profile API (PATCH /api/auth/me)', () => {
     const dto = await me.json<PlayerDto>()
     expect(dto.name).toBe('Alice')
     expect(dto.bio).toBe('')
+    expect(dto.notifyNewGames).toBe(false)
     expect(dto.disableEmail).toBe(false)
   })
 
@@ -183,23 +185,28 @@ describe('User profile API (PATCH /api/auth/me)', () => {
     }
   })
 
-  it('updates disableEmail and rejects non-boolean values', async () => {
+  it('updates notifyNewGames and disableEmail and rejects non-boolean values', async () => {
     const { token, player } = await register('Alice')
 
     const optedIn = await inject(app, {
       method: 'PATCH',
       url: '/api/auth/me',
       headers: bearer(token),
-      payload: { disableEmail: true },
+      payload: { notifyNewGames: true, disableEmail: true },
     })
     expect(optedIn.status).toBe(200)
     const dto = await optedIn.json<PlayerDto>()
+    expect(dto.notifyNewGames).toBe(true)
     expect(dto.disableEmail).toBe(true)
 
     const stored = await repo.findPlayerById(player.id)
+    expect(stored?.notifyNewGames).toBe(true)
     expect(stored?.disableEmail).toBe(true)
 
     for (const payload of [
+      { notifyNewGames: 'yes' },
+      { notifyNewGames: 1 },
+      { notifyNewGames: null },
       { disableEmail: 'no' },
       { disableEmail: 0 },
       { disableEmail: null },
@@ -1196,6 +1203,7 @@ describe('Profile persistence and privacy', () => {
       payload: {
         name: 'Alice Public',
         bio: 'SECRET_ALICE_BIO',
+        notifyNewGames: true,
         disableEmail: true,
       },
     })
@@ -1206,6 +1214,7 @@ describe('Profile persistence and privacy', () => {
       payload: {
         name: 'Bob Public',
         bio: 'SECRET_BOB_BIO',
+        notifyNewGames: true,
         disableEmail: false,
       },
     })
@@ -1270,6 +1279,7 @@ describe('Profile persistence and privacy', () => {
       expect(text).not.toContain('Alice Public')
       expect(text).not.toContain('Bob Public')
       expect(text).not.toContain('disableEmail')
+      expect(text).not.toContain('notifyNewGames')
       expect(text).not.toContain('avatarUrl')
       expect(text).not.toContain('playerNames')
       expect(text).not.toContain(TINY_PNG_BASE64)
@@ -1295,6 +1305,7 @@ describe('Profile persistence and privacy', () => {
         createdAt: '2026-01-01T00:00:00.000Z',
         name: 'Alice Display',
         bio: 'Persisted bio',
+        notifyNewGames: true,
       })
       await first.savePlayerAvatar({
         playerId: 'p1',
@@ -1309,6 +1320,7 @@ describe('Profile persistence and privacy', () => {
       const player = await reloaded.findPlayerById('p1')
       expect(player?.name).toBe('Alice Display')
       expect(player?.bio).toBe('Persisted bio')
+      expect(player?.notifyNewGames).toBe(true)
       expect(player?.avatarUpdatedAt).toBe('v1')
       expect((await reloaded.findPlayerAvatar('p1'))?.data).toBe(TINY_PNG_BASE64)
     } finally {

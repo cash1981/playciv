@@ -1690,8 +1690,8 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
   `packages/web/src/App.tsx`, `views/LoginView.tsx`, `views/GameView.tsx`, `views/LogPanel.tsx`; tests in `App.test.tsx`,
   `views/LoginView.test.tsx`, `views/ReferenceDialog.test.tsx`, `views/GameView.test.tsx`, and `views/LogPanel.test.tsx`.
 - **User profile (#124):** Private authenticated `/profile` page with four sections: `Public` (avatar, optional display name,
-  bio), `Settings` (per-browser theme, page width, and floating chat), `Notifications` (`disableEmail`; there is no
-  new-game mail), and `Credentials` (self-service username, email, and password updates). Avatar binaries live in a
+  bio), `Settings` (per-browser theme, page width, and floating chat), `Notifications` (`disableEmail` and opt-in public
+  new-game emails), and `Credentials` (self-service username, email, and password updates). Avatar binaries live in a
   separate `player_avatar` table (`0012_user_profile.sql`, PNG/JPEG/WebP up to 100 KB, default `/items/Spy.png`, served with
   `nosniff` and `default-src 'none'` CSP) so normal player queries never read image blobs. Wrong current password returns
   `403 INVALID_PASSWORD` (never `401`) so typos do not sign the user out. Lobby and in-game views continue showing
@@ -1709,7 +1709,9 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
 - **Password change ends sessions (#124):** a change or a reset raises `player.session_version`, which every token
   carries; the profile route answers with a new token so the player changing it stays signed in. A reset request for an
   address several accounts carry sends one mail with a named link for each.
-- **No new-game mail** (human 2026-12-25): creating a public game emails nobody. Only invitations announce a game.
+- **New-game mail (#124)** (human 2026-12-25): opt-in, off by default. Creating a public game emails those who
+  turned it on (`notifications.gameCreated`), within `NEW_GAME_REQUEST_BUDGET = 5` provider requests to stay under
+  Cloudflare Workers' subrequest limit. Private games only mail their invitees.
 - **Queued broadcast:** 50 a day by default, at most 300 (human). Above what the default provider allows, the rest needs
   the mail failover's other provider.
 - **News** (human 2026-12-23): `/news` is public and shows every email sent to all players as a post. A direct send is

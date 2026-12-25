@@ -194,8 +194,6 @@ describe('private games', () => {
     const created = await create(owner, { name: 'Open table', numOfPlayers: 3 })
     expect(((await created.json()) as { private: boolean }).private).toBe(false)
     expect(await listed(other, '/api/games')).toContain('Open table')
-    // There is no new-game mail (human 2026-12-25): only an invitation announces a game
-    expect(mailer.sent).toHaveLength(0)
     expect((await join(other, ((await created.json()) as { id: string }).id)).status).toBe(200)
   })
 

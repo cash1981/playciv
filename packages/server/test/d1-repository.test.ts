@@ -59,6 +59,7 @@ describe('D1Repository', () => {
     expect(found?.role).toBe('admin')
     expect(found?.disabled).toBe(false)
     expect(found?.disableEmail).toBe(false)
+    expect(found?.notifyNewGames).toBe(false)
     expect(found?.name).toBeNull()
     expect(found?.bio).toBeNull()
 
@@ -82,6 +83,7 @@ describe('D1Repository', () => {
       email: 'a@example.com',
       disabled: true,
       disableEmail: true,
+      notifyNewGames: true,
       name: 'Alicia Display',
       bio: 'Loves Civ',
     })
@@ -89,12 +91,14 @@ describe('D1Repository', () => {
     expect(updated?.email).toBe('a@example.com')
     expect(updated?.disabled).toBe(true)
     expect(updated?.disableEmail).toBe(true)
+    expect(updated?.notifyNewGames).toBe(true)
     expect(updated?.name).toBe('Alicia Display')
     expect(updated?.bio).toBe('Loves Civ')
 
-    const cleared = await repo.updatePlayer('p1', { name: null, bio: null })
+    const cleared = await repo.updatePlayer('p1', { name: null, bio: null, notifyNewGames: false })
     expect(cleared?.name).toBeNull()
     expect(cleared?.bio).toBeNull()
+    expect(cleared?.notifyNewGames).toBe(false)
 
     await repo.updatePlayerPassword('p1', 'new:hash')
     expect((await repo.findPlayerById('p1'))?.passwordHash).toBe('new:hash')

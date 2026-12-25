@@ -171,6 +171,7 @@ export interface PlayerDto {
   readonly role: 'user' | 'admin'
   readonly disabled: boolean
   readonly disableEmail?: boolean
+  readonly notifyNewGames?: boolean
   readonly name?: string
   readonly bio?: string
   readonly avatarUrl?: string | null
@@ -180,6 +181,7 @@ export interface ProfileUpdate {
   readonly name?: string
   readonly bio?: string
   readonly disableEmail?: boolean
+  readonly notifyNewGames?: boolean
 }
 
 export interface AdminUserDto extends PlayerDto {
