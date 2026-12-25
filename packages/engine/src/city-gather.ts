@@ -13,13 +13,14 @@
  * Pure: the phase and the supply of tokens are decided by the caller, not here.
  */
 
-import { mapCellOf } from './blockade.js'
+import { cityStateHolderColour, mapCellOf } from './blockade.js'
 import type { Cell, CityFootprintView } from './blockade.js'
 import { isMapCell } from './board.js'
 import { capitalOf, gathersForCity, ownCityCentreKeys, scoutDestinationsOf } from './sot.js'
 import type { BoardPiece } from './board.js'
 import { squareLabel } from './build-options.js'
 import { buildingDataOf, buildingNameOf } from './building-data.js'
+import { CITY_STATE_ICONS } from './city-state.js'
 import { greatPersonCultureOf } from './great-person-data.js'
 import type { GameState, Playerhand } from './state.js'
 import { RESOURCE_KINDS, resourceName, squareIconsOfCell } from './tile-icons.js'
@@ -91,15 +92,15 @@ interface SquareReading {
   readonly cell: Cell
   readonly label: string
   /** What stands on it and replaces its culture icons. */
-  readonly covered: 'building' | 'wonder' | 'great person' | null
+  readonly covered: 'building' | 'wonder' | 'great person' | 'city-state' | null
   /** What gives `culture`: the name of the building or wonder, the type of Great Person, or "Culture icon". */
   readonly source: string
   /** Culture the square gives to a city that is not blockaded in it. */
   readonly culture: number
   /** The building or wonder tile on it, which Urban Development counts; `null` when there is none. */
   readonly tile: { readonly assetId: string; readonly name: string } | null
-  /** The resource icon, unless something stands on the square: a building, wonder, Great Person or disaster token covers it (the human's ruling). */
-  readonly resource: ResourceKind | null
+  /** A single resource icon can offer several kinds, but still counts as one square. */
+  readonly resources: readonly ResourceKind[]
   /** The resource that is printed on the square but covered, so it cannot be harvested. */
   readonly coveredResource: ResourceKind | null
   /** Whether the icons of the tile have been read. A square that something stands on is known either way. */
@@ -122,9 +123,16 @@ const nameOfPiece = (piece: BoardPiece): string =>
  * on it (which replaces the icons printed there), else a natural wonder's icon, plus any
  * resource.
  */
-function readSquare(state: GameState, cell: Cell): SquareReading {
+function readSquare(state: GameState, cell: Cell, marker: BoardPiece | undefined): SquareReading {
   const { board } = state
   const label = squareLabel(cell)
+  if (marker !== undefined) {
+    const icons = CITY_STATE_ICONS[marker.assetId]
+    return {
+      cell, label, covered: 'city-state', source: marker.label, culture: icons?.culture ?? 0, tile: null,
+      resources: icons?.resourceChoice ? RESOURCE_KINDS : [], coveredResource: null, known: true,
+    }
+  }
   const here = board.pieces.filter((piece) => {
     if (
       piece.category !== 'building' &&
@@ -140,7 +148,7 @@ function readSquare(state: GameState, cell: Cell): SquareReading {
   const icons = squareIconsOfCell(board, cell)
   const printed = icons?.resource ?? null
   // Anything on the square covers its resource, for the city and for a scout alike
-  const resource = here.length > 0 ? null : printed
+  const resources = here.length === 0 && printed !== null ? [printed] : []
   const coveredResource = here.length > 0 ? printed : null
 
   const standing = here.filter((piece) => piece.category !== 'disaster')
@@ -155,14 +163,14 @@ function readSquare(state: GameState, cell: Cell): SquareReading {
       source: nameOfPiece(best),
       culture: cultureOfPiece(best),
       tile: tilePiece === undefined ? null : { assetId: tilePiece.assetId, name: nameOfPiece(tilePiece) },
-      resource,
+      resources,
       coveredResource,
       known: true,
     }
   }
   // A disaster token alone covers the square's art, and with it the culture icon (the human's ruling)
   const culture = here.length > 0 ? 0 : (icons?.culture ?? 0)
-  return { cell, label, covered: null, source: 'Culture icon', culture, tile: null, resource, coveredResource, known: icons !== null }
+  return { cell, label, covered: null, source: 'Culture icon', culture, tile: null, resources, coveredResource, known: icons !== null }
 }
 
 /** "Temple", "The Louvre", "Artist (Great Person)" or "Culture icon": what a line of the sum names as the source. */
@@ -186,7 +194,22 @@ const listSquares = (squares: readonly string[]): string =>
 export function cityGatheringOf(state: GameState, player: Playerhand, footprint: CityFootprintView): CityGathering {
   const { board } = state
   const isMetropolis = footprint.piece.assetId.includes('metropolis')
-  const outskirts = footprint.outskirts.filter((cell) => isMapCell(board, cell.column, cell.row))
+  const capital = capitalOf(state, player)
+  const isCapital = capital?.id === footprint.piece.id
+  const colour = player.color?.toLowerCase()
+  // A city-state replaces the terrain. Even a scout standing on it must not read the tile underneath.
+  const cityStates = new Map<string, BoardPiece>()
+  const held: Cell[] = []
+  for (const piece of board.pieces) {
+    if (piece.category !== 'citystate') continue
+    const cell = mapCellOf(board, piece)
+    if (cell === null) continue
+    cityStates.set(squareLabel(cell), piece)
+    // Held markers are extra outskirts of the capital (W&W p. 9), including ones held by scouts.
+    if (isCapital && colour !== undefined && cityStateHolderColour(state, piece) === colour) held.push(cell)
+  }
+  const outskirts = footprint.outskirts.filter((cell) => isMapCell(board, cell.column, cell.row) && !cityStates.has(squareLabel(cell)))
+  outskirts.push(...held)
   const own = [...footprint.centers, ...outskirts]
 
   const parts: CultureShare[] = [{ label: isMetropolis ? 'The metropolis itself' : 'The city itself', amount: isMetropolis ? 2 : 1 }]
@@ -202,7 +225,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
   const sentAwayBy = new Set<string>()
 
   for (const cell of outskirts) {
-    const reading = readSquare(state, cell)
+    const reading = readSquare(state, cell, cityStates.get(squareLabel(cell)))
     // A scout on the square sends it to another city: it leaves this one (base rules p. 26)
     const leaves = [...sentTo.values()].some((assignment) => sameCell(assignment, cell) && assignment.cityPieceId !== footprint.piece.id)
     if (leaves) {
@@ -213,15 +236,18 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
     }
     const blockaded = footprint.hasEnemyFigureAt(cell)
     if (blockaded) {
-      if (reading.culture > 0 || reading.resource !== null) blockadedWithIcons.push(reading.label)
+      if (reading.culture > 0 || reading.resources.length > 0) blockadedWithIcons.push(reading.label)
       continue
     }
     if (!reading.known) unknown.push(reading.label)
     if (reading.tile !== null) urbanTiles.set(reading.tile.assetId, reading.tile.name)
     if (reading.culture > 0) parts.push({ label: `${sourceLabel(reading)} at ${reading.label}`, amount: reading.culture })
     if (reading.coveredResource !== null) coveredResources.push(`${resourceName(reading.coveredResource)} at ${reading.label}`)
-    if (reading.resource !== null) resourceSquares.push(reading.label)
-    if (reading.resource !== null) found.set(reading.resource, [...(found.get(reading.resource) ?? []), reading.label])
+    if (reading.resources.length > 0) resourceSquares.push(reading.label)
+    for (const resource of reading.resources) {
+      const square = reading.covered === 'city-state' ? `${reading.label} (${reading.source})` : reading.label
+      found.set(resource, [...(found.get(resource) ?? []), square])
+    }
   }
 
   const blockadeNote =
@@ -257,7 +283,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
   // not sent (base rules p. 26). Without a capital on the map it is offered to every city. With
   // one, a scout `scoutDestinationsOf` gives no city (a second scout on a square, or one on a
   // city centre) sends nothing. A scout on a centre of the player's own city never gathers (human, #319).
-  const hasCapital = capitalOf(state, player) !== undefined
+  const hasCapital = capital !== undefined
   const centres = ownCityCentreKeys(state, player)
   let sentHere = false
   let defaultHere = false
@@ -276,18 +302,20 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
     if (destination === undefined) unsent = true
     else if (destination.chosen) sentHere = true
     else defaultHere = true
-    const reading = readSquare(state, cell)
+    const marker = cityStates.get(squareLabel(cell))
+    if (marker !== undefined && (colour === undefined || cityStateHolderColour(state, marker) !== colour)) continue
+    const reading = readSquare(state, cell, marker)
     if (reading.culture > 0) scouts.push({
         pieceId: piece.id,
         square: reading.label,
         source: sourceLabel(reading),
         culture: reading.culture,
-        resource: reading.resource,
+        resource: reading.resources[0] ?? null,
       })
-    if (reading.resource !== null) {
+    for (const resource of reading.resources) {
       scoutChoices.push({
-        resource: reading.resource,
-        label: `${resourceName(reading.resource)} under ${army ? 'an army' : 'a scout'} at ${reading.label}`,
+        resource,
+        label: `${resourceName(resource)} under ${army ? 'an army' : 'a scout'} at ${reading.label}${marker ? ` (${marker.label})` : ''}`,
         scoutPieceId: piece.id,
         available: true,
         unavailableReason: null,
