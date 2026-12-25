@@ -227,21 +227,17 @@ describe('advancing over HTTP', () => {
     expect((await view(table.gameId, table.starter)).you?.cultureMarkerLevel).toBe(0)
   })
 
-  it('step 21 writes the Culture Victory line, wins and ends the game', async () => {
+  it('step 21 writes the Culture Victory line and ends nothing', async () => {
     const table = await cultureTable('Victory', { step: 20 })
     const response = await advance(table, 'req-1', (await view(table.gameId, table.starter)).rev)
     expect(response.status).toBe(200)
     const after = await response.json<View>()
     expect(after.you?.cultureMarkerLevel).toBe(21)
-    expect(after.active).toBe(false)
-    const winner = (await stored(table)).players.find((player) => player.playerId === table.starterId)?.username
-    expect(after.winner).toBe(winner)
+    expect(after.winner).toBeNull()
+    expect(after.active).toBe(true)
     const log = await inject(app, { url: `/api/games/${table.gameId}/log/public`, headers: bearer(table.other) })
     expect(log.body).toContain('has reached the Culture Victory space on the culture track')
-    expect(log.body).toContain(`${winner} won the game! Congratulations!`)
-    expect((await stored(table)).winner).toBe(winner)
-    // Ended for everybody: the next action is refused
-    expect((await post(table.other, `/api/games/${table.gameId}/turns/done`, { phase: 'SOT' })).status).toBe(409)
+    expect((await stored(table)).winner).toBeNull()
   })
 
   it('two parallel presses with the same request id have one effect', async () => {

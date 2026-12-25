@@ -1495,14 +1495,15 @@ const nameOfPlayer = (view: PlayerView, playerId: string): string =>
   view.you?.playerId === playerId ? view.you.username : (view.opponents.find((opponent) => opponent.playerId === playerId)?.username ?? playerId)
 
 /**
- * The attacker who beat a defended capital has won the game by a military victory, which ends it. Nothing is shown otherwise.
+ * The attacker who beat a defended capital has won the game by a military victory. The game is not ended by it (the human ends it from
+ * the game menu, like a Culture or Tech victory), so the line says so while it is on; one against the computer ends by itself. Nothing is shown otherwise.
  */
 export function MilitaryVictoryBanner({ view }: { readonly view: PlayerView }): React.JSX.Element | null {
   const winnerId = view.lastBattle?.militaryVictory
   if (winnerId === undefined) return null
   return (
     <p role="status" className="assisted-warning military-victory" style={{ fontWeight: 600 }}>
-      {nameOfPlayer(view, winnerId)} won by a military victory: the capital was taken.
+      {nameOfPlayer(view, winnerId)} won by a military victory: the capital was taken. There is no loot{view.active ? '; end the game from the game menu' : ''}.
     </p>
   )
 }

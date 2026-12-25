@@ -73,14 +73,17 @@ describe('finishedAt in the games list', () => {
     expect(finishedAtOf(corrected)).toBe(endedAt)
   })
 
-  it('is the time of the victory that ended the game, also when an admin ends it again later', async () => {
+  it('is the time of the victory that ended a game against the computer, also when an admin ends it again later', async () => {
     const token = await register('victor')
     const second = await register('second')
     const { id } = (await (await inject(app, {
       method: 'POST', url: '/api/games', headers: bearer(token), payload: { name: 'Won', numOfPlayers: 2 },
     })).json()) as { id: string }
     await inject(app, { method: 'POST', url: `/api/games/${id}/join`, headers: bearer(second), payload: {} })
-    const playerId = (await repo.findGame(id))?.players.find((player) => player.username === 'victor')?.playerId
+    const open = await repo.findGame(id)
+    if (open === undefined) throw new Error('the game was not saved')
+    await repo.saveGame({ ...open, vsComputer: true })
+    const playerId = open.players.find((player) => player.username === 'victor')?.playerId
     const won = await inject(app, {
       method: 'POST', url: `/api/games/${id}/players/${playerId}/coin`, headers: bearer(token), payload: { source: 'sheet', value: 15 },
     })

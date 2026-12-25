@@ -1,6 +1,6 @@
 /**
  * Space Flight, "Immediately win the game with a Tech victory" (issue #354): revealing it says so in the public log, as the
- * Culture Victory space does. The reveal itself ends nothing: that is `settleVictory` (`victory.test.ts`).
+ * Culture Victory space does, and nothing else happens: the game does not end and no winner is set.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -26,7 +26,7 @@ describe('Space Flight', () => {
     expect(victory(again)).toHaveLength(1)
   })
 
-  it('leaves ending the game to settleVictory', () => {
+  it('does not end the game or set a winner, so a Military victory can still be won', () => {
     const before = firstCivGame()
     const revealed = unwrap(revealTech(chosen(before, 'Space Flight'), { playerId: CASH1981, techName: 'Space Flight' }))
     expect(revealed.winner).toBe(before.winner)

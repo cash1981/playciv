@@ -1,5 +1,5 @@
 /**
- * The first of the four victories wins and ends the game (human, 2026-12-25). `settleVictory` compares the state before and
+ * Every victory is announced, and the first one ends a game against the computer (human, 2026-12-25). `settleVictory` compares the state before and
  * after an action; the server runs it after every one (`packages/server/test/victory-api.test.ts`). The capital that falls is
  * tested with its battle in `loot-board.test.ts`.
  */
@@ -21,7 +21,10 @@ import { COINS_FOR_ECONOMIC_VICTORY, settleVictory, victoriesReached } from '../
 import { CASH1981, CHUL, ITCHI, KARANDRAS1 } from './fixture.js'
 import { chooseAnyway } from './research-fixture.js'
 import { me, put, sotTurn } from './sot-fixture.js'
+import type { SotOptions } from './sot-fixture.js'
 
+/** A game against the computer, the kind that ends at the first victory. */
+const computerGame = (options?: SotOptions): GameState => ({ ...sotTurn(options), vsComputer: true })
 const lines = (state: GameState): string[] => state.log.map((entry) => entry.publicLog)
 const added = (before: GameState, after: GameState): string[] => lines(after).slice(before.log.length)
 const coins = (state: GameState, playerId = CASH1981): number => totalCoins(coinSourcesOf(state, me(state, playerId)))
@@ -31,7 +34,7 @@ const hide = (state: GameState, playerId: string, techName: string): GameState =
 
 describe('the economic victory', () => {
   it('ends the game at 15 coins, names the winner and says why', () => {
-    const before = sheet(sotTurn(), 14)
+    const before = sheet(computerGame(), 14)
     const acted = sheet(before, 15)
     const after = settleVictory(before, acted)
     expect(COINS_FOR_ECONOMIC_VICTORY).toBe(15)
@@ -44,13 +47,13 @@ describe('the economic victory', () => {
   })
 
   it('does nothing at 14 coins: the very same state comes back', () => {
-    const before = sheet(sotTurn(), 13)
+    const before = sheet(computerGame(), 13)
     const acted = sheet(before, 14)
     expect(settleVictory(before, acted)).toBe(acted)
   })
 
   it('counts a coin another player frees by leaving the square of a blockaded Bank', () => {
-    let state = put(sotTurn(), CASH1981, 'cities/redcity2', 5, 5)
+    let state = put(computerGame(), CASH1981, 'cities/redcity2', 5, 5)
     state = put(state, CASH1981, 'buildings/bank', 4, 5)
     state = put(state, KARANDRAS1, 'figures/bluearmy', 4, 5)
     const before = sheet(state, 14)
@@ -62,7 +65,7 @@ describe('the economic victory', () => {
   })
 
   it('does not count an invested coin: investing at 14 leaves 13 and no victory', () => {
-    const before = sheet(sotTurn(), 14)
+    const before = sheet(computerGame(), 14)
     const acted = unwrap(
       performAssistedAction(before, { playerId: CASH1981, action: 'invest', requestId: 'req-1', payload: { source: 'sheet', card: 'infra' } }),
     )
@@ -73,7 +76,7 @@ describe('the economic victory', () => {
 
 describe('the other victories', () => {
   it('ends the game when Space Flight is revealed, and tells nobody while it is face down', () => {
-    const start = sotTurn()
+    const start = computerGame()
     const hidden = hide(start, CASH1981, 'Space Flight')
     expect(settleVictory(start, hidden)).toBe(hidden)
     const revealed = unwrap(revealTech(hidden, { playerId: CASH1981, techName: 'Space Flight' }))
@@ -81,7 +84,7 @@ describe('the other victories', () => {
   })
 
   it('ends the game when the marker reaches the Culture Victory space, not on the space before', () => {
-    const [at19, at20, at21] = [2, 1, 0].map((left) => sotTurn({ step: CULTURE_VICTORY_STEP - left })) as [GameState, GameState, GameState]
+    const [at19, at20, at21] = [2, 1, 0].map((left) => computerGame({ step: CULTURE_VICTORY_STEP - left })) as [GameState, GameState, GameState]
     expect(settleVictory(at19, at20)).toBe(at20)
     expect(settleVictory(at20, at21)).toMatchObject({ active: false, winner: 'cash1981' })
   })
@@ -90,7 +93,7 @@ describe('the other victories', () => {
 describe('several winners in one action', () => {
   /** Every seat has chosen, and only `last` still has to end Research. */
   function researchTurn(starter: string, winners: readonly string[]): { readonly before: GameState; readonly after: GameState } {
-    let state: GameState = { ...sotTurn(), turnStarters: {}, startPlayerId: starter }
+    let state: GameState = { ...computerGame(), turnStarters: {}, startPlayerId: starter }
     state = { ...state, board: { ...state.board, pieces: state.board.pieces.filter((piece) => piece.assetId !== 'markers/startplayer') } }
     for (const { playerId } of state.players) state = unwrap(markPhasesDone(state, { playerId, turnNumber: 1, upToPhase: 'MOVEMENT' }))
     for (const playerId of winners) state = chooseAnyway(state, playerId, 'Space Flight')
@@ -116,15 +119,35 @@ describe('several winners in one action', () => {
   })
 })
 
+describe('a game between people', () => {
+  it('announces the economic victory and goes on, once per time 15 is reached', () => {
+    const before = sheet(sotTurn(), 14)
+    const acted = sheet(before, 15)
+    const after = settleVictory(before, acted)
+    expect(added(acted, after)).toEqual(['cash1981 has 15 coins: an Economic victory'])
+    expect(after).toMatchObject({ active: true, winner: null })
+    const more = sheet(after, 16)
+    expect(settleVictory(after, more)).toBe(more)
+  })
+
+  it('leaves the lines of the other victories to the actions that write them', () => {
+    const hidden = hide(sotTurn(), CASH1981, 'Space Flight')
+    const revealed = unwrap(revealTech(hidden, { playerId: CASH1981, techName: 'Space Flight' }))
+    expect(settleVictory(hidden, revealed)).toBe(revealed)
+    const [at20, at21] = [1, 0].map((left) => sotTurn({ step: CULTURE_VICTORY_STEP - left })) as [GameState, GameState]
+    expect(settleVictory(at20, at21)).toBe(at21)
+  })
+})
+
 describe('when nothing is settled', () => {
   it('leaves a game that was already past a victory to go on', () => {
-    const before = sheet(sotTurn(), 16)
+    const before = sheet(computerGame(), 16)
     const acted = sheet(before, 17)
     expect(settleVictory(before, acted)).toBe(acted)
   })
 
   it('leaves an ended game as it is', () => {
-    const before = { ...sheet(sotTurn(), 14), active: false }
+    const before = { ...sheet(computerGame(), 14), active: false }
     const acted = { ...sheet({ ...before, active: true }, 15), active: false }
     expect(settleVictory(before, acted)).toBe(acted)
   })
@@ -136,7 +159,7 @@ describe('when nothing is settled', () => {
       endVote: { proposedBy: KARANDRAS1, winner: null, agreedPlayerIds: [KARANDRAS1] },
       kick: { targetId: CASH1981, byId: KARANDRAS1, deadline: '2026-12-25T12:00:00.000Z', waitingKey: 'x' },
     })
-    const before = live(sheet(sotTurn(), 14))
+    const before = live(sheet(computerGame(), 14))
     const player = findPlayer(before, CASH1981)
     if (player === undefined) throw new Error('no player')
     const acted = withPlayer(before, { ...player, stats: { ...player.stats, coinSources: { ...player.stats.coinSources, sheet: 15 } } })

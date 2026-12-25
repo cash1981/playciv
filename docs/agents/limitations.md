@@ -30,7 +30,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   ahead of the table checks no trade (the turn's trade is not known yet). A tech left hidden from an earlier turn that was
   not researched can use up a free tech that covers it. A grant spent by a reveal is not moved for a tech chosen later.
 - **Loot (human 2026-12-15):** the hut and village icons lying in the loser's player area are not moved when a hut or village is
-  taken from the hand. An unlocated battle needs manual army losses. A wonder or Great Person razed with a city may become placeable again (not verified against the
+  taken from the hand. An unlocated battle needs manual army losses. A military
+  victory does not end the game. A wonder or Great Person razed with a city may become placeable again (not verified against the
   rulebook). A battle with several candidate squares or no map context has no board effects (no figures removed, no razing, 1 loot).
   The figures in a razed city's outskirts are not killed. A scout of a civilization nobody plays (the white scout) is not killed.
   The coin counters that can be taken are an assumption (`LOOTABLE_COIN_SOURCES`).
@@ -301,13 +302,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     goes first).
   - The button shows in every phase tab and also in the Start of Turn tab's own Metropolis section, so it can appear twice there.
 - **Space Flight:** the Tech victory line is a separate log entry, so undoing the reveal by vote removes the tech but leaves the
-  line, and revealing it again writes a second line. (Only in a game where the reveal did not end the game, see Victories.)
-- **Victories** (`victory.ts`): the end is final for the players, as an ended game is locked: a coin typed or a marker dragged by
-  mistake that reaches a victory ends the game too, and only an admin can still change it. A cancellation card cannot answer the
-  winning action. Not modelled: the FAQ's Advanced Tiebreaker variant (finish the turn, compare Victory Scores). A game saved
-  with a victory already reached is not ended by it. Coins set by hand are not checked, so in a live game too a player can type
-  themself to 15 and win without the vote. A hand whose 15th coin comes while its seat is empty does not win for the player who
-  takes the seat over, unless it falls below 15 and reaches it again.
+  line, and revealing it again writes a second line. Between people the game never ends by itself on it; the players name the winner.
+- **Victories** (`victory.ts`): the Economic line stays when the coins drop again or the action is undone, and reaching 15 anew
+  writes another. A 15th coin that comes while a seat is empty is not announced for the player who takes the seat over. Against
+  the computer the end is final for the players, also after a coin typed or a marker dragged by mistake; only an admin can
+  change it. Not modelled: the FAQ's Advanced Tiebreaker variant (finish the turn, compare Victory Scores).
 - **Animal Husbandry and Biology heal:** the cap is the health the card has at its level, so a unit whose health was typed
   higher by hand is not healed, and a unit whose card was not rotated to its level is capped at the lower figure. Units
   reinforced away are no longer in play and are not healed. A used heal cannot be undone after Animal Husbandry healed a wound

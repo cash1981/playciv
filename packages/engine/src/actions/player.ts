@@ -413,8 +413,9 @@ export function revealTech(
 
   const shown = appendItemLog(next, 'REVEAL', player.username, player.playerId, revealed)
   const revealLogged = tech.hidden ? upgradeBuildingsOnReveal(shown, player.playerId, tech.name) : shown
-  // Space Flight: "Immediately win the game with a Tech victory." Like the Culture Victory space this only says so in the log;
-  // `settleVictory` ends the game after the action, when every tech revealed with it is face up. Only the first reveal says it.
+  // Space Flight: "Immediately win the game with a Tech victory." Like the Culture Victory space it only says so in the log: the game
+  // does not end and no winner is set, since a Military victory can still be won (also by another player in the same turn) and the
+  // players name the winner themselves when they end the game (human, 2026-11-15). Only the first reveal says it.
   const logged =
     tech.hidden && tech.name === SPACE_FLIGHT
       ? appendLog(revealLogged, {

@@ -407,9 +407,9 @@ export async function applyToGame(
     options.snapshotRewind === true ? greatPersonsReconciled : reconcileHenryFordMovement(given, greatPersonsReconciled),
     now,
   )
-  // Last, on the state as it will be saved: the first victory ends the game, wherever the 15th coin came from
+  // Last, on the state as it will be saved: announces the 15th coin wherever it came from, and ends a game against the computer
   const reconciled = options.record === false ? expired : settleVictory(given, expired)
-  const wonNow = reconciled !== expired
+  const wonNow = expired.active && !reconciled.active
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
     return c.json(liveView(renameSeats(given, usernames), currentPlayer(c).id))

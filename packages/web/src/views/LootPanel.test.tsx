@@ -295,14 +295,19 @@ describe('with no loot', () => {
 
 describe('the military victory banner', () => {
   const lastBattle = (militaryVictory?: string) => ({ endedBy: 'me', summary: [], winner: 'attacker', arena: [], savedDeparted: [], ...(militaryVictory === undefined ? {} : { militaryVictory }) })
-  const viewOf = (battle: unknown): PlayerView =>
-    ({ you: { playerId: 'me', username: 'Alice' }, opponents: [{ playerId: 'them', username: 'Bob' }], lastBattle: battle }) as unknown as PlayerView
+  const viewOf = (battle: unknown, active = true): PlayerView =>
+    ({ active, you: { playerId: 'me', username: 'Alice' }, opponents: [{ playerId: 'them', username: 'Bob' }], lastBattle: battle }) as unknown as PlayerView
 
-  it('names the winner by username', () => {
+  it('names the winner by username and says nobody asks for loot', () => {
     render(<MilitaryVictoryBanner view={viewOf(lastBattle('them'))} />)
     expect(
-      screen.getByText('Bob won by a military victory: the capital was taken.'),
+      screen.getByText('Bob won by a military victory: the capital was taken. There is no loot; end the game from the game menu.'),
     ).toBeTruthy()
+  })
+
+  it('asks nobody to end a game that is over', () => {
+    render(<MilitaryVictoryBanner view={viewOf(lastBattle('them'), false)} />)
+    expect(screen.getByText('Bob won by a military victory: the capital was taken. There is no loot.')).toBeTruthy()
   })
 
   it('uses the viewer\'s own name for the viewer', () => {

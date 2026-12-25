@@ -1,6 +1,6 @@
 /**
- * The first victory ends the game over HTTP (human, 2026-12-25): the winner is named, the players are told once, nobody is
- * asked to play on, and the game is closed. The rules are in `packages/engine/test/victory.test.ts`.
+ * Victories over HTTP (human, 2026-12-25). Between people one is only announced. Against the computer the first one ends the
+ * game: the winner is named, the players are told once, nobody is asked to play on, and the game is closed. The rules are in `packages/engine/test/victory.test.ts`.
  */
 
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -39,18 +39,35 @@ async function register(username: string): Promise<Seat> {
 
 const post = (seat: Seat, url: string, payload: unknown) => inject(app, { method: 'POST', url, headers: bearer(seat.token), payload })
 
-async function table(): Promise<{ readonly gameId: string; readonly seats: readonly [Seat, Seat] }> {
+async function table(vsComputer = true): Promise<{ readonly gameId: string; readonly seats: readonly [Seat, Seat] }> {
   const a = await register('ada')
   const b = await register('bob')
   const gameId = (await (await post(a, '/api/games', { name: 'Final', numOfPlayers: 2 })).json<{ id: string }>()).id
   await post(b, `/api/games/${gameId}/join`, {})
+  const state = await repo.findGame(gameId)
+  if (state === undefined) throw new Error('game missing')
+  // Nothing creates a game against the computer yet (issue #195)
+  if (vsComputer) await repo.saveGame({ ...state, vsComputer: true })
   sent.length = 0
   return { gameId, seats: [a, b] }
 }
 
 const subjects = (): string[] => sent.map((mail) => mail.subject).sort()
 
-describe('the first victory ends the game', () => {
+describe('a victory between people', () => {
+  it('is announced, ends nothing and mails nobody', async () => {
+    const { gameId, seats: [a, b] } = await table(false)
+    const coin = await post(a, `/api/games/${gameId}/players/${a.id}/coin`, { source: 'sheet', value: 15 })
+    expect(await coin.json()).toMatchObject({ active: true, winner: null })
+    const log = await inject(app, { url: `/api/games/${gameId}/log/public`, headers: bearer(b.token) })
+    expect(log.body).toContain('ada has 15 coins: an Economic victory')
+    expect(log.body).not.toContain('won the game')
+    expect(sent).toEqual([])
+    expect((await post(b, `/api/games/${gameId}/turns/done`, { phase: 'SOT' })).status).toBe(200)
+  })
+})
+
+describe('the first victory ends a game against the computer', () => {
   it('at the 15th coin: winner, log, one mail each, and nothing more can be done', async () => {
     const { gameId, seats: [a, b] } = await table()
     const coin = (value: number) => post(a, `/api/games/${gameId}/players/${a.id}/coin`, { source: 'sheet', value })

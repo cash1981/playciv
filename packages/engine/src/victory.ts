@@ -1,5 +1,6 @@
 /**
- * The four victories, and the end of the game at the first of them (human, 2026-12-25).
+ * The four victories: announced in every game, and the end of a game against the computer at the first of them (human,
+ * 2026-12-25). In a game between people nothing ends by itself: they name the winner when they end it.
  *
  * The base rules (p. 22-23, 26) and Fame and Fortune p. 6 let each one win at once: 15 coins, Space Flight researched, the
  * Culture Victory space reached, or a defended capital taken. Coins come from many places and some are read from the board
@@ -7,8 +8,7 @@
  * action instead of asking every reducer. The server runs it after every action, and whoever drives the engine directly must
  * do the same.
  *
- * Only a victory reached by the action counts. A game saved with one already in it goes on until somebody reaches another, or a
- * player ends it by hand.
+ * Only a victory reached by the action counts, so nothing is announced twice while it lasts.
  */
 
 import { coinSourcesOf, totalCoins } from './coins.js'
@@ -56,8 +56,8 @@ export function victoriesReached(before: GameState, after: GameState, playerId: 
 }
 
 /**
- * Ends the game when the action reached a victory, and returns `after` itself when it did not. The winner's economic victory gets
- * its own line here; the reducers have already written the others. Several players can win with one action (techs are revealed
+ * Announces the economic victories the action reached (the reducers have already written the others) and, in a game against the
+ * computer, ends the game. Returns `after` itself when the action reached no victory it has to act on. Several players can win with one action (techs are revealed
  * together): the one first in turn order wins (FAQ 2.0 p. 2), in the turn the action was made in. A capital taken comes before
  * that: the battle is won before anything it frees can count.
  */
@@ -67,14 +67,14 @@ export function settleVictory(before: GameState, after: GameState): GameState {
   const reached = turnOrderOf(before)
     .map(({ playerId }) => ({ player: findPlayer(after, playerId), kinds: victoriesReached(before, after, playerId) }))
     .flatMap(({ player, kinds }) => (player === undefined || kinds.length === 0 ? [] : [{ player, kinds }]))
-  const first = reached.find(({ kinds }) => kinds.includes('military')) ?? reached[0]
-  if (first === undefined) return after
-  const { player: winner, kinds } = first
-
   let next = after
-  if (kinds.includes('economic')) {
-    next = appendPublicLog(next, winner.username, winner.playerId, `has ${coinsOf(after, winner)} coins: an Economic victory`)
+  for (const { player, kinds } of reached) {
+    if (!kinds.includes('economic')) continue
+    next = appendPublicLog(next, player.username, player.playerId, `has ${coinsOf(after, player)} coins: an Economic victory`)
   }
+  const winner = (reached.find(({ kinds }) => kinds.includes('military')) ?? reached[0])?.player
+  if (after.vsComputer !== true || winner === undefined) return next
+
   next = appendInfoLog(next, `${winner.username} won the game! Congratulations!`)
   // The line that ends every finished game: the finish time is read from it
   next = appendInfoLog(next, 'The victory Ended this game')

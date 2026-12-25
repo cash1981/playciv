@@ -1940,6 +1940,11 @@ export interface GameState {
    * (`actions/live.ts`), and once started it ends only when all players agree.
    */
   readonly live?: boolean
+  /**
+   * A game against the computer (issue #195): the first victory ends it (`settleVictory`, human 2026-12-25). Absent on a game
+   * between people, who end theirs themselves. Nothing creates such a game yet.
+   */
+  readonly vsComputer?: boolean
   /** The ready check of a full live game that has not started yet; `null` or absent when none is running. */
   readonly readyCheck?: ReadyCheck | null
   /** Account ids the host of a live table has refused a seat: they cannot take one here again. Absent when none. */
@@ -2161,7 +2166,7 @@ export interface EndedBattle {
   readonly conquest?: { readonly offerIds: readonly string[]; readonly pending: readonly PendingConquest[] }
   /** The loot claim this end made for the winner. Undoing the end removes it, and is refused once anything was taken from it. */
   readonly lootClaimId?: string
-  /** Set when the attacker beat a defended capital: the attacker's player id. `settleVictory` ends the game on it. */
+  /** Set when the attacker beat a defended capital: the attacker's player id. A military victory is a line and a banner, never the end of the game. */
   readonly militaryVictory?: string
   /** The loser's figures on the battle square that the end killed, taken off the board; an undo puts them back. */
   readonly killedFigures?: readonly RemovedPiece[]
