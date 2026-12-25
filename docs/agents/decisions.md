@@ -1917,13 +1917,14 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   refused: the public line only says that the player is no longer at the table, and the history records it as "System", not
   under the host's name. There is no separate accept: the game cannot start until the host presses ready. The host keeps the usual 60
   seconds to do either. `live-games` and `LivePanel` tests.
-- **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
-  winner). A military victory is the exception: it ends the game at once (see "Victories"). Once a live game
-  has started, any player may propose ending it, with or without a winner; it ends when every player agrees, and one vote against closes the proposal. Withdrawing is refused (leaving is its own action), also after the end, and deleting is for
-  an admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Admin
-  means the account's role, never its name. An answer to an end proposal names the winner it saw, so it cannot land on
-  a proposal that replaced it. Deleting a live table that has not started is refused if it changed since it was read. Before the
-  start the creator may call the table off, without a winner. Turn-based games are unchanged.
+- **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the winner). A
+  military victory is the exception: it ends the game at once (see "Victories"). Once a live game has started, any player may
+  propose ending it, with or without a winner; it ends when every player agrees, and one vote against closes the proposal.
+  Withdrawing is refused (leaving is its own action), also after the end, and deleting is for an admin who is not playing. Such
+  an admin may also end it; a playing admin has no more say than the others. Admin means the account's role, never its name. An
+  answer to an end proposal names the winner it saw, so it cannot land on a proposal that replaced it. Deleting a live table
+  that has not started is refused if it changed since it was read. Before the start the creator may call the table off, without
+  a winner. Turn-based games are unchanged.
 - **Votes, clocks and kicks are not gameplay.** A cancellation rewind keeps the current ready check, end vote, clock and
   kick, so time is never given back.
 - **Clock** (#473, "Express 60+1" from #433): chosen at creation, a starting bank plus time for each phase a player marks
