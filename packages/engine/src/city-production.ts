@@ -20,6 +20,7 @@ import { cityFootprintsOf, cityStateHolderColour, isGreatPersonBlockaded, isOwnW
 import type { Cell } from './blockade.js'
 import { columnLabel, isMapCell, mapTop, squareOf } from './board.js'
 import type { Board, BoardPiece } from './board.js'
+import { CITY_STATE_ICONS } from './city-state.js'
 import { coinSourcesOf, totalCoins } from './coins.js'
 import { blockingCells, blocksEmptySquare, isEmptySquare } from './empty-square.js'
 import { capitalOf, figuresOnMap, scoutDestinationsOf } from './sot.js'
@@ -139,16 +140,6 @@ const DISASTER_TRADE: Readonly<Record<string, number>> = {
   'disasters/forest': 0,
   'disasters/grassland': 0,
   'disasters/water': 1,
-}
-
-/**
- * What each city-state prints (`gamedata-faf-waw.json`, "City-states"): production and trade icons. Culture,
- * coin, resource and combat icons are not counted here. `cs5`'s random resource is not either.
- */
-const CITY_STATE_ICONS: Readonly<Record<string, { readonly production: number; readonly trade: number }>> = {
-  'city-states/cs1': { production: 0, trade: 3 },
-  'city-states/cs3': { production: 1, trade: 0 },
-  'city-states/cs5': { production: 1, trade: 1 },
 }
 
 const MAX_INFRASTRUCTURE = 3

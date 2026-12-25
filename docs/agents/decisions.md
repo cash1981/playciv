@@ -308,8 +308,8 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   undo puts a used-up marker back only while its city has no other.
 - **City-state 4** ("1 Culture & +2 Combat bonus"): +2 combat for the player whose figure stood in its square first, without
   holding the card; a later arrival does not get it. It passes only when that player has no figure left there, to the colour
-  there longest, and is not regained by returning. Derived from board history, so undo follows; the culture half is not
-  derived.
+  there longest, and is not regained by returning. Board history determines control, including after undo. Devote counts the
+  culture icon as described under **Held city-states**.
 - The palette has a single coin marker, `coin1`, named Coin.
 
 Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-defence.ts` and related tests.
@@ -1564,6 +1564,11 @@ A second action asks first and the engine refuses it without that confirmation. 
 - **Held city-states** (W&W p. 9, human, #319): a city-state the player holds is part of their capital's outskirts, so the
   capital may build a figure on it (other cities, buildings and wonders may not), and its printed trade and production count
   for the capital. There is no base +1 trade per city-state.
+  On Devote, City-state 2 adds 3 culture and City-state 4 adds 1. On Harvest, City-state 5 offers one available market
+  resource of the player's choice (human ruling for the sheet's "Random Resource"). Its icon counts as one resource
+  square for the Indians. The marker replaces the terrain. A scout left there by default counts the marker only once. Sending the square
+  to another city transfers the icons to that city under the usual scout rule. Without a marked capital the usual
+  scout fallback still applies.
 - **The metropolis is the capital** (human, #319): only the capital can grow into one.
 - **Navy** (#354; human; rulings 186-189): with Navy revealed, an army built by a city action may go in the outskirts of any
   own city with a Shipyard; the building city pays and uses its action. Water still needs Sailing, Steam Power or Flight,
