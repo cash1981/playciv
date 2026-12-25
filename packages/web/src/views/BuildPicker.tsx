@@ -39,6 +39,7 @@ const SOURCE_TEXT: Readonly<Record<CityBuildOptions['productionSource'], string>
   override: 'override',
   'building-program': 'with the Building Program',
   estimate: 'estimate',
+  communism: 'shared by Communism',
 }
 
 /** The groups of the picker, in the order they are shown. */

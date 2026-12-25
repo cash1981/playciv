@@ -49,7 +49,7 @@ import type { Board, BoardPiece } from './board.js'
 import type { ResourcePaymentChoice } from './assisted-resources.js'
 import { NO_SOURCES, hammerSourcesOf, payOptionsFor } from './build-sources.js'
 import type { BuildPayOption, HammerSources } from './build-sources.js'
-import { cityProductionsOf } from './city-production.js'
+import { cityProductionsOf, usesOwnOverride } from './city-production.js'
 import type { CityProduction } from './city-production.js'
 import { SHUFFLABLE_ITEMS } from './sheet-name.js'
 import type { SheetName } from './sheet-name.js'
@@ -162,8 +162,11 @@ export interface BuildUnavailable {
   readonly reason: string
 }
 
-/** Where the production figure comes from; `building-program` is the doubled outskirts of a city with the marker. */
-export type BuildProductionSource = 'override' | 'building-program' | 'estimate'
+/**
+ * Where the production figure comes from; `building-program` is the doubled outskirts of a city with the marker,
+ * `communism` the figure of the player's most productive city.
+ */
+export type BuildProductionSource = 'override' | 'building-program' | 'estimate' | 'communism'
 
 export interface CityBuildOptions {
   readonly cityPieceId: string
@@ -872,24 +875,26 @@ interface CityBuildProduction {
 
 /**
  * The production a city builds with: the hand set number, else the Building Program
- * figure, else the estimate; plus 2 for a caravan, which none of them counts and the
+ * figure, else the estimate (under Communism the shared figure); plus 2 for a caravan, which none of them counts and the
  * Building Program does not double (Fame and Fortune p. 7).
  */
 function productionOf(city: CityProduction): CityBuildProduction {
   const caravan = city.caravan ? CARAVAN_PRODUCTION : 0
   const { boost } = city
   // The boost is in the estimate and the Building Program figure; a number set by hand does not count it, so it is added
-  if (city.override !== null) return { value: city.override + boost + caravan, source: 'override', caravan: city.caravan, boost }
+  if (usesOwnOverride(city)) return { value: city.effective + caravan, source: 'override', caravan: city.caravan, boost }
   if (city.withBuildingProgram !== null) {
     return { value: city.withBuildingProgram + caravan, source: 'building-program', caravan: city.caravan, boost }
   }
-  return { value: city.estimate + caravan, source: 'estimate', caravan: city.caravan, boost }
+  const source = city.communism === undefined ? 'estimate' : 'communism'
+  return { value: city.effective + caravan, source, caravan: city.caravan, boost }
 }
 
 const SOURCE_TEXT: Readonly<Record<BuildProductionSource, string>> = {
   override: 'the number you set by hand',
   'building-program': 'doubled by the Building Program',
   estimate: 'the estimate',
+  communism: 'shared by Communism from your most productive city',
 }
 
 interface TechView {

@@ -211,6 +211,26 @@ describe('CityCard, the figure', () => {
   })
 })
 
+describe('CityCard, Communism (#494)', () => {
+  const communism = { amount: 9, pieceId: 'city-1', label: 'Capital D5', setByHand: false }
+  const figure = () => document.querySelector('.city-figure')?.textContent
+
+  it('shows the shared figure and the city it comes from', () => {
+    renderCards([city({ pieceId: 'city-2', label: 'City B2', outskirts: 0, estimate: 9, effective: 9, communism })])
+    expect(figure()).toBe('Production with Communism: 9 shared from Capital D5 ?')
+    fireEvent.click(screen.getByRole('button', { name: 'Not a complete count: City B2' }))
+    expect(screen.getByText('Every city produces what your most productive city does: Capital D5, 9.')).toBeTruthy()
+  })
+
+  it('says that a lower number set by hand is not used, and still shows the doubled figure', () => {
+    renderCards([
+      city({ pieceId: 'city-2', label: 'City B2', override: 3, communism, buildingProgram: true, withBuildingProgram: 16 }),
+    ])
+    expect(figure()).toContain('the 3 set by hand here is lower and not used')
+    expect(screen.getByText('Building Program in place: 16 if this city produces now')).toBeTruthy()
+  })
+})
+
 describe('CityCard, setting a number by hand', () => {
   it('calls the api with the typed whole number', () => {
     const setProduction = vi.spyOn(api, 'setCityProduction').mockResolvedValue(view)

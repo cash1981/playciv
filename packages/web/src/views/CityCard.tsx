@@ -4,8 +4,8 @@
  *
  * The numbers come from the engine (`cityProductionsOf`). The estimate is never
  * presented as complete: the map data does not hold every icon. A number typed
- * by hand always wins, and any player in the game may set it, like other board
- * edits. The viewer's own card gets the controls (`own`): Build, Start Building
+ * by hand wins over it (under Communism it only counts when it raises or sets the
+ * shared figure), and any player in the game may set it, like other board edits. The viewer's own card gets the controls (`own`): Build, Start Building
  * Program, Devote to the Arts, Harvest and the field to set production by hand. Without `own` the card has
  * the figure and the popup, nothing to press; the game page no longer lists the
  * opponents' cities (the board shows them), so only the viewer's cards are used
@@ -14,7 +14,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 
-import { MAX_PRODUCTION_OVERRIDE } from '@civ/engine'
+import { MAX_PRODUCTION_OVERRIDE, usesOwnOverride } from '@civ/engine'
 
 import type { BuildChoice, CityActionOptions, CityBuildOptions, CityProduction, PlayerView } from '../lib/api.js'
 import { api } from '../lib/api.js'
@@ -95,6 +95,7 @@ export function CityCard({
     if (!hasControls || (gather === 'devote' && !devoteReady) || (gather === 'harvest' && !harvestReady)) setGather(null)
   }, [gather, hasControls, devoteReady, harvestReady])
   const countLinkRef = useRef<HTMLButtonElement | null>(null)
+  const handSet = usesOwnOverride(city)
   const countLinkText = city.override === null ? 'Not a complete count' : 'How the estimate is counted'
   const programShown = city.buildingProgram && city.withBuildingProgram !== null
   const controls = own !== undefined && !own.readOnly ? own : undefined
@@ -118,7 +119,18 @@ export function CityCard({
       <h4 className="city-label">{city.label}</h4>
 
       <p className="city-figure">
-        {city.override === null ? (
+        {city.communism !== undefined ? (
+          <>
+            <strong className="city-number">Production with Communism: {city.effective}</strong>{' '}
+            <small className="muted">
+              {city.communism.pieceId === city.pieceId ? 'this is your most productive city' : `shared from ${city.communism.label}`}
+              {city.communism.setByHand && ', set by hand'}
+              {city.boost > 0 && `, including ${city.boost} from a tech ability this turn`}
+              {city.override !== null && city.override < city.communism.amount && `; the ${city.override} set by hand here is lower and not used`}
+            </small>{' '}
+            {countLink}
+          </>
+        ) : city.override === null ? (
           <>
             <strong className="city-number">Estimated production: {city.estimate}</strong>{' '}
             {countLink}
@@ -147,7 +159,7 @@ export function CityCard({
 
       {city.buildingProgram && city.withBuildingProgram !== null && (
         <p id={programId} className="city-program">
-          {city.override === null
+          {!handSet
             ? `Building Program in place: ${city.withBuildingProgram} if this city produces now`
             : 'Building Program in place. The figure above is set by hand, so no doubled figure is shown.'}
         </p>
@@ -398,7 +410,18 @@ function CityArithmetic({ city }: { readonly city: CityProduction }): React.JSX.
         </ul>
       )}
 
-      <p className="city-caption">Estimate: {city.estimate}</p>
+      {city.communism === undefined ? (
+        <p className="city-caption">Estimate: {city.estimate}</p>
+      ) : (
+        <>
+          <p className="city-caption">With Communism: {city.effective}</p>
+          <p>
+            Every city produces what your most productive city does: {city.communism.label}, {city.communism.amount}
+            {city.communism.setByHand && ' (set by hand)'}.
+            {city.boost > 0 && ` This city adds ${city.boost} from a tech ability this turn.`}
+          </p>
+        </>
+      )}
       <ul aria-label={`${city.label} notes`} className="city-notes">
         {city.notes.map((note) => (
           <li key={note}>{note}</li>

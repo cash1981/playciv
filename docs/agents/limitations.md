@@ -232,6 +232,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   square no battle is started. An enemy scout alone on a village or relic square is no obstacle (`contested()` counts armies and
   Great Persons only): the army fights for the village or takes the token, and the scout is removed by hand (the movement options mark only a
   square with armies or Great Persons as a contact, `Occupancy.foreignArmies`; a scout-only square still ends the move).
+- **Communism and hand-set production** (#494): a typed number is shared as it is. One that includes a Building Program
+  doubling or a one-turn card therefore raises every city, and the city it was typed for is not doubled again.
 - **Communism and Defection after the fact** take back walks of ordinary travel only: a move by a movement card, Galileo,
   Steam Power or a hand drag is not (Communism then only locks the square). Walks made before this was added record no
   saved state and are not taken back either, nor is a walk already replayed by an earlier one.

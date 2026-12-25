@@ -1278,8 +1278,8 @@ export function setWonderCoinTokens(
 
 /**
  * Sets, or with `null` removes, the production a player typed in for a city. A
- * typed number wins over the estimate (`cityProductionsOf`), because the map data
- * does not hold every icon. Any player in the game may do it, like other board
+ * typed number wins over the estimate (`cityProductionsOf`, which under Communism
+ * shares the best city's figure), because the map data does not hold every icon. Any player in the game may do it, like other board
  * edits, and it is undone and replayed like them. Setting the value a city
  * already has changes nothing and is not recorded.
  */
