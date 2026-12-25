@@ -1,12 +1,16 @@
 /**
- * Victories over HTTP (human, 2026-12-25). Between people one is only announced. Against the computer the first one ends the
- * game: the winner is named, the players are told once, nobody is asked to play on, and the game is closed. The rules are in
+ * Victories over HTTP (human, 2026-12-25). A military victory ends every game, any other only one against the computer:
+ * the winner is named, the players are told once, nobody is asked to play on, and the game is closed. The rules are in
  * `packages/engine/test/victory.test.ts`.
  */
 
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { chooseTech, unwrap } from '@civ/engine'
+import {
+  SQUARE_SIZE, chooseTech, draw, drawUnitsForBattle, findBoardAsset, findPlayer, initiateBattle, killArenaUnit, mapTop, placePiece,
+  placeUnitInArena, unwrap,
+} from '@civ/engine'
+import type { GameState } from '@civ/engine'
 
 import type { App } from '../src/app.js'
 import { createTestApp } from '../src/app.js'
@@ -40,11 +44,12 @@ async function register(username: string): Promise<Seat> {
 
 const post = (seat: Seat, url: string, payload: unknown) => inject(app, { method: 'POST', url, headers: bearer(seat.token), payload })
 
-async function table(vsComputer = true): Promise<{ readonly gameId: string; readonly seats: readonly [Seat, Seat] }> {
+async function table(vsComputer = true, live = false): Promise<{ readonly gameId: string; readonly seats: readonly [Seat, Seat] }> {
   const a = await register('ada')
   const b = await register('bob')
-  const gameId = (await (await post(a, '/api/games', { name: 'Final', numOfPlayers: 2 })).json<{ id: string }>()).id
+  const gameId = (await (await post(a, '/api/games', { name: 'Final', numOfPlayers: 2, ...(live ? { live } : {}) })).json<{ id: string }>()).id
   await post(b, `/api/games/${gameId}/join`, {})
+  if (live) for (const seat of [a, b]) await post(seat, `/api/games/${gameId}/ready`, {})
   const state = await repo.findGame(gameId)
   if (state === undefined) throw new Error('game missing')
   // Nothing creates a game against the computer yet (issue #195)
@@ -55,7 +60,7 @@ async function table(vsComputer = true): Promise<{ readonly gameId: string; read
 
 const subjects = (): string[] => sent.map((mail) => mail.subject).sort()
 
-describe('a victory between people', () => {
+describe('an economic victory between people', () => {
   it('is announced, ends nothing and mails nobody', async () => {
     const { gameId, seats: [a, b] } = await table(false)
     const coin = await post(a, `/api/games/${gameId}/players/${a.id}/coin`, { source: 'sheet', value: 15 })
@@ -65,6 +70,63 @@ describe('a victory between people', () => {
     expect(log.body).not.toContain('won the game')
     expect(sent).toEqual([])
     expect((await post(b, `/api/games/${gameId}/turns/done`, { phase: 'SOT' })).status).toBe(200)
+  })
+})
+
+/**
+ * `attacker` stands in the capital of `defender` with the battle fought out: only End battle is left. The capital adds 12 to the
+ * defender's total, so `health` 13 or more on the attacker's one unit takes it.
+ */
+function battleForCapital(start: GameState, attacker: string, defender: string, health: number): GameState {
+  const colour = (id: string): string => findPlayer(start, id)?.color?.toLowerCase() ?? ''
+  const put = (state: GameState, playerId: string, assetId: string): GameState => {
+    const asset = findBoardAsset(assetId)
+    if (asset === undefined) throw new Error(`no asset ${assetId}`)
+    const x = 2 * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2
+    return unwrap(placePiece(state, { playerId, assetId, x, y: mapTop(state.board) + SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2 }))
+  }
+  let state = put(put(start, defender, `cities/${colour(defender)}capital2`), attacker, `figures/${colour(attacker)}army`)
+  for (const playerId of [attacker, defender]) {
+    state = unwrap(draw(state, { playerId, sheetName: 'INFANTRY', confirmedOutOfTurn: true }))
+    state = unwrap(drawUnitsForBattle(state, { playerId, numberOfDraws: 1 }))
+  }
+  state = unwrap(initiateBattle(state, { initiatorId: attacker, opponentId: defender }))
+  for (const [playerId, side, position] of [[attacker, 'attacker', 0], [defender, 'defender', 10]] as const) {
+    const unitId = findPlayer(state, playerId)?.battlehand[0]?.id ?? ''
+    state = unwrap(placeUnitInArena(state, { playerId, unitId, side, position, attack: 1, health }))
+  }
+  const lost = state.battle?.arena.find((unit) => unit.side === 'defender')?.id ?? ''
+  return unwrap(killArenaUnit(state, { playerId: attacker, arenaUnitId: lost }))
+}
+
+describe('a military victory between people', () => {
+  it.each([
+    ['turn-based', false, ['Game ended', 'Game ended']],
+    ['live, without the vote and without mail', true, []],
+  ])('ends the game at once: %s', async (_kind, live, mails) => {
+    const { gameId, seats: [a, b] } = await table(false, live)
+    const state = await repo.findGame(gameId)
+    if (state === undefined) throw new Error('game missing')
+    await repo.saveGame(battleForCapital(state, a.id, b.id, 13))
+
+    const ended = await post(a, `/api/games/${gameId}/battle/arena/end`, {})
+    expect(await ended.json()).toMatchObject({ active: false, winner: 'ada' })
+    const log = await inject(app, { url: `/api/games/${gameId}/log/public`, headers: bearer(b.token) })
+    expect(log.body).toContain('ada wins by a military victory')
+    expect(log.body).toContain('ada won the game! Congratulations!')
+    expect(subjects()).toEqual(mails)
+    expect((await repo.reputationEventsFor(['ada', 'bob'])).map((event) => event.kind)).toEqual(live ? ['finished', 'finished'] : [])
+    expect((await post(b, `/api/games/${gameId}/battle/arena/end/undo`, {})).status).toBe(409)
+  })
+})
+
+describe('a capital that holds', () => {
+  it('ends nothing', async () => {
+    const { gameId, seats: [a, b] } = await table(false)
+    const state = await repo.findGame(gameId)
+    if (state === undefined) throw new Error('game missing')
+    await repo.saveGame(battleForCapital(state, a.id, b.id, 3))
+    expect(await (await post(a, `/api/games/${gameId}/battle/arena/end`, {})).json()).toMatchObject({ active: true, winner: null })
   })
 })
 

@@ -843,7 +843,7 @@ describe('a capital that falls', () => {
   const CAPITAL = 'cities/bluecapital2'
   const scene = (): GameState => put(base(), KARANDRAS1, 'buildings/library', 2, 0)
 
-  it('is a military victory for the attacker: a line, no loot, the capital stays, the game goes on', () => {
+  it('is a military victory for the attacker: a line, no loot, the capital stays; `settleVictory` ends the game', () => {
     const state = ended(fight(scene(), KARANDRAS1, { city: CAPITAL }), 'attacker')
     expect(lines(state)).toContain("cash1981 wins by a military victory: Karandras1's Capital C2 was taken")
     expect(state.endedBattle?.militaryVictory).toBe(CASH1981)
@@ -860,25 +860,22 @@ describe('a capital that falls', () => {
     expect(lines(back).at(-1)).toContain('the military victory is withdrawn')
   })
 
-  it('ends a game against the computer, and a coin the defender gains in the same action does not come before it', () => {
+  it('ends the game, also between people, and a coin the defender gains in the same action does not come before it', () => {
     const fought = fight(scene(), KARANDRAS1, { city: CAPITAL })
     const state = ended(fought, 'attacker')
     // Karandras1 first in turn order, with a 15th coin from this very action
     const first = (game: GameState, sheet: number): GameState => ({
       ...withStats(game, { coinSources: { ...me(game, KARANDRAS1).stats.coinSources, sheet } }, KARANDRAS1),
-      vsComputer: true,
       startPlayerId: KARANDRAS1,
       board: { ...game.board, pieces: game.board.pieces.filter((piece) => piece.assetId !== 'markers/startplayer') },
     })
     expect(settleVictory(first(fought, 14), first(state, 15))).toMatchObject({ active: false, winner: 'cash1981' })
     // The next action after it is not a second victory
-    expect(settleVictory(state, { ...state, vsComputer: true })).toMatchObject({ active: true, winner: null })
-    // Between people the game goes on
-    expect(settleVictory(fought, state)).toBe(state)
+    expect(settleVictory(state, { ...state })).toMatchObject({ active: true, winner: null })
   })
 
   it('is not won again when the Undo of a later move puts the ended battle back (a game that went on after a capital fell)', () => {
-    const old: GameState = { ...ended(fight(scene(), KARANDRAS1, { city: CAPITAL }), 'attacker'), vsComputer: true }
+    const old = ended(fight(scene(), KARANDRAS1, { city: CAPITAL }), 'attacker')
     const ready = put(put(old, CASH1981, 'figures/redarmy', 5, 5), KARANDRAS1, 'figures/bluearmy', 6, 5)
     const army = ready.board.pieces.at(-2)
     const moved = unwrap(travelFigureCollecting(ready, { playerId: CASH1981, pieceId: army?.id ?? '', column: 6, row: 5 }))

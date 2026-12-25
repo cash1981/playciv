@@ -1495,8 +1495,8 @@ const nameOfPlayer = (view: PlayerView, playerId: string): string =>
   view.you?.playerId === playerId ? view.you.username : (view.opponents.find((opponent) => opponent.playerId === playerId)?.username ?? playerId)
 
 /**
- * The attacker who beat a defended capital has won the game by a military victory. The game is not ended by it (the human ends it from
- * the game menu, like a Culture or Tech victory), so the line says so while it is on; one against the computer ends by itself. Nothing is shown otherwise.
+ * The attacker who beat a defended capital has won the game by a military victory, which ends it. A game from before that rule
+ * (2026-12-25) can still be on after one: then the line says that the players end it. Nothing is shown otherwise.
  */
 export function MilitaryVictoryBanner({ view }: { readonly view: PlayerView }): React.JSX.Element | null {
   const winnerId = view.lastBattle?.militaryVictory

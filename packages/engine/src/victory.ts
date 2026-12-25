@@ -1,6 +1,6 @@
 /**
- * The four victories: announced in every game, and the end of a game against the computer at the first of them (human,
- * 2026-12-25). In a game between people nothing ends by itself: they name the winner when they end it.
+ * The four victories (human, 2026-12-25). Each is announced. A military victory ends every game at once. The other three end
+ * only a game against the computer; between people the game goes on, and the players name the winner when they end it.
  *
  * The base rules (p. 22-23, 26) and Fame and Fortune p. 6 let each one win at once: 15 coins, Space Flight researched, the
  * Culture Victory space reached, or a defended capital taken. Coins come from many places and some are read from the board
@@ -65,10 +65,10 @@ function announce(state: GameState, before: GameState, message: string): GameSta
 }
 
 /**
- * Announces the economic victories the action reached (the reducers have already written the others) and, in a game against
- * the computer, ends the game. Returns `after` itself when the action reached no victory it has to act on. Several players
- * can win with one action (techs are revealed together): the one first in turn order wins (FAQ 2.0 p. 2), in the turn the
- * action was made in. A capital taken comes before that: the battle is won before anything it frees can count.
+ * Announces the economic victories the action reached (the reducers have already written the others) and ends the game at a
+ * military victory or, against the computer, at any. Returns `after` itself when the action reached no victory it has to act
+ * on. Several players can win with one action (techs are revealed together): the one first in turn order wins (FAQ 2.0 p. 2),
+ * in the turn the action was made in. A capital taken comes before that: the battle is won before anything it frees can count.
  */
 export function settleVictory(before: GameState, after: GameState): GameState {
   if (before === after || !before.active || !after.active || !gameHasStarted(after)) return after
@@ -81,8 +81,9 @@ export function settleVictory(before: GameState, after: GameState): GameState {
     if (!kinds.includes('economic')) continue
     next = announce(next, before, `${player.username} has ${coinsOf(after, player)} coins: an Economic victory`)
   }
-  const winner = (reached.find(({ kinds }) => kinds.includes('military')) ?? reached[0])?.player
-  if (after.vsComputer !== true || winner === undefined) return next
+  const military = reached.find(({ kinds }) => kinds.includes('military'))
+  const winner = (military ?? (after.vsComputer === true ? reached[0] : undefined))?.player
+  if (winner === undefined) return next
 
   next = appendInfoLog(next, `${winner.username} won the game! Congratulations!`)
   // The line that ends every finished game: the finish time is read from it
