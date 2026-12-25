@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isGamePace, isTradable, stealableTechNames, usedSacrificeIn, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
+import { ASSISTED_TECH_ACTIONS, greatPersonCardBlockaded, NIGHTINGALE, SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, arenaUnitTier, barbarianSideControlledBy, brandenburgForbiddenCells, isGamePace, isTradable, stealableTechNames, usedSacrificeIn, usesTileChoice, isUnit, itemName, itemType, healOwed, techWoundsOwed, zhukovOwed } from '@civ/engine'
 import type { ArenaUnit, BattleSideId, BattleSideSummary, CityDefence, Item, LastBattleView, PlayableCard, SheetName, UnitItem } from '@civ/engine'
 
 import { errorMessage, isUnauthorized } from '../App.js'
@@ -1080,6 +1080,7 @@ export function GameView({
         {...(cardRoute !== null && cardRoute.gameId === gameId && !replaying ? { cardRoute } : {})}
         repositionFigures={you?.repositionableFigures ?? []}
         outOfTurnQuestion={notYourTurnQuestion(displayedView)}
+        {...(usesTileChoice({ ...displayedView, houseRules: displayedView.houseRules ?? [] }) ? { tileChoice: { mayExplore: isOwnMovement(displayedView) } } : {})}
         {...(pickSquares === undefined ? {} : { pickSquares })}
         statusSidebar={
           <PlayerStatusSidebar
@@ -1332,6 +1333,12 @@ function cultureHandIsOver(view: PlayerView): boolean {
 /** Discard only moves a card to the discard pile: it does not use it, and a Great Person that was killed is not used either. */
 export const greatPersonDiscardQuestion = (name: string): string =>
   `Discard does not use ${name}'s effect. To use the card, press Play in Your actions. Discard it anyway (for example because it was killed)?`
+
+/** Whether the viewer holds the turn in their Movement phase: the only time the tile choice rule lets them explore. */
+function isOwnMovement(view: PlayerView): boolean {
+  const turn = view.activeTurn
+  return view.you !== null && turn?.playerId === view.you.playerId && turn.phase === 'MOVEMENT' && turn.stage !== 'setup'
+}
 
 function DrawPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
   // There is no baton, so the panel is never disabled for turn reasons. Out of

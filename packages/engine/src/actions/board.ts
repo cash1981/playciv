@@ -69,7 +69,7 @@ import type { Item } from '../item.js'
 import type { EndedBattle, GameState, Playerhand, StartedBattle } from '../state.js'
 import { initiateBattle } from './arena.js'
 import { redoScoutKill, scoutKillUndoBlock, undoScoutKill, undoneScoutKillEndingAt } from '../loot-board.js'
-import { findPlayer, hasUserAccess, withPlayer } from '../state.js'
+import { findPlayer, hasUserAccess, usesTileChoice, withPlayer } from '../state.js'
 import { communismLocksOf } from '../communism.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
 import { repositionableFiguresOf } from '../build-reposition.js'
@@ -1602,6 +1602,10 @@ function isAssistedBoardChange(state: GameState, entry: BoardHistoryEntry): bool
  */
 function undoOneBoardChange(state: GameState, playerId: string): ActionResult {
   const last = state.board.history.at(-1)
+  // A tile chosen under the house rule stays: taking it back and exploring again would offer a new pair (#497)
+  if (last?.drawnCard !== undefined && usesTileChoice(state)) {
+    return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: 'A tile you chose cannot be undone.' })
+  }
   // The move of an army that killed scouts on arrival: the claim of their loot goes with it, and is refused while any of it was taken
   const killed = last === undefined ? undefined : state.startedLoot?.find((candidate) => candidate.historyId === last.id && candidate.undone !== true)
   if (killed !== undefined) {

@@ -16,7 +16,7 @@ import { figureMovementOptions, movementOf } from '../src/movement.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState, Playerhand } from '../src/state.js'
 
-import { TILE_CHOICE_RULE, beginExploration, chooseTile } from '../src/actions/tile-choice.js'
+import { TILE_CHOICE_RULE, beginExploration, breaksTileOffer, chooseTile } from '../src/actions/tile-choice.js'
 import { draw } from '../src/actions/draw.js'
 import { createPlayerTurn } from '../src/turn.js'
 import { toPlayerView } from '../src/state.js'
@@ -371,7 +371,7 @@ describe('tile choice', () => {
     expect(draw(offered, { playerId: CASH1981, sheetName: 'TILES' }).ok).toBe(false)
   })
 
-  it.each([0, 1])('places option %i once, preserves other decks, charges the group and offers a pair on a new exploration after Undo', choice => {
+  it.each([0, 1])('places option %i once, preserves other decks, charges the group and cannot be undone for a new pair', choice => {
     const { state, input } = setup()
     const offered = unwrap(beginExploration(state, input))
     const tiles = state.items.filter(item => item.sheetName === 'TILES')
@@ -387,13 +387,24 @@ describe('tile choice', () => {
     expect(picked.items.filter(i => i.sheetName !== 'TILES')).toEqual(state.items.filter(i => i.sheetName !== 'TILES'))
     for (const id of input.pieceIds) expect(picked.board.pieces.find(p => p.id === id)?.movement?.used).toBe(1)
     expect(chooseTile(picked, CASH1981, state.rev, choice).ok).toBe(false)
-    const undone = unwrap(undoLastBoardChange(picked, CASH1981))
-    expect(undone.pendingTileOffer).toBeUndefined()
-    expect(draw(undone, { playerId: CASH1981, sheetName: 'TILES' }).ok).toBe(false)
-    const next = unwrap(beginExploration(undone, input))
-    const reshuffled = undone.items.filter(item => item.sheetName === 'TILES')
-    expect(reshuffled).toHaveLength(tiles.length)
-    expect(next.pendingTileOffer?.ids).toEqual(reshuffled.slice(0, 2).map(tile => tile.id))
+    expect(unwrapErr(undoLastBoardChange(picked, CASH1981))).toMatchObject({ reason: 'A tile you chose cannot be undone.' })
+    // Without the rule the same placement can still be taken back
+    expect(undoLastBoardChange({ ...picked, houseRules: [] }, CASH1981).ok).toBe(true)
+  })
+
+  it('is spoiled by a change to its turn, cards, figures or target square, and by nothing else', () => {
+    const { state, input } = setup()
+    const offered = unwrap(beginExploration(state, input))
+    const elsewhere = place(offered, 'figures/bluearmy', 1, 6)
+    expect(breaksTileOffer(offered, elsewhere)).toBe(false)
+    expect(chooseTile(elsewhere, CASH1981, state.rev, 0).ok).toBe(true)
+    const cards = { ...offered, items: offered.items.filter(item => item.id !== offered.pendingTileOffer?.ids[0]) }
+    expect(breaksTileOffer(offered, cards)).toBe(true)
+    const moved = { ...offered, board: { ...offered.board, pieces: offered.board.pieces.map(p => p.id === input.pieceIds[0] ? { ...p, x: p.x + 10 } : p) } }
+    expect(breaksTileOffer(offered, moved)).toBe(true)
+    expect(breaksTileOffer(offered, place(offered, 'tiles/tile13', 4, 0))).toBe(true)
+    const turn = { ...offered, players: offered.players.map(player => ({ ...player, playerTurns: player.playerTurns.map(t => ({ ...t, done: { ...t.done, MOVEMENT: true } })) })) }
+    expect(breaksTileOffer(offered, turn)).toBe(true)
   })
 
   it('falls back to an ordinary exploration with one tile and leaves standard games unchanged', () => {

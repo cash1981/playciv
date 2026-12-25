@@ -1,4 +1,4 @@
-import { tileAssetIdForNumber, columnLabel } from '../board.js'
+import { columnLabel, findPiece, tileAssetIdForNumber } from '../board.js'
 import type { EngineError } from '../errors.js'
 import { shuffle } from '../random.js'
 import type { Result } from '../result.js'
@@ -43,6 +43,31 @@ function moving(state: GameState, playerId: string): boolean {
   return state.active && turn?.playerId === playerId && turn.phase === 'MOVEMENT' && turn.stage !== 'setup'
 }
 
+/** How the tile that `after` laid is turned, or `undefined` when it laid none. */
+function laidRotation(before: GameState, after: GameState): number | undefined {
+  const change = after.board.history.slice(before.board.history.length)
+    .find(entry => entry.change.kind === 'place' && entry.change.piece.category === 'tile')?.change
+  return change?.kind === 'place' ? change.piece.rotation : undefined
+}
+
+/**
+ * Whether going from `before` to `after` spoils the open offer: the explorer's turn, the offered cards, the figures or
+ * the target square. Anything else on the board is free to change while somebody chooses.
+ */
+export function breaksTileOffer(before: GameState, after: GameState): boolean {
+  const offer = before.pendingTileOffer
+  if (offer === undefined) return false
+  const { playerId, pieceIds, column, row } = offer
+  const stands = (state: GameState): boolean => {
+    const tiles = state.items.filter(item => item.sheetName === 'TILES')
+    if (!moving(state, playerId) || tiles[0]?.id !== offer.ids[0] || tiles[1]?.id !== offer.ids[1]) return false
+    if (pieceIds.some(id => JSON.stringify(findPiece(state.board, id)) !== JSON.stringify(findPiece(before.board, id)))) return false
+    const trial = explore(state, { playerId, pieceIds, column, row })
+    return trial.ok && laidRotation(state, trial.value) === offer.preview.rotation
+  }
+  return stands(before) && !stands(after)
+}
+
 /** Shared entry for solo and group explorations, including a walk followed by exploration. */
 export function beginExploration(state: GameState, input: ExploreGroupInput): Outcome {
   if (!usesTileChoice(state)) return explore(state, input)
@@ -56,13 +81,12 @@ export function beginExploration(state: GameState, input: ExploreGroupInput): Ou
   if (!one || !two) return trial
   const a = tileAssetIdForNumber(Number(one.name))
   const b = tileAssetIdForNumber(Number(two.name))
-  const placement = trial.value.board.history.slice(state.board.history.length)
-    .find(entry => entry.change.kind === 'place' && entry.change.piece.category === 'tile')?.change
-  if (!a || !b || placement?.kind !== 'place') return refuse('Missing map tile artwork.')
+  const rotation = laidRotation(state, trial.value)
+  if (!a || !b || rotation === undefined) return refuse('Missing map tile artwork.')
   const { playerId, column, row, pieceIds } = input
   const pending: TileOffer = {
     playerId, column, row, pieceIds, ids: [one.id, two.id],
-    preview: { offerId: state.rev, square: columnLabel(column) + (row + 1), rotation: placement.piece.rotation, assets: [a, b] },
+    preview: { offerId: state.rev, square: columnLabel(column) + (row + 1), rotation, assets: [a, b] },
   }
   return ok({ ...state, pendingTileOffer: pending })
 }

@@ -565,6 +565,13 @@ describe('Live tile choice', () => {
       expect((await view(me)).board.tileOffer?.assets).toEqual(pair)
       expect((await view(other)).board.tileOffer).toBeUndefined()
       expect((await post(me, url + '/board/pieces', { assetId: 'tiles/tile13', x: 0, y: top })).status).toBe(409)
+      // The other player is not held up, unless they would spoil the offer
+      expect((await post(other, url + '/board/pieces', { assetId: 'figures/bluescout', x: 20, y: top + 7 * size + 20 })).status).toBe(200)
+      const onTarget = { assetId: 'tiles/tile13', x: Math.floor(target.column / 4) * 4 * size, y: top + Math.floor(target.row / 4) * 4 * size }
+      const refused = await post(other, url + '/board/pieces', onTarget)
+      expect(refused.status).toBe(409)
+      expect(await refused.json()).toMatchObject({ message: 'This has to wait until the current move is finished.' })
+      expect((await view(me)).board.tileOffer?.assets).toEqual(pair)
       const choose = url + '/board/tile-choice'
       expect((await post(other, choose, { offerId, choice: 1 })).status).toBe(400)
       expect((await post(me, choose, { offerId, choice: -1 })).status).toBe(400)

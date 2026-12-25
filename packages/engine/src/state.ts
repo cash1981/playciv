@@ -1858,7 +1858,7 @@ export interface HouseRule {
   readonly catalogId: string | null
 }
 
-export function usesTileChoice(state: GameState): boolean {
+export function usesTileChoice(state: Pick<GameState, 'live' | 'houseRules'>): boolean {
   return state.live === true && state.houseRules.some((rule) => rule.automation === 'tileChoice')
 }
 

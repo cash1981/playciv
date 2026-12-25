@@ -17,7 +17,7 @@ export function TileChoiceDialog({ offer, busy, onChoose }: Props): React.JSX.El
     <button type="button" className="primary" onClick={() => setOpen(true)}>Resume tile choice · {offer.square}</button>
   )
   return (
-    <ChoiceDialog title={`Explore · ${offer.square}`} okLabel="Place tile" okDisabled={picked === null || busy}
+    <ChoiceDialog title={`Explore · ${offer.square}`} okLabel="Place tile" cancelLabel="Close" okDisabled={picked === null || busy}
       onOk={() => { if (picked !== null && !busy) onChoose(offer.offerId, picked) }} onCancel={() => setOpen(false)}>
       <p>Choose one tile for {offer.square}. Only you see these options. The other goes back into the shuffled deck.</p>
       <div className="tile-choice-pair">

@@ -14,7 +14,7 @@ it('keeps the choice and orientation when dismissed, then confirms exactly one t
   const second = screen.getByRole('button', { name: 'Tile 13' })
   expect(second.querySelector('img')?.style.transform).toBe('rotate(90deg)')
   fireEvent.click(second)
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   expect(choose).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: /Resume tile choice/ }))
   fireEvent.click(place())

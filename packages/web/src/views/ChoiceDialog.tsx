@@ -18,6 +18,7 @@ import './AssistedActions.css'
 interface Props {
   readonly title: string
   readonly okLabel?: string
+  readonly cancelLabel?: string
   readonly okDisabled?: boolean
   readonly onOk: () => void
   readonly onCancel: () => void
@@ -46,7 +47,7 @@ function tabbable(root: HTMLElement): HTMLElement[] {
   })
 }
 
-export function ChoiceDialog({ title, okLabel = 'OK', okDisabled = false, onOk, onCancel, extraActions, children }: Props): React.JSX.Element {
+export function ChoiceDialog({ title, okLabel = 'OK', cancelLabel = 'Cancel', okDisabled = false, onOk, onCancel, extraActions, children }: Props): React.JSX.Element {
   const titleId = useId()
   const dialogRef = useRef<HTMLElement | null>(null)
   const okRef = useRef<HTMLButtonElement | null>(null)
@@ -115,7 +116,7 @@ export function ChoiceDialog({ title, okLabel = 'OK', okDisabled = false, onOk, 
         <div className="choice-dialog-body">{children}</div>
         <div className="choice-dialog-actions">
           <button type="button" onClick={onCancel}>
-            Cancel
+            {cancelLabel}
           </button>
           {extraActions}
           <button ref={okRef} type="button" className="primary" disabled={okDisabled} onClick={onOk}>
