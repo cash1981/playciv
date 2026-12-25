@@ -1595,6 +1595,141 @@ describe('BoardView mobile placement', () => {
     cleanup()
   })
 
+  describe('a route past a square Communism has locked', () => {
+    /** Red's army on B2 with 4 movement and C3 locked: it may walk into C3 but not on. C2 is chosen as the destination. */
+    async function chosenC2(extra: readonly { readonly assetId: string; readonly column: number; readonly row: number }[] = []) {
+      vi.spyOn(api, 'boardAssets').mockResolvedValue([])
+      const army = findBoardAsset('figures/redarmy')
+      const back = findBoardAsset('tiles/tileback')
+      if (army === undefined || back === undefined) throw new Error('missing asset')
+      const top = mapTop(createBoard())
+      const pieces: BoardPiece[] = [
+        {
+          id: 'tile-back', assetId: back.id, path: back.path, label: back.label, category: 'tile',
+          x: 0, y: top, width: back.width, height: back.height, rotation: 0, placedBy: 'player-one',
+        },
+        {
+          id: 'army-1', assetId: army.id, path: army.path, label: army.label, category: 'figure',
+          x: SQUARE_SIZE + (SQUARE_SIZE - army.width) / 2, y: top + SQUARE_SIZE + (SQUARE_SIZE - army.height) / 2,
+          width: army.width, height: army.height, rotation: 0, placedBy: 'player-one',
+        },
+        ...extra.map(({ assetId, column, row }): BoardPiece => {
+          const asset = findBoardAsset(assetId)
+          if (asset === undefined) throw new Error(`missing asset ${assetId}`)
+          return {
+            id: `extra-${assetId}`, assetId, path: asset.path, label: asset.label, category: asset.category,
+            x: column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2, y: top + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2,
+            width: asset.width, height: asset.height, rotation: 0, placedBy: 'player-one',
+          }
+        }),
+      ]
+      const { container } = render(
+        <BoardView
+          gameId="game"
+          board={{ ...createBoard(), pieces }}
+          numOfPlayers={2}
+          areas={[]}
+          busy={false}
+          movementPlayer={{
+            color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
+          }}
+          movementTurn={1}
+          movementLocks={[{ column: 2, row: 2 }]}
+          run={async action => { await action() }}
+        />,
+      )
+      const press = (element: Element, type: 'pointerdown' | 'pointerup', at = { x: 20, y: 20 }, pointerType = 'touch') => {
+        const event = new Event(type, { bubbles: true })
+        for (const [name, value] of Object.entries({
+          pointerId: 1, pointerType, isPrimary: true, button: 0, clientX: at.x, clientY: at.y,
+        })) Object.defineProperty(event, name, { value })
+        act(() => void element.dispatchEvent(event))
+      }
+      press(container.querySelector('[data-piece-id="army-1"]') as Element, 'pointerdown')
+      fireEvent.click(await screen.findByRole('button', { name: /Route Red army to C2, 1 square/ }))
+      // A tap on the middle of map square A1, which is no target of the route: it lands on the map tile under it
+      const tapBoard = (pointerType: string) => {
+        const surface = container.querySelector('.board-surface') as HTMLElement
+        const tile = container.querySelector('[data-piece-id="tile-back"]') as HTMLElement
+        const zoom = parseFloat(surface.style.width) / boardWidth(createBoard())
+        const at = { x: (SQUARE_SIZE / 2) * zoom, y: (top + SQUARE_SIZE / 2) * zoom }
+        press(tile, 'pointerdown', at, pointerType)
+        press(tile, 'pointerup', at, pointerType)
+      }
+      const summary = () => screen.getByRole('group', { name: 'Route for Red army' }).querySelector('.route-bar-summary')?.textContent
+      // A tap on the piece lying in the middle of that map square
+      const tapPiece = (id: string, column: number, row: number, pointerType: string) => {
+        const surface = container.querySelector('.board-surface') as HTMLElement
+        const piece = container.querySelector(`[data-piece-id="${id}"]`) as HTMLElement
+        const zoom = parseFloat(surface.style.width) / boardWidth(createBoard())
+        const at = { x: (column + 0.5) * SQUARE_SIZE * zoom, y: (top + (row + 0.5) * SQUARE_SIZE) * zoom }
+        press(piece, 'pointerdown', at, pointerType)
+        press(piece, 'pointerup', at, pointerType)
+      }
+      return { tapBoard, tapPiece, summary }
+    }
+
+    it('keeps the stops drawn when the tapped square cannot follow them, and says why', async () => {
+      const { summary } = await chosenC2()
+      fireEvent.click(screen.getByRole('button', { name: /Continue the route with Red army to C3/ }))
+      expect(summary()).toContain('B2 → C2 → C3')
+
+      fireEvent.click(screen.getByRole('button', { name: 'B3 cannot be added to the route' }))
+      expect(summary()).toContain('B2 → C2 → C3')
+      expect(summary()).toContain('B3 cannot be added: C3 is locked by Communism, so the move ends there.')
+
+      // The sentence goes with the route it was about
+      fireEvent.click(screen.getByRole('button', { name: 'Remove last stop' }))
+      expect(summary()).toContain('B2 → C2')
+      expect(summary()).not.toContain('cannot be added')
+      cleanup()
+    })
+
+    it('still replaces a route of one stop when the tapped square cannot follow it', async () => {
+      // An army cannot walk on from a relic, so nothing can follow C2
+      const { summary } = await chosenC2([{ assetId: 'relics/ark_of_the_covenant', column: 2, row: 1 }])
+      fireEvent.click(screen.getByRole('button', { name: /Route Red army to B3/ }))
+      expect(summary()).toContain('B2 → B3')
+      cleanup()
+    })
+
+    it('says the walk cannot go on from a relic an army has to stop on', async () => {
+      const { summary } = await chosenC2([{ assetId: 'relics/ark_of_the_covenant', column: 1, row: 0 }])
+      fireEvent.click(screen.getByRole('button', { name: /Continue the route with Red army to B1/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'A3 cannot be added to the route' }))
+      expect(summary()).toContain('A3 cannot be added: the route cannot go on from B1.')
+      cleanup()
+    })
+
+    it.each(['touch', 'mouse'])('keeps a route with stops for a %s tap on a tile or a marker', async (pointerType) => {
+      const { tapBoard, tapPiece, summary } = await chosenC2([{ assetId: 'resources/hut', column: 3, row: 3 }])
+      fireEvent.click(screen.getByRole('button', { name: /Continue the route with Red army to C3/ }))
+      tapBoard(pointerType)
+      tapPiece('extra-resources/hut', 3, 3, pointerType)
+      expect(summary()).toContain('B2 → C2 → C3')
+      cleanup()
+    })
+
+    it('adds the locked square as the next stop when it is tapped after Add waypoint', async () => {
+      const { summary } = await chosenC2()
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      // It cannot be walked through on the way to C2, so it is offered as the stop after it
+      expect(screen.queryByRole('button', { name: 'Route through C3' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: /Continue the route with Red army to C3/ }))
+      expect(summary()).toContain('B2 → C2 → C3')
+      cleanup()
+    })
+
+    it.each(['touch', 'mouse'])('does not drop the route for a %s tap on a square that is no target while a waypoint is being added', async (pointerType) => {
+      const { tapBoard, summary } = await chosenC2()
+      fireEvent.click(screen.getByRole('button', { name: 'Add waypoint' }))
+      tapBoard(pointerType)
+      expect(summary()).toContain('B2 → C2')
+      expect(summary()).toContain('Tap a square to route through it.')
+      cleanup()
+    })
+  })
+
   it('keeps the route already drawn when another destination is tapped; a square on the route starts over (issue #362)', async () => {
     vi.spyOn(api, 'boardAssets').mockResolvedValue([])
     const travel = vi.spyOn(api, 'travelFigure').mockResolvedValue({} as PlayerView)

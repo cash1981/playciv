@@ -1048,6 +1048,12 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   allows no repeated square and charges the route's own length, so a detour costs more; the server re-checks against the
   current board. A move without a route is charged the shortest distance and records none. Waypoint planning is greedy: a
   first leg can take squares a later leg needs.
+  - **A route with stops is not dropped by a stray tap** (human, 2026-12-25): a destination that cannot follow them (the
+    last stop is locked by Communism, the movement is used, the walk cannot go on from there, or there is no legal way)
+    leaves the route and the bar says why; a route of one stop is still replaced. While adding a waypoint, a square that
+    cannot be walked through on the way (such a last-stop square) is offered as the next stop instead. With stops drawn or a
+    waypoint being picked, a tap on a tile or on any map piece but a figure does nothing; a tap on another figure still
+    picks it, and Cancel or Escape drops the route. Tests: `web/src/views/BoardView.test.tsx`.
   - A group with a scout can end on a hut or village the scout may not enter: the armies go on, the scouts stay.
   - The route is shown in board history and the public log, which is public because positions are on the board anyway. Undo
     and Redo of a move write their own lines, so the log never claims a figure stands where it does not.
