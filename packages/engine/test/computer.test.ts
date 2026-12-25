@@ -158,18 +158,29 @@ describe('what the computer knows', () => {
   it('knows how many units the opponent drew for a battle, and not which', () => {
     const drawnBy = (state: GameState, playerId: string): readonly string[] =>
       state.players.filter((p) => p.playerId !== playerId).flatMap((p) => p.battlehand.filter((unit) => !unit.inBattle).map((unit) => unit.sheetName)).sort()
-    const fights = moments.filter(({ state, playerId, move }) => move.kind === 'placeUnit' && drawnBy(state, playerId).length > 0)
-    expect(fights.length).toBeGreaterThan(10)
-    let others = 0
-    for (const { state, playerId } of fights) {
-      const other = withOtherSecrets(state, playerId)
-      if (JSON.stringify(drawnBy(other, playerId)) !== JSON.stringify(drawnBy(state, playerId))) others++
-      expect(drawnBy(imagine(state, playerId, 7), playerId)).toHaveLength(drawnBy(state, playerId).length)
-      expect(chooseComputerMove(other, playerId)).toEqual(chooseComputerMove(state, playerId))
+    const played = (seed: string): readonly Moment[] => {
+      const found: Moment[] = []
+      selfPlay({ seed, weights: [DEFAULT_WEIGHTS, DEFAULT_WEIGHTS], maxTurns: 30, onMove: (state, playerId, move) => found.push({ state, playerId, move }) })
+      return found
     }
+    let fights = 0
+    let others = 0
+    // A game need not hold a battle where the swap changes the types (a whole hand may be drawn), and training changes which do
+    for (const seed of [null, 'computer-test-2', 'computer-test-3', 'computer-test-4']) {
+      if (fights > 10 && others > 3) break
+      const found = seed === null ? moments : played(seed)
+      for (const { state, playerId } of found.filter((m) => m.move.kind === 'placeUnit' && drawnBy(m.state, m.playerId).length > 0)) {
+        fights++
+        const other = withOtherSecrets(state, playerId)
+        if (JSON.stringify(drawnBy(other, playerId)) !== JSON.stringify(drawnBy(state, playerId))) others++
+        expect(drawnBy(imagine(state, playerId, 7), playerId)).toHaveLength(drawnBy(state, playerId).length)
+        expect(chooseComputerMove(other, playerId)).toEqual(chooseComputerMove(state, playerId))
+      }
+    }
+    expect(fights).toBeGreaterThan(10)
     // The units drawn were of other types in some of them, which is what the choice must not notice
     expect(others).toBeGreaterThan(3)
-  }, 60_000)
+  }, 120_000)
 
   it('keeps its own hand and everything on the table as they are', () => {
     for (const { state, playerId } of sample()) {
