@@ -15,6 +15,7 @@ import type { MapKnowledge } from './evaluate.js'
 import { imagine } from './imagine.js'
 import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
+import { citiesFirst } from './strategy.js'
 import { shuffle } from '../random.js'
 import type { Result } from '../result.js'
 import { ok } from '../result.js'
@@ -198,7 +199,9 @@ export function chooseComputerMove(
   const phase = phaseToPlay(imagined, playerId)
   if (phase === null) return null
   const { stay, ranked } = weigh(imagined, phase, mind, effort === 'full' ? undefined : seed)
-  const [best] = ranked
+  const cities = phase === 'MOVEMENT' ? citiesFirst(imagined, playerId, ranked, stay, weights) : { tried: ranked }
+  if (cities.urged !== undefined) return cities.urged.move
+  const [best] = cities.tried
   if (best !== undefined && best.score > stay + WORTH_DOING) return best.move
   return { kind: 'endPhase', phase, turnNumber: turnStatus(imagined).currentTurn }
 }

@@ -2023,6 +2023,9 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   tech before the culture steps that cost trade, and more care for defence on the way to a culture victory. Each is something
   `evaluate` values, with its own number in the weights: 0 switches it off, and training tunes it. It is advice, not a rule, so
   a better move elsewhere can outweigh it.
+- **While a city is missing in turns 1 to 3, its armies move before its scout** (`citiesFirst`): a scout that can reach a place
+  for a city goes there and stays; otherwise the armies explore, and then move, first. A value cannot say this, as it is about
+  order. It too is off when `earlyCity` is 0.
 - **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.
 - **It learns only when it is trained**, never from games people play. `pnpm train:computer [minutes]` nudges all the numbers
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
