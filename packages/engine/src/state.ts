@@ -2346,7 +2346,8 @@ export interface PublicHandCounts {
  */
 export interface OpaqueHandCard {
   readonly category: keyof PublicHandCounts
-  readonly itemNumber: number
+  /** Absent in an old game whose numbers give the cards away (`numberedInCatalogueOrder`). */
+  readonly itemNumber?: number
   readonly cultureLevel?: 1 | 2 | 3
 }
 
@@ -2362,7 +2363,7 @@ export interface OpaquePlayerhand {
   readonly numberOfItemsInHand: number
   /** Counts of the five public hand categories; no item data or order. */
   readonly publicHand: PublicHandCounts
-  /** The same cards one by one, ordered by item number so that the order they were drawn in does not show. */
+  /** The same cards one by one, ordered by item number (by category and level where no number is sent): never in draw order. */
   readonly handCards: readonly OpaqueHandCard[]
   /** How many of the hand's units are of each type; the unit type is on the card back, so it is public. */
   readonly unitTypes: Readonly<Record<UnitType, number>>
@@ -2419,9 +2420,16 @@ export interface OpaquePlayerhand {
   readonly cities: readonly CityProduction[]
 }
 
-function opaqueHandCards(items: readonly Item[]): readonly OpaqueHandCard[] {
-  return items
-    .flatMap((item): OpaqueHandCard[] => {
+/**
+ * A game created before item numbers were shuffled (November 2026) numbered its cards in catalogue order, the technologies
+ * last: there one known number gives away which card every other number is.
+ */
+const numberedInCatalogueOrder = (state: GameState): boolean =>
+  state.techs.length > 8 && state.techs.every((tech, index) => tech.itemNumber > (state.techs[index - 1]?.itemNumber ?? -Infinity))
+
+function opaqueHandCards(items: readonly Item[], numbered: boolean): readonly OpaqueHandCard[] {
+  const cards = items
+    .flatMap((item): (OpaqueHandCard & { readonly itemNumber: number })[] => {
       const { itemNumber } = item
       if (item.kind === 'cultureI') return [{ category: 'cultureCards', itemNumber, cultureLevel: 1 }]
       if (item.kind === 'cultureII') return [{ category: 'cultureCards', itemNumber, cultureLevel: 2 }]
@@ -2431,7 +2439,11 @@ function opaqueHandCards(items: readonly Item[]): readonly OpaqueHandCard[] {
       if (item.kind === 'greatperson') return [{ category: 'greatPersons', itemNumber }]
       return isUnit(item) ? [{ category: 'units', itemNumber }] : []
     })
-    .sort((a, b) => a.itemNumber - b.itemNumber)
+  if (numbered) return cards.sort((a, b) => a.itemNumber - b.itemNumber)
+  // Sorted by category and level: the order by number would say as much as the number does, and hand order shows the draws
+  return cards
+    .map(({ itemNumber: _hidden, ...card }): OpaqueHandCard => card)
+    .sort((a, b) => a.category.localeCompare(b.category) || (a.cultureLevel ?? 0) - (b.cultureLevel ?? 0))
 }
 
 function opaque(state: GameState, player: Playerhand, viewerId: string): OpaquePlayerhand {
@@ -2452,7 +2464,7 @@ function opaque(state: GameState, player: Playerhand, viewerId: string): OpaqueP
       greatPersons: player.items.filter((item) => item.kind === 'greatperson').length,
       units: player.items.filter(isUnit).length,
     },
-    handCards: opaqueHandCards(player.items),
+    handCards: opaqueHandCards(player.items, !numberedInCatalogueOrder(state)),
     unitTypes: {
       infantry: player.items.filter((item) => item.kind === 'infantry').length,
       artillery: player.items.filter((item) => item.kind === 'artillery').length,

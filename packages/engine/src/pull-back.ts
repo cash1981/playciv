@@ -5,6 +5,8 @@
  * walk is undone, as the rewind of a cancellation does it.
  */
 import { placeWalkedFigure, travelFigure } from './actions/board.js'
+import type { TravelFigureInput } from './actions/board.js'
+import { travelFigureCollecting } from './actions/token-collection.js'
 import { mapCellOf } from './blockade.js'
 import type { Cell } from './blockade.js'
 import { mapTop } from './board.js'
@@ -17,6 +19,7 @@ import type { Result } from './result.js'
 import { reshuffleChanged, rewind } from './rewind.js'
 import type { GameState } from './state.js'
 import { turnStatus } from './turn.js'
+import { mapTokensOf } from './zheng-he.js'
 
 /** What is asked of another player: all of it is public, so the web can say what a square would do before it is chosen. */
 export type PullBackPlayer = FigureOwner & {
@@ -53,7 +56,7 @@ interface Target {
   readonly walk: Walk
   readonly owner: PullBackPlayer
   readonly label: string
-  /** The walk went on past the square; `false` when it ended there. */
+  /** The walk is made again only as far as the square, which it went on past; `false` when all of it is made again. */
   readonly left: boolean
 }
 
@@ -118,6 +121,33 @@ function leavingTargets(
   return targets
 }
 
+const standsOn = (board: Board, pieceId: string, square: Cell): boolean => {
+  const piece = board.pieces.find((candidate) => candidate.id === pieceId)
+  const cell = piece === undefined ? null : mapCellOf(board, piece)
+  return cell !== null && same(cell, square)
+}
+
+/**
+ * What Communism walks again. A figure that came back and stands on the square is where it is to be locked, so it asks for
+ * no rewind; when another one does, its walks are made again in full.
+ */
+function communismTargets(
+  board: Board, walks: readonly Walk[], pieces: ReadonlyMap<string, BoardPiece>, others: readonly PullBackPlayer[], square: Cell,
+): { readonly targets: ReadonlyMap<string, Target>; readonly rewinding: readonly Target[] } {
+  const targets = new Map(leavingTargets(walks, pieces, others, square))
+  const rewinding: Target[] = []
+  for (const [pieceId, target] of targets) {
+    if (!standsOn(board, pieceId, square)) {
+      rewinding.push(target)
+      continue
+    }
+    const last = walks.filter((walk) => walk.pieceId === pieceId).at(-1)
+    const end = last?.cells.at(-1)
+    if (last !== undefined && end !== undefined && same(end, square)) targets.set(pieceId, { ...target, walk: last, left: false })
+  }
+  return { targets, rewinding }
+}
+
 const figuresOf = (targets: Iterable<Target>): readonly PulledFigure[] =>
   [...targets].map(({ walk, owner, label }) => ({ pieceId: walk.pieceId, label, ownerId: owner.playerId, username: owner.username }))
 
@@ -136,7 +166,7 @@ export function communismPullBackOf(
   board: Board, others: readonly PullBackPlayer[], turnNumber: number, square: Cell,
 ): PullBack | null {
   const pieces = piecesEverOf(board)
-  return pullOf([...leavingTargets(walksOf(board, pieces, turnNumber), pieces, others, square).values()])
+  return pullOf(communismTargets(board, walksOf(board, pieces, turnNumber), pieces, others, square).rewinding)
 }
 
 export const otherPlayersOf = (state: GameState, playerId: string): readonly PullBackPlayer[] =>
@@ -172,8 +202,7 @@ function struckTargets(
   const rewinding: Target[] = []
   for (const pieceId of pieceIds) {
     const piece = state.board.pieces.find((candidate) => candidate.id === pieceId)
-    const cell = piece === undefined ? null : mapCellOf(state.board, piece)
-    if (cell !== null && same(cell, square)) {
+    if (standsOn(state.board, pieceId, square)) {
       const walk = walks.filter((candidate) => candidate.pieceId === pieceId).at(-1)
       const owner = others.find((other) => piece !== undefined && figureBelongsTo(other, piece))
       const end = walk?.cells.at(-1)
@@ -210,6 +239,15 @@ function isBaseline(state: GameState, baseline: GameState, pull: PullBack): bool
     turnStatus(baseline).currentTurn === turnStatus(state).currentTurn
 }
 
+/**
+ * The walk that now ends on the square: a figure forced to stop on a hut or relic takes it (rules 281 and 283; a village
+ * starts no fight). Its battle and scouts are the caller's to settle.
+ */
+function walkAsFarAsSquare(state: GameState, input: TravelFigureInput) {
+  const village = mapTokensOf(state.board).some((token) => token.sheet === 'VILLAGES' && same(token.cell, input))
+  return travelFigureCollecting(state, { ...input, collectToken: !village, noContactBattle: true })
+}
+
 export interface PulledBack {
   readonly state: GameState
   /** The figures left standing on the square. */
@@ -242,8 +280,8 @@ export function pullBackTo(state: GameState, baseline: GameState | undefined, re
   const pieces = piecesEverOf(state.board)
   const walks = walksOf(state.board, pieces, turnNumber)
   const struck = pieceIds === undefined ? undefined : struckTargets(state, walks, pieces, others, square, pieceIds)
-  const targets = struck?.targets ?? leavingTargets(walks, pieces, others, square)
-  const pull = pullOf(struck?.rewinding ?? [...targets.values()])
+  const { targets, rewinding } = struck ?? communismTargets(state.board, walks, pieces, others, square)
+  const pull = pullOf(rewinding)
   if (pull === null) return ok(null)
   if (baseline === undefined || !isBaseline(state, baseline, pull)) return err('The game as it was before that move is not saved, so no figure can be moved back.')
   if (baseline.players.length !== state.players.length || !baseline.players.every((p) => state.players.some((q) => q.playerId === p.playerId))) {
@@ -270,13 +308,14 @@ export function pullBackTo(state: GameState, baseline: GameState | undefined, re
     const end = cells.at(-1)
     if (end === undefined) continue
     const historyIndex = next.board.history.length
+    const input: TravelFigureInput = {
+      playerId: target.owner.playerId, pieceId: walk.pieceId, column: end.column, row: end.row, announce: false, replayed: true,
+      ...(walk.routed ? { route: cells } : {}), ...(at === undefined ? {} : { at }),
+    }
     // A Defection strikes a figure wherever on its way it is, so there it need not be allowed to stop
     const moved = last && pieceIds !== undefined
       ? placeWalkedFigure(next, { playerId: target.owner.playerId, pieceId: walk.pieceId, route: cells, ...(at === undefined ? {} : { at }) })
-      : travelFigure(next, {
-          playerId: target.owner.playerId, pieceId: walk.pieceId, column: end.column, row: end.row, announce: false, replayed: true,
-          ...(walk.routed ? { route: cells } : {}), ...(at === undefined ? {} : { at }),
-        })
+      : last ? walkAsFarAsSquare(next, input) : travelFigure(next, input)
     if (!moved.ok) failed.add(walk.pieceId)
     else {
       next = moved.value
@@ -284,10 +323,12 @@ export function pullBackTo(state: GameState, baseline: GameState | undefined, re
     }
   }
   const all = figuresOf(targets.values())
-  const figures = all.filter((figure) => !failed.has(figure.pieceId))
+  // Of a Communism only those that had to go back are moved back; a figure that had come back never left, so it is not one
+  const goingBack = pieceIds === undefined ? new Set(rewinding.map((target) => target.walk.pieceId)) : undefined
+  const figures = all.filter((figure) => !failed.has(figure.pieceId) && goingBack?.has(figure.pieceId) !== false)
   const unmoved = all.filter((figure) => failed.has(figure.pieceId))
   // A Communism leaves whoever it can; a Defection strikes what was chosen, or nothing
-  const refused = pieceIds === undefined ? (figures.length === 0 ? unmoved[0] : undefined) : unmoved[0]
+  const refused = goingBack === undefined ? unmoved[0] : figures.length === 0 ? unmoved.find((figure) => goingBack.has(figure.pieceId)) : undefined
   if (refused !== undefined) {
     const done = pieceIds === undefined ? 'left' : 'struck'
     return err(`${refused.username}'s ${refused.label} cannot be ${done} on ${squareLabel(square)}. Choose another square.`)

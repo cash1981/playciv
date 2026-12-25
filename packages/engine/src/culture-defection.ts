@@ -165,7 +165,8 @@ function withPassed(state: GameState, player: Playerhand, rule: DefectionRule, s
     for (const { cell, passed } of reached) {
       const found = bySquare.get(keyOf(cell))
       const listed = found?.figures.some((figure) => figure.id === piece.id) === true
-      if (listed && passed) continue
+      // A figure that came back and stands there is struck as the board stands, and only if it is in reach now
+      if (passed && (listed || (at !== null && keyOf(at) === keyOf(cell)))) continue
       const figure: DefectionFigure = { id: piece.id, label: piece.label, kind: 'figure', ownerId: owner.playerId, ownerName: owner.username, ...(passed ? { passed } : {}), undoes: true }
       const distance = distanceFromOrigins(origins, cell)
       // Out of reach back then, a figure still standing there is only struck as the board stands

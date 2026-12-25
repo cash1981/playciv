@@ -296,6 +296,96 @@ describe('what the figure did after the square is undone', () => {
   })
 })
 
+describe('a figure forced to stop on a hut or relic', () => {
+  /** B's army, with Flight, flies over what lies on 1,2. */
+  function flownOverToken(assetId: string) {
+    const lying = put(flying(movementGame(), B), A, assetId, at(1, 2))
+    const placed = army(lying, B, at(1, 1))
+    const baseline = saved(placed.state)
+    const later = walk(baseline, B, placed.id, at(1, 2), at(1, 3))
+    return { baseline, later, id: placed.id }
+  }
+
+  it('takes the hut it was flying over', () => {
+    const { baseline, later, id } = flownOverToken('resources/hut')
+    const done = unwrap(lock(later, at(1, 2), baseline))
+    expect(squareOf(done, id)).toEqual(at(1, 2))
+    expect(player(done, B).items).toHaveLength(player(baseline, B).items.length + 1)
+    expect(done.board.pieces.filter((p) => p.assetId === 'resources/hut' && squareOf(done, p.id).column === 1 && squareOf(done, p.id).row === 2)).toHaveLength(0)
+  })
+
+  it('takes the relic it was flying over', () => {
+    const { baseline, later, id } = flownOverToken('relics/ark_of_the_covenant')
+    const done = unwrap(lock(later, at(1, 2), baseline))
+    expect(squareOf(done, id)).toEqual(at(1, 2))
+    expect(done.board.pieces.some((p) => p.assetId === 'relics/ark_of_the_covenant')).toBe(false)
+  })
+
+  it('leaves a village where it is', () => {
+    const { baseline, later, id } = flownOverToken('resources/village')
+    const done = unwrap(lock(later, at(1, 2), baseline))
+    expect(squareOf(done, id)).toEqual(at(1, 2))
+    expect(done.battle).toBeNull()
+    expect(player(done, B).items).toHaveLength(player(baseline, B).items.length)
+  })
+})
+
+describe('a figure that came back to the square', () => {
+  function wentAndCameBack() {
+    const placed = army(movementGame(), B, at(1, 1))
+    const baseline = saved(placed.state)
+    const away = walk(baseline, B, placed.id, at(1, 2))
+    return { baseline, back: walk(away, B, placed.id, at(1, 1)), id: placed.id }
+  }
+
+  it('is only locked there, with nothing undone', () => {
+    const { back, id } = wentAndCameBack()
+    expect(communismRewindRevision(back, A, at(1, 1))).toBeUndefined()
+
+    const done = unwrap(lock(back, at(1, 1)))
+    expect(done.board.pieces).toEqual(back.board.pieces)
+    expect(squareOf(done, id)).toEqual(at(1, 1))
+    expect(done.log.some((line) => line.publicLog.startsWith('Undone: '))).toBe(false)
+  })
+
+  it('walks all its walks again when another figure has to go back', () => {
+    // B leaves 1,1; C walks through the empty square; B comes back after it
+    const one = army(movementGame(), B, at(1, 1))
+    const two = army(one.state, C, at(0, 1))
+    const away = walk(saved(two.state), B, one.id, at(1, 2))
+    const passed = walk(away, C, two.id, at(1, 1), at(2, 1))
+    const back = walk(passed, B, one.id, at(1, 1))
+    expect(communismRewindRevision(back, A, at(1, 1))).toBe(away.rev)
+
+    const done = unwrap(lock(back, at(1, 1), away))
+    expect(squareOf(done, one.id)).toEqual(at(1, 1))
+    expect(squareOf(done, two.id)).toEqual(at(1, 1))
+    // B now arrives where C is stopped, so B attacks
+    expect(battleOf(done)).toEqual({ attacker: B, defender: C })
+    // Only C was moved back: the line and the record do not name B's
+    expect(done.assistedActions.at(-1)?.effect).toMatchObject({ pulledBack: [two.id] })
+    expect(done.log.map((line) => line.publicLog).find((line) => line.includes('used Communism'))).not.toContain(`${player(done, B).username}'s`)
+  })
+
+  it('refuses, with nothing changed, when the one that had to go back cannot be put there', () => {
+    const one = army(flying(movementGame(), B), C, at(1, 1))
+    const two = put(one.state, B, 'figures/bluescout', at(0, 1))
+    const scout = two.board.pieces.at(-1)?.id ?? ''
+    const baseline = saved(two)
+    // C's army goes and comes back; B's scout then flies over it, where it may not stop
+    const back = walk(walk(baseline, C, one.id, at(1, 2)), C, one.id, at(1, 1))
+    const flown = walk(back, B, scout, at(1, 1), at(2, 1))
+
+    expect(unwrapErr(lock(flown, at(1, 1), back))).toMatchObject({ reason: expect.stringContaining('cannot be left on B2') })
+  })
+})
+
+it('says why a Spy that was spent does not help', () => {
+  const state = movementGame()
+  const without = { ...state, players: state.players.map((p) => p.playerId === A ? { ...p, items: [] } : p) }
+  expect(assistedAvailability(without, A, 'communism')?.reason).toContain('A Spy already spent cannot move a figure back.')
+})
+
 describe('a Communism that moved figures back, cancelled later', () => {
   it('rewinds in full also after others have played on, and is not then silently replayed', () => {
     const card = withCardInHand(movementGame(), 'Primetime TV', B)

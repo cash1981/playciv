@@ -31,7 +31,8 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
   lines name no number (a built unit), so the hand is where others learn it. A card that has been shown (a unit that
   fought, a revealed card) and is face down in a hand again can be recognised by its number, as the log already allows.
   Which units are in a battlehand stays hidden: the list is the whole hand either way. Own culture cards say their level
-  too. Tests:
+  too. A game created before the numbers were shuffled (November 2026) numbered its cards in catalogue order, so there the
+  view sends no number and sorts by category and level (told by the technologies' numbers still rising in order). Tests:
   `engine/test/hidden-info.test.ts`, `draw-action.test.ts`, `assisted-units.test.ts`.
 - Public totals (coins, combat, culture limits) are derived from revealed information only, even for the owner, so a total
   cannot leak private research.
@@ -745,7 +746,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     only battles started some other way. Going back only adds to what the card can do: a figure still standing on the
     square is struck as the board stands when the card was not in hand before the walk, the player was out of reach then
     or the saved state is missing or does not match (a saved state that fails to load refuses the play, with nothing
-    changed). A passed square needs both. Cancelling a play that went back rewinds to before it,
+    changed). A passed square needs both, and is not listed for a figure that has come back and stands on it: that one is
+    struck as the board stands. Cancelling a play that went back rewinds to before it,
     also after others have played on; an undo vote puts the figure back on the struck square. Figures that walked with a
     struck one are back where they started, with their movement (the rules summary, 253, would leave them one square
     short). Tests: `engine/test/defection-pull-back.test.ts`, `server/test/communism-pull-back-api.test.ts`,
@@ -1127,11 +1129,15 @@ its lead army is on the square. The board Undo of the move calls the battle off 
     (unlike other actions), which restores the walks; an undo vote only frees the square and returns the Spy. A figure
     whose walk cannot be made again (built or explored since, or it may not end on the square, as at the stacking limit)
     is not put there, and the log names it, as long as another figure can be.
-    Communism revealed after the walk stays revealed. The Spy and the tech must have been the player's before the walk.
-    It is refused, with nothing changed, when they were not, when no figure can be put on the square, when the saved state is
+    Communism revealed after the walk stays revealed. The Spy and the tech must have been the player's before the walk,
+    and a Spy spent since cannot be used, although going back would return it (the button says so).
+    It is refused, with nothing changed, when they were not, when no figure that has to go back can be put on the square, when the saved state is
     missing or no longer matches, or when a player or a cancellation came in between. Tests:
     `engine/test/communism-pull-back.test.ts`, `server/test/communism-pull-back-api.test.ts`,
     `web/src/views/Communism.test.tsx`.
+  - **Forced to stop** (rules 281 and 283): the figure takes a hut or relic on the square. A village is left where it is.
+  - **A figure that came back** and stands on the square is only locked: it asks for no rewind. When another figure has to
+    go back, it walks all its walks again.
   - **It can force a battle** (human, 2026-12-24): an army brought back onto other players' armies, or their city, after
     flying over is in a battle with them, attacker the mover, and lone scouts there are killed, as for an ordinary move. A
     battle already on is not replaced; the log says to start this one by hand. Arrivals are settled in the order they

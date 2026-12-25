@@ -182,6 +182,17 @@ describe('a Defection on a square a figure has walked through', () => {
     expect(player(done, RED).items).toHaveLength(player(baseline, RED).items.length)
   })
 
+  it('does not list a square the figure came back to when it is out of reach now', () => {
+    const start = scene()
+    const away = walk(start.baseline, start.redId, at(4, 1))
+    const back = walk(away, start.redId, at(3, 1))
+    // Blue's army goes far off afterwards, so nothing of Red's is in range any more
+    const gone = saved(unwrap(removePiece(back, { playerId: BLUE, pieceId: start.blueId })))
+    const far = put(gone, BLUE, 'figures/bluearmy', at(12, 1))
+
+    expect(squares(saved(far.state), start.itemId).map((square) => square.label)).not.toContain('D2')
+  })
+
   it('measures from a figure of yours that the walk has since killed', () => {
     const start = scene()
     // Only Blue's army on I2 is in reach of that square; Red's army walks onto it and then removes it

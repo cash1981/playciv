@@ -101,7 +101,10 @@ export const communism: AssistedActionDefinition = {
       return { ...blocked('used', 'Communism has already been used this turn.'), anyPlayersMovement: true }
     }
     // Listed under every phase tab: it is not the viewer's own Movement that matters
-    return { ...resourceAvailability(state, playerId, 'Spy'), anyPlayersMovement: true }
+    const spy = resourceAvailability(state, playerId, 'Spy')
+    // Said here because a figure can be moved back to before the Spy was spent, which does not give it back to play this
+    const spent = spy.status === 'needs-resource' ? { reason: `${spy.reason} A Spy already spent cannot move a figure back.` } : {}
+    return { ...spy, ...spent, anyPlayersMovement: true }
   },
 
   apply(state, player, context) {
