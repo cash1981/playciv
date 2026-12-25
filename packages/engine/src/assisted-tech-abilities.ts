@@ -942,7 +942,7 @@ const metalworking = techAbility<'metalworking', ArenaUnit>({
   act(state, player, unit, spent) {
     const after = unit.attack + METALWORKING_BONUS
     const battleId = state.battle?.id ?? ''
-    const named = unit.announced === false ? 'a unit it placed' : `${revealAll(unit.unit)} ${itemNumberText(state.logSecret, player.username, unit.unit)}`
+    const named = unit.announced === false ? 'a unit it placed' : `${revealAll(unit.unit)} ${itemNumberText(state.logSecret, player, unit.unit)}`
     // A round already fought on the unit's front is fought again with the new attack (an Infantry that now out-hits a
     // Mounted it faces kills it first and takes nothing), so nobody has to correct the arena by hand
     const { arena, refight } = refightWithAttack(state.battle?.arena ?? [], unit.id, after)
@@ -952,7 +952,7 @@ const metalworking = techAbility<'metalworking', ArenaUnit>({
       // Not announced yet: the card is named in the player's own log, after the public line, and not in it
       privateLines:
         unit.announced === false
-          ? [`Metalworking: ${revealAll(unit.unit)} ${itemNumberText(state.logSecret, player.username, unit.unit)} attack ${unit.attack} → ${after}`]
+          ? [`Metalworking: ${revealAll(unit.unit)} ${itemNumberText(state.logSecret, player, unit.unit)} attack ${unit.attack} → ${after}`]
           : [],
       said: `, adding ${METALWORKING_BONUS} to the attack of ${named} (${unit.attack} → ${after})${refight === null ? '' : ' and the face-off on its front was fought again with the new attack'}`,
       effect: { kind: 'metalworking', spent, battleId, arenaUnitId: unit.id, before: unit.attack, after, ...(refight === null ? {} : { refight }) },

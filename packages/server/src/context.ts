@@ -4,12 +4,12 @@
  */
 
 import type { EngineError, GameState, PlayerView, Playerhand } from '@civ/engine'
-import { completeKick, expireTradeOffers, kickIsOverdue, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, tickClock, toPlayerView } from '@civ/engine'
+import { completeKick, expireTradeOffers, kickIsOverdue, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, renameSeats, tickClock, toPlayerView } from '@civ/engine'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
 import type { ResetTokenSigner, TokenSigner } from './auth.js'
-import { newId } from './auth.js'
+import { newId, sessionIsCurrent } from './auth.js'
 import { sendEngineError, sendError } from './errors.js'
 import type { LiveChanges } from './live-changes.js'
 import { recordReputation } from './reputation.js'
@@ -52,6 +52,9 @@ export function authenticateWith(context: AppContext) {
     if (player === undefined) {
       return sendError(c, 401, 'UNAUTHORIZED', 'Unknown player')
     }
+    if (!sessionIsCurrent(payload, player)) {
+      return sendError(c, 401, 'UNAUTHORIZED', 'Invalid or expired token')
+    }
 
     if (player.disabled === true) {
       return sendError(c, 403, 'ACCOUNT_DISABLED', 'This account is disabled')
@@ -90,6 +93,9 @@ export function authenticateOptionallyWith(context: AppContext) {
     const player = await context.repo.findPlayerById(payload.playerId)
     if (player === undefined) {
       return sendError(c, 401, 'UNAUTHORIZED', 'Unknown player')
+    }
+    if (!sessionIsCurrent(payload, player)) {
+      return sendError(c, 401, 'UNAUTHORIZED', 'Invalid or expired token')
     }
     if (player.disabled === true) {
       return sendError(c, 403, 'ACCOUNT_DISABLED', 'This account is disabled')
@@ -327,12 +333,18 @@ export async function applyToGame(
       : ended
   }
 
+  // Read before anything is saved, so a failed read fails the request and never a move already made. The action works on
+  // the current names and they are saved with it: a new log line, turn or winner never uses a name the player has given up,
+  // and a newcomer cannot collide with one (issue #124)
+  const usernames = await context.repo.playerUsernames(seatIds(game))
+  const current = renameSeats(game, usernames)
+
   if (clientRev !== undefined && clientRev !== game.rev) {
     if (options.allowIdempotentRetry === true) {
-      const retryState = game.logSecret === '' ? { ...game, logSecret: newId() } : game
+      const retryState = current.logSecret === '' ? { ...current, logSecret: newId() } : current
       const retry = action(retryState)
       if (retry.ok && retry.value === retryState) {
-        return c.json(liveView(await hydrateGameUsernames(context.repo, settleBlockades(game)), currentPlayer(c).id))
+        return c.json(liveView(settleBlockades(current), currentPlayer(c).id))
       }
     }
     return sendError(
@@ -348,7 +360,9 @@ export async function applyToGame(
   // The object the action gets, so "unchanged" can be told by identity below
   // A save from before per-card blockade marks has none yet: they are drawn before the action is checked, so a card the
   // blockade puts out of play cannot be played from an unmarked hand (the draw is seeded, so it is the one the view showed)
-  const keyed = game.logSecret === '' ? { ...game, logSecret: newId() } : game
+  // (a private note saves the game as it was stored: it must stay a note, and renaming is not one)
+  const base = options.record === false ? game : current
+  const keyed = base.logSecret === '' ? { ...base, logSecret: newId() } : base
   // (not for a private note: it must stay a note, and a note changes no board)
   const given = options.record === false ? keyed : settleBlockades(keyed)
   const result = action(given)
@@ -382,7 +396,7 @@ export async function applyToGame(
   )
 
   if (options.skipSaveWhenUnchanged === true && reconciled === given) {
-    return c.json(liveView(await hydrateGameUsernames(context.repo, given), currentPlayer(c).id))
+    return c.json(liveView(renameSeats(given, usernames), currentPlayer(c).id))
   }
 
   // Private notes do not create replay checkpoints, but they still advance the
@@ -429,7 +443,7 @@ export async function applyToGame(
         options.actor ?? actor,
         now,
         options.description ?? 'Game state updated',
-        options.publicDescription?.({ before: game, after: stamped }),
+        options.publicDescription?.({ before: current, after: stamped }),
       ),
       game.rev,
       // The live game before the action is the newest revision's state (notes
@@ -446,7 +460,7 @@ export async function applyToGame(
     }
   }
 
-  if (options.record !== false) await recordReputation(context.repo, game, stamped, now)
+  if (options.record !== false) await recordReputation(context.repo, current, stamped, now)
 
   // A private note concerns nobody else: it is announced to nobody
   if (stamped.live === true && !(options.record === false && differOnlyInNotes(game, stamped))) {
@@ -455,21 +469,21 @@ export async function applyToGame(
 
   // Here and not in a route: a countered cancellation can open the question again. First, so that it gets the held mail slot
   try {
-    await context.notifications.killVotesOpened(game, stamped, currentPlayer(c).id)
+    await context.notifications.killVotesOpened(current, stamped, currentPlayer(c).id)
   } catch (error) {
     console.error('Mailing the players asked about a Great Person kill failed', error)
   }
 
   if (options.after !== undefined) {
     try {
-      await options.after({ before: game, after: stamped })
+      await options.after({ before: current, after: stamped })
     } catch (error) {
       // A notification must never fail the game action that triggered it.
       console.error('Post-apply notification hook failed', error)
     }
   }
 
-  return c.json(liveView(await hydrateGameUsernames(context.repo, stamped), currentPlayer(c).id))
+  return c.json(liveView(renameSeats(stamped, usernames), currentPlayer(c).id))
 }
 
 /** Reads a game and answers with the player's view, changing nothing. */
@@ -487,116 +501,20 @@ export async function readGame(
   return c.json(project(hydrated, c.get('player')?.id ?? ''))
 }
 
-/**
- * Projects each seat's current account username (and matching `winner`) onto
- * a `GameState` without mutating stored state, so game lists and views stay
- * up to date after a username change (issue #124).
- */
-export function withCurrentUsernames(
-  state: GameState,
-  usernamesById: ReadonlyMap<string, string>,
-): GameState {
-  let changed = false
-  const renamedByOld = new Map<string, string>()
-  const players = state.players.map((seat) => {
-    const current = usernamesById.get(seat.playerId)
-    if (current === undefined || current === seat.username) return seat
-    changed = true
-    renamedByOld.set(seat.username, current)
-    return { ...seat, username: current }
-  })
-  const withdrawnPlayers = state.withdrawnPlayers.map((seat) => {
-    const current = usernamesById.get(seat.playerId)
-    if (current === undefined || current === seat.username) return seat
-    changed = true
-    if (!renamedByOld.has(seat.username)) renamedByOld.set(seat.username, current)
-    return { ...seat, username: current }
-  })
-  if (!changed) return state
-  const oldWinner = state.winner
-  const winners =
-    state.winners !== undefined
-      ? state.winners.map((name) => renamedByOld.get(name) ?? name)
-      : undefined
-  const winner =
-    winners !== undefined && state.winners !== undefined && oldWinner === state.winners.join(', ')
-      ? winners.join(', ')
-      : oldWinner !== null
-        ? (renamedByOld.get(oldWinner) ?? oldWinner)
-        : null
-  const endVote =
-    state.endVote != null && state.endVote.winner !== null && renamedByOld.has(state.endVote.winner)
-      ? { ...state.endVote, winner: renamedByOld.get(state.endVote.winner)! }
-      : state.endVote
-  return {
-    ...state,
-    players,
-    withdrawnPlayers,
-    winner,
-    ...(winners !== undefined ? { winners } : {}),
-    ...(endVote !== state.endVote ? { endVote } : {}),
-  }
-}
+const seatIds = (state: GameState): readonly string[] =>
+  [...state.players, ...state.withdrawnPlayers].map((seat) => seat.playerId)
 
+/**
+ * The game with every seat under its account's current name (issue #124), for a
+ * read: nothing is saved. A write saves the names instead, see `applyToGame`.
+ */
 export async function hydrateGameUsernames(
   repo: Repository,
   state: GameState,
 ): Promise<GameState> {
-  const ids = [...state.players, ...state.withdrawnPlayers].map((seat) => seat.playerId)
+  const ids = seatIds(state)
   if (ids.length === 0) return state
-  const usernames = await repo.playerUsernames(ids)
-  return withCurrentUsernames(state, usernames)
-}
-
-/**
- * Resolves a requested current username back to its stored seat username.
- * Checks the account's `playerId` first so a rename-and-reuse swap resolves
- * to the current holder rather than a stale seat carrying the old name.
- */
-export function resolveStoredSeatUsername(
-  state: GameState,
-  requested: string,
-  account: StoredPlayer | undefined,
-): { readonly seatUsername: string; readonly displayLabel: string } {
-  if (account !== undefined) {
-    const seatById = state.players.find((player) => player.playerId === account.id)
-    if (seatById !== undefined) {
-      return { seatUsername: seatById.username, displayLabel: account.username }
-    }
-  }
-  return { seatUsername: requested, displayLabel: requested }
-}
-
-/**
- * Rewrites a newly appended `System: <old> won the game! Congratulations!`
- * log line to the winner's current username while keeping `state.winner`
- * aligned with the stored seat username.
- */
-export function rewriteWinnerLogLine(
-  before: GameState,
-  after: GameState,
-  seatWinner: string | undefined,
-  winnerLabel: string | undefined,
-): GameState {
-  if (
-    !before.active ||
-    after.active ||
-    seatWinner === undefined ||
-    winnerLabel === undefined ||
-    seatWinner === winnerLabel
-  ) {
-    return after
-  }
-  const oldWinnerLine = `System: ${seatWinner} won the game! Congratulations!`
-  const newWinnerLine = `System: ${winnerLabel} won the game! Congratulations!`
-  return {
-    ...after,
-    log: after.log.map((entry, index) =>
-      index >= before.log.length && entry.publicLog === oldWinnerLine
-        ? { ...entry, publicLog: newWinnerLine }
-        : entry,
-    ),
-  }
+  return renameSeats(state, await repo.playerUsernames(ids))
 }
 
 /**

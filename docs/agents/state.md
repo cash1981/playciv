@@ -35,7 +35,7 @@ deployment reports do not establish present health.
   tabs; Auto is tabs on a wide window and the stack at 900px and below. Builds on the board layout settings (PR 392).
 - Floating chat (#436): Profile > Settings > Floating chat (off by default, saved per browser) or Pop out in the Chat header moves the same Chat view
   into a collapsible corner window (full-width bottom sheet on phones) with corner flip, Esc collapse, unread badge, and Ctrl/Cmd+Enter send.
-- User profile (#124): private `/profile` page opened from the header avatar menu with `Public` (avatar, name, bio), `Settings` (theme, page width, floating chat — saved per browser), `Notifications` (`disableEmail`, opt-in public new-game emails), and `Credentials` (change username, email, password). Lobby and in-game views continue showing canonical `username` with live rename hydration.
+- User profile (#124): private `/profile` page opened from the header avatar menu with `Public` (avatar, name, bio), `Settings` (theme, page width, floating chat — saved per browser), `Notifications` (`disableEmail`), and `Credentials` (change username, email, password). Lobby and in-game views continue showing canonical `username` with live rename hydration. Migration `0012_user_profile.sql` must be applied before the Worker is deployed.
 - Player status sidebar (#342): a per-player overview with icons sits beside the
   map and edits every status value (government select included). It replaced the
   old Player status table; the Coins panel is what is left of that panel.

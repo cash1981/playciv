@@ -1213,7 +1213,7 @@ function announcePlacements(state: GameState, playerId: string): GameState {
       next,
       owner.username,
       owner.playerId,
-      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner.username, u.unit)} (${u.attack}/${u.health})${attackBonusNote(owner, u)} into the arena`,
+      `places ${revealAll(u.unit)} ${itemNumberText(state.logSecret, owner, u.unit)} (${u.attack}/${u.health})${attackBonusNote(owner, u)} into the arena`,
     )
   }
   const markAnnounced = (u: ArenaUnit): ArenaUnit =>

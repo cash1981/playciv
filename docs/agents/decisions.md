@@ -1610,15 +1610,26 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
   `packages/web/src/App.tsx`, `views/LoginView.tsx`, `views/GameView.tsx`, `views/LogPanel.tsx`; tests in `App.test.tsx`,
   `views/LoginView.test.tsx`, `views/ReferenceDialog.test.tsx`, `views/GameView.test.tsx`, and `views/LogPanel.test.tsx`.
 - **User profile (#124):** Private authenticated `/profile` page with four sections: `Public` (avatar, optional display name,
-  bio), `Settings` (per-browser theme, page width, and floating chat), `Notifications` (`disableEmail` and opt-in public
-  new-game emails), and `Credentials` (self-service username, email, and password updates). Avatar binaries live in a
+  bio), `Settings` (per-browser theme, page width, and floating chat), `Notifications` (`disableEmail`; there is no
+  new-game mail), and `Credentials` (self-service username, email, and password updates). Avatar binaries live in a
   separate `player_avatar` table (`0012_user_profile.sql`, PNG/JPEG/WebP up to 100 KB, default `/items/Spy.png`, served with
   `nosniff` and `default-src 'none'` CSP) so normal player queries never read image blobs. Wrong current password returns
-  `403 INVALID_PASSWORD` (never `401`) so typos do not sign the user out. Username renames are atomic and case-insensitively
-  unique (`Repository.renamePlayer`), reserve `'admin'` for non-admins, and reflect across lobby, live views, `/state`,
-  revisions, `/end`, and `/undo/mine` via read-time hydration without mutating stored `GameState`. Lobby and in-game views
-  continue showing canonical `username`. Public new-game emails (`notifications.gameCreated`) are opt-in and bounded to
-  `NEW_GAME_REQUEST_BUDGET = 5` batches to stay within Cloudflare Workers' subrequest limit.
+  `403 INVALID_PASSWORD` (never `401`) so typos do not sign the user out. Lobby and in-game views continue showing
+  canonical `username`.
+- **Renames (#124):** atomic and case-insensitively unique (`Repository.renamePlayer`), `'admin'` reserved for
+  non-admins, and registration takes the same limits as a rename (one line, at most 80 characters). A name given up
+  stays with the account that had it (`former_username`): standings and reputation lists are read by name, so nobody
+  else may register or take it; its owner may take it back. A game stores names, and the engine's `renameSeats` changes
+  all of them together (seats, turns, public turns, turn starters, log and board-history actor, winner). Every write
+  through `applyToGame` saves the current names, read before anything is saved, so a new line, turn or winner never uses
+  an old name; reads of a game not written since show them without saving. Wording of log and chat lines already written
+  is left as it was, and a seat's hidden techs and policies stay numbered under the name it had first (`numberName`), so
+  a card keeps its number. Source: `engine/src/rename-seats.ts`, `server/src/context.ts`; tests in
+  `rename-seats.test.ts`, `profile.test.ts`.
+- **Password change ends sessions (#124):** a change or a reset raises `player.session_version`, which every token
+  carries; the profile route answers with a new token so the player changing it stays signed in. A reset request for an
+  address several accounts carry sends one mail with a named link for each.
+- **No new-game mail** (human 2026-12-25): creating a public game emails nobody. Only invitations announce a game.
 - **Queued broadcast:** 50 a day by default, at most 300 (human). Above what the default provider allows, the rest needs
   the mail failover's other provider.
 - **News** (human 2026-12-23): `/news` is public and shows every email sent to all players as a post. A direct send is

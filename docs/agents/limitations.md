@@ -189,10 +189,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   Theme, Page width, and Floating chat live under Profile → Settings; signed-out visitors cannot open `/profile`, though Chat
   keeps its Pop out / Dock button for everyone. Auto zoom still uses the old fitting steps.
 - **User profile / username rename:** Apply migration `0012_user_profile.sql` before deploying the Worker, because
-  `PLAYER_SELECT` reads the new profile columns unconditionally and `deletePlayer` touches `player_avatar`. Historical chat
-  messages and log text lines keep the username written at the time, and highscores/ratings remain keyed by `username` rather
-  than `playerId`. Public profiles (`/profile/:username`) and showing avatars outside `/profile` and the header are deferred
-  to later slices.
+  `PLAYER_SELECT` reads the new profile columns unconditionally and `deletePlayer` touches `player_avatar`. Historical
+  chat messages and log text lines keep the username written at the time, and highscores/ratings remain keyed by
+  `username` rather than `playerId`, so a renamed player's earlier results stay listed under the earlier name. Email
+  addresses are not verified. Public profiles (`/profile/:username`) and showing avatars outside `/profile` and the header are
+  deferred to later slices.
 - **Group travel:** which figures drop out as the selection shrinks follows the order on the square after the tapped one; tap
   another figure to start from it. A group's Undo also takes back a token or relic collected in the same move, which a Redo
   does not give again (as for one figure). The cost of a group exploration (1 movement for each figure) is the human's decision,

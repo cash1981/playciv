@@ -863,7 +863,7 @@ function cristoRedentor(level: CultureLevel): AssistedActionDefinition {
         used,
         player,
         context,
-        `${player.username} used Cristo Redentor: drew ${plural(cards.length, `level ${ROMAN[level]} culture event card`)} (${itemNumbersText(state.logSecret, player.username, cards)})` +
+        `${player.username} used Cristo Redentor: drew ${plural(cards.length, `level ${ROMAN[level]} culture event card`)} (${itemNumbersText(state.logSecret, player, cards)})` +
           (rewards.length === 0 ? '' : ', keeping one of each pair'),
       )
       const logId = lastLogId(publicLine)
@@ -871,7 +871,7 @@ function cristoRedentor(level: CultureLevel): AssistedActionDefinition {
         username: player.username,
         playerId: player.playerId,
         privateLog:
-          `${player.username} drew ${cards.map((card) => numberedItemName(state.logSecret, player.username, card)).join(', ')} (${SHEET_LABEL[sheetName]}) with Cristo Redentor` +
+          `${player.username} drew ${cards.map((card) => numberedItemName(state.logSecret, player, card)).join(', ')} (${SHEET_LABEL[sheetName]}) with Cristo Redentor` +
           (rewards.length === 0 ? '' : ', keeps one of each pair'),
         createdAt: context.at ?? null,
       })

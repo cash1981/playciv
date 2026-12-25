@@ -614,7 +614,7 @@ function withKilledRevealed(state: GameState, playerId: string): GameState {
 
 /** The units named in full with their item numbers, as a reveal of a battlehand writes them in the log (#415). */
 export function battlehandRevealText(state: GameState, player: Playerhand, units: readonly Item[]): string {
-  return units.map((unit) => `${revealAll(unit)} ${itemNumberText(state.logSecret, player.username, unit)}`).join(', ')
+  return units.map((unit) => `${revealAll(unit)} ${itemNumberText(state.logSecret, player, unit)}`).join(', ')
 }
 
 /**

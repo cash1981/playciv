@@ -25,6 +25,7 @@ import {
   joinGame,
   mayJoinGame,
   remainingTechsForPlayer,
+  renameSeats,
   revealedFeed,
   revealedTechsForAllPlayers,
   toPlayerView,
@@ -53,12 +54,9 @@ import {
   optionalString,
   optionalStringList,
   readGame,
-  resolveStoredSeatUsername,
-  rewriteWinnerLogLine,
   settleBlockades,
   requireString,
   stampLog,
-  withCurrentUsernames,
 } from '../context.js'
 import { sendEngineError, sendError } from '../errors.js'
 import { GAME_GONE_REV } from '../live-changes.js'
@@ -487,7 +485,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     return c.json(
       [...games]
         .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
-        .map((game) => toSummary(withCurrentUsernames(game, usernames), me)),
+        .map((game) => toSummary(renameSeats(game, usernames), me)),
     )
   })
 
@@ -640,8 +638,6 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (!saved) return sendError(c, 409, 'CONFLICT', 'Game id already exists')
     if (invitedPlayerIds !== undefined) {
       await context.notifications.playersInvited(stamped, me.username, me.id)
-    } else {
-      await context.notifications.gameCreated(stamped, me.username, me.id)
     }
     return c.json(toSummary(stamped, me.id), 201)
   })
@@ -771,7 +767,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     const hydratedRevision: GameRevision = {
       ...revision,
       actor: withCurrentActor(revision.actor, usernames),
-      state: withCurrentUsernames(revision.state, usernames),
+      state: renameSeats(revision.state, usernames),
     }
     return c.json(projectedRevision(hydratedRevision, viewerId))
   })
@@ -826,50 +822,24 @@ export function registerGameRoutes(app: App, context: AppContext): void {
   app.post('/api/games/:gameId/end', auth, async (c) => {
     const gameId = c.req.param('gameId')
     const winner = optionalString(asRecord(await c.req.json().catch(() => ({}))), 'winner')
-    const winnerAccount =
-      winner !== undefined ? await context.repo.findPlayerByUsername(winner) : undefined
     const me = currentPlayer(c)
-    let resolvedWinner = winner
-    let winnerLabel = winner
 
     return applyToGame(
       context,
       c,
       gameId,
-      (state) => {
-        if (me.role !== 'admin') {
-          const actorSeat = state.players.find((player) => player.playerId === me.id)
-          if (actorSeat === undefined) {
-            return { ok: false, error: { kind: 'PLAYER_NOT_FOUND', playerId: me.id } }
-          }
-          if (!actorSeat.gameCreator) {
-            return { ok: false, error: { kind: 'ONLY_GAME_CREATOR_CAN_END_GAME', playerId: me.id } }
-          }
-        }
-        resolvedWinner = winner
-        winnerLabel = winner
-        if (winner !== undefined) {
-          const resolved = resolveStoredSeatUsername(state, winner, winnerAccount)
-          resolvedWinner = resolved.seatUsername
-          winnerLabel = resolved.displayLabel
-        }
-        const result = endGame(state, {
+      (state) =>
+        endGame(state, {
           playerId: me.id,
-          // The log has always said "admin" for an admin; the rights come from the persisted role, never from a name.
+          // The log has always said "admin" for an admin; the rights come from the persisted role, never from a name
           username: me.role === 'admin' ? 'admin' : me.username,
           admin: me.role === 'admin',
-          ...(resolvedWinner !== undefined ? { winner: resolvedWinner } : {}),
-        })
-        if (!result.ok) return result
-        return {
-          ok: true,
-          value: rewriteWinnerLogLine(state, result.value, resolvedWinner, winnerLabel),
-        }
-      },
+          ...(winner !== undefined ? { winner } : {}),
+        }),
       undefined,
       {
         after: ({ after }) => context.notifications.gameEnded(after),
-        publicDescription: ({ before, after }) => winnerDescription(before, after, winnerLabel),
+        publicDescription: ({ before, after }) => winnerDescription(before, after, winner),
       },
     )
   })

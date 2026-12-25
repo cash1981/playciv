@@ -494,7 +494,7 @@ export function gainGreatPerson(
       const assetId = markerAssetIdOf(item)
       // The card goes faceup to the discard pile, so the public line names it in full; the owner's log repeats it
       const rejectedText =
-        `${player.username} drew the Great Person card ${numberedItemName(current.logSecret, player.username, item)}, but ` +
+        `${player.username} drew the Great Person card ${numberedItemName(current.logSecret, player, item)}, but ` +
         (assetId === undefined ? 'it has no marker type' : `no ${markerLabelOf(assetId)} marker is left`) +
         ', so it was discarded faceup'
       return appendLog(current, {
@@ -549,7 +549,7 @@ export function gainGreatPerson(
     items: [...holder.items, ...candidates],
     pendingRewards,
   })
-  const names = candidates.map((card) => numberedItemName(state.logSecret, player.username, card)).join(', ')
+  const names = candidates.map((card) => numberedItemName(state.logSecret, player, card)).join(', ')
   const base = { drawn: reward.candidateIds, rejected: rejectedIds }
 
   if (!resolved) {
@@ -557,7 +557,7 @@ export function gainGreatPerson(
       ...base,
       state: withHand,
       outcome: 'choice',
-      phrase: `drew ${plural(candidates.length, 'Great Person card')} (${itemNumbersText(state.logSecret, player.username, candidates)})`,
+      phrase: `drew ${plural(candidates.length, 'Great Person card')} (${itemNumbersText(state.logSecret, player, candidates)})`,
       privateText: `${player.username} drew ${names} (${SHEET_LABEL.GREAT_PERSON}), keeps one`,
       kept: null,
       marker: null,
@@ -573,7 +573,7 @@ export function gainGreatPerson(
     ...base,
     state: taken.value.state,
     outcome: 'kept',
-    phrase: `took a ${markerLabelOf(taken.value.marker.assetId)} great person marker into reserve (${itemNumbersText(state.logSecret, player.username, [only])})${aztec.said}`,
+    phrase: `took a ${markerLabelOf(taken.value.marker.assetId)} great person marker into reserve (${itemNumbersText(state.logSecret, player, [only])})${aztec.said}`,
     privateText: `${player.username} drew ${names} (${SHEET_LABEL.GREAT_PERSON}) and kept it${aztec.privateText === '' ? '' : `. ${aztec.privateText}`}`,
     kept: only.id,
     marker: taken.value.marker,
@@ -802,8 +802,8 @@ export function performAdvance(
           : [...livePendingRewards(paying), reward],
       }),
     )
-    const names = candidates.map((card) => numberedItemName(moved.logSecret, player.username, card)).join(', ')
-    publicText = prefix + `drew ${plural(candidates.length, `${rewardLabel(to)} card`)} (${itemNumbersText(moved.logSecret, player.username, candidates)})`
+    const names = candidates.map((card) => numberedItemName(moved.logSecret, player, card)).join(', ')
+    publicText = prefix + `drew ${plural(candidates.length, `${rewardLabel(to)} card`)} (${itemNumbersText(moved.logSecret, player, candidates)})`
     privateText = resolved
       ? `${player.username} drew ${names} (${SHEET_LABEL[sheetName]}) and kept it`
       : `${player.username} drew ${names} (${SHEET_LABEL[sheetName]}), keeps one`
@@ -1150,7 +1150,7 @@ export const chooseReward: AssistedActionDefinition = {
       (item) => item.id !== kept.id && reward.candidateIds.includes(item.id),
     )
     const otherIds = new Set(others.map((item) => item.id))
-    const numbered = (card: Item): string => numberedItemName(state.logSecret, player.username, card)
+    const numbered = (card: Item): string => numberedItemName(state.logSecret, player, card)
     const discarded = withPlayerHand(
       {
         ...board,
@@ -1172,8 +1172,8 @@ export const chooseReward: AssistedActionDefinition = {
       playerId: player.playerId,
       publicLog:
         (marker === null
-          ? `${player.username} kept a card (${itemNumbersText(state.logSecret, player.username, [kept])})`
-          : `${player.username} took a ${markerLabelOf(marker.assetId)} great person marker into reserve (${itemNumbersText(state.logSecret, player.username, [kept])})`) +
+          ? `${player.username} kept a card (${itemNumbersText(state.logSecret, player, [kept])})`
+          : `${player.username} took a ${markerLabelOf(marker.assetId)} great person marker into reserve (${itemNumbersText(state.logSecret, player, [kept])})`) +
         (others.length === 0 ? '' : ` and discarded ${others.map(numbered).join(', ')}`) +
         (aztec?.said ?? ''),
       privateLog: '',

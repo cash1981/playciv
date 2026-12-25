@@ -76,7 +76,6 @@ export function ProfileView({
   const savedEmail = player.email ?? ''
   const savedAvatarUrl = player.avatarUrl ?? null
   const savedDisableEmail = player.disableEmail === true
-  const savedNotifyNewGames = player.notifyNewGames === true
   const hasEmail = savedEmail.trim() !== ''
 
   const [section, setSection] = useState<ProfileSection>('public')
@@ -100,7 +99,6 @@ export function ProfileView({
 
   // --- Notifications section state ---
   const [disableEmail, setDisableEmail] = useState(savedDisableEmail)
-  const [notifyNewGames, setNotifyNewGames] = useState(savedNotifyNewGames)
   const [notifBusy, setNotifBusy] = useState(false)
   const [notifError, setNotifError] = useState<string | null>(null)
   const [notifSaved, setNotifSaved] = useState(false)
@@ -136,7 +134,7 @@ export function ProfileView({
   const avatarDirty =
     avatarDraft === 'removed' ? savedAvatarUrl !== null : avatarDraft !== 'unchanged'
   const publicDirty = textDirty || avatarDirty
-  const notifDirty = disableEmail !== savedDisableEmail || notifyNewGames !== savedNotifyNewGames
+  const notifDirty = disableEmail !== savedDisableEmail
 
   async function onAvatarFileChange(event: React.ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = event.target.files?.[0]
@@ -211,10 +209,9 @@ export function ProfileView({
     setNotifSaved(false)
     setNotifBusy(true)
     try {
-      const latest = await api.updateProfile({ disableEmail, notifyNewGames })
+      const latest = await api.updateProfile({ disableEmail })
       if (!mountedRef.current) return
       setDisableEmail(latest.disableEmail === true)
-      setNotifyNewGames(latest.notifyNewGames === true)
       onUpdated(latest)
       setNotifSaved(true)
     } catch (caught) {
@@ -533,25 +530,7 @@ export function ProfileView({
                     <span className="profile-checkbox-text">
                       <span>Receive email notifications</span>
                       <span className="muted profile-checkbox-hint">
-                        Turn off to stop game, chat, turn reminder and new-game emails.
-                      </span>
-                    </span>
-                  </label>
-                  <label className="profile-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={notifyNewGames}
-                      disabled={notifBusy || disableEmail || !hasEmail}
-                      onChange={(event) => {
-                        setNotifyNewGames(event.target.checked)
-                        setNotifSaved(false)
-                        setNotifError(null)
-                      }}
-                    />
-                    <span className="profile-checkbox-text">
-                      <span>Email me when a new public game is created</span>
-                      <span className="muted profile-checkbox-hint">
-                        Off by default. Private invite-only games are not included.
+                        Turn off to stop game, chat and turn reminder emails.
                       </span>
                     </span>
                   </label>
@@ -728,7 +707,7 @@ export function ProfileView({
                   <FormFeedback
                     error={passwordError}
                     saved={passwordSaved}
-                    savedMessage="Password updated."
+                    savedMessage="Password updated. Your other devices are signed out."
                   />
                   <div className="profile-actions">
                     <button

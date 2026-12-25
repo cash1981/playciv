@@ -1,7 +1,7 @@
 import { answerLaterUndo, applyCancellation, cancellationBaselineRevision, laterUndoBaselineRevision } from '@civ/engine'
 import type { CancellationCommand, GameState } from '@civ/engine'
 import type { Hono } from 'hono'
-import { applyToGame, asRecord, authenticateWith, currentPlayer, optionalNumber, requireString } from '../context.js'
+import { applyToGame, asRecord, authenticateWith, currentPlayer, hydrateGameUsernames, optionalNumber, requireString } from '../context.js'
 import type { AppContext, Variables } from '../context.js'
 import { sendError } from '../errors.js'
 
@@ -74,7 +74,9 @@ export function registerCancellationRoutes(app: Hono<{ Variables: Variables }>, 
     let baseline: GameState | undefined
     if (baselineRevision !== undefined) {
       try {
-        baseline = (await context.repo.findGameRevision(gameId, baselineRevision))?.state
+        const saved = (await context.repo.findGameRevision(gameId, baselineRevision))?.state
+        // A state saved before a rename would bring the old names back
+        baseline = saved === undefined ? undefined : await hydrateGameUsernames(context.repo, saved)
       } catch {
         return sendError(c, 409, 'CONFLICT', 'Saved history could not be restored. Nothing was changed.')
       }
@@ -106,7 +108,9 @@ export function registerCancellationRoutes(app: Hono<{ Variables: Variables }>, 
     const baselineRevision = undo ? laterUndoBaselineRevision(game) : undefined
     if (baselineRevision !== undefined) {
       try {
-        baseline = (await context.repo.findGameRevision(gameId, baselineRevision))?.state
+        const saved = (await context.repo.findGameRevision(gameId, baselineRevision))?.state
+        // A state saved before a rename would bring the old names back
+        baseline = saved === undefined ? undefined : await hydrateGameUsernames(context.repo, saved)
       } catch {
         return sendError(c, 409, 'CONFLICT', 'Saved history could not be restored. Nothing was changed.')
       }

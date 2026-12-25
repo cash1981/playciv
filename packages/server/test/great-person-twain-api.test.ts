@@ -144,6 +144,28 @@ describe('cancellation over HTTP', () => {
     expect((await post(t.starter, `/api/games/${t.gameId}/note`, { note: 'Not allowed' })).status).toBe(409)
   })
 
+  it('does not bring an old username back by rewinding to a state saved before a rename', async () => {
+    const t = await table('Renamed')
+    expect((await startProgram(t, 'sp-1')).status).toBe(200)
+    const logId = await logIdOf(t, 'sp-1')
+    const renamed = await inject(app, {
+      method: 'PUT', url: '/api/auth/me/username', headers: bearer(t.starter),
+      payload: { username: 'Newname', currentPassword: 'secret' },
+    })
+    expect(renamed.status).toBe(200)
+    const before = await repo.findGame(t.gameId)
+    const oldName = before?.players.find((player) => player.playerId === t.starterId)?.username
+    expect(oldName).not.toBe('Newname')
+
+    const response = await cancelWith(t.other, t, { itemId: t.twainId, logId, requestId: 'cancel', rev: before?.rev })
+    expect(response.status).toBe(200)
+
+    const after = await repo.findGame(t.gameId)
+    expect(after?.players.find((player) => player.playerId === t.starterId)?.username).toBe('Newname')
+    expect(Object.values(after?.publicTurns ?? {}).map((turn) => turn.username)).not.toContain(oldName)
+    expect(Object.keys(after?.publicTurns ?? {}).some((key) => key.endsWith(oldName!))).toBe(false)
+  })
+
   it('cancels at once, saves one new revision and answers a stale retry unchanged', async () => {
     const t = await table('Rewind')
     expect((await startProgram(t, 'sp-1')).status).toBe(200)

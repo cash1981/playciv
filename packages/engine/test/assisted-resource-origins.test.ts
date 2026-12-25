@@ -20,7 +20,7 @@ const AT = '2026-11-13T21:00:00.000Z'
 const text = (state: GameState, id: string): string => {
   const item = player(state).items.find((candidate) => candidate.id === id)
   if (item === undefined || (item.kind !== 'hut' && item.kind !== 'village')) throw new Error('missing held resource')
-  return `${item.name} (${item.kind}) ${itemNumberText(state.logSecret, player(state).username, item)}`
+  return `${item.name} (${item.kind}) ${itemNumberText(state.logSecret, player(state), item)}`
 }
 
 describe('shared held-resource origins and collected icons', () => {

@@ -14,6 +14,20 @@ import { nextId } from './random.js'
 
 const DELIM = ' - '
 
+/** Whose number an item gets: a seat, or anything else that carries its names. */
+export interface NumberHolder {
+  readonly username: string
+  readonly numberName?: string
+}
+
+const numberedAs = (holder: NumberHolder): string => holder.numberName ?? holder.username
+
+/** The seat behind a log line, for its number; the name given when there is no such seat (a spectator, the system). */
+export function numberHolderOf(state: GameState, playerId: string | null, username: string): NumberHolder {
+  const seats = [...state.players, ...state.withdrawnPlayers]
+  return seats.find((seat) => (playerId === null ? seat.username === username : seat.playerId === playerId)) ?? { username }
+}
+
 /**
  * Java: `GameLog.uniqueItemNumber` — used for techs and social policy, where
  * the item must not be cross-referenced between players. Java added the first
@@ -52,26 +66,26 @@ function feistel(secret: string, username: string, block: number, index: number)
  * item number, except for a tech or social policy, whose number is the
  * per-player one (the plain one can be looked up by anyone).
  */
-export function loggedItemNumber(secret: string, username: string, item: Item): number {
+export function loggedItemNumber(secret: string, holder: NumberHolder, item: Item): number {
   return item.kind === 'tech' || item.kind === 'socialpolicy'
-    ? uniqueNumber(secret, username, item.itemNumber)
+    ? uniqueNumber(secret, numberedAs(holder), item.itemNumber)
     : item.itemNumber
 }
 
 /** `item number #N`, for a card named or hidden in the rest of the line. */
-export function itemNumberText(secret: string, username: string, item: Item): string {
-  return `item number #${loggedItemNumber(secret, username, item)}`
+export function itemNumberText(secret: string, holder: NumberHolder, item: Item): string {
+  return `item number #${loggedItemNumber(secret, holder, item)}`
 }
 
 /** `item number #N` or `item numbers #A, #B`, for cards hidden in the rest of the line. */
-export function itemNumbersText(secret: string, username: string, items: readonly Item[]): string {
-  const numbers = items.map((item) => `#${loggedItemNumber(secret, username, item)}`).join(', ')
+export function itemNumbersText(secret: string, holder: NumberHolder, items: readonly Item[]): string {
+  const numbers = items.map((item) => `#${loggedItemNumber(secret, holder, item)}`).join(', ')
   return `item number${items.length === 1 ? '' : 's'} ${numbers}`
 }
 
 /** A card named in full with its number, for the owner's private log and for open information. */
-export function numberedItemName(secret: string, username: string, item: Item): string {
-  return `${itemName(item)} ${itemNumberText(secret, username, item)}`
+export function numberedItemName(secret: string, holder: NumberHolder, item: Item): string {
+  return `${itemName(item)} ${itemNumberText(secret, holder, item)}`
 }
 
 function uniqueNumber(secret: string, username: string, itemNumber: number): number {
@@ -122,12 +136,12 @@ export interface PublicItemSubject {
  * the type only. Discards and reveals are public already, and so is a
  * tech the player has revealed.
  *
- * `username` is whoever the original entry belongs to, and `secret` is the
+ * `owner` is whoever the original entry belongs to, and `secret` is the
  * game's `logSecret`. With no `logType`, the item's own `hidden` flag decides.
  */
 export function publicItemSubject(
   logType: LogType | null,
-  username: string,
+  owner: NumberHolder,
   item: Item,
   secret: string,
 ): PublicItemSubject {
@@ -138,7 +152,7 @@ export function publicItemSubject(
     (logType === null && !item.hidden)
   const itemNumber =
     item.kind === 'tech' || item.kind === 'socialpolicy'
-      ? uniqueNumber(secret, username, item.itemNumber)
+      ? uniqueNumber(secret, numberedAs(owner), item.itemNumber)
       : item.itemNumber
   if (publicAlready) return { name: revealAll(item), itemNumber }
   if (item.kind === 'tech') return { name: 'a hidden technology', itemNumber }
@@ -156,11 +170,11 @@ export function createUndoRequestTexts(
   username: string,
   original: LogType | null,
   item: Item,
-  ownerUsername: string,
+  owner: NumberHolder,
   requesterIsOwner: boolean,
   secret: string,
 ): LogTexts {
-  const subject = publicItemSubject(original, ownerUsername, item, secret)
+  const subject = publicItemSubject(original, owner, item, secret)
   const suffix = `. Item number #${subject.itemNumber}`
   const privateName = requesterIsOwner ? revealAll(item) : subject.name
   return {
@@ -197,9 +211,11 @@ export function createLogTexts(
   itemNumber: number,
   secret: string,
   turnNumber?: number,
+  /** The name the per-player number is keyed on, when it is not `username`: see `NumberHolder`. */
+  numberName: string = username,
 ): LogTexts {
   const itemNumberText = `. Item number #${itemNumber}`
-  const uniqueText = uniqueItemNumber(secret, username, itemNumber)
+  const uniqueText = uniqueItemNumber(secret, numberName, itemNumber)
   const all = item === null ? '' : revealAll(item)
   const pub = item === null ? '' : revealPublic(item)
 
@@ -267,7 +283,7 @@ export function createLogTexts(
     // The undo request has its own writer, `appendUndoRequestLog`, which knows
     // what the undone entry was. Without that, be careful.
     case 'UNDO': {
-      if (item !== null) return createUndoRequestTexts(username, null, item, username, true, secret)
+      if (item !== null) return createUndoRequestTexts(username, null, item, { username, numberName }, true, secret)
       const text = `${username} has requested undo of ${DELIM}${itemNumberText}`
       return { privateLog: text, publicLog: text }
     }
@@ -371,7 +387,7 @@ export function appendUndoRequestLog(
     username,
     original,
     item,
-    ownerUsername,
+    numberHolderOf(state, null, ownerUsername),
     requesterIsOwner,
     state.logSecret,
   )
@@ -452,7 +468,8 @@ export function appendItemLog(
   playerId: string,
   item: Item,
 ): GameState {
-  const texts = createLogTexts(logType, username, item, item.itemNumber, state.logSecret)
+  const { numberName } = numberHolderOf(state, playerId, username)
+  const texts = createLogTexts(logType, username, item, item.itemNumber, state.logSecret, undefined, numberName)
   return appendLog(state, { username, logType, item, playerId, ...texts })
 }
 

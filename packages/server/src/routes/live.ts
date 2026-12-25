@@ -3,18 +3,17 @@
  * shows.
  */
 
-import { answerEndGame, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, refusePlayer, startKick } from '@civ/engine'
+import { answerEndGame, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, refusePlayer, renameSeats, startKick } from '@civ/engine'
 import type { EngineError, GameState } from '@civ/engine'
 import type { Context } from 'hono'
 
 import type { App } from '../app.js'
 import {
-  applyToGame, asRecord, authenticateOptionallyWith, authenticateWith, completeOverdueKick, currentPlayer,
-  optionalString, resolveStoredSeatUsername, rewriteWinnerLogLine, withCurrentUsernames,
+  applyToGame, asRecord, authenticateOptionallyWith, authenticateWith, completeOverdueKick, currentPlayer, optionalString,
 } from '../context.js'
 import type { AppContext, Variables } from '../context.js'
 import { sendError } from '../errors.js'
-import type { PresencePlace, StoredPlayer } from '../store/types.js'
+import type { PresencePlace } from '../store/types.js'
 import { toPublicSummary, winnerDescription } from './games.js'
 
 /** The client sends a heartbeat every two minutes; two missed ones and the player no longer counts as online. */
@@ -43,70 +42,28 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
   app.post('/api/games/:gameId/refuse', auth, async (c) => {
     const username = optionalString(asRecord(await c.req.json().catch(() => ({}))), 'username')
     if (username === undefined || username === '') return sendError(c, 400, 'BAD_REQUEST', 'username is required')
-    const targetAccount = await context.repo.findPlayerByUsername(username)
     const playerId = currentPlayer(c).id
     // The history everybody reads must not name the host: a seat freed by its holder stands in their own name
     return applyToGame(context, c, c.req.param('gameId'),
-      (state) => refusePlayer(state, {
-        playerId,
-        username: resolveStoredSeatUsername(state, username, targetAccount).seatUsername,
-        at: new Date().toISOString(),
-      }),
+      (state) => refusePlayer(state, { playerId, username, at: new Date().toISOString() }),
       undefined, { actor: { id: '', username: 'System' } })
   })
 
-  const winnerLabelFor = (after: GameState, winnerAccount: StoredPlayer | undefined): string | undefined =>
-    winnerAccount !== undefined &&
-    after.winner !== null &&
-    after.players.some((player) => player.playerId === winnerAccount.id && player.username === after.winner)
-      ? winnerAccount.username
-      : (after.winner ?? undefined)
-
-  const vote = (
-    c: Context<{ Variables: Variables }>,
-    gameId: string,
-    action: Action,
-    winnerAccount?: StoredPlayer,
-  ): Promise<Response> =>
-    applyToGame(
-      context,
-      c,
-      gameId,
-      (state) => {
-        const result = action(state)
-        if (!result.ok) return result
-        return {
-          ok: true,
-          value: rewriteWinnerLogLine(
-            state,
-            result.value,
-            result.value.winner ?? undefined,
-            winnerLabelFor(result.value, winnerAccount),
-          ),
-        }
+  const vote = (c: Context<{ Variables: Variables }>, gameId: string, action: Action): Promise<Response> =>
+    applyToGame(context, c, gameId, action, undefined, {
+      skipSaveWhenUnchanged: true,
+      after: async ({ before, after }) => {
+        if (before.active && !after.active) await context.notifications.gameEnded(after)
       },
-      undefined,
-      {
-        skipSaveWhenUnchanged: true,
-        after: async ({ before, after }) => {
-          if (before.active && !after.active) await context.notifications.gameEnded(after)
-        },
-        publicDescription: ({ before, after }) =>
-          before.active && !after.active
-            ? winnerDescription(before, after, winnerLabelFor(after, winnerAccount))
-            : undefined,
-      },
-    )
+      publicDescription: ({ before, after }) =>
+        before.active && !after.active ? winnerDescription(before, after, after.winner ?? undefined) : undefined,
+    })
 
   app.post('/api/games/:gameId/end-vote', auth, async (c) => {
     const winner = optionalString(asRecord(await c.req.json().catch(() => ({}))), 'winner')
-    const winnerAccount = winner !== undefined ? await context.repo.findPlayerByUsername(winner) : undefined
     const playerId = currentPlayer(c).id
-    return vote(c, c.req.param('gameId'), (state) => {
-      const resolvedWinner =
-        winner !== undefined ? resolveStoredSeatUsername(state, winner, winnerAccount).seatUsername : undefined
-      return proposeEndGame(state, { playerId, ...(resolvedWinner !== undefined ? { winner: resolvedWinner } : {}) })
-    }, winnerAccount)
+    return vote(c, c.req.param('gameId'),
+      (state) => proposeEndGame(state, { playerId, ...(winner !== undefined ? { winner } : {}) }))
   })
 
   app.post('/api/games/:gameId/end-vote/answer', auth, async (c) => {
@@ -115,13 +72,8 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
     if (winner !== null && typeof winner !== 'string') {
       return sendError(c, 400, 'BAD_REQUEST', 'winner must be the one the proposal names, or null')
     }
-    const winnerAccount = typeof winner === 'string' ? await context.repo.findPlayerByUsername(winner) : undefined
     const playerId = currentPlayer(c).id
-    return vote(c, c.req.param('gameId'), (state) => answerEndGame(state, {
-      playerId,
-      agree,
-      winner: winner === null ? null : resolveStoredSeatUsername(state, winner, winnerAccount).seatUsername,
-    }), winnerAccount)
+    return vote(c, c.req.param('gameId'), (state) => answerEndGame(state, { playerId, agree, winner }))
   })
 
   app.post('/api/games/:gameId/kick', auth, async (c) => {
@@ -163,11 +115,14 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
     } catch (error) {
       console.error('Presence could not be counted', error)
     }
-    const [liveGames, turnBasedGames, usernames] = await Promise.all([
+    const [liveGames, turnBasedGames] = await Promise.all([
       context.repo.activeLiveGames(),
       context.repo.countActiveTurnBasedGames(),
-      context.repo.playerUsernames(),
     ])
+    // Every open page asks every few seconds, so only the seated players of the live games are read, not every account
+    const usernames = await context.repo.playerUsernames(
+      liveGames.flatMap((game) => [...game.players, ...game.withdrawnPlayers].map((seat) => seat.playerId)),
+    )
     const viewerId = c.get('player')?.id
     return c.json({
       serverNow: now.toISOString(),
@@ -176,7 +131,7 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
       turnBasedGames,
       liveGames: [...liveGames]
         .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
-        .map((game) => toPublicSummary(withCurrentUsernames(game, usernames), viewerId)),
+        .map((game) => toPublicSummary(renameSeats(game, usernames), viewerId)),
     })
   })
 }

@@ -92,7 +92,7 @@ export const friendlyWorkers: AssistedActionDefinition = {
       username: player.username,
       playerId: player.playerId,
       publicLog:
-        `${player.username} used ${FRIENDLY_WORKERS} (village ${itemNumberText(state.logSecret, player.username, item)}): ` +
+        `${player.username} used ${FRIENDLY_WORKERS} (village ${itemNumberText(state.logSecret, player, item)}): ` +
         `${city.label} produces ${FRIENDLY_WORKERS_PRODUCTION} extra production this turn`,
       privateLog: '',
       createdAt: context.at ?? null,

@@ -3,10 +3,11 @@
  * only information the lobby already exposes to every visitor.
  */
 
+import { renameSeats } from '@civ/engine'
 import type { Context } from 'hono'
 
 import type { App } from '../app.js'
-import { withCurrentUsernames } from '../context.js'
+import { sessionIsCurrent } from '../auth.js'
 import type { AppContext, Variables } from '../context.js'
 import { toPublicSummary } from './games.js'
 
@@ -19,7 +20,8 @@ async function optionalViewerId(
   const payload = context.tokens.verify(header.slice('Bearer '.length))
   if (payload === undefined) return undefined
   const player = await context.repo.findPlayerById(payload.playerId)
-  return player?.disabled === true ? undefined : player?.id
+  if (player === undefined || player.disabled === true || !sessionIsCurrent(payload, player)) return undefined
+  return player.id
 }
 
 // The lobby chat window is ~3 months. The old client showed 14 days capped at
@@ -37,7 +39,7 @@ export function registerPublicRoutes(app: App, context: AppContext): void {
     return c.json(
       [...games]
         .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
-        .map((game) => toPublicSummary(withCurrentUsernames(game, usernames), viewerId)),
+        .map((game) => toPublicSummary(renameSeats(game, usernames), viewerId)),
     )
   })
 

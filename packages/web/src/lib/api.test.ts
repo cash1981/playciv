@@ -515,11 +515,11 @@ describe('profile and credential endpoints', () => {
 
   it('sends the right methods, paths, and bodies and keeps the token on 403 INVALID_PASSWORD', async () => {
     const profile = respondWith(200, '{"id":"p1","username":"Alice"}')
-    await api.updateProfile({ name: 'Cash', bio: 'Hello', disableEmail: true, notifyNewGames: false })
+    await api.updateProfile({ name: 'Cash', bio: 'Hello', disableEmail: true })
     expect(lastCall(profile)).toEqual({
       path: '/api/auth/me',
       method: 'PATCH',
-      body: { name: 'Cash', bio: 'Hello', disableEmail: true, notifyNewGames: false },
+      body: { name: 'Cash', bio: 'Hello', disableEmail: true },
     })
 
     const upload = respondWith(200, '{"id":"p1","username":"Alice"}')
@@ -569,5 +569,28 @@ describe('profile and credential endpoints', () => {
     expect((err as ApiError).status).toBe(403)
     expect((err as ApiError).code).toBe('INVALID_PASSWORD')
     expect(localStorage.getItem('civ.token')).toBe('keep-me')
+  })
+
+  it('stores the token a password change answers with, and resends a request it overtook', async () => {
+    storeToken('before')
+    const sent: (string | undefined)[] = []
+    let answerPoll: (() => void) | undefined
+    vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+      const token = (init?.headers as Record<string, string> | undefined)?.['authorization']
+      if (path === '/api/auth/me/password') return stubResponse(200, '{"ok":true,"token":"after"}')
+      sent.push(token)
+      if (token !== 'Bearer before') return stubResponse(200, '{"id":"p1"}')
+      // Left with the old token; the server answers only after the password has changed
+      await new Promise<void>((resolve) => { answerPoll = resolve })
+      return stubResponse(401, '{"error":"UNAUTHORIZED","message":"Invalid or expired token"}')
+    }))
+
+    const poll = api.me()
+    await api.updatePassword('oldpass', 'newpass')
+    expect(localStorage.getItem('civ.token')).toBe('after')
+    answerPoll?.()
+
+    await expect(poll).resolves.toEqual({ id: 'p1' })
+    expect(sent).toEqual(['Bearer before', 'Bearer after'])
   })
 })

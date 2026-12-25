@@ -36,8 +36,6 @@ export interface PlayerDto {
   readonly disabled: boolean
   /** Opted out of notification email. Set through the unsubscribe link or profile page. */
   readonly disableEmail: boolean
-  /** Opted in to emails when a new public game is created (issue #124). */
-  readonly notifyNewGames: boolean
   /** Display name; defaults to `username` when unset. */
   readonly name: string
   /** Optional bio text. */
@@ -53,7 +51,6 @@ export const toPlayerDto = (player: StoredPlayer): PlayerDto => ({
   role: player.role ?? 'user',
   disabled: player.disabled === true,
   disableEmail: player.disableEmail === true,
-  notifyNewGames: player.notifyNewGames === true,
   name: player.name ?? player.username,
   bio: player.bio ?? '',
   avatarUrl:
@@ -74,6 +71,13 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
     if (username === undefined || password === undefined) {
       return sendError(c, 400, 'BAD_REQUEST', 'username and password are required')
     }
+    // The same limits as a rename (#124): a name is shown on one line, in pages and in mail
+    if (/[\r\n]/.test(username)) {
+      return sendError(c, 400, 'BAD_REQUEST', 'username must be a single line')
+    }
+    if (username.length > PROFILE_NAME_MAX) {
+      return sendError(c, 400, 'BAD_REQUEST', `username must be at most ${PROFILE_NAME_MAX} characters`)
+    }
     if (password.length < 4) {
       return sendError(c, 400, 'BAD_REQUEST', 'password must be at least 4 characters')
     }
@@ -86,7 +90,11 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
     }
 
     // Java: PlayerExistException, which became a 409 Conflict
-    if ((await context.repo.findPlayerByUsername(username)) !== undefined) {
+    // In this order: a rename that lands between the two checks has already reserved the name it left
+    if (
+      (await context.repo.findPlayerByUsername(username)) !== undefined ||
+      (await context.repo.isUsernameReserved(username))
+    ) {
       return sendError(c, 409, 'PLAYER_EXISTS', `Username ${username} is taken`)
     }
 
@@ -145,7 +153,7 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
     }
 
     return c.json({
-      token: context.tokens.sign(player.id),
+      token: context.tokens.sign(player.id, undefined, player.sessionVersion),
       player: toPlayerDto(player),
     })
   })
@@ -157,7 +165,7 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
       return sendError(c, 400, 'BAD_REQUEST', 'username query parameter is required')
     }
     const existing = await context.repo.findPlayerByUsername(username)
-    return c.json({ available: existing === undefined })
+    return c.json({ available: existing === undefined && !(await context.repo.isUsernameReserved(username)) })
   })
 
   app.get('/api/auth/me', authenticate, async (c) => c.json(toPlayerDto(currentPlayer(c))))
@@ -172,7 +180,6 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
     const changes: {
       name?: string | null
       bio?: string | null
-      notifyNewGames?: boolean
       disableEmail?: boolean
     } = {}
     let hasChanges = false
@@ -203,15 +210,6 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
         return sendError(c, 400, 'BAD_REQUEST', `bio must be at most ${PROFILE_BIO_MAX} characters`)
       }
       changes.bio = normalized === '' ? null : normalized
-      hasChanges = true
-    }
-
-    if (Object.hasOwn(body, 'notifyNewGames')) {
-      const value = body['notifyNewGames']
-      if (typeof value !== 'boolean') {
-        return sendError(c, 400, 'BAD_REQUEST', 'notifyNewGames must be a boolean')
-      }
-      changes.notifyNewGames = value
       hasChanges = true
     }
 
@@ -382,8 +380,10 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
     }
 
     const passwordHash = await hashPassword(newPassword)
-    await context.repo.updatePlayerPassword(me.id, passwordHash)
-    return c.json({ ok: true })
+    // Signs out every session, then gives this one a new token so that the player changing it stays signed in
+    await context.repo.updatePlayerPassword(me.id, passwordHash, { endSessions: true })
+    const updated = await context.repo.findPlayerById(me.id)
+    return c.json({ ok: true, token: context.tokens.sign(me.id, undefined, updated?.sessionVersion) })
   })
 
   /**
@@ -410,16 +410,20 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
     }
 
     const wanted = email.trim().toLowerCase()
-    const player = (await context.repo.allPlayers()).find(
+    // Addresses are not verified, so several accounts can carry one: the mail has a named link for each, and none of
+    // them can take the reset away from another
+    const accounts = (await context.repo.allPlayers()).filter(
       (candidate) => candidate.email !== null && candidate.email.toLowerCase() === wanted,
     )
 
-    if (player !== undefined && player.email !== null) {
+    if (accounts.length > 0) {
       const passwordHash = await hashPassword(newpassword)
-      const token = context.resetTokens.sign({ playerId: player.id, passwordHash })
       await context.notifications.passwordReset(
-        player.email,
-        `${context.appOrigin}/api/auth/verify/${token}`,
+        accounts[0]?.email ?? wanted,
+        accounts.map((account) => ({
+          username: account.username,
+          link: `${context.appOrigin}/api/auth/verify/${context.resetTokens.sign({ playerId: account.id, passwordHash })}`,
+        })),
       )
     }
 
@@ -442,7 +446,7 @@ export function registerAuthRoutes(app: App, context: AppContext): void {
       return c.html(INVALID_RESET_HTML, 404)
     }
 
-    await context.repo.updatePlayerPassword(payload.playerId, payload.passwordHash)
+    await context.repo.updatePlayerPassword(payload.playerId, payload.passwordHash, { endSessions: true })
     // Java's confirmation page, on our own origin.
     return c.html(
       '<html>Your password was correctly changed. ' +

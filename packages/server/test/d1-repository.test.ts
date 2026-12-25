@@ -59,7 +59,6 @@ describe('D1Repository', () => {
     expect(found?.role).toBe('admin')
     expect(found?.disabled).toBe(false)
     expect(found?.disableEmail).toBe(false)
-    expect(found?.notifyNewGames).toBe(false)
     expect(found?.name).toBeNull()
     expect(found?.bio).toBeNull()
 
@@ -83,7 +82,6 @@ describe('D1Repository', () => {
       email: 'a@example.com',
       disabled: true,
       disableEmail: true,
-      notifyNewGames: true,
       name: 'Alicia Display',
       bio: 'Loves Civ',
     })
@@ -91,14 +89,12 @@ describe('D1Repository', () => {
     expect(updated?.email).toBe('a@example.com')
     expect(updated?.disabled).toBe(true)
     expect(updated?.disableEmail).toBe(true)
-    expect(updated?.notifyNewGames).toBe(true)
     expect(updated?.name).toBe('Alicia Display')
     expect(updated?.bio).toBe('Loves Civ')
 
-    const cleared = await repo.updatePlayer('p1', { name: null, bio: null, notifyNewGames: false })
+    const cleared = await repo.updatePlayer('p1', { name: null, bio: null })
     expect(cleared?.name).toBeNull()
     expect(cleared?.bio).toBeNull()
-    expect(cleared?.notifyNewGames).toBe(false)
 
     await repo.updatePlayerPassword('p1', 'new:hash')
     expect((await repo.findPlayerById('p1'))?.passwordHash).toBe('new:hash')
@@ -221,6 +217,38 @@ describe('D1Repository', () => {
       .prepare(`SELECT version FROM highscore_generation WHERE id = 1`)
       .first<{ version: number }>()
     expect(after?.version).toBe((before?.version ?? 0) + 1)
+  })
+
+  it('keeps a name a rename or an admin edit gave up, until its owner is deleted', async () => {
+    const account = (id: string, username: string): StoredPlayer => ({
+      id, username, email: null, passwordHash: 'hash', createdAt: '2026-01-01T00:00:00.000Z',
+    })
+    await repo.createPlayer(account('p1', 'Alice'))
+    await repo.createPlayer(account('p2', 'Bob'))
+
+    expect((await repo.renamePlayer('p1', 'Carol')).status).toBe('ok')
+    expect(await repo.isUsernameReserved('ALICE')).toBe(true)
+    expect(await repo.isUsernameReserved('alice', 'p1')).toBe(false)
+    expect(await repo.renamePlayer('p2', 'Alice')).toEqual({ status: 'conflict' })
+    // A refused rename gives nothing up
+    expect(await repo.isUsernameReserved('Bob')).toBe(false)
+
+    await repo.updatePlayer('p2', { username: 'Robert' })
+    expect(await repo.isUsernameReserved('bob')).toBe(true)
+    expect((await repo.renamePlayer('p1', 'Alice')).status).toBe('ok')
+
+    expect(await repo.deletePlayer('p2')).toBe(true)
+    expect(await repo.isUsernameReserved('Bob')).toBe(false)
+  })
+
+  it('ends sessions only when asked to', async () => {
+    await repo.createPlayer({
+      id: 'p1', username: 'Alice', email: null, passwordHash: 'old', createdAt: '2026-01-01T00:00:00.000Z',
+    })
+    await repo.updatePlayerPassword('p1', 'upgraded')
+    expect((await repo.findPlayerById('p1'))?.sessionVersion).toBe(0)
+    await repo.updatePlayerPassword('p1', 'changed', { endSessions: true })
+    expect((await repo.findPlayerById('p1'))?.sessionVersion).toBe(1)
   })
 
   it('chunks playerUsernames queries past 80 IDs', async () => {

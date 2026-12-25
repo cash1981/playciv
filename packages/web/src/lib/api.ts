@@ -171,7 +171,6 @@ export interface PlayerDto {
   readonly role: 'user' | 'admin'
   readonly disabled: boolean
   readonly disableEmail?: boolean
-  readonly notifyNewGames?: boolean
   readonly name?: string
   readonly bio?: string
   readonly avatarUrl?: string | null
@@ -181,7 +180,6 @@ export interface ProfileUpdate {
   readonly name?: string
   readonly bio?: string
   readonly disableEmail?: boolean
-  readonly notifyNewGames?: boolean
 }
 
 export interface AdminUserDto extends PlayerDto {
@@ -532,6 +530,9 @@ export function storeToken(token: string | null): void {
   }
 }
 
+/** The token a password change replaced: a request already on its way with it is answered 401 through no fault of the player. */
+let replacedToken: string | null = null
+
 /** Distinguishes "the body was not JSON" from a body that parsed to `undefined`. */
 const NOT_JSON: unique symbol = Symbol('not-json')
 
@@ -637,7 +638,12 @@ async function send<T>(
   const payload = parseBody(text)
 
   if (!response.ok) {
-    // Only a GET is retried. That is safe because every GET the client makes
+    // Refused before it was applied, so it is safe to send again with the token that replaced it
+    const current = storedToken()
+    if (response.status === 401 && token !== null && token === replacedToken && current !== null && current !== token) {
+      return send<T>(method, path, body, attempt)
+    }
+    // Apart from that only a GET is retried. That is safe because every GET the client makes
     // is idempotent — the one side effect, the revisions route's baseline
     // `ensureGameRevision`, is itself guarded and idempotent — while the game's
     // own actions are not: a retried `draw` could apply twice.
@@ -717,8 +723,19 @@ export const api = {
     put<PlayerDto>('/api/auth/me/username', { username, currentPassword }),
   updateEmail: (email: string, currentPassword: string) =>
     put<PlayerDto>('/api/auth/me/email', { email, currentPassword }),
-  updatePassword: (currentPassword: string, newPassword: string) =>
-    put<{ readonly ok: true }>('/api/auth/me/password', { currentPassword, newPassword }),
+  /** Changing the password ends every session, this one too: the answer carries the token that replaces it. */
+  updatePassword: async (currentPassword: string, newPassword: string) => {
+    const before = storedToken()
+    const answer = await put<{ readonly ok: true; readonly token?: string }>('/api/auth/me/password', {
+      currentPassword,
+      newPassword,
+    })
+    if (answer.token !== undefined) {
+      replacedToken = before
+      storeToken(answer.token)
+    }
+    return answer
+  },
 
   adminUsers: () => get<AdminUserDto[]>('/api/admin/users'),
   updateAdminUser: (userId: string, changes: AdminUserUpdate) =>

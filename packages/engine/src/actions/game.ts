@@ -99,8 +99,10 @@ export function joinGame(state: GameState, input: JoinGameInput): ActionResult {
       color = chosen
     }
     // Java: takes over the hand and rewrites log entries to the new username
+    // (and numbers the newcomer's cards under their own name, not an earlier name of the one who left)
+    const { numberName: _leftBehind, ...hand } = withdrawn
     joined = {
-      ...withdrawn,
+      ...hand,
       color,
       gameCreator: false,
       // The private note stays with the player who wrote it; the newcomer takes over the cards, not the notes.

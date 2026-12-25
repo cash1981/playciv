@@ -326,13 +326,13 @@ function attilasVillage(unitType: UnitType): AssistedActionDefinition {
         player,
         context.requestId,
         context.at,
-        `${player.username} used ${ATTILA_LABEL} and drew a free ${unitNoun(unitType)} (${itemNumberText(state.logSecret, player.username, card)})`,
+        `${player.username} used ${ATTILA_LABEL} and drew a free ${unitNoun(unitType)} (${itemNumberText(state.logSecret, player, card)})`,
       )
       const logId = lastLogId(logged)
       const withPrivate = appendLog(logged, {
         username: player.username,
         playerId: player.playerId,
-        privateLog: `${player.username} drew ${numberedItemName(state.logSecret, player.username, card)} (${SHEET_LABEL[sheetName]}) with ${ATTILA_LABEL}`,
+        privateLog: `${player.username} drew ${numberedItemName(state.logSecret, player, card)} (${SHEET_LABEL[sheetName]}) with ${ATTILA_LABEL}`,
         createdAt: context.at ?? null,
       })
       return ok({

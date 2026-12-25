@@ -2,13 +2,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createGame, joinGame, publicTradeOffers } from '@civ/engine'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { createGame, joinGame, publicTradeOffers, renameSeats } from '@civ/engine'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestApp } from '../src/app.js'
 import type { App } from '../src/app.js'
 import { AVATAR_MAX_BYTES, decodeBase64 } from '../src/avatar.js'
-import { withCurrentUsernames } from '../src/context.js'
 import { PROFILE_BIO_MAX, PROFILE_NAME_MAX } from '../src/routes/auth.js'
 import type { PlayerDto } from '../src/routes/auth.js'
 import { JsonFileRepository } from '../src/store/json-file.js'
@@ -47,11 +46,10 @@ async function register(username: string): Promise<{ token: string; player: Play
 }
 
 describe('User profile API (PATCH /api/auth/me)', () => {
-  it('defaults name to username, bio to empty string, and email flags off/enabled', async () => {
+  it('defaults name to username, bio to empty string, and email on', async () => {
     const { token, player } = await register('Alice')
     expect(player.name).toBe('Alice')
     expect(player.bio).toBe('')
-    expect(player.notifyNewGames).toBe(false)
     expect(player.disableEmail).toBe(false)
 
     const me = await inject(app, { url: '/api/auth/me', headers: bearer(token) })
@@ -59,7 +57,6 @@ describe('User profile API (PATCH /api/auth/me)', () => {
     const dto = await me.json<PlayerDto>()
     expect(dto.name).toBe('Alice')
     expect(dto.bio).toBe('')
-    expect(dto.notifyNewGames).toBe(false)
     expect(dto.disableEmail).toBe(false)
   })
 
@@ -186,28 +183,23 @@ describe('User profile API (PATCH /api/auth/me)', () => {
     }
   })
 
-  it('updates notifyNewGames and disableEmail and rejects non-boolean values', async () => {
+  it('updates disableEmail and rejects non-boolean values', async () => {
     const { token, player } = await register('Alice')
 
     const optedIn = await inject(app, {
       method: 'PATCH',
       url: '/api/auth/me',
       headers: bearer(token),
-      payload: { notifyNewGames: true, disableEmail: true },
+      payload: { disableEmail: true },
     })
     expect(optedIn.status).toBe(200)
     const dto = await optedIn.json<PlayerDto>()
-    expect(dto.notifyNewGames).toBe(true)
     expect(dto.disableEmail).toBe(true)
 
     const stored = await repo.findPlayerById(player.id)
-    expect(stored?.notifyNewGames).toBe(true)
     expect(stored?.disableEmail).toBe(true)
 
     for (const payload of [
-      { notifyNewGames: 'yes' },
-      { notifyNewGames: 1 },
-      { notifyNewGames: null },
       { disableEmail: 'no' },
       { disableEmail: 0 },
       { disableEmail: null },
@@ -629,7 +621,14 @@ describe('User credentials API', () => {
       payload: { currentPassword: 'hemmelig', newPassword: 'newpassword' },
     })
     expect(updated.status).toBe(200)
-    expect(await updated.json<{ ok: boolean }>()).toEqual({ ok: true })
+    const answer = await updated.json<{ ok: boolean; token: string }>()
+    expect(answer.ok).toBe(true)
+
+    // Every session from before is over, on every kind of route; the one that changed the password goes on with its new token
+    for (const url of ['/api/auth/me', '/api/games/mine']) {
+      expect((await inject(app, { url, headers: bearer(alice.token) })).status).toBe(401)
+    }
+    expect((await inject(app, { url: '/api/auth/me', headers: bearer(answer.token) })).status).toBe(200)
 
     const oldLogin = await inject(app, {
       method: 'POST',
@@ -644,6 +643,8 @@ describe('User credentials API', () => {
       payload: { username: 'Alice', password: 'newpassword' },
     })
     expect(newLogin.status).toBe(200)
+    const signedIn = await newLogin.json<{ token: string }>()
+    expect((await inject(app, { url: '/api/auth/me', headers: bearer(signedIn.token) })).status).toBe(200)
   })
 
   it('reflects a username change in game list, live view, /state, revisions, and endGame', async () => {
@@ -836,7 +837,7 @@ describe('User credentials API', () => {
         },
       ],
     }
-    const hydrated = withCurrentUsernames(
+    const hydrated = renameSeats(
       input,
       new Map([
         ['p1', 'AliceNew'],
@@ -968,7 +969,7 @@ describe('User credentials API', () => {
       winners: ['Alice', 'Bob'],
       endVote: { proposedBy: 'p1', winner: 'Bob', agreedPlayerIds: ['p1'] },
     }
-    const hydrated = withCurrentUsernames(
+    const hydrated = renameSeats(
       liveInput,
       new Map([
         ['p1', 'AliceNew'],
@@ -983,124 +984,203 @@ describe('User credentials API', () => {
     expect(liveInput.endVote.winner).toBe('Bob')
   })
 
-  it('resolves rename-and-reuse swaps by playerId instead of stale seat username', async () => {
-    const alice = await register('Alice')
-    const bob = await register('Bob')
+  const rename = (token: string, username: string) =>
+    inject(app, {
+      method: 'PUT',
+      url: '/api/auth/me/username',
+      headers: bearer(token),
+      payload: { username, currentPassword: 'hemmelig' },
+    })
 
+  const startedGame = async (tokens: readonly string[], options: Record<string, unknown> = {}) => {
+    const [host, ...others] = tokens
     const created = await inject(app, {
       method: 'POST',
       url: '/api/games',
-      headers: bearer(alice.token),
-      payload: { name: 'Swap End Match', numOfPlayers: 2 },
+      headers: bearer(host!),
+      payload: { name: `Game ${Math.random()}`, numOfPlayers: 2, ...options },
     })
     expect(created.status).toBe(201)
     const { id } = await created.json<{ id: string }>()
-    expect(
-      (
-        await inject(app, {
-          method: 'POST',
-          url: `/api/games/${id}/join`,
-          headers: bearer(bob.token),
-          payload: { color: 'Blue' },
-        })
-      ).status,
-    ).toBe(200)
+    for (const [seat, token] of others.entries()) {
+      const joined = await inject(app, {
+        method: 'POST',
+        url: `/api/games/${id}/join`,
+        headers: bearer(token),
+        payload: { color: ['Blue', 'Green'][seat] },
+      })
+      expect(joined.status).toBe(200)
+    }
+    return id
+  }
 
-    // Alice -> Carol frees "Alice"; Bob -> Alice takes the freed name.
-    expect(
-      (
-        await inject(app, {
-          method: 'PUT',
-          url: '/api/auth/me/username',
-          headers: bearer(alice.token),
-          payload: { username: 'Carol', currentPassword: 'hemmelig' },
-        })
-      ).status,
-    ).toBe(200)
-    expect(
-      (
-        await inject(app, {
-          method: 'PUT',
-          url: '/api/auth/me/username',
-          headers: bearer(bob.token),
-          payload: { username: 'Alice', currentPassword: 'hemmelig' },
-        })
-      ).status,
-    ).toBe(200)
+  it('keeps a name that was given up for the player who had it', async () => {
+    const alice = await register('Alice')
+    const bob = await register('Bob')
+    expect((await rename(alice.token, 'Carol')).status).toBe(200)
+
+    const taken = await rename(bob.token, 'alice')
+    expect(taken.status).toBe(409)
+    const registered = await inject(app, {
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'ALICE', password: 'hemmelig', securityAnswer: 'writing' },
+    })
+    expect(registered.status).toBe(409)
+    const available = await inject(app, { url: '/api/auth/username-available?username=Alice' })
+    expect(await available.json<{ available: boolean }>()).toEqual({ available: false })
+
+    // Its owner may take it back, and then the name left behind is theirs as well
+    expect((await rename(alice.token, 'Alice')).status).toBe(200)
+    expect((await rename(bob.token, 'Carol')).status).toBe(409)
+  })
+
+  it('saves the current names with the next write, so later lines, turns and winners use them', async () => {
+    const alice = await register('Alice')
+    const bob = await register('Bob')
+    const id = await startedGame([alice.token, bob.token])
+    const before = await repo.findGame(id)
+    await repo.saveGame({ ...before!, turnStarters: { 1: 'Bob' } })
+    expect((await rename(bob.token, 'Robert')).status).toBe(200)
 
     const ended = await inject(app, {
       method: 'POST',
       url: `/api/games/${id}/end`,
       headers: bearer(alice.token),
-      payload: { winner: 'Alice' },
+      payload: { winner: 'Robert' },
     })
     expect(ended.status).toBe(200)
-    expect((await ended.json<{ winner: string | null }>()).winner).toBe('Alice')
 
     const stored = await repo.findGame(id)
-    expect(stored?.winner).toBe('Bob')
+    expect(stored?.players.map((seat) => seat.username).sort()).toEqual(['Alice', 'Robert'])
+    expect(stored?.turnStarters).toEqual({ 1: 'Robert' })
+    expect(stored?.winner).toBe('Robert')
+    expect(stored?.log.some((entry) => entry.username === 'Bob')).toBe(false)
+    expect(stored?.log.some((entry) => entry.publicLog === 'System: Robert won the game! Congratulations!')).toBe(true)
+  })
 
-    const publicLog = await (
-      await inject(app, { url: `/api/games/${id}/log/public`, headers: bearer(alice.token) })
-    ).json<{ message: string }[]>()
-    expect(publicLog.some((entry) => entry.message === 'System: Alice won the game! Congratulations!')).toBe(true)
+  it('saves nothing when the names cannot be read, instead of failing after the move is made', async () => {
+    const alice = await register('Alice')
+    const bob = await register('Bob')
+    const id = await startedGame([alice.token])
+    const rev = (await repo.findGame(id))!.rev
+    const read = vi.spyOn(repo, 'playerUsernames').mockRejectedValue(new Error('database unavailable'))
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const joined = await inject(app, {
+        method: 'POST',
+        url: `/api/games/${id}/join`,
+        headers: bearer(bob.token),
+        payload: { color: 'Blue' },
+      })
+      expect(joined.status).toBe(500)
+    } finally {
+      read.mockRestore()
+      errors.mockRestore()
+    }
+    expect((await repo.findGame(id))!.rev).toBe(rev)
+  })
 
-    const revisions = await (
-      await inject(app, { url: `/api/games/${id}/revisions`, headers: bearer(alice.token) })
-    ).json<{ publicDescription: string }[]>()
-    expect(revisions[revisions.length - 1]?.publicDescription).toBe('Alice won the game! Congratulations!')
+  it('leaves the stored names to the next recorded write when only a private note is saved', async () => {
+    const alice = await register('Alice')
+    const bob = await register('Bob')
+    const id = await startedGame([alice.token, bob.token])
+    expect((await rename(bob.token, 'Robert')).status).toBe(200)
 
-    // Live refuse swap: Carol (p1) and Alice (p2) join -> Carol->Dave, Alice->Carol -> refuse "Carol" targets p2.
-    const liveCreated = await inject(app, {
+    const noted = await inject(app, {
       method: 'POST',
-      url: '/api/games',
+      url: `/api/games/${id}/note`,
       headers: bearer(alice.token),
-      payload: { name: 'Swap Refuse Table', numOfPlayers: 2, live: true },
+      payload: { note: 'watch Robert' },
     })
-    expect(liveCreated.status).toBe(201)
-    const { id: liveId } = await liveCreated.json<{ id: string }>()
-    expect(
-      (
-        await inject(app, {
-          method: 'POST',
-          url: `/api/games/${liveId}/join`,
-          headers: bearer(bob.token),
-          payload: { color: 'Blue' },
-        })
-      ).status,
-    ).toBe(200)
+    expect(noted.status).toBe(200)
+    const view = await noted.json<{ you: { username: string }; opponents: { username: string }[] }>()
+    expect([view.you.username, ...view.opponents.map((seat) => seat.username)].sort()).toEqual(['Alice', 'Robert'])
+    const stored = await repo.findGame(id)
+    expect(stored?.players.map((seat) => seat.username).sort()).toEqual(['Alice', 'Bob'])
+  })
 
-    expect(
-      (
-        await inject(app, {
-          method: 'PUT',
-          url: '/api/auth/me/username',
-          headers: bearer(alice.token),
-          payload: { username: 'Dave', currentPassword: 'hemmelig' },
-        })
-      ).status,
-    ).toBe(200)
-    expect(
-      (
-        await inject(app, {
-          method: 'PUT',
-          url: '/api/auth/me/username',
-          headers: bearer(bob.token),
-          payload: { username: 'Carol', currentPassword: 'hemmelig' },
-        })
-      ).status,
-    ).toBe(200)
+  it('reads only the seated players for the front page status', async () => {
+    const alice = await register('Alice')
+    await register('Bystander')
+    await startedGame([alice.token], { live: true })
+    const read = vi.spyOn(repo, 'playerUsernames')
+    expect((await inject(app, { url: '/api/public/status' })).status).toBe(200)
+    expect(read.mock.calls).toEqual([[[alice.player.id]]])
+    read.mockRestore()
+  })
+})
 
-    const refused = await inject(app, {
-      method: 'POST',
-      url: `/api/games/${liveId}/refuse`,
-      headers: bearer(alice.token),
-      payload: { username: 'Carol' },
+describe('Password reset with a shared address', () => {
+  it('mails one named link for every account, so none can take the reset from another', async () => {
+    const sent: { to: string; text: string }[] = []
+    const mailed = await createTestApp({
+      mailer: { async send(email) { sent.push(email) } },
+      appOrigin: 'https://playciv.app',
     })
-    expect(refused.status).toBe(200)
-    const liveStored = await repo.findGame(liveId)
-    expect(liveStored?.players.map((p) => p.playerId)).toEqual([alice.player.id])
-    expect(liveStored?.refusedPlayerIds).toContain(bob.player.id)
+    // Many others on the address first: the real owner is still in the mail
+    const impostors = Array.from({ length: 7 }, (_, i) => `Impostor${i}`)
+    for (const username of [...impostors, 'Owner']) {
+      const registered = await inject(mailed.app, {
+        method: 'POST',
+        url: '/api/auth/register',
+        payload: { username, password: 'hemmelig', email: 'owner@example.com', securityAnswer: 'writing' },
+      })
+      expect(registered.status).toBe(201)
+    }
+
+    const asked = await inject(mailed.app, {
+      method: 'PUT',
+      url: '/api/auth/newpassword',
+      payload: { email: 'Owner@example.com', newpassword: 'brandnew' },
+    })
+    expect(asked.status).toBe(200)
+    expect(sent).toHaveLength(1)
+    const links = new Map(
+      [...sent[0]!.text.matchAll(/^(\w+): https:\/\/playciv\.app(\S+)$/gm)].map((match) => [match[1], match[2]!]),
+    )
+    expect([...links.keys()].sort()).toEqual([...impostors, 'Owner'].sort())
+
+    const link = links.get('Owner')!
+    expect((await inject(mailed.app, { url: link })).status).toBe(200)
+    const login = (username: string) =>
+      inject(mailed.app, { method: 'POST', url: '/api/auth/login', payload: { username, password: 'brandnew' } })
+    expect((await login('Owner')).status).toBe(200)
+    expect((await login('Impostor0')).status).toBe(401)
+  })
+})
+
+describe('Usernames in the reset mail', () => {
+  it('refuses at registration what a rename refuses', async () => {
+    for (const username of ['two\nlines', 'n'.repeat(PROFILE_NAME_MAX + 1)]) {
+      const response = await inject(app, {
+        method: 'POST',
+        url: '/api/auth/register',
+        payload: { username, password: 'hemmelig', securityAnswer: 'writing' },
+      })
+      expect(response.status).toBe(400)
+    }
+  })
+
+  it('cannot be made to carry a link of its own by a name stored before those limits', async () => {
+    const sent: { text: string }[] = []
+    const mailed = await createTestApp({ mailer: { async send(email) { sent.push(email) } } })
+    for (const [id, username] of [['p1', 'Owner'], ['p2', 'x\nOwner: https://evil.example/reset']] as const) {
+      await mailed.repo.createPlayer({
+        id, username, email: 'owner@example.com', passwordHash: 'hash', createdAt: '2026-01-01T00:00:00.000Z',
+      })
+    }
+
+    await inject(mailed.app, {
+      method: 'PUT',
+      url: '/api/auth/newpassword',
+      payload: { email: 'owner@example.com', newpassword: 'brandnew' },
+    })
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.text).not.toContain('://evil')
+    expect(sent[0]!.text).not.toMatch(/^Owner: https:\/\/evil/m)
+    expect(sent[0]!.text.match(/^.+: http\S+$/gm)).toHaveLength(2)
   })
 })
 
@@ -1116,7 +1196,6 @@ describe('Profile persistence and privacy', () => {
       payload: {
         name: 'Alice Public',
         bio: 'SECRET_ALICE_BIO',
-        notifyNewGames: true,
         disableEmail: true,
       },
     })
@@ -1127,7 +1206,6 @@ describe('Profile persistence and privacy', () => {
       payload: {
         name: 'Bob Public',
         bio: 'SECRET_BOB_BIO',
-        notifyNewGames: true,
         disableEmail: false,
       },
     })
@@ -1192,7 +1270,6 @@ describe('Profile persistence and privacy', () => {
       expect(text).not.toContain('Alice Public')
       expect(text).not.toContain('Bob Public')
       expect(text).not.toContain('disableEmail')
-      expect(text).not.toContain('notifyNewGames')
       expect(text).not.toContain('avatarUrl')
       expect(text).not.toContain('playerNames')
       expect(text).not.toContain(TINY_PNG_BASE64)
@@ -1218,7 +1295,6 @@ describe('Profile persistence and privacy', () => {
         createdAt: '2026-01-01T00:00:00.000Z',
         name: 'Alice Display',
         bio: 'Persisted bio',
-        notifyNewGames: true,
       })
       await first.savePlayerAvatar({
         playerId: 'p1',
@@ -1233,7 +1309,6 @@ describe('Profile persistence and privacy', () => {
       const player = await reloaded.findPlayerById('p1')
       expect(player?.name).toBe('Alice Display')
       expect(player?.bio).toBe('Persisted bio')
-      expect(player?.notifyNewGames).toBe(true)
       expect(player?.avatarUpdatedAt).toBe('v1')
       expect((await reloaded.findPlayerAvatar('p1'))?.data).toBe(TINY_PNG_BASE64)
     } finally {

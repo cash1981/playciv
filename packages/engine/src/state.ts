@@ -217,6 +217,11 @@ export function isMovementValue(value: unknown): value is number | string {
 export interface Playerhand {
   readonly playerId: string
   readonly username: string
+  /**
+   * The name this seat's hidden techs and social policies are numbered under, once the account has been renamed (see
+   * `renameSeats`): the numbers are derived from a name, and every line about one card must keep the same number.
+   */
+  readonly numberName?: string
   readonly email: string | null
   readonly color: string | null
   readonly playernumber: number

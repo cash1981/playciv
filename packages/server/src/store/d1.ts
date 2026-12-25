@@ -101,7 +101,7 @@ interface PlayerRow {
   readonly name: string | null
   readonly bio: string | null
   readonly avatar_updated_at: string | null
-  readonly notify_new_games: number
+  readonly session_version: number
 }
 
 interface PlayerAvatarRow {
@@ -229,7 +229,7 @@ interface OkRow {
 }
 
 const PLAYER_SELECT = `SELECT id, username, username_lower, email, password, created_at,
-                              role, disabled, disable_email, name, bio, avatar_updated_at, notify_new_games
+                              role, disabled, disable_email, name, bio, avatar_updated_at, session_version
                        FROM player`
 
 export interface D1RepositoryOptions {
@@ -253,8 +253,8 @@ export class D1Repository implements Repository {
   async createPlayer(player: StoredPlayer): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO player (id, username, username_lower, email, password, created_at, role, disabled, disable_email, name, bio, avatar_updated_at, notify_new_games)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO player (id, username, username_lower, email, password, created_at, role, disabled, disable_email, name, bio, avatar_updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         player.id,
@@ -269,7 +269,6 @@ export class D1Repository implements Repository {
         player.name ?? null,
         player.bio ?? null,
         player.avatarUpdatedAt ?? null,
-        player.notifyNewGames === true ? 1 : 0,
       )
       .run()
   }
@@ -322,11 +321,23 @@ export class D1Repository implements Repository {
     return map
   }
 
-  async updatePlayerPassword(id: string, passwordHash: string): Promise<void> {
+  async updatePlayerPassword(
+    id: string,
+    passwordHash: string,
+    options: { readonly endSessions?: boolean } = {},
+  ): Promise<void> {
     await this.db
-      .prepare(`UPDATE player SET password = ? WHERE id = ?`)
-      .bind(passwordHash, id)
+      .prepare(`UPDATE player SET password = ?, session_version = session_version + ? WHERE id = ?`)
+      .bind(passwordHash, options.endSessions === true ? 1 : 0, id)
       .run()
+  }
+
+  async isUsernameReserved(username: string, exceptPlayerId?: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT player_id FROM former_username WHERE username_lower = ?`)
+      .bind(username.toLowerCase())
+      .first<{ player_id: string }>()
+    return row !== null && row.player_id !== exceptPlayerId
   }
 
   async updatePlayer(id: string, changes: PlayerUpdate): Promise<StoredPlayer | undefined> {
@@ -362,33 +373,46 @@ export class D1Repository implements Repository {
       sets.push('bio = ?')
       values.push(changes.bio)
     }
-    if (changes.notifyNewGames !== undefined) {
-      sets.push('notify_new_games = ?')
-      values.push(changes.notifyNewGames ? 1 : 0)
-    }
     if (sets.length > 0) {
-      await this.db
-        .prepare(`UPDATE player SET ${sets.join(', ')} WHERE id = ?`)
-        .bind(...values, id)
-        .run()
+      const update = this.db.prepare(`UPDATE player SET ${sets.join(', ')} WHERE id = ?`).bind(...values, id)
+      if (changes.username === undefined) {
+        await update.run()
+      } else {
+        // The name being left is read before the update replaces it, in the same transaction
+        await this.db.batch([
+          this.db
+            .prepare(
+              `INSERT INTO former_username (username_lower, player_id)
+               SELECT username_lower, id FROM player WHERE id = ? AND username_lower <> ?
+               ON CONFLICT(username_lower) DO UPDATE SET player_id = excluded.player_id`,
+            )
+            .bind(id, changes.username.toLowerCase()),
+          update,
+        ])
+      }
     }
     return this.findPlayerById(id)
   }
 
   async renamePlayer(id: string, username: string): Promise<RenamePlayerResult> {
     const lower = username.toLowerCase()
-    const result = await this.db
-      .prepare(
-        `UPDATE player
-         SET username = ?, username_lower = ?
-         WHERE id = ?
-           AND NOT EXISTS (
-             SELECT 1 FROM player WHERE username_lower = ? AND id <> ?
-           )`,
-      )
-      .bind(username, lower, id, lower, id)
-      .run()
-    if (changes(result) > 0) {
+    // Free of every other account, now and in the past
+    const free = `NOT EXISTS (SELECT 1 FROM player WHERE username_lower = ? AND id <> ?)
+           AND NOT EXISTS (SELECT 1 FROM former_username WHERE username_lower = ? AND player_id <> ?)`
+    const [, result] = await this.db.batch([
+      // Keeps the name being left, under the same condition as the update; a change of letter case leaves nothing behind
+      this.db
+        .prepare(
+          `INSERT INTO former_username (username_lower, player_id)
+           SELECT username_lower, id FROM player WHERE id = ? AND username_lower <> ? AND ${free}
+           ON CONFLICT(username_lower) DO UPDATE SET player_id = excluded.player_id`,
+        )
+        .bind(id, lower, lower, id, lower, id),
+      this.db
+        .prepare(`UPDATE player SET username = ?, username_lower = ? WHERE id = ? AND ${free}`)
+        .bind(username, lower, id, lower, id, lower, id),
+    ])
+    if (result !== undefined && changes(result) > 0) {
       const updated = await this.findPlayerById(id)
       return updated === undefined ? { status: 'not-found' } : { status: 'ok', player: updated }
     }
@@ -430,10 +454,11 @@ export class D1Repository implements Repository {
       console.error('Reputation events could not be removed', error)
     }
     const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM former_username WHERE player_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM player_avatar WHERE player_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM player WHERE id = ?`).bind(id),
     ])
-    return results[1] !== undefined && changes(results[1]) > 0
+    return results[2] !== undefined && changes(results[2]) > 0
   }
 
   async findPlayerAvatar(playerId: string): Promise<StoredPlayerAvatar | undefined> {
@@ -1924,7 +1949,7 @@ function toStoredPlayer(row: PlayerRow): StoredPlayer {
     name: row.name,
     bio: row.bio,
     avatarUpdatedAt: row.avatar_updated_at,
-    notifyNewGames: row.notify_new_games !== 0,
+    sessionVersion: row.session_version,
   }
 }
 
