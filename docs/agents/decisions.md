@@ -1865,6 +1865,25 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 ## Live games (#473)
 
+### Planning a Live duel
+
+- The home page counts distinct hosts with time still available. Only signed-in users can browse
+  the next seven days at `/live#plan`. A host can post up to 14 non-overlapping windows from 30 minutes
+  to 24 hours. A reply can cover a shorter interval, in quarter-hour steps. Display local time by default,
+  with Moscow and UTC as alternatives. Store absolute instants and resolve usernames from account IDs.
+- Replies are visible to the author and the host. Choosing a specific reply reserves both players for that
+  interval and clears other replies. Only this pair sees the booking. Either can cancel. Reopening before
+  the original start offers the time again with no stale replies. Conflicting writes must be retried.
+- A booking creates no game, timer or reputation event. From 15 minutes before the meeting the host can
+  prefill the normal private two-seat form and review its settings. The invited player uses Active games.
+  The normal ready check still applies. The planner refreshes every 15 seconds while visible.
+- A separate minute job deletes expired rows and claims up to two imminent duels per tick, earliest first.
+  The 15-minute email reminder respects disabled accounts and email opt-out. A claim records an attempt
+  to avoid sending duplicate reminders on ambiguous delivery failures. Apply `0013_live_plans.sql`
+  before enabling the Worker. The local server uses the same job and stores plans in the JSON snapshot.
+
+### Live tables
+
 - **A separate kind of game.** `GameState.live` is fixed at creation and absent on a turn-based game, whose state and views
   carry no live field at all. Live and turn-based games are listed on separate pages (`/live`, `/turn-based`); `/` is a
   front page with the two choices, who is online and the running live games.

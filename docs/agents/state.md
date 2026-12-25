@@ -60,6 +60,7 @@ deployment reports do not establish present health.
   Eight catalog rules are enforced by the game (#477).
 - Live games (#473, first part): a front page with Live and Turn-based choices, who is online, a live lobby, a 60-second
   ready check, a vote to end, clocks, kick and leaving (all others win). Sound and tab alerts, changes pushed over a WebSocket, and a reputation percentage a table can ask a minimum of. Needs migrations `0010_presence.sql` and `0011_reputation.sql`. An unstarted table idle for an hour is deleted (ten-minute cron).
+- Live duel scheduling at `/live#plan` uses migration `0013_live_plans.sql` and a minute cron for expiry and reminders.
 - Unrated games: chosen at creation, counted nowhere in the highscore.
 - Expected pace (#448): optional creation-time play pace (Relaxed, Moderate, Fast, or unset), shown as unit-ring icons in the lobby Rules column, Join dialog, and game header.
 - Trade: free-text trade offers (#265); trade resets to coins at turn start for

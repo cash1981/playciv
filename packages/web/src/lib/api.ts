@@ -415,12 +415,36 @@ export interface PublicGameSummary {
   readonly timeControl?: TimeControl | null
 }
 
+export interface PlayTime {
+  readonly start: number
+  readonly end: number
+}
+
+export interface PlanReply extends PlayTime {
+  readonly id: string
+  readonly username: string
+}
+
+export interface LivePlan extends PlayTime {
+  readonly id: string
+  readonly mine: boolean
+  readonly host: string
+  readonly booking: PlanReply | null
+  readonly replies: readonly PlanReply[]
+}
+
+export type PlanAction =
+  | { readonly action: 'remove' }
+  | ({ readonly action: 'reply' } & PlayTime)
+  | { readonly action: 'confirm' | 'withdraw' | 'cancel' | 'reopen'; readonly replyId: string }
+
 export type PresencePlace = 'live' | 'site'
 
 /** What the front page shows about the site right now (issue #473). The counts are `null` when unknown. */
 export interface SiteStatusDto {
   readonly serverNow: string
   readonly online: number | null
+  readonly planningPlayers?: number | null
   readonly inLiveLobby: number | null
   readonly turnBasedGames: number
   /** Live games still on, newest first. */
@@ -854,6 +878,10 @@ export const api = {
   adminReputation: (username: string) =>
     get<ReputationEventDto[]>(`/api/admin/reputation?player=${encodeURIComponent(username)}`),
   adminRemoveReputation: (eventId: string) => del<void>(`/api/admin/reputation/${encodeURIComponent(eventId)}`),
+  livePlans: () => get<readonly LivePlan[]>('/api/live-plans'),
+  addLivePlan: (time: PlayTime) => request<{ id: string }>('POST', '/api/live-plans', time),
+  changeLivePlan: (id: string, action: PlanAction) =>
+    request<void>('POST', '/api/live-plans/' + encodeURIComponent(id), action),
   status: () => get<SiteStatusDto>('/api/public/status'),
   /** Not through `post`: a heartbeat must not show the global spinner. */
   presence: (place: PresencePlace) => send<void>('POST', '/api/presence', { place }),

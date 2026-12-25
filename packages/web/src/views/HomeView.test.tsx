@@ -72,6 +72,13 @@ describe('HomeView (issue #473)', () => {
     expect(onNavigate.mock.calls).toEqual([['/live'], ['/turn-based']])
   })
 
+  it('links the planning count to the Live schedule', async () => {
+    const { onNavigate } = show(status({ planningPlayers: 3 }))
+    expect(await screen.findByText('3 players planning a game')).toBeTruthy()
+    fireEvent.click(screen.getByText('Plan a game'))
+    expect(onNavigate).toHaveBeenCalledWith('/live#plan')
+  })
+
   it('says which live games are unrated', async () => {
     show(status({ liveGames: [table({ unrated: true }), table({ id: 'g2', name: 'Match' })] }))
     expect((await screen.findByText(/Unrated/)).closest('li')?.textContent).toContain('Evening')

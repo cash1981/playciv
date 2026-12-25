@@ -17,6 +17,7 @@ export type { MailProvider } from './store/types.js'
 export { createNotifications, DEFAULT_APP_ORIGIN, runDailyBroadcast } from './notifications.js'
 export type { Notifications, NotificationsConfig } from './notifications.js'
 
+export { remindLivePlans } from './live-plan-reminders.js'
 export { runDailyTurnReminders } from './turn-reminders.js'
 export { expireIdleTables } from './table-expiry.js'
 export { CHAT_MESSAGE, changedMessage, liveSocketGameId, MAX_WATCHERS, PING, PONG } from './live-changes.js'

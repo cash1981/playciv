@@ -2,10 +2,11 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const jobs = vi.hoisted(() => ({ expire: vi.fn(), reminders: vi.fn(), broadcast: vi.fn() }))
+const jobs = vi.hoisted(() => ({ planner: vi.fn(), expire: vi.fn(), reminders: vi.fn(), broadcast: vi.fn() }))
 
 vi.mock('@civ/server', async (original) => ({
   ...(await original<typeof import('@civ/server')>()),
+  remindLivePlans: jobs.planner,
   expireIdleTables: jobs.expire,
   runDailyTurnReminders: jobs.reminders,
   runDailyBroadcast: jobs.broadcast,
@@ -23,6 +24,7 @@ beforeEach(() => {
 
 describe('scheduled', () => {
   it.each([
+    ['* * * * *', 'planner'],
     ['*/10 * * * *', 'expire'],
     ['0 16 * * *', 'reminders'],
     ['0 17 * * *', 'broadcast'],
