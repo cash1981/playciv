@@ -1,5 +1,5 @@
 /**
- * The create form's house rules picker (issue #402): one dialog with two sections, rules from the admin catalog as
+ * The create form's house rules picker (issue #402): built-in Live rules, admin catalog rules as
  * checkable cards and the creator's own rules as title and description fields. Nothing changes in the form until
  * Done; Cancel throws the draft away. Escape, Close and the backdrop ask first when the draft has changes, so a
  * stray click does not lose rules that took a while to write.
@@ -8,6 +8,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
+import { FIRST_TILE_CHOICE_RULE } from '@civ/engine'
 import { api } from '../lib/api.js'
 import type { HouseRuleCatalogDto, HouseRuleInput } from '../lib/api.js'
 import {
@@ -25,6 +26,7 @@ export interface OwnHouseRule {
 
 /** What the create form keeps between openings of the dialog. */
 export interface HouseRulesSelection {
+  readonly firstTileChoice?: true
   readonly catalogIds: readonly string[]
   readonly own: readonly OwnHouseRule[]
 }
@@ -35,12 +37,13 @@ export const CARDS_PER_PAGE = 6
 export const NO_HOUSE_RULES: HouseRulesSelection = { catalogIds: [], own: [] }
 
 export function houseRuleCount(selection: HouseRulesSelection): number {
-  return selection.catalogIds.length + selection.own.length
+  return selection.catalogIds.length + selection.own.length + (selection.firstTileChoice ? 1 : 0)
 }
 
-/** The request body entries: the catalog rules first, then the creator's own, trimmed like the server does. */
+/** The request body entries: built-in and catalog rules first, then the creator's own, trimmed like the server does. */
 export function toHouseRuleInputs(selection: HouseRulesSelection): readonly HouseRuleInput[] {
   return [
+    ...(selection.firstTileChoice ? [{ automation: FIRST_TILE_CHOICE_RULE.automation }] : []),
     ...selection.catalogIds.map((catalogId) => ({ catalogId })),
     ...selection.own.map((rule) => ({ title: rule.title.trim(), description: rule.description.trim() })),
   ]
@@ -71,7 +74,7 @@ function ruleKey(title: string, description: string): string {
 }
 
 /** The first two ticked catalog rules that say the same thing, if any: the server refuses to list one rule twice. */
-function catalogClashOf(rules: readonly HouseRuleCatalogDto[]): readonly [string, string] | null {
+function catalogClashOf(rules: readonly OwnHouseRule[]): readonly [string, string] | null {
   const seen = new Map<string, string>()
   for (const rule of rules) {
     const key = ruleKey(rule.title, rule.description)
@@ -85,7 +88,7 @@ function catalogClashOf(rules: readonly HouseRuleCatalogDto[]): readonly [string
 function problemOf(
   draft: Draft,
   all: readonly Draft[],
-  chosen: readonly HouseRuleCatalogDto[],
+  chosen: readonly OwnHouseRule[],
 ): DraftProblem | null {
   const title = draft.title.trim()
   const description = draft.description.trim()
@@ -107,17 +110,19 @@ const PROBLEM_TEXT: Readonly<Record<DraftProblem, string>> = {
 }
 
 interface Props {
+  readonly live?: boolean
   readonly value: HouseRulesSelection
   readonly onDone: (selection: HouseRulesSelection) => void
   readonly onCancel: () => void
   readonly returnFocusTo?: RefObject<HTMLElement | null>
 }
 
-export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Props): React.JSX.Element {
+export function HouseRulesDialog({ live = false, value, onDone, onCancel, returnFocusTo }: Props): React.JSX.Element {
   const nextKey = useRef(0)
   const makeDraft = (rule: OwnHouseRule): Draft => ({ key: nextKey.current++, ...rule })
   const [catalog, setCatalog] = useState<readonly HouseRuleCatalogDto[] | null>(null)
   const [catalogError, setCatalogError] = useState<string | null>(null)
+  const [firstTileChoice, setFirstTileChoice] = useState(live && value.firstTileChoice === true)
   const [catalogIds, setCatalogIds] = useState<readonly string[]>(value.catalogIds)
   // What the dialog counts as unchanged: the opening picks, less any the list no longer offers
   const [initialCatalogIds, setInitialCatalogIds] = useState<readonly string[]>(value.catalogIds)
@@ -179,7 +184,7 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
   }, [confirmDiscard])
 
   const filled = drafts.filter((draft) => draft.title.trim() !== '' || draft.description.trim() !== '')
-  const doneCount = catalogIds.length + filled.length
+  const doneCount = catalogIds.length + filled.length + (firstTileChoice ? 1 : 0)
   const chosenFromList = (catalog ?? []).filter((rule) => catalogIds.includes(rule.id))
   // The cards: the ticked ones first and always shown, the others a page at a time
   const chosenCards = chosenFromList
@@ -209,12 +214,14 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
       </li>
     )
   }
-  const problems = new Map(drafts.map((draft) => [draft.key, problemOf(draft, drafts, chosenFromList)] as const))
+  const selected = firstTileChoice ? [FIRST_TILE_CHOICE_RULE, ...chosenFromList] : chosenFromList
+  const problems = new Map(drafts.map((draft) => [draft.key, problemOf(draft, drafts, selected)] as const))
   const hasProblem = [...problems.values()].some((problem) => problem !== null)
-  const catalogClash = catalogClashOf(chosenFromList)
+  const catalogClash = catalogClashOf(selected)
 
   const initialKeys = JSON.stringify([initialCatalogIds, value.own.map((rule) => [rule.title, rule.description])])
   const dirty =
+    firstTileChoice !== (value.firstTileChoice === true) ||
     JSON.stringify([catalogIds, drafts.map((draft) => [draft.title, draft.description])]) !== initialKeys
 
   function toggleCatalog(id: string): void {
@@ -245,6 +252,7 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
       return
     }
     onDone({
+      ...(firstTileChoice ? { firstTileChoice: true } : {}),
       catalogIds,
       own: filled.map((draft) => ({ title: draft.title.trim(), description: draft.description.trim() })),
     })
@@ -267,9 +275,25 @@ export function HouseRulesDialog({ value, onDone, onCancel, returnFocusTo }: Pro
     >
       <div className="house-rules-body">
         <p className="muted">
-          Rules the players agree to when they join. They are plain text, are shown to everyone and cannot be changed
-          after the game is created.
+          Everyone can read these rules before joining. They are fixed when you create the game.
         </p>
+
+        {live && (
+          <section className="house-rules-section" aria-labelledby={`${idPrefix}-automatic`}>
+            <h3 id={`${idPrefix}-automatic`}>Automated by the game</h3>
+            <label className={`house-rule-card${firstTileChoice ? ' selected' : ''}`}>
+              <input
+                type="checkbox"
+                checked={firstTileChoice}
+                onChange={(event) => setFirstTileChoice(event.target.checked)}
+              />
+              <span className="house-rule-card-text">
+                <strong>{FIRST_TILE_CHOICE_RULE.title}</strong>
+                <span>{FIRST_TILE_CHOICE_RULE.description}</span>
+              </span>
+            </label>
+          </section>
+        )}
 
         <section className="house-rules-section" aria-labelledby={`${idPrefix}-catalog`}>
           <h3 id={`${idPrefix}-catalog`}>Choose from the list</h3>

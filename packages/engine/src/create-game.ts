@@ -114,15 +114,13 @@ export interface CreateGameOptions {
    */
   readonly createdAt?: string | null
   /**
-   * House rules (issue #402). The caller supplies the ids, so the engine stays free of randomness; they are text
-   * only and stay as given for the life of the game.
+   * House rules (issue #402). The caller supplies the ids and public wording, fixed for the life of the game.
    */
   readonly houseRules?: readonly HouseRule[]
   /** Expected play pace (issue #448). Pure metadata; defaults to `null` when unspecified. */
   readonly pace?: GamePace | null
   /** A live game (issue #473). Turn-based when left out. */
   readonly live?: boolean
-  readonly firstTileChoice?: boolean
   /** The clock of a live game; 60 minutes plus one per phase when left out. */
   readonly timeControl?: TimeControl
   /** A game that counts nowhere in the highscore. Rated when left out. */
@@ -225,7 +223,9 @@ export function createGame(options: CreateGameOptions): GameState {
     createdAt: options.createdAt ?? null,
     numOfPlayers: options.numOfPlayers,
     houseRules: options.houseRules ?? [],
-    ...(options.live && options.firstTileChoice ? { firstTileChoice: { used: [] } } : {}),
+    ...(options.live && options.houseRules?.some((rule) => rule.automation === 'firstTileChoice')
+      ? { firstTileChoice: { used: [] } }
+      : {}),
     pace: options.pace ?? null,
     ...(options.unrated === true ? { unrated: true } : {}),
     ...(options.live === true

@@ -291,8 +291,9 @@ export interface BroadcastRunDto {
   readonly finished: boolean
 }
 
-/** One entry of `POST /api/games` `houseRules`: a catalog rule by id, or the creator's own wording. */
+/** One entry of `POST /api/games` `houseRules`: a built-in, a catalog rule or the creator's own wording. */
 export type HouseRuleInput =
+  | { readonly automation: NonNullable<HouseRule['automation']> }
   | { readonly catalogId: string }
   | { readonly title: string; readonly description: string }
 
@@ -790,7 +791,6 @@ export const api = {
     timeControl?: TimeControl,
     unrated?: boolean,
     minReputation?: number,
-    firstTileChoice?: boolean,
   ) =>
     post<GameSummary>('/api/games', {
       // Left out for a live game, which the server names itself
@@ -801,7 +801,6 @@ export const api = {
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
       ...(pace === undefined || pace === null ? {} : { pace }),
       ...(live === true ? { live } : {}),
-      ...(firstTileChoice ? { firstTileChoice } : {}),
       ...(timeControl === undefined ? {} : { timeControl }),
       ...(unrated === true ? { unrated } : {}),
       ...(minReputation === undefined ? {} : { minReputation }),

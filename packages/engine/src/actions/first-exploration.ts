@@ -9,6 +9,12 @@ import { exploreSquare } from './explore.js'
 import { exploreGroup } from './travel-group.js'
 import type { ExploreGroupInput } from './travel-group.js'
 
+export const FIRST_TILE_CHOICE_RULE = {
+  automation: 'firstTileChoice',
+  title: 'First exploration: choose 1 of 2 tiles',
+  description: 'On your first exploration in Movement, privately choose one of two tiles. The other is shuffled back. Each figure spends 1 movement. Later explorations reveal one tile.',
+} as const
+
 export interface TileOffer {
   readonly playerId: string
   readonly pieceIds: readonly string[]

@@ -1847,11 +1847,11 @@ export interface CivRevealSetup {
 }
 
 /**
- * A house rule (issue #402): plain text the creator attached to the game. It has no effect in the engine and never
- * changes after creation. `catalogId` names the admin catalog rule it was copied from, `null` for the creator's own
- * wording. Public by design: anyone may read it before joining.
+ * House rules are public before joining and fixed at creation. Catalog and creator text have no engine effect.
+ * Only a built-in rule carries an automation identifier.
  */
 export interface HouseRule {
+  readonly automation?: 'firstTileChoice'
   readonly id: string
   readonly title: string
   readonly description: string
@@ -1932,7 +1932,7 @@ export interface GameState {
   /** The usernames that won, when a live game ended by a kick or by leaving. `winner` is then their names joined. */
   readonly winners?: readonly string[]
   readonly forfeit?: Forfeit
-  /** The house rules chosen at creation (issue #402). Text only, public, never changed afterwards; `[]` for none. */
+  /** The house rules chosen at creation (issue #402). Public, never changed afterwards; `[]` for none. */
   readonly houseRules: readonly HouseRule[]
   /** Live opt-in. Keep pending identities and the list of participants on the server. */
   readonly firstTileChoice?: {

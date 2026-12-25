@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { activeTurnStatus, createPlayerTurn, mapTop, placePiece, unwrap } from '@civ/engine'
+import { FIRST_TILE_CHOICE_RULE, activeTurnStatus, createPlayerTurn, mapTop, placePiece, unwrap } from '@civ/engine'
 import type { GameState, PlayerView } from '@civ/engine'
 
 import type { App } from '../src/app.js'
@@ -437,14 +437,41 @@ describe('the clock, the kick and leaving', () => {
 })
 
 describe('Live first exploration', () => {
+  const { title, description, automation } = FIRST_TILE_CHOICE_RULE
+  const text = { title, description }
+
+  it('never enables automation from matching free text or a standalone switch', async () => {
+    const anna = await register('anna')
+    const create = { live: true, numOfPlayers: 2 }
+    const response = await post(anna, '/api/games', { ...create, houseRules: [text] })
+    const { id } = await response.json<{ id: string }>()
+    const game = await repo.findGame(id)
+    expect(game?.houseRules).toMatchObject([text])
+    expect(game?.houseRules[0]?.automation).toBeUndefined()
+    expect(game?.firstTileChoice).toBeUndefined()
+    expect((await post(anna, '/api/games', { ...create, firstTileChoice: true })).status).toBe(400)
+  })
+
+  it('rejects unknown, mixed and duplicate automations in either order', async () => {
+    const anna = await register('anna')
+    for (const houseRules of [
+      [{ automation: 'unknown' }], [{ automation, ...text }], [{ automation, catalogId: 'c1' }],
+      [{ automation }, { automation }], [{ automation }, text], [text, { automation }],
+    ]) {
+      expect((await post(anna, '/api/games', { live: true, houseRules })).status).toBe(400)
+    }
+  })
+
   it('offers a separate private pair to each seat and resolves it exactly once', async () => {
     const anna = await register('anna')
     const bo = await register('bo')
-    const create = { numOfPlayers: 2, firstTileChoice: true }
+    const create = { numOfPlayers: 2, houseRules: [{ automation }] }
     expect((await post(anna, '/api/games', { ...create, name: 'Not live' })).status).toBe(400)
     const created = await post(anna, '/api/games', { ...create, live: true })
     const { id } = await created.json<{ id: string }>()
     const url = '/api/games/' + id
+    const lobby = await inject(app, { url: '/api/public/games' })
+    expect(await lobby.json()).toMatchObject([{ id, houseRules: [FIRST_TILE_CHOICE_RULE] }])
     expect((await post(bo, url + '/join')).status).toBe(200)
     for (const token of [anna, bo]) await post(token, url + '/ready')
     const load = async () => {
@@ -454,7 +481,7 @@ describe('Live first exploration', () => {
     }
     const view = (token: string) => inject(app, { url, headers: bearer(token) }).then(r => r.json<PlayerView>())
     const base = await load()
-    expect(base.houseRules.at(-1)?.title).toBe('First tile choice (automatic)')
+    expect(base.houseRules).toMatchObject([FIRST_TILE_CHOICE_RULE])
     const start = activeTurnStatus(base)?.playerId
     if (!start) throw new Error('missing starter')
     const top = mapTop(base.board)

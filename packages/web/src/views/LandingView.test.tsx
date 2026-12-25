@@ -88,6 +88,7 @@ describe('LandingView house rules (issue #402)', () => {
     expect(rulesButton().textContent).toBe('House rules: None')
 
     fireEvent.click(rulesButton())
+    expect(screen.queryByRole('checkbox', { name: /First exploration/ })).toBeNull()
     fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Add your own rule' }))
     fireEvent.change(screen.getByLabelText('Title for rule 1'), { target: { value: 'Mine' } })
@@ -458,13 +459,29 @@ describe('LandingView live mode (issue #473)', () => {
   })
 })
 
-it('enables first tile choice only on explicit opt-in for Live', async () => {
+it('keeps the automated Live rule in the house rules draft until Done and submits it with catalog rules', async () => {
   apiMocks.createGame.mockClear()
   render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
-  const option = screen.getByLabelText(/First exploration/) as HTMLInputElement
-  expect(option.checked).toBe(false)
-  fireEvent.click(option)
+  const rules = () => screen.getByRole('button', { name: /^House rules:/ })
+  const option = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /First exploration/ })
+  expect(screen.queryByText(/First exploration/)).toBeNull()
+  fireEvent.click(rules())
+  expect(option().checked).toBe(false)
+  fireEvent.click(option())
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(rules().textContent).toBe('House rules: None')
+  fireEvent.click(rules())
+  expect(option().checked).toBe(false)
+  fireEvent.click(option())
+  fireEvent.click(await screen.findByRole('checkbox', { name: /No Relics/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Done (2)' }))
+  expect(rules().textContent).toBe('House rules: 2 rules selected')
+  fireEvent.click(rules())
+  expect(option().checked).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Done (2)' }))
   fireEvent.click(screen.getByRole('button', { name: 'Create' }))
   await waitFor(() => expect(apiMocks.createGame).toHaveBeenCalledWith(
-    '', 4, 'Green', undefined, undefined, null, true, { bankSeconds: 3600, incrementSeconds: 60 }, false, undefined, true))
+    '', 4, 'Green', undefined, [{ automation: 'firstTileChoice' }, { catalogId: 'c1' }], null, true,
+    { bankSeconds: 3600, incrementSeconds: 60 }))
+  await waitFor(() => expect(rules().textContent).toBe('House rules: None'))
 })

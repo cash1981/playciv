@@ -10,6 +10,7 @@ import type {
   TimeControl,
 } from '@civ/engine'
 import {
+  FIRST_TILE_CHOICE_RULE,
   REPUTATION_MINIMUMS,
   availablePlayerColors,
   canInitiateUndo,
@@ -409,13 +410,14 @@ function readPace(body: Record<string, unknown>): GamePace | null | { readonly e
 
 /**
  * The `houseRules` of a create request (issue #402): each entry is `{ catalogId }` (copied from the admin catalog as it
- * is now) or `{ title, description }` (the creator's own). Fails closed: anything malformed is an error message, never
+ * is now), `{ automation }` (a built-in rule) or `{ title, description }` (the creator's own). Malformed input never creates
  * a game with fewer rules than were asked for. Catalog text is snapshotted, so later catalog edits never reach the game.
  */
 async function readHouseRules(
   body: Record<string, unknown>,
   context: AppContext,
 ): Promise<readonly HouseRule[] | string> {
+  if ('firstTileChoice' in body) return 'Select first tile choice in House rules.'
   const raw = body['houseRules']
   if (raw === undefined) return []
   if (!Array.isArray(raw)) return 'houseRules must be a list'
@@ -427,6 +429,18 @@ async function readHouseRules(
   for (const entry of raw) {
     const record = asRecord(entry)
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return 'Each house rule must be an object'
+    if ('automation' in record) {
+      if (Object.keys(record).length !== 1 || record['automation'] !== FIRST_TILE_CHOICE_RULE.automation) {
+        return 'Invalid automated house rule'
+      }
+      if (body['live'] !== true) return 'First tile choice is a Live house rule.'
+      const { title, description } = FIRST_TILE_CHOICE_RULE
+      const key = normalizedRuleKey(title, description)
+      if (seenKeys.has(key)) return `The house rule ${title} is listed twice`
+      seenKeys.add(key)
+      rules.push({ id: newId(), catalogId: null, ...FIRST_TILE_CHOICE_RULE })
+      continue
+    }
     if ('catalogId' in record) {
       if ('title' in record || 'description' in record) {
         return 'A house rule is either a catalogId or a title and description, not both'
@@ -526,10 +540,6 @@ export function registerGameRoutes(app: App, context: AppContext): void {
 
     const live = body['live'] ?? false
     if (typeof live !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'live must be true or false')
-    const firstTileChoice = body['firstTileChoice'] ?? false
-    if (typeof firstTileChoice !== 'boolean' || (firstTileChoice && !live)) {
-      return sendError(c, 400, 'BAD_REQUEST', 'First tile choice is a Live game option.')
-    }
     // A live table needs no name of its own (issue #473)
     if (name === undefined && !live) return sendError(c, 400, 'BAD_REQUEST', 'name is required')
     const minReputation = body['minReputation'] ?? undefined
@@ -591,11 +601,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       secret: newId(),
       players: [],
       createdAt: new Date().toISOString(),
-      firstTileChoice,
-      houseRules: firstTileChoice ? [...houseRules, {
-        id: newId(), catalogId: null, title: 'First tile choice (automatic)',
-        description: 'Each player privately chooses one of two tiles on their first exploration. The other tile is shuffled back. Normal movement costs apply.',
-      }] : houseRules,
+      houseRules,
       pace,
       unrated,
       live,
