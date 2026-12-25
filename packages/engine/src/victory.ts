@@ -35,26 +35,29 @@ const HAS_REACHED: Readonly<Record<Exclude<VictoryKind, 'military'>, (state: Gam
   economic: (state, player) => coinsOf(state, player) >= COINS_FOR_ECONOMIC_VICTORY,
 }
 
-/** Who took a capital in the battle this action ended, if it did. */
+/**
+ * Who took a capital in the battle this action ended, if it did. The battle must have been on before it: taking back a move that
+ * started a battle, or a rewind, puts an older ended battle back, and that one is not won again.
+ */
 function militaryWinnerOf(before: GameState, after: GameState): string | undefined {
-  const winner = after.endedBattle?.militaryVictory
-  return winner !== undefined && before.endedBattle?.battle.id !== after.endedBattle?.battle.id ? winner : undefined
+  const ended = after.endedBattle
+  return ended !== null && before.battle?.id === ended.battle.id ? ended.militaryVictory : undefined
 }
 
 /** The victories `playerId` reached between the two states. */
 export function victoriesReached(before: GameState, after: GameState, playerId: string): readonly VictoryKind[] {
   const now = findPlayer(after, playerId)
-  if (now === undefined) return []
   const earlier = findPlayer(before, playerId)
+  if (now === undefined || earlier === undefined) return []
   const standing = (['tech', 'culture', 'economic'] as const).filter(
-    (kind) => HAS_REACHED[kind](after, now) && (earlier === undefined || !HAS_REACHED[kind](before, earlier)),
+    (kind) => HAS_REACHED[kind](after, now) && !HAS_REACHED[kind](before, earlier),
   )
   return militaryWinnerOf(before, after) === playerId ? ['military', ...standing] : standing
 }
 
 /**
- * Ends the game when the action reached a victory, and returns `after` itself when it did not. An economic victory writes its
- * own line here; the reducers have already written the others. Several players can win with one action (techs are revealed
+ * Ends the game when the action reached a victory, and returns `after` itself when it did not. The winner's economic victory gets
+ * its own line here; the reducers have already written the others. Several players can win with one action (techs are revealed
  * together): the one first in turn order wins (FAQ 2.0 p. 2), in the turn the action was made in. A capital taken comes before
  * that: the battle is won before anything it frees can count.
  */
@@ -64,15 +67,17 @@ export function settleVictory(before: GameState, after: GameState): GameState {
   const reached = turnOrderOf(before)
     .map(({ playerId }) => ({ player: findPlayer(after, playerId), kinds: victoriesReached(before, after, playerId) }))
     .flatMap(({ player, kinds }) => (player === undefined || kinds.length === 0 ? [] : [{ player, kinds }]))
-  const winner = (reached.find(({ kinds }) => kinds.includes('military')) ?? reached[0])?.player
-  if (winner === undefined) return after
+  const first = reached.find(({ kinds }) => kinds.includes('military')) ?? reached[0]
+  if (first === undefined) return after
+  const { player: winner, kinds } = first
 
   let next = after
-  for (const { player, kinds } of reached) {
-    if (!kinds.includes('economic')) continue
-    next = appendPublicLog(next, player.username, player.playerId, `has ${coinsOf(after, player)} coins: an Economic victory`)
+  if (kinds.includes('economic')) {
+    next = appendPublicLog(next, winner.username, winner.playerId, `has ${coinsOf(after, winner)} coins: an Economic victory`)
   }
   next = appendInfoLog(next, `${winner.username} won the game! Congratulations!`)
+  // The line that ends every finished game: the finish time is read from it
+  next = appendInfoLog(next, 'The victory Ended this game')
   // What was open in a live game ends with it, as when the players agree to end it
   return {
     ...next,

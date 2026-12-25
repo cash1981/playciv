@@ -328,8 +328,11 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
   15th (FAQ 2.0 p. 2). The coins are the public total of the status board, so invested coins (F&F p. 12) and a blockaded Panama
   Canal (FAQ p. 4) do not count. Changes made by hand count too.
 - **Several winners in one action** (techs are revealed together): the first in turn order wins (FAQ p. 2), in the order of the
-  turn the action was made in. A capital taken comes before the others in the same action.
-- Only a victory the action reached counts, so a game already past one when this came is not ended by an unrelated action.
+  turn the action was made in. A capital taken comes before the others in the same action: a table ruling, not in the rules.
+- Only a victory the action reached counts, so a game already past one when this came is not ended by an unrelated action, nor by
+  an undo that puts the ended battle for a capital back.
+- **Live games too:** a victory ends one at once, without the vote that otherwise ends it (see "Ending needs everybody"). It
+  counts as a finished game for rating and reputation.
 - The players get the usual "Game ended" mail, and nobody is mailed that it is their turn. A player can still end a game by hand.
 
 Source: `packages/engine/src/victory.ts`; tests `victory.test.ts`, server `victory-api.test.ts`.
@@ -1906,7 +1909,7 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   under the host's name. There is no separate accept: the game cannot start until the host presses ready. The host keeps the usual 60
   seconds to do either. `live-games` and `LivePanel` tests.
 - **Ending needs everybody** (human 2026-12-21: the creator must not be able to end the game and declare themself the
-  winner). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
+  winner), unless a victory ends it (human 2026-12-25, see "Victories"). Once a live game has started, any player may propose ending it, with or without a winner; it ends when every
   player agrees, and one vote against closes the proposal. Withdrawing is refused (leaving is its own action), also after the end, and deleting is for
   an admin who is not playing. Such an admin may also end it; a playing admin has no more say than the others. Admin
   means the account's role, never its name. An answer to an end proposal names the winner it saw, so it cannot land on

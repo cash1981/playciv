@@ -874,6 +874,18 @@ describe('a capital that falls', () => {
     expect(settleVictory(state, { ...state })).toMatchObject({ active: true, winner: null })
   })
 
+  it('is not won again when the Undo of a later move puts the ended battle back (a game that went on after a capital fell)', () => {
+    const old = ended(fight(scene(), KARANDRAS1, { city: CAPITAL }), 'attacker')
+    const ready = put(put(old, CASH1981, 'figures/redarmy', 5, 5), KARANDRAS1, 'figures/bluearmy', 6, 5)
+    const army = ready.board.pieces.at(-2)
+    const moved = unwrap(travelFigureCollecting(ready, { playerId: CASH1981, pieceId: army?.id ?? '', column: 6, row: 5 }))
+    expect(moved.battle).not.toBeNull()
+    expect(moved.endedBattle).toBeNull()
+    const undone = unwrap(undoLastBoardChange(moved, CASH1981))
+    expect(undone.endedBattle?.militaryVictory).toBe(CASH1981)
+    expect(settleVictory(moved, undone)).toBe(undone)
+  })
+
   it('is a military victory when armies of the attacker stand on both centres of a metropolis: one city, not two', () => {
     let state = put(base(), KARANDRAS1, 'cities/bluemetropolis2', 6, 6)
     const centres = cityCenterCells(state.board, find(state, 'cities/bluemetropolis2')) ?? []

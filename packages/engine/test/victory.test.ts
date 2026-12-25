@@ -39,6 +39,7 @@ describe('the economic victory', () => {
     expect(added(acted, after)).toEqual([
       'cash1981 has 15 coins: an Economic victory',
       'System: cash1981 won the game! Congratulations!',
+      'System: The victory Ended this game',
     ])
   })
 
@@ -101,15 +102,17 @@ describe('several winners in one action', () => {
   }
 
   it.each([
-    [CASH1981, 'Karandras1'],
-    [ITCHI, 'Chul'],
-  ])('gives techs revealed together to the first in the order of the turn that ended (start player %s)', (starter, winner) => {
-    const { before, after } = researchTurn(starter, [KARANDRAS1, CHUL])
-    expect(victoriesReached(before, after, KARANDRAS1)).toEqual(['tech'])
-    expect(victoriesReached(before, after, CHUL)).toEqual(['tech'])
+    [CASH1981, [KARANDRAS1, CHUL], 'Karandras1'],
+    [ITCHI, [KARANDRAS1, CHUL], 'Chul'],
+    // The start player goes first in the turn that ended and last in the one that begins with the same action
+    [CASH1981, [CASH1981, KARANDRAS1], 'cash1981'],
+    [ITCHI, [CASH1981, ITCHI], 'Itchi'],
+  ])('gives techs revealed together to the first in the order of the turn that ended (start player %s, %j)', (starter, winners, winner) => {
+    const { before, after } = researchTurn(starter, winners)
+    for (const playerId of winners) expect(victoriesReached(before, after, playerId)).toEqual(['tech'])
     const won = settleVictory(before, after)
     expect(won.winner).toBe(winner)
-    expect(added(after, won)).toEqual([`System: ${winner} won the game! Congratulations!`])
+    expect(added(after, won)).toEqual([`System: ${winner} won the game! Congratulations!`, 'System: The victory Ended this game'])
   })
 })
 

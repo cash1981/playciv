@@ -305,7 +305,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Victories** (`victory.ts`): the end is final for the players, as an ended game is locked: a coin typed or a marker dragged by
   mistake that reaches a victory ends the game too, and only an admin can still change it. A cancellation card cannot answer the
   winning action. Not modelled: the FAQ's Advanced Tiebreaker variant (finish the turn, compare Victory Scores). A game saved
-  with a victory already reached is not ended by it.
+  with a victory already reached is not ended by it. Coins set by hand are not checked, so in a live game too a player can type
+  themself to 15 and win without the vote. A hand whose 15th coin comes while its seat is empty does not win for the player who
+  takes the seat over, unless it falls below 15 and reaches it again.
 - **Animal Husbandry and Biology heal:** the cap is the health the card has at its level, so a unit whose health was typed
   higher by hand is not healed, and a unit whose card was not rotated to its level is capped at the lower figure. Units
   reinforced away are no longer in play and are not healed. A used heal cannot be undone after Animal Husbandry healed a wound
