@@ -1068,9 +1068,9 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   Each player privately sees two tiles on every legal Explore in Movement, even with another figure in the same phase.
   The saved offer fixes the figures, destination and rotation. Only the explorer sees it, even after reload. Confirmation applies
   the ordinary exploration once, charges each figure once and shuffles only the remaining tiles, including the rejected one.
-  With one tile left, place it normally. A tile placed under the rule cannot be undone with board Undo, so a pair
-  cannot be rerolled. Each reply names the offer revision so a stale click cannot place a later tile. Manual tile draws
-  cannot bypass the choice. While somebody chooses, the explorer may not change the board; others may, unless it would
+  With one tile left, place it normally. Board Undo takes the whole exploration back and reopens the choice between the
+  same two tiles (human), so a pair cannot be rerolled; it is refused once that choice could no longer be made. Each
+  reply names the offer revision so a stale click cannot place a later tile. Manual tile draws cannot bypass the choice. While somebody chooses, the explorer may not change the board; others may, unless it would
   spoil the offer (turn, offered cards, the exploring figures or the target square). This optional house variant requires
   the active Movement player for exploration, and the board offers none otherwise. The standard shared board is unchanged.
 - **Standard games:** travel and explore have no phase or turn check, matching the shared board. The movement overlay shows only in

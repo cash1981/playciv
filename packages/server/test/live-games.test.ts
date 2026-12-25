@@ -514,6 +514,16 @@ describe('Live tile choice', () => {
     expect(result.pieces.filter(p => p.category === 'tile').map(p => p.assetId))
       .toEqual(expect.arrayContaining([first.assets[1], second.assets[0]]))
     expect(result.pieces.filter(p => p.assetId === assetId).map(p => p.movement?.used)).toEqual([1, 1])
+
+    // Undo takes the second exploration back and offers the same two tiles again, to its owner only
+    const taken = await post(me, url + '/board/undo', { confirm: true })
+    expect(taken.status).toBe(200)
+    const again = (await taken.json<PlayerView>()).board
+    expect(again.tileOffer?.assets).toEqual(second.assets)
+    expect(again.tileOffer?.offerId).not.toBe(second.offerId)
+    expect(again.pieces.filter(p => p.assetId === assetId).map(p => p.movement?.used ?? 0)).toEqual([1, 0])
+    expect((await (await inject(app, { url, headers: bearer(other) })).json<PlayerView>()).board.tileOffer).toBeUndefined()
+    expect((await post(me, choose, { offerId: again.tileOffer?.offerId, choice: 1 })).status).toBe(200)
   })
 
   it('offers a separate private pair to each seat and resolves it exactly once', async () => {

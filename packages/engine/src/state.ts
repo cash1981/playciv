@@ -1940,6 +1940,8 @@ export interface GameState {
   readonly houseRules: readonly HouseRule[]
   /** Only the explorer sees the preview. Deck identities stay on the server. */
   readonly pendingTileOffer?: import('./actions/tile-choice.js').TileOffer
+  /** The pairs behind the tiles placed under the tile choice rule, for Undo. Server only. */
+  readonly chosenTileOffers?: readonly import('./actions/tile-choice.js').ChosenTile[]
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
   readonly pace: GamePace | null
   /** Chosen at creation and never changed: the game counts nowhere in the highscore. Absent on a rated game. */

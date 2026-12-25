@@ -28,7 +28,7 @@ import {
   travelFigureCollecting,
   chooseTile,
   travelGroup,
-  undoLastBoardChange,
+  undoBoardChange,
 } from '@civ/engine'
 
 import type { App } from '../app.js'
@@ -411,7 +411,7 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     const gameId = c.req.param('gameId')
     const confirmed = asRecord(await c.req.json().catch(() => ({})))['confirm'] === true
     return applyToGame(context, c, gameId, (state) =>
-      undoLastBoardChange(state, currentPlayer(c).id, { requireConfirmation: !confirmed }),
+      undoBoardChange(state, currentPlayer(c).id, { requireConfirmation: !confirmed }),
     )
   })
 
