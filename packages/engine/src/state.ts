@@ -1865,7 +1865,7 @@ export interface CivRevealSetup {
 
 /**
  * House rules are public before joining and fixed at creation. Catalog and creator text have no engine effect.
- * Only a built-in rule carries an automation identifier.
+ * Only a rule the game enforces carries an automation identifier (`house-rules.ts`).
  */
 export interface HouseRule {
   readonly automation?: HouseRuleAutomation

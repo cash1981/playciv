@@ -1790,7 +1790,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - Catalog and custom house rules are a title (1-60 characters) and a description (1-500), any number of them (human: no limit).
   They are fixed when the game is created and nothing edits them afterwards (human). A rule has no effect in the engine
   unless it carries an `automation` identifier.
-- Eight catalog rules are enforced (#477, human): No Tile 13, No Relics, City next to city state, Nerf Spain, No Marie
+- Eight catalog rules are enforced (#477; the rules are the human's, the edge cases below that the issue does not
+  name are the implementation's): No Tile 13, No Relics, City next to city state, Nerf Spain, No Marie
   Curie, Free building, Nerf Arabs and Indian starting tech. The server stamps `automation` when one is picked by its
   catalog id and words it from the engine (`AUTOMATED_CATALOG_RULES`), whatever the stored catalog text says; an admin
   can hide or move them but not edit their text, so the accepted text cannot disagree with the game. Games created
@@ -1798,14 +1799,15 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   - No Tile 13 and No Relics leave exploration tiles 13, and 15, 16, 17, 22 and 23, out of the deck. No Marie Curie
     leaves her out. Cards are numbered and shuffled first, so the seed gives the rest unchanged.
   - City next to city state: founding is allowed beside city-states, and each one around the new city is disbanded for
-    3 culture, as one on its square already is. Undo stands them up again. Growing into a metropolis is unchanged.
+    3 culture, as one on its square already is. Undo stands them up again, and the board Undo cannot then step back past
+    it (in every game, rule or not). Growing into a metropolis is unchanged.
   - Nerf Spain: the Spanish exploration credit can be spent only in the capital.
   - Nerf Arabs: two different random resources from those in supply (issue #477 says random; the old catalog text said
     "optional"). They are seeded from the game's secret, so undoing and repeating the reveal gives the same two.
   - Indian starting tech: Mysticism replaces Agriculture; the starting metropolis is unchanged.
   - Free building: each revealed tech that unlocks a building without a star gives that building once, unpaid, on a
     square the player picks with Build's placement rules (or its upgrade once that is unlocked). The starting tech gives
-    none, and neither does a hidden tech. The credit waits until used. A tech whose free building stands cannot be
+    none (implementation's reading of "learns"), and neither does a hidden tech. The credit waits until used. A tech whose free building stands cannot be
     removed until the build is undone, or a player could swap techs and collect a second building.
 - Joining is the acceptance (human; the BoardGameArena model): the Join dialog shows the rules with "By joining you
   accept these rules.", there is no checkbox and nothing about acceptance is stored. A View button beside Join, also for

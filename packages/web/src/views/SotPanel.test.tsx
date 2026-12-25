@@ -674,7 +674,7 @@ describe('scouts and cities', () => {
 
   it('says which city-states founding disbands', () => {
     renderChoices(viewOf(sotWith({ scouts: [scout({ found: { ok: true, reasons: [], zuluHuts: [], cityStates: ['F5'] } })] as never })))
-    expect(screen.getByText('Founding here disbands the city-state on F5 for 3 culture each.')).toBeTruthy()
+    expect(screen.getByText('Founding here disbands the city-state on F5 for 3 culture.')).toBeTruthy()
   })
 
   it('is hidden outside the Start of Turn', () => {

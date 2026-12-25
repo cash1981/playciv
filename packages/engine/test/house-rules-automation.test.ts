@@ -171,6 +171,17 @@ describe('City next to city state', () => {
     expect(undone.log.at(-1)?.publicLog).toContain('the city-states stand again')
   })
 
+  it('counts one on the square and one beside it, and the board Undo cannot take them off again after a vote', () => {
+    const state = scene(true, [[1, 1], [2, 1]])
+    const after = unwrap(found(state))
+    expect(me(after).stats.culture).toBe(10)
+    expect(after.log.at(-1)?.publicLog).toContain('destroying the city-state there and disbanding the city-state on C2 (+6 (10) culture)')
+
+    const undone = undoByVote(after, lineOf(after, 'f-1'))
+    expect(cityStates(undone)).toHaveLength(2)
+    expect(undone.board.undoFloor).toBe(undone.board.history.length)
+  })
+
   it('names the city-state to the player before founding', () => {
     const view = toPlayerView(scene(true, [[2, 1]]), CASH1981)
     expect(view.you?.startOfTurn?.scouts[0]?.found.cityStates).toEqual(['C2'])
@@ -277,6 +288,22 @@ describe('Free building', () => {
     expect(error).toMatchObject({ kind: 'RESEARCH_REFUSED' })
     const undone = undoByVote(after, lineOf(after, 'free-1'))
     expect(removeTech(undone, { playerId: CASH1981, techName: 'Pottery' }).ok).toBe(true)
+  })
+
+  it('keeps the tech from a vote on its own lines too, until the build is undone', () => {
+    const after = unwrap(build(scene({ techs: ['Pottery'] }), 'Pottery'))
+    const techLine = after.log.find((entry) => entry.logType === 'TECH' && entry.playerId === CASH1981)!.id
+    const vetoed = unwrap(initiateUndo(after, { logId: techLine, playerId: CASH1981 }))
+    const allYes = (state: GameState) =>
+      OTHERS.reduce(
+        (result, playerId) => (result.ok ? vote(result.value, { logId: techLine, playerId, vote: true, at: AT }) : result),
+        { ok: true, value: state } as ReturnType<typeof vote>,
+      )
+    expect(unwrapErr(allYes(vetoed))).toMatchObject({ kind: 'RESEARCH_REFUSED' })
+
+    const undone = undoByVote(after, lineOf(after, 'free-1'))
+    const removed = unwrap(allYes(unwrap(initiateUndo(undone, { logId: techLine, playerId: CASH1981 }))))
+    expect(me(removed).techsChosen.some((tech) => tech.name === 'Pottery')).toBe(false)
   })
 
   it('gives nothing for a starred building, and only the unstarred one of Military Science', () => {

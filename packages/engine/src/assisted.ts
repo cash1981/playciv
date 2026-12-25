@@ -2388,6 +2388,8 @@ export function reverseAssistedAction(
     advanceEffectOf(record) !== undefined ||
     // A Zulu city explored huts: the reversal moved the tokens back to their squares and the cards back to the deck
     (effect.kind === 'foundCity' && effect.huts !== undefined && effect.huts.length > 0) ||
+    // The city-states it took stand again: the board Undo must not take them off without the culture
+    (effect.kind === 'foundCity' && (effect.cityState !== null || effect.disbanded !== undefined)) ||
     effect.kind === 'steamPower' ||
     (effect.kind === 'playCard' &&
       (effect.galileo !== undefined || effect.cardMove !== undefined || effect.harbors !== undefined || effect.disaster !== undefined || effect.encampment !== undefined || effect.defection !== undefined || effect.sabotage !== undefined ||

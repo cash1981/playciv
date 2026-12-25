@@ -327,7 +327,9 @@ export function HouseRulesDialog({ live = false, value, onDone, onCancel, return
               {catalogClash[0]} and {catalogClash[1]} are the same rule. Untick one of them.
             </p>
           )}
-          {catalog !== null && textCards.length === 0 && <p className="muted">There are no rules in the list yet.</p>}
+          {catalog !== null && textCards.length === 0 && (
+            <p className="muted">{catalog.length === 0 ? 'There are no rules in the list yet.' : 'There are no other rules in the list.'}</p>
+          )}
           {catalog !== null && textCards.length > 0 && (
             <>
               {/* Ticked rules stay together at the top, outside the pages, so none is lost on another page */}

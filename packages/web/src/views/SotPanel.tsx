@@ -1010,7 +1010,8 @@ function FoundHere({
       )}
       {cityStates.length > 0 && (
         <p className="muted">
-          Founding here disbands the {cityStates.length === 1 ? 'city-state' : 'city-states'} on {cityStates.join(', ')} for 3 culture each.
+          Founding here disbands the {cityStates.length === 1 ? 'city-state' : 'city-states'} on {cityStates.join(', ')} for 3 culture
+          {cityStates.length === 1 ? '' : ' each'}.
         </p>
       )}
     </div>
