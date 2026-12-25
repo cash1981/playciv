@@ -78,8 +78,8 @@ export function exploreSquare(state: GameState, input: ExploreSquareInput): Resu
       reason:
         options !== null && options.remaining < 1
           ? `${piece.label} has no movement left to explore with this turn.`
-          : options !== null && options.remaining === 1 && options.explore.length === 0 && exploreTargetsFrom(state.board, from).length > 0 && !options.locked
-          ? `${piece.label} cannot explore from water with 1 movement left: it needs another to get back to land.`
+          : options !== null && options.explore.length === 0 && exploreTargetsFrom(state.board, from).length > 0 && !options.locked && options.squareLocked !== true
+          ? `${piece.label} cannot explore from here: after exploring it would not have the movement to get back to land.`
           : `${piece.label} cannot explore that square: it must be next to the figure, unexplored, and the figure must be free to move.`,
     })
   }

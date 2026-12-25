@@ -301,6 +301,19 @@ describe('Navigation and fog', () => {
     expect(optionsOf(crossing('2', 'Navigation', 3, 0)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 0 }))
   })
 
+  it('counts the whole walk back to land, not just one square of it', () => {
+    // Tile 14: B1 is land, C1 and D1 water with fog east of D1, and no land nearer D1 than 2 squares
+    const deep = (speed: string, column: number): GameState => {
+      const state = crossing(speed, 'Navigation', column, 0)
+      return { ...state, board: { ...state.board, pieces: state.board.pieces.map((piece) => (piece.category === 'tile' ? { ...piece, assetId: 'tiles/tile14' } : piece)) } }
+    }
+    expect(optionsOf(deep('2', 3)).explore).toEqual([])
+    expect(optionsOf(deep('3', 3)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 0 }))
+    // From B1 the way out to D1 is 2 and so is the way back: with 4 movement the exploring cannot be paid for as well
+    expect(offersD1(deep('4', 1))).toBe(false)
+    expect(offersD1(deep('5', 1))).toBe(true)
+  })
+
   it('lets one movement do on land, and in water where the figure may end its move', () => {
     expect(optionsOf(crossing('1', 'Sailing', 3, 0)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 0 }))
     expect(optionsOf(crossing('1', 'Navigation', 3, 1)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 1 }))

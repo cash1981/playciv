@@ -164,7 +164,7 @@ export function exploreGroup(state: GameState, input: ExploreGroupInput): Result
   for (const piece of pieces) {
     const options = figureMovementOptions(state.board, movementPlayer, piece, turnNumber, locks, forbidden)
     if (options === null || !options.explore.some((cell) => cell.column === input.column && cell.row === input.row)) {
-      return refuse(`${piece.label} cannot explore ${squareName(input)}: it has no movement left, or the square is not next to the group.`)
+      return refuse(`${piece.label} cannot explore ${squareName(input)}: it has no movement left (from water, also enough to get back to land), or the square is not next to the group.`)
     }
   }
   const lead = pieces[0] as BoardPiece
