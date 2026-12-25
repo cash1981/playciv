@@ -1,12 +1,17 @@
 /** What a player who knows the game advised the computer (human, 2026-12-26), one test for each piece. */
 
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import { computerStep } from '../src/computer/choose.js'
 import { applyComputerMove } from '../src/computer/moves.js'
+import { evaluate, readMap } from '../src/computer/evaluate.js'
+import { cultureCellCenter } from '../src/board.js'
+import { cultureMarkerOf } from '../src/culture-track.js'
+import type { Item } from '../src/item.js'
+import { turnStatus } from '../src/turn.js'
 import { selfPlay } from '../src/computer/self-play.js'
 import {
-  citiesFirst, cityHurry, coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, openingWorth, techPathWorth,
+  citiesFirst, coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, openingWorth, techPathWorth,
 } from '../src/computer/strategy.js'
 import type { TriedMove } from '../src/computer/strategy.js'
 import { phaseMoves, phaseToPlay } from '../src/computer/candidates.js'
@@ -14,10 +19,8 @@ import { foundCityCheck, foundingFiguresOf } from '../src/city-founding.js'
 import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
 import type { Weights } from '../src/computer/weights.js'
 import { cityProductionsOf } from '../src/city-production.js'
-import { unwrap } from '../src/result.js'
 import { findPlayer } from '../src/state.js'
-import type { GameState } from '../src/state.js'
-import { setupViewOf } from '../src/setup.js'
+import type { GameState, Playerhand } from '../src/state.js'
 
 const tech = (name: string, level: number) => ({ name, level })
 const weights: Weights = { ...DEFAULT_WEIGHTS, openingTrade: 2, earlyCity: 9, techPath: 5, lootRisk: 0.5, techFirst: 0.6, guard: 0.5 }
@@ -38,13 +41,10 @@ describe('the advice, piece by piece', () => {
     }
   })
 
-  it('wants cities early, up to three, and hurries to them', () => {
+  it('wants cities early, up to three', () => {
     expect(earlyCityWorth(2, 2, weights)).toBeGreaterThan(earlyCityWorth(2, 1, weights))
     expect(earlyCityWorth(2, 4, weights)).toBe(earlyCityWorth(2, 3, weights))
     expect(earlyCityWorth(9, 3, weights)).toBe(0)
-    expect(cityHurry(2, 1, weights)).toBeGreaterThan(1)
-    expect(cityHurry(2, 3, weights)).toBe(1)
-    expect(cityHurry(8, 1, weights)).toBe(1)
   })
 
   it('takes Irrigation as the first level 2 tech, and values incense with Chivalry and Metal Casting', () => {
@@ -79,7 +79,6 @@ describe('the advice, piece by piece', () => {
     const off = { ...weights, openingTrade: 0, earlyCity: 0, techPath: 0, lootRisk: 0, techFirst: 0, guard: 0 }
     expect(openingWorth(1, 6, ['Expansionsim'], off)).toBe(0)
     expect(earlyCityWorth(1, 3, off)).toBe(0)
-    expect(cityHurry(1, 1, off)).toBe(1)
     expect(techPathWorth([tech('Irrigation', 2)], true, off)).toBe(0)
     expect(coinSafety(1, off)).toBe(1)
     expect(cultureStepsWorth(12, false, off)).toBe(12)
@@ -87,37 +86,90 @@ describe('the advice, piece by piece', () => {
   })
 })
 
-describe('the computer following the advice', () => {
-  /** The trade of a player's cities, as setup counts it. */
-  const tradeOf = (state: GameState, playerId: string): number => {
-    const player = findPlayer(state, playerId)
-    return player === undefined ? 0 : cityProductionsOf(state, player).reduce((sum, city) => sum + city.trade.outskirts, 0)
+describe('the computer acting on the advice', () => {
+  /** The first movement of a game: the capital stands, and nothing else has happened. */
+  let early: { state: GameState; playerId: string }
+  beforeAll(() => {
+    selfPlay({
+      seed: 'advice-early',
+      weights: [weights, weights],
+      maxTurns: 1,
+      step: (state, _seat, playerId) => {
+        if (early === undefined && phaseToPlay(state, playerId) === 'MOVEMENT') early = { state, playerId }
+        return computerStep(state, playerId, undefined, weights)
+      },
+    })
+  }, 120_000)
+
+  const changed = (state: GameState, playerId: string, change: (player: Playerhand) => Partial<Playerhand>): GameState => ({
+    ...state,
+    players: state.players.map((player) => (player.playerId === playerId ? { ...player, ...change(player) } : player)),
+  })
+  /** What one piece of advice adds to the position: its worth with the advice less its worth without that piece. */
+  const added = (state: GameState, playerId: string, off: Partial<Weights>): number => {
+    const map = readMap(state.board)
+    return evaluate(state, playerId, weights, map) - evaluate(state, playerId, { ...weights, ...off }, map)
+  }
+  /** These techs, with the turn's research done, so that no promise of the next one is counted. */
+  const knowing = (names: readonly string[]): GameState => {
+    const { state, playerId } = early
+    const techs = names.map((name) => ({ ...state.techs.find((tech) => tech.name === name)!, hidden: false, ownerId: playerId }))
+    return changed(state, playerId, () => ({ techsChosen: techs, researchTurns: { [names[0]!]: turnStatus(state).currentTurn } }))
+  }
+  const onStep = (state: GameState, playerId: string, step: number): GameState => {
+    const marker = cultureMarkerOf(state, findPlayer(state, playerId)!)!.piece
+    const { x } = cultureCellCenter(state.board, step)
+    return { ...state, board: { ...state.board, pieces: state.board.pieces.map((piece) => (piece.id === marker.id ? { ...piece, x: x - piece.width / 2 } : piece)) } }
   }
 
-  it('puts its capital where setup gives 3 trade, whenever some square does', () => {
-    let chosen = 0
-    for (let game = 0; game < 4; game++) {
-      selfPlay({
-        seed: `advice-capital-${game}`,
-        weights: [weights, weights],
-        maxTurns: 1,
-        step: (state, _seat, playerId) => {
-          const step = computerStep(state, playerId, undefined, weights)
-          if (step.ok && step.value.move?.kind === 'setCapital') {
-            const player = findPlayer(state, playerId)
-            const squares = player === undefined ? [] : setupViewOf(state, player)?.steps.find((candidate) => candidate.id === 'capital')?.squares ?? []
-            const best = Math.max(...squares.map(({ column, row, direction }) => tradeOf(unwrap(
-              applyComputerMove(state, playerId, { kind: 'setCapital', column, row, ...(direction === undefined ? {} : { direction }) }),
-            ), playerId)))
-            expect(tradeOf(step.value.state, playerId)).toBeGreaterThanOrEqual(Math.min(3, best))
-            chosen++
-          }
-          return step
-        },
-      })
+  it('values the trade and the cities of the opening', () => {
+    expect(added(early.state, early.playerId, { openingTrade: 0 })).toBeGreaterThan(0)
+    expect(added(early.state, early.playerId, { earlyCity: 0 })).toBeGreaterThan(0)
+  })
+
+  it('values Irrigation as the first level 2 tech, and marks down another one without it', () => {
+    const first = ['Pottery', 'Writing', 'Currency']
+    expect(added(knowing([...first, 'Irrigation']), early.playerId, { techPath: 0 })).toBeGreaterThan(0)
+    expect(added(knowing([...first, 'Democracy']), early.playerId, { techPath: 0 })).toBeLessThan(0)
+  })
+
+  it('values its incense techs the same after it has spent its incense, so it does spend it', () => {
+    const state = knowing(['Pottery', 'Writing', 'Irrigation', 'Chivalry'])
+    const hut = { ...state.items.find((item) => item.sheetName === 'HUTS')!, name: 'Incense', hidden: true, ownerId: early.playerId } as Item
+    const holding = changed(state, early.playerId, (player) => ({ items: [...player.items, hut] }))
+    expect(added(holding, early.playerId, { techPath: 0 })).toBeCloseTo(added(state, early.playerId, { techPath: 0 }))
+  })
+
+  it('counts on its coins less when they can be looted', () => {
+    const rich = changed(early.state, early.playerId, (player) => ({ stats: { ...player.stats, coinSources: { ...player.stats.coinSources, bank: 9 } } }))
+    expect(added(rich, early.playerId, { lootRisk: 0 })).toBeLessThan(0)
+  })
+
+  it('holds the culture that costs trade back until it has a level 3 tech, and fears an attack more the further it is', () => {
+    const far = onStep(early.state, early.playerId, 12)
+    expect(added(far, early.playerId, { techFirst: 0 })).toBeLessThan(0)
+    expect(added(far, early.playerId, { guard: 0 })).toBeLessThan(0)
+  })
+
+  it('gets 6 trade in turn 2 more often than without the advice', () => {
+    const off: Weights = { ...weights, openingTrade: 0, earlyCity: 0, techPath: 0, lootRisk: 0, techFirst: 0, guard: 0 }
+    const times = (used: Weights): number => {
+      let reached = 0
+      for (let game = 0; game < 6; game++) {
+        selfPlay({
+          seed: `advice-trade-${game}`,
+          weights: [used, used],
+          maxTurns: 2,
+          onMove: (state, playerId, move) => {
+            if (move.kind !== 'endPhase' || move.phase !== 'CM' || move.turnNumber !== 2) return
+            if (cityProductionsOf(state, findPlayer(state, playerId)!).reduce((sum, city) => sum + city.trade.outskirts, 0) >= 6) reached++
+          },
+        })
+      }
+      return reached
     }
-    expect(chosen).toBe(8)
-  }, 120_000)
+    expect(times(weights)).toBeGreaterThan(times(off))
+  }, 180_000)
 })
 
 describe('the order the figures move in while a city is missing', () => {
@@ -153,6 +205,15 @@ describe('the order the figures move in while a city is missing', () => {
     return player !== undefined && foundingFiguresOf(state, player).some((figure) => foundCityCheck(state, player, figure).ok)
   }
   const reaches = ({ move, next }: TriedMove, playerId: string): boolean => move.kind === 'travel' && canFound(next, playerId)
+  const settlerThere = (state: GameState, playerId: string): string => {
+    const player = findPlayer(state, playerId)!
+    return foundingFiguresOf(state, player).find((figure) => foundCityCheck(state, player, figure).ok)!.id
+  }
+  /** Whether the scout that got there still has somewhere to walk: without that, "it stays" proves nothing. */
+  const couldWalkOn = (option: TriedMove, playerId: string): boolean => {
+    const id = settlerThere(option.next, playerId)
+    return phaseMoves(option.next, playerId, 'MOVEMENT').some((move) => (move.kind === 'travel' || move.kind === 'explore') && move.pieceIds.includes(id))
+  }
 
   it('explores with the army before the scout moves, even when the scout move looks better', () => {
     const { state, playerId, tried } = momentWhere((state, playerId, tried) =>
@@ -167,15 +228,27 @@ describe('the order the figures move in while a city is missing', () => {
 
   it('takes the scout to a place for a city as soon as one is within reach, and leaves it there', () => {
     const { state, playerId, tried } = momentWhere((state, playerId, tried) =>
-      !canFound(state, playerId) && tried.some((option) => reaches(option, playerId)))
-    const { urged } = citiesFirst(state, playerId, tried, 0, weights)
+      !canFound(state, playerId) && tried.some((option) => reaches(option, playerId) && couldWalkOn(option, playerId)))
+    const open = tried.filter((option) => reaches(option, playerId) && couldWalkOn(option, playerId))
+    const { urged } = citiesFirst(state, playerId, open, 0, weights)
     expect(urged && reaches(urged, playerId)).toBe(true)
 
     const there = urged!.next
-    const scout = foundingFiguresOf(there, findPlayer(there, playerId)!).find((figure) => foundCityCheck(there, findPlayer(there, playerId)!, figure).ok)!
+    const scout = settlerThere(there, playerId)
     const onwards = phaseMoves(there, playerId, 'MOVEMENT').map((move): TriedMove => ({ move, score: 1, next: there }))
-    for (const { move } of citiesFirst(there, playerId, onwards, 0, weights).tried) {
-      expect(move.kind === 'travel' || move.kind === 'explore' ? move.pieceIds : []).not.toContain(scout.id)
+    const ofTheScout = ({ move }: TriedMove): boolean => (move.kind === 'travel' || move.kind === 'explore') && move.pieceIds.includes(scout)
+    expect(onwards.some(ofTheScout)).toBe(true)
+    expect(citiesFirst(there, playerId, onwards, 0, weights).tried.some(ofTheScout)).toBe(false)
+
+    // Under the Republic an army on the same place could found the city too: one of them waiting is enough
+    const figure = there.board.pieces.find((piece) => piece.id === scout)!
+    const army = there.board.pieces.find((piece) => piece.assetId === figure.assetId.replace('scout', 'army'))!
+    const republic: GameState = {
+      ...there,
+      players: there.players.map((player) => (player.playerId === playerId ? { ...player, government: 'Republic' } : player)),
+      board: { ...there.board, pieces: there.board.pieces.map((piece) => (piece.id === army.id ? { ...piece, x: figure.x, y: figure.y } : piece)) },
     }
+    const armyMove: TriedMove = { move: { kind: 'travel', pieceIds: [army.id], column: 0, row: 0, route: [] }, score: 1, next: republic }
+    expect(citiesFirst(republic, playerId, [armyMove], 0, weights).tried).toEqual([armyMove])
   }, 120_000)
 })

@@ -31,7 +31,7 @@ import { cultureMarkerOf } from '../culture-track.js'
 import { grantedTechs, openGrants } from './candidates.js'
 import { battleHandSize, battleHandSizeNow, fightersOf, strengthOf, winChance } from './battle.js'
 import type { Brought } from './battle.js'
-import { cityHurry, coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, openingWorth, techPathWorth } from './strategy.js'
+import { coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, openingWorth, techPathWorth } from './strategy.js'
 import type { Weights } from './weights.js'
 
 /** The three rank I barbarians of a village: 2 attack and 2 health each on average. */
@@ -133,9 +133,11 @@ export const techWorth = (tech: { readonly name: string; readonly level: number 
 const PROMISED = 0.8
 const GRANTED = 0.95
 
-/** Whether there is incense to spend: a token in hand, or a square of it beside a city. */
-function hasIncense(state: GameState, player: Playerhand, map: MapKnowledge): boolean {
-  if (player.items.some((item) => (item.kind === 'hut' || item.kind === 'village') && item.name === 'Incense')) return true
+/**
+ * Whether a city has incense beside it. A token in hand does not count: the value of the techs that use incense would then drop
+ * when the token is spent, and the computer would not spend it.
+ */
+function reachesIncense(state: GameState, player: Playerhand, map: MapKnowledge): boolean {
   return cityFootprintsOf(state, player.color?.toLowerCase() ?? '').some(({ outskirts }) => outskirts.some((cell) => map.squares.get(cellKey(cell))?.incense === true))
 }
 
@@ -302,10 +304,7 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
   const { player } = force
   const sails = player.techsChosen.some((tech) => !tech.hidden && WATER_TECHS.has(tech.name))
   const fresh = freshness(turnsLeft)
-  const cities = citiesOf(state, player)
-  let open = cityLimitOf(player) - cities.length
-  const hurry = open > 0 ? cityHurry(turnNumber, cities.length, w) : 1
-  const frontier: readonly Goal[] = map.frontier.map((cell) => ({ cell, worth: w.explore * fresh * hurry }))
+  const frontier: readonly Goal[] = map.frontier.map((cell) => ({ cell, worth: w.explore * fresh }))
   const huts: Goal[] = []
   const villages: Cell[] = []
   const tokens = new Set<string>()
@@ -334,11 +333,13 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
     const prize = chance * w.village - (1 - chance) * (w.army + 2 * w.unit * force.mean)
     consider(army, [...huts, ...frontier, ...villages.map((cell) => ({ cell, worth: prize }))], 0)
   }
+  const cities = citiesOf(state, player)
+  let open = cityLimitOf(player) - cities.length
   const scouts = figuresOf(state, player, 'scout', turnNumber)
   if (scouts.length > 0) {
     const sites: readonly Goal[] =
       open > 0
-        ? citySites(board, map, w).map(({ cell, worth }) => ({ cell, worth: w.site * (worth * turnsLeft + w.city * fresh) * hurry, site: true }))
+        ? citySites(board, map, w).map(({ cell, worth }) => ({ cell, worth: w.site * (worth * turnsLeft + w.city * fresh), site: true }))
         : []
     const gathers: readonly Goal[] = [...map.squares.values()]
       .filter(({ cell }) => cities.every((city) => gap(city.cell, cell) > 1))
@@ -441,7 +442,7 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   const culture = cultureMarkerOf(state, player)?.step ?? 0
   const techs = player.techsChosen.length
 
-  const incense = own && hasIncense(state, player, map)
+  const incense = own && reachesIncense(state, player, map)
   const counted = own ? cultureStepsWorth(culture, player.techsChosen.some((tech) => tech.level >= 3), w) : culture
   const safety = own ? coinSafety(chanceOfLosing(state, player), w) : 1
 

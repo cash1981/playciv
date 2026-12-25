@@ -199,7 +199,7 @@ export function chooseComputerMove(
   const phase = phaseToPlay(imagined, playerId)
   if (phase === null) return null
   const { stay, ranked } = weigh(imagined, phase, mind, effort === 'full' ? undefined : seed)
-  const cities = phase === 'MOVEMENT' ? citiesFirst(imagined, playerId, ranked, stay, weights) : { tried: ranked }
+  const cities = phase === 'MOVEMENT' ? citiesFirst(imagined, playerId, ranked, stay + WORTH_DOING, weights) : { tried: ranked }
   if (cities.urged !== undefined) return cities.urged.move
   const [best] = cities.tried
   if (best !== undefined && best.score > stay + WORTH_DOING) return best.move

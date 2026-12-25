@@ -12,6 +12,8 @@
  * the figures move in while a city is missing (`citiesFirst`), which no value can see.
  */
 
+import { mapCellOf } from '../blockade.js'
+import type { Cell } from '../blockade.js'
 import { cityLimitOf, foundCityCheck, foundingFiguresOf, ownCityPieces } from '../city-founding.js'
 import { CULTURE_LADDER } from '../culture-track.js'
 import { findPlayer } from '../state.js'
@@ -45,11 +47,6 @@ export function openingWorth(turn: number, trade: number, policies: readonly str
 export function earlyCityWorth(turn: number, cities: number, w: Weights): number {
   const early = turn <= 3 ? 1 : turn <= 5 ? 0.5 : 0
   return early * w.earlyCity * Math.min(cities, WANTED_CITIES)
-}
-
-/** How much more a site for a city, and the land that may hold one, is worth while cities are missing. */
-export function cityHurry(turn: number, cities: number, w: Weights): number {
-  return turn > 3 || cities >= WANTED_CITIES ? 1 : 1 + w.earlyCity / Math.max(1, w.city)
 }
 
 /** The techs of the advised path as a whole, so that each is judged by what it adds to those already owned. */
@@ -86,39 +83,61 @@ export interface TriedMove {
   readonly next: GameState
 }
 
+/** Cities may not share their outskirts: three squares or more apart, diagonals included (base rulebook p. 13). */
+const apart = (a: Cell, b: Cell): boolean => Math.max(Math.abs(a.column - b.column), Math.abs(a.row - b.row)) >= 3
+
 /**
  * "Explore with the army, so that the scout can build a new city." While a city is missing in the opening, a scout that can get to
  * a place for one goes there (`urged`) and stays. Otherwise the armies explore, and then move, before any scout does: what they
- * uncover may be such a place, and a scout that has walked can no longer reach it.
+ * uncover may be such a place, and a scout that has walked can no longer reach it. A move is urged without its own worth only for
+ * an exploration; the others have to be worth more than `bar`.
  */
 export function citiesFirst<T extends TriedMove>(
   state: GameState,
   playerId: string,
   tried: readonly T[],
-  stay: number,
+  bar: number,
   w: Weights,
 ): { readonly urged?: T; readonly tried: readonly T[] } {
   const player = findPlayer(state, playerId)
   if (player === undefined || w.earlyCity <= 0 || turnStatus(state).currentTurn > 3) return { tried }
   const missing = Math.min(cityLimitOf(player), WANTED_CITIES) - ownCityPieces(state, player).length
-  const settlers = new Set(foundingFiguresOf(state, player).map((figure) => figure.id))
-  if (missing <= 0 || settlers.size === 0) return { tried }
+  // Scouts before armies: under the Republic an army can found a city too, and it is the one with other things to do
+  const isArmy = (assetId: string): boolean => assetId.endsWith('army')
+  const settlers = [...foundingFiguresOf(state, player)].sort((a, b) => Number(isArmy(a.assetId)) - Number(isArmy(b.assetId)))
+  if (missing <= 0 || settlers.length === 0) return { tried }
+  const ids = new Set(settlers.map((figure) => figure.id))
 
-  const canFound = (after: GameState, pieceId: string): boolean => {
+  /** Where this figure could found a city after all that has been done, or `null`. */
+  const siteOf = (after: GameState, pieceId: string): Cell | null => {
     const figure = after.board.pieces.find((piece) => piece.id === pieceId)
     const owner = findPlayer(after, playerId)
-    return figure !== undefined && owner !== undefined && foundCityCheck(after, owner, figure).ok
+    if (figure === undefined || owner === undefined || !foundCityCheck(after, owner, figure).ok) return null
+    return mapCellOf(after.board, figure)
   }
+  // Only as many wait as cities are missing, each on a place that leaves room for the others
+  const waiting = new Set<string>()
+  const taken: Cell[] = []
+  for (const figure of settlers) {
+    const site = waiting.size < missing ? siteOf(state, figure.id) : null
+    if (site === null || !taken.every((other) => apart(site, other))) continue
+    waiting.add(figure.id)
+    taken.push(site)
+  }
+
   const moved = (move: ComputerMove): readonly string[] => (move.kind === 'travel' || move.kind === 'explore' ? move.pieceIds : [])
-  const waiting = new Set([...settlers].filter((id) => canFound(state, id)))
   const free = tried.filter(({ move }) => !moved(move).some((id) => waiting.has(id)))
   if (waiting.size >= missing) return { tried: free }
 
-  const there = free.find(({ move, next, score }) => score > stay && move.kind === 'travel' && move.pieceIds.some((id) => settlers.has(id) && canFound(next, id)))
+  const reaches = (after: GameState, id: string): boolean => {
+    const site = ids.has(id) ? siteOf(after, id) : null
+    return site !== null && taken.every((other) => apart(site, other))
+  }
+  const there = free.find(({ move, next, score }) => score > bar && move.kind === 'travel' && move.pieceIds.some((id) => reaches(next, id)))
   if (there !== undefined) return { urged: there, tried: free }
-  const armies = new Set(state.board.pieces.filter((piece) => piece.assetId.endsWith('army')).map((piece) => piece.id))
+  const armies = new Set(state.board.pieces.filter((piece) => isArmy(piece.assetId)).map((piece) => piece.id))
   const byArmies = free.filter(({ move }) => moved(move).length > 0 && moved(move).every((id) => armies.has(id)))
   // Exploring is worth doing for what it shows, whatever the guess of the tile under it was worth
-  const urged = byArmies.find(({ move }) => move.kind === 'explore') ?? byArmies.find(({ score }) => score > stay)
+  const urged = byArmies.find(({ move }) => move.kind === 'explore') ?? byArmies.find(({ score }) => score > bar)
   return { ...(urged === undefined ? {} : { urged }), tried: free }
 }

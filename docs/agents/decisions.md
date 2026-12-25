@@ -2024,8 +2024,10 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   `evaluate` values, with its own number in the weights: 0 switches it off, and training tunes it. It is advice, not a rule, so
   a better move elsewhere can outweigh it.
 - **While a city is missing in turns 1 to 3, its armies move before its scout** (`citiesFirst`): a scout that can reach a place
-  for a city goes there and stays; otherwise the armies explore, and then move, first. A value cannot say this, as it is about
-  order. It too is off when `earlyCity` is 0.
+  for a city goes there and stays; otherwise the armies explore, and then move, first. An exploration is made even when it scores
+  below staying, unlike the advice above. A value cannot say this, as it is about order. It too is off when `earlyCity` is 0.
+- **Incense counts for the advised techs only when a city has it beside it**, never a token in hand: the techs would lose value
+  when the token was spent, and the computer would hoard it.
 - **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.
 - **It learns only when it is trained**, never from games people play. `pnpm train:computer [minutes]` nudges all the numbers
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
@@ -2041,7 +2043,7 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - A person who takes the name "Computer" makes the computer "The computer": the log tells the two apart by name.
 
 Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts`, `packages/web/src/lib/computerOpponent.ts`; tests
-`computer.test.ts`, server `computer-games.test.ts`, web `computerOpponent.test.ts`.
+`computer.test.ts`, `computer-strategy.test.ts`, server `computer-games.test.ts`, web `computerOpponent.test.ts`.
 
 ## Unrated games
 

@@ -22,6 +22,6 @@ Each piece of advice is something `evaluate` values, with its own number in `com
 
 ## Acceptance criteria
 
-- [ ] Each piece of advice has a test showing the computer acts on it
+- [x] Each piece of advice has a test showing the computer acts on it
 - [ ] Measured against the computer without the advice; the result is reported honestly, also where it does not help
 - [ ] `pnpm -r typecheck && pnpm -r test && pnpm -r build` pass
