@@ -7,21 +7,26 @@ import { useCallback, useEffect, useState } from 'react'
 
 import type { PlayerView } from '@civ/engine'
 
+import { ApiError } from './api.js'
+import { whenVisible } from './polling.js'
+
 /** Time to see what the computer did before it does the next thing. */
 export const COMPUTER_PAUSE_MS = 500
 /** Failures in a row before the player is asked to try again: a single one is often just the network. */
 const MOST_FAILURES = 3
-/** After this many it is asked for a simple move, in case the good one is more than the server has time for. */
-const FAILURES_BEFORE_QUICK = 2
 
 export type ComputerView = Pick<PlayerView, 'rev' | 'active' | 'vsComputer'> & { readonly you: unknown; readonly computerToMove?: boolean }
 
 interface Options {
   /** True while the player's own action is on its way: the computer waits for it. */
   readonly paused: boolean
-  /** Asks the server for one move, a simple one when `quick`, and answers with the revision after it. */
-  readonly move: (quick: boolean) => Promise<number>
-  readonly reload: () => Promise<unknown>
+  /**
+   * Asks the server for one move and answers with the revision after it. `tooMuch` is how often the server has failed at this
+   * very move, so that it puts less thought into it.
+   */
+  readonly move: (tooMuch: number) => Promise<number>
+  /** Loads the game again; `false` when that failed. */
+  readonly reload: () => Promise<boolean | void>
 }
 
 export interface ComputerOpponent {
@@ -32,30 +37,41 @@ export interface ComputerOpponent {
   readonly retry: () => void
 }
 
+/** What went wrong since the game stood at `rev`. All is well again as soon as it moves on. */
+interface Trouble {
+  readonly rev: number
+  readonly failures: number
+  /** Those of them that were the server's: it gave up on the move, or made none. */
+  readonly tooMuch: number
+}
+
 export function useComputerOpponent(view: ComputerView | null, { paused, move, reload }: Options): ComputerOpponent {
-  const [failures, setFailures] = useState(0)
-  const [stoppedAt, setStoppedAt] = useState<number | null>(null)
+  const [trouble, setTrouble] = useState<Trouble>({ rev: -1, failures: 0, tooMuch: 0 })
   const rev = view?.rev ?? -1
+  const failures = trouble.rev === rev ? trouble.failures : 0
+  const tooMuch = trouble.rev === rev ? trouble.tooMuch : 0
   const waiting = view !== null && view.vsComputer === true && view.active && view.you !== null && view.computerToMove === true
-  const stopped = waiting && (stoppedAt === rev || failures >= MOST_FAILURES)
+  const stopped = waiting && failures >= MOST_FAILURES
 
   useEffect(() => {
     if (!waiting || stopped || paused) return undefined
     let gone = false
+    const failed = (byServer: boolean): void => {
+      if (!gone) setTrouble({ rev, failures: failures + 1, tooMuch: tooMuch + (byServer ? 1 : 0) })
+    }
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const after = await move(failures >= FAILURES_BEFORE_QUICK)
+          const after = await move(tooMuch)
           if (gone) return
-          setFailures(0)
-          // It had nothing to do after all: asking again would go on for ever
-          if (after === rev) setStoppedAt(rev)
-          await reload()
-        } catch {
+          const loaded = await reload()
+          if (after === rev) failed(true)
+          else if (loaded === false) failed(false)
+        } catch (caught) {
           if (gone) return
-          // When another change came first, the reload brings it and the computer goes on from there
+          // When another change came first, the reload brings it, and the computer goes on from there
           await reload()
-          if (!gone) setFailures((count) => count + 1)
+          failed(caught instanceof ApiError && caught.status >= 500)
         }
       })()
     }, COMPUTER_PAUSE_MS * (failures + 1))
@@ -63,12 +79,13 @@ export function useComputerOpponent(view: ComputerView | null, { paused, move, r
       gone = true
       clearTimeout(timer)
     }
-  }, [waiting, stopped, paused, rev, failures, move, reload])
+  }, [waiting, stopped, paused, rev, failures, tooMuch, move, reload])
 
-  const retry = useCallback(() => {
-    setFailures(0)
-    setStoppedAt(null)
-  }, [])
+  // What was too much for the server stays so: the next try starts with less thought
+  const retry = useCallback(() => setTrouble((last) => ({ ...last, failures: 0 })), [])
+
+  // A phone that slept in the middle of the computer's turn goes on by itself
+  useEffect(() => (stopped ? whenVisible(retry) : undefined), [stopped, retry])
 
   return { playing: waiting && !stopped, stopped, retry }
 }

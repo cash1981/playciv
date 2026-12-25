@@ -204,11 +204,9 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
           <h2>New game</h2>
           {!live && (
             <div className="row play-computer">
-              <span className="muted">Nobody to play with right now?</span>
               <button
                 type="button"
                 disabled={busy}
-                title="Starts at once, with the colour and house rules chosen below. It does not count in the highscore."
                 onClick={() => {
                   void run(async () => {
                     const rules = houseRuleCount(houseRules) > 0 ? toHouseRuleInputs(houseRules) : undefined
@@ -221,6 +219,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
               >
                 Play against the computer
               </button>
+              <span className="muted">Starts at once, in the colour and with the house rules chosen below. It does not count in the highscore.</span>
             </div>
           )}
           <form

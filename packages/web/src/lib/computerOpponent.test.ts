@@ -3,19 +3,22 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from './api.js'
 import { COMPUTER_PAUSE_MS, useComputerOpponent } from './computerOpponent.js'
 import type { ComputerView } from './computerOpponent.js'
 
 const waiting: ComputerView = { rev: 5, active: true, vsComputer: true, you: {}, computerToMove: true }
 
-function setUp(first: ComputerView | null, move = vi.fn(async (_quick: boolean) => 6), paused = false) {
-  const reload = vi.fn(async () => undefined)
+function setUp(first: ComputerView | null, move = vi.fn(async (_tooMuch: number) => 6), paused = false) {
+  const reload = vi.fn(async () => true)
   const hook = renderHook(
     (props: { view: ComputerView | null; paused: boolean }) => useComputerOpponent(props.view, { paused: props.paused, move, reload }),
     { initialProps: { view: first, paused } },
   )
   return { ...hook, move, reload }
 }
+/** Long enough for any number of tries, a step at a time so the page can react to each. */
+const passSlowly = async () => { for (let round = 0; round < 10; round++) await pass(COMPUTER_PAUSE_MS * 3) }
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -63,23 +66,56 @@ describe('useComputerOpponent', () => {
   })
 
   it('gives up after three failures in a row and goes on when the player asks', async () => {
-    const move = vi.fn(async (_quick: boolean): Promise<number> => { throw new Error('offline') })
+    const move = vi.fn(async (_tooMuch: number): Promise<number> => { throw new TypeError('offline') })
     const { result } = setUp(waiting, move)
-    for (let round = 0; round < 10; round++) await pass(COMPUTER_PAUSE_MS * 3)
-    expect(move).toHaveBeenCalledTimes(3)
-    // The last try asks for a simple move, in case the good one is too much work for the server
-    expect(move.mock.calls).toEqual([[false], [false], [true]])
+    await passSlowly()
+    // Being offline is no reason to think less
+    expect(move.mock.calls).toEqual([[0], [0], [0]])
     expect(result.current).toMatchObject({ playing: false, stopped: true })
-    move.mockImplementation(async () => 6)
     act(() => { result.current.retry() })
     await pass(COMPUTER_PAUSE_MS)
     expect(move).toHaveBeenCalledTimes(4)
   })
 
-  it('does not ask for ever when the computer has nothing to do', async () => {
-    const { result, move } = setUp(waiting, vi.fn(async (_quick: boolean) => 5))
-    for (let round = 0; round < 10; round++) await pass(COMPUTER_PAUSE_MS * 3)
-    expect(move).toHaveBeenCalledTimes(1)
+  it('asks for less thought each time the server gives up on the move, and still does when the player asks again', async () => {
+    const move = vi.fn(async (_tooMuch: number): Promise<number> => { throw new ApiError(503, 'HTTP_503', 'Exceeded resource limits') })
+    const { result, rerender } = setUp(waiting, move)
+    await passSlowly()
+    expect(move.mock.calls).toEqual([[0], [1], [2]])
+    act(() => { result.current.retry() })
+    await pass(COMPUTER_PAUSE_MS)
+    expect(move.mock.calls[3]).toEqual([3])
+    // The next move is another one, with all the thought it can get
+    rerender({ view: { ...waiting, rev: 6 }, paused: false })
+    await pass(COMPUTER_PAUSE_MS)
+    expect(move.mock.calls[4]).toEqual([0])
+  })
+
+  it('does not ask for ever when the computer makes no move', async () => {
+    const { result, move } = setUp(waiting, vi.fn(async (_tooMuch: number) => 5))
+    await passSlowly()
+    expect(move.mock.calls).toEqual([[0], [1], [2]])
     expect(result.current.stopped).toBe(true)
+  })
+
+  it('tries again when the move was made but the page could not load it', async () => {
+    const { reload, move, rerender, result } = setUp(waiting)
+    reload.mockResolvedValueOnce(false)
+    await pass(COMPUTER_PAUSE_MS)
+    expect(move).toHaveBeenCalledTimes(1)
+    await pass(COMPUTER_PAUSE_MS * 2)
+    expect(move.mock.calls).toEqual([[0], [0]])
+    rerender({ view: { ...waiting, rev: 7, computerToMove: false }, paused: false })
+    expect(result.current).toMatchObject({ playing: false, stopped: false })
+  })
+
+  it('goes on by itself when a page that slept is shown again', async () => {
+    const move = vi.fn(async (_tooMuch: number): Promise<number> => { throw new TypeError('offline') })
+    const { result } = setUp(waiting, move)
+    await passSlowly()
+    expect(result.current.stopped).toBe(true)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await pass(COMPUTER_PAUSE_MS)
+    expect(move).toHaveBeenCalledTimes(4)
   })
 })

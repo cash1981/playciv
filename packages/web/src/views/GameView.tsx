@@ -606,9 +606,13 @@ export function GameView({
         if (isUnauthorized(caught) && player !== null) return onUnauthorized()
         // On conflict: reload so rev is fresh before the next action
         if (caught instanceof ApiError && caught.status === 409) {
+          const atTheTime = liveRevisionRef.current
           await reload()
           // The table turning out to be gone is all there is to say
           if (activeSessionRef.current !== sessionKey || tableClosedRef.current) return
+          if (viewRef.current?.vsComputer === true && liveRevisionRef.current > atTheTime) {
+            return setError('The computer moved at the same moment. Please do that again.')
+          }
         }
         if (!tableGone(caught)) setError(errorMessage(caught))
       } finally {
@@ -624,7 +628,7 @@ export function GameView({
   )
 
   // A game against the computer goes on for as long as this page is open (issue #195)
-  const moveComputer = useCallback(async (quick: boolean) => (await api.moveComputer(gameId, quick)).rev, [gameId])
+  const moveComputer = useCallback(async (tooMuch: number) => (await api.moveComputer(gameId, tooMuch)).rev, [gameId])
   const reloadQuietly = useCallback(() => reload(true), [reload])
   const computer = useComputerOpponent(view, { paused: busy, move: moveComputer, reload: reloadQuietly })
 
@@ -934,9 +938,8 @@ export function GameView({
           <span className="muted" style={{ fontSize: '0.9rem' }}>{displayedView.name}</span>
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
           {displayedView.vsComputer === true
-            ? <span className="tag">Against the computer</span>
+            ? <span className="tag" role="status">{computer.playing ? 'The computer is playing …' : 'Against the computer'}</span>
             : displayedView.unrated === true && <span className="tag">Unrated</span>}
-          {computer.playing && <span className="muted" role="status">The computer is playing …</span>}
           {computer.stopped && (
             <button type="button" className="small info" onClick={computer.retry}>Let the computer try again</button>
           )}

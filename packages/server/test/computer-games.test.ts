@@ -1,7 +1,7 @@
 /** Games against the computer (issue #195): created with its seat taken, moved one step for each request, and rated nowhere. */
 
-import { COMPUTER_PLAYER_ID } from '@civ/engine'
-import type { PlayerView } from '@civ/engine'
+import { COMPUTER_PLAYER_ID, computerStep, computerToMove } from '@civ/engine'
+import type { GameState, PlayerView } from '@civ/engine'
 import { describe, expect, it } from 'vitest'
 
 import { createTestApp } from '../src/app.js'
@@ -10,7 +10,7 @@ import { bearer, inject } from './helpers.js'
 
 type View = PlayerView & { readonly rev: number; readonly computerToMove?: boolean }
 
-async function setUp() {
+async function setUp(person = 'anna') {
   const mails: Parameters<Mailer['send']>[0][] = []
   const { app, repo } = await createTestApp({ mailer: { send: async (mail) => { mails.push(mail) } } })
   const register = async (username: string): Promise<string> => {
@@ -21,7 +21,7 @@ async function setUp() {
     })
     return ((await response.json()) as { token: string }).token
   }
-  const anna = await register('anna')
+  const anna = await register(person)
   const berit = await register('berit')
   const post = (url: string, payload: Record<string, unknown> = {}, token = anna) =>
     inject(app, { method: 'POST', url, headers: bearer(token), payload })
@@ -31,6 +31,19 @@ async function setUp() {
     return ((await response.json()) as { id: string }).id
   }
   return { app, repo, mails, anna, berit, post, create }
+}
+
+/** The game after the computer has played both seats until `isThere`: the way to a real position without playing it by hand. */
+function playedUntil(game: GameState, isThere: (state: GameState) => boolean): GameState {
+  let state = game
+  for (let step = 0; step < 1_000; step++) {
+    if (isThere(state)) return state
+    const seat = state.players.find((player) => computerToMove(state, player.playerId))
+    const next = seat === undefined ? undefined : computerStep(state, seat.playerId, undefined, undefined, 'little')
+    if (next?.ok !== true) break
+    state = next.value.state
+  }
+  throw new Error('The game did not get there')
 }
 
 describe('a game against the computer', () => {
@@ -77,24 +90,70 @@ describe('a game against the computer', () => {
     expect(revisions.slice(-1)[0]?.actor).toEqual({ playerId: COMPUTER_PLAYER_ID, username: 'Computer' })
   })
 
-  it('also makes simple moves, for when a good one is too much work', async () => {
+  it.each([1, 2, 5])('still moves after %i failures, with less thought', async (failures) => {
     const { post, create } = await setUp()
     const id = await create()
     const before = ((await (await post(`/api/games/${id}/computer`)).json()) as View).rev
-    const response = await post(`/api/games/${id}/computer`, { quick: true })
+    const response = await post(`/api/games/${id}/computer`, { failures })
     expect(response.status).toBe(200)
     expect(((await response.json()) as View).rev).toBeGreaterThan(before)
   })
 
-  it('shows the person nothing of what the computer holds', async () => {
+  it('shows the person nothing of what the computer holds: not in any answer, the log or the earlier versions', async () => {
+    const { app, repo, anna, post, create } = await setUp()
+    const id = await create()
+    const started = (await repo.findGame(id)) as GameState
+    // Far enough for the computer to hold cards and to be on its turn
+    const far = (state: GameState): boolean =>
+      state.log.length > 150 && state.battle === null && computerToMove(state, COMPUTER_PLAYER_ID) &&
+      (state.players.find((player) => player.playerId === COMPUTER_PLAYER_ID)?.items.filter((item) => item.hidden).length ?? 0) > 4
+    await repo.saveGame(playedUntil(started, far))
+    let checked = 0
+    for (let step = 0; step < 12; step++) {
+      const answers = [
+        await (await post(`/api/games/${id}/computer`)).text(),
+        await (await inject(app, { url: `/api/games/${id}`, headers: bearer(anna) })).text(),
+        await (await inject(app, { url: `/api/games/${id}/revisions`, headers: bearer(anna) })).text(),
+      ]
+      const game = await repo.findGame(id)
+      const computer = game?.players.find((player) => player.playerId === COMPUTER_PLAYER_ID)
+      const secrets = [...(computer?.items ?? []), ...(computer?.techsChosen ?? []), ...(computer?.socialPolicies ?? [])].filter((item) => item.hidden)
+      const privateLines = game?.log.filter((entry) => entry.playerId === COMPUTER_PLAYER_ID && entry.privateLog !== '' && entry.privateLog !== entry.publicLog) ?? []
+      expect(secrets.length).toBeGreaterThan(0)
+      expect(privateLines.length).toBeGreaterThan(0)
+      for (const answer of answers) {
+        for (const secret of secrets) expect(answer).not.toContain(`"${secret.id}"`)
+        for (const line of privateLines) expect(answer).not.toContain(JSON.stringify(line.privateLog))
+        checked++
+      }
+    }
+    expect(checked).toBe(36)
+  }, 60_000)
+
+  it('answers when the person asks for an undo, also of what the computer did', async () => {
     const { repo, post, create } = await setUp()
     const id = await create()
-    let text = ''
-    for (let step = 0; step < 25; step++) text = await (await post(`/api/games/${id}/computer`)).text()
-    const computer = (await repo.findGame(id))?.players.find((player) => player.playerId === COMPUTER_PLAYER_ID)
-    const secrets = computer?.items.filter((item) => item.hidden) ?? []
-    expect(secrets.length).toBeGreaterThan(0)
-    for (const item of secrets) expect(text).not.toContain(item.id)
+    const undoable = (state: GameState) => state.log.filter((entry) => entry.username === 'Computer' && entry.assistedActionId !== undefined && entry.superseded !== true)
+    await repo.saveGame(playedUntil((await repo.findGame(id)) as GameState, (state) => undoable(state).length > 3 && state.battle === null))
+    const line = undoable((await repo.findGame(id)) as GameState).at(-1)
+    expect((await post(`/api/games/${id}/undo/${line?.id}`)).status).toBeLessThan(300)
+    expect((await post(`/api/games/${id}/computer`)).status).toBe(200)
+    const undo = (await repo.findGame(id))?.log.find((entry) => entry.id === line?.id)?.undo
+    expect(undo?.votes).toHaveProperty(COMPUTER_PLAYER_ID)
+  }, 30_000)
+
+  it('mails nobody when it is ended or deleted either', async () => {
+    const { mails, post, create } = await setUp()
+    const ended = await create()
+    expect((await post(`/api/games/${ended}/end`)).status).toBeLessThan(300)
+    expect((await post(`/api/games/${await create()}/delete`)).status).toBe(204)
+    expect(mails).toEqual([])
+  })
+
+  it('gives the computer another name when the person is called Computer', async () => {
+    const { repo, create } = await setUp('Computer')
+    const game = await repo.findGame(await create())
+    expect(new Set(game?.players.map((player) => player.username)).size).toBe(2)
   })
 
   it('is moved only by the person who plays it, and only where the computer plays', async () => {

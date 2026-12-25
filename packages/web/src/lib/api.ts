@@ -860,8 +860,8 @@ export const api = {
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
     }),
   /** Not through `post`: the player did not ask for it, so it does not bring up the "Working…" overlay. */
-  moveComputer: (gameId: string, quick = false) =>
-    send<PlayerView>('POST', `/api/games/${gameId}/computer`, quick ? { quick } : {}),
+  moveComputer: (gameId: string, failures: number) =>
+    send<PlayerView>('POST', `/api/games/${gameId}/computer`, failures === 0 ? {} : { failures }),
   /** Public. A name with nothing known about it is "New". */
   reputation: (usernames: readonly string[]) =>
     get<Readonly<Record<string, Reputation>>>(
