@@ -53,6 +53,25 @@ game getting stuck. Commit the file to share the new weights. `pnpm train:comput
 the saved weights with another file without writing either profile. Ctrl-C stops training at any time; the next run resumes
 from the last checkpoint. `--processes 4` leaves more of the machine for other work.
 
+### Benchmarking decision strategies
+
+```bash
+pnpm --silent benchmark:computer --pairs 4 --seed-prefix baseline --a full --b little > /tmp/playciv-benchmark.json
+pnpm --silent benchmark:computer --seed baseline-2 --seats ba --a full --b little
+```
+
+The benchmark uses the headless engine without training or writing weights. It plays each indexed seed (`baseline-0`,
+`baseline-1`, …) with the strategies in both seat orders. Repeat `--seed` to supply specific seeds. The default is four pairs
+with a 30-turn limit; set `--max-turns` to change it. Strategies use the existing `full`, `little` or `least` decision
+efforts. Both use the bundled weights unless you pass `--a-weights` or `--b-weights` with a JSON profile.
+
+The JSON records the Git revision and dirty flag, Node version, decision presets, exact weights, and per-game seed, seat
+order, civilizations, turn, move count and outcome, including victory kinds. A turn-limit draw is not a stall. Decisions
+that return an error or throw report a stall with the reason and zero-based seat. Stalls do not stop later games, but the
+command exits nonzero after printing the report. To replay a single game, use its recorded `--seed` and `--seats` (`ab`
+means strategy A was in seat 0), the original turn limit, and the same profiles at the recorded clean revision. Local
+timings cover step calls that made a move, returned an error or threw, not no-op probes. Timing varies by machine and run.
+
 ## Packages
 
 ### `packages/engine`

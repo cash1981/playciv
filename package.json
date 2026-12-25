@@ -10,7 +10,8 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "train:computer": "pnpm --filter @civ/engine build && node packages/engine/scripts/train-computer.mjs"
+    "train:computer": "pnpm --filter @civ/engine build && node packages/engine/scripts/train-computer.mjs",
+    "benchmark:computer": "pnpm --filter @civ/engine build >&2 && node packages/engine/dist/scripts/benchmark-computer.js"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
