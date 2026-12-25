@@ -66,7 +66,7 @@ export function linkifyHouseRuleText(text: string): ReactNode[] {
   return parts
 }
 
-type RuleText = Pick<HouseRule, 'title' | 'description'> & { readonly catalogId?: string | null }
+type RuleText = Pick<HouseRule, 'title' | 'description' | 'automation'> & { readonly catalogId?: string | null }
 
 interface ViewProps {
   readonly rules: readonly (RuleText & { readonly id?: string })[]
@@ -84,6 +84,7 @@ export function HouseRulesView({ rules, headingLevel = 3, scrollable = false }: 
       {rules.map((rule, index) => (
         <li key={rule.id ?? index} className="house-rule-item">
           <Heading>{stripBidiControls(rule.title)}</Heading>
+          {rule.automation && <strong>Automated by the game</strong>}
           <p>
             {rule.catalogId == null
               ? stripBidiControls(rule.description)

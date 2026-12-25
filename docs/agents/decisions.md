@@ -1094,9 +1094,17 @@ its lead army is on the square. The board Undo of the move calls the battle off 
 - **Exploring:** fog is never walked onto nor a card destination. A figure next to fog spends 1 movement to draw the next
   tile and lay it with its arrow facing the side explored from; it can still be turned by hand. Exploring neither moves nor
   locks the figure, and any lock forbids it. A drawn tile card never enters a hand: it goes to the discard pile and the
-  Revealed history (human, #373; tiles are not reshuffled). Board Undo takes the tile back but not the card; explore, undo,
-  explore to see more tiles is accepted for now.
-- **No gates:** travel and explore have no phase or turn check, matching the shared board. The movement overlay shows only in
+  Revealed history (#373). Board Undo of a drawn tile returns its card to the tile deck and reshuffles that deck.
+- **Tile choice (Live opt-in):** a built-in automated house rule (#497), off by default. Text alone never enables it.
+  Each player privately sees two tiles on every legal Explore in Movement, even with another figure in the same phase.
+  The saved offer fixes the figures, destination and rotation. Only the explorer sees it, even after reload. Confirmation applies
+  the ordinary exploration once, charges each figure once and shuffles only the remaining tiles, including the rejected one.
+  With one tile left, place it normally. Board Undo takes the whole exploration back and reopens the choice between the
+  same two tiles (human), so a pair cannot be rerolled; it is refused once that choice could no longer be made. Each
+  reply names the offer revision so a stale click cannot place a later tile. Manual tile draws cannot bypass the choice. While somebody chooses, the explorer may not change the board; others may, unless it would
+  spoil the offer (turn, offered cards, the exploring figures or the target square). This optional house variant requires
+  the active Movement player for exploration, and the board offers none otherwise. The standard shared board is unchanged.
+- **Standard games:** travel and explore have no phase or turn check, matching the shared board. The movement overlay shows only in
   the viewer's Movement phase (human).
 - **Placing a figure by hand** (human, 2026-12-23; replaces the ban of 2026-11-30): outside their Movement phase a player can
   drag their own figure to another square. No movement is spent, nothing happens on the square (no hut, village or battle)
@@ -1744,7 +1752,11 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 ## House rules (#402)
 
-- A game may carry house rules: plain text, a title (1-60 characters) and a description (1-500), any number of them (human: no limit), with no
+- In Live, House rules offers “Every exploration: choose 1 of 2 tiles” under “Automated by the game”.
+  The server accepts `{ automation: 'tileChoice' }` in `houseRules` and supplies the public wording. Only this
+  identifier enables the behavior described under “Tile choice” above. The Join dialog and game show the
+  automation label. The rule uses the same duplicate checks, usage tracking and creation-time snapshot as other rules.
+- Catalog and custom house rules are plain text, a title (1-60 characters) and a description (1-500), any number of them (human: no limit), with no
   effect in the engine. They are fixed when the game is created and nothing edits them afterwards (human).
 - Joining is the acceptance (human; the BoardGameArena model): the Join dialog shows the rules with "By joining you
   accept these rules.", there is no checkbox and nothing about acceptance is stored. A View button beside Join, also for

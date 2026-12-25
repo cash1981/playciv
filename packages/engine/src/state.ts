@@ -1853,15 +1853,19 @@ export interface CivRevealSetup {
 }
 
 /**
- * A house rule (issue #402): plain text the creator attached to the game. It has no effect in the engine and never
- * changes after creation. `catalogId` names the admin catalog rule it was copied from, `null` for the creator's own
- * wording. Public by design: anyone may read it before joining.
+ * House rules are public before joining and fixed at creation. Catalog and creator text have no engine effect.
+ * Only a built-in rule carries an automation identifier.
  */
 export interface HouseRule {
+  readonly automation?: 'tileChoice'
   readonly id: string
   readonly title: string
   readonly description: string
   readonly catalogId: string | null
+}
+
+export function usesTileChoice(state: Pick<GameState, 'live' | 'houseRules'>): boolean {
+  return state.live === true && state.houseRules.some((rule) => rule.automation === 'tileChoice')
 }
 
 /** Who has confirmed a live game may start, and until when the others can. */
@@ -1938,8 +1942,12 @@ export interface GameState {
   /** The usernames that won, when a live game ended by a kick or by leaving. `winner` is then their names joined. */
   readonly winners?: readonly string[]
   readonly forfeit?: Forfeit
-  /** The house rules chosen at creation (issue #402). Text only, public, never changed afterwards; `[]` for none. */
+  /** The house rules chosen at creation (issue #402). Public, never changed afterwards; `[]` for none. */
   readonly houseRules: readonly HouseRule[]
+  /** Only the explorer sees the preview. Deck identities stay on the server. */
+  readonly pendingTileOffer?: import('./actions/tile-choice.js').TileOffer
+  /** The pairs behind the tiles placed under the tile choice rule, for Undo. Server only. */
+  readonly chosenTileOffers?: readonly import('./actions/tile-choice.js').ChosenTile[]
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
   readonly pace: GamePace | null
   /** Chosen at creation and never changed: the game counts nowhere in the highscore. Absent on a rated game. */
@@ -2824,8 +2832,8 @@ export interface PlayerView {
   /** Whose turn it is and which phase they should be working on. */
   readonly activeTurn: ActiveTurnStatus | null
   readonly techs: readonly TechItem[]
-  /** The board is public — everyone sees the same pieces. */
-  readonly board: Board
+  /** Only the exploring seat sees the preview. It is never part of the shared board or its history. */
+  readonly board: Board & { readonly tileOffer?: import('./actions/tile-choice.js').TileOffer['preview'] }
   /** Derived from the player list, so it cannot drift out of step. */
   readonly boardAreas: readonly BoardArea[]
   /**
@@ -3150,7 +3158,9 @@ export function toPlayerView(
       .map((player) => opaque(state, player, viewerId)),
     activeTurn: activeTurnStatus(state),
     techs: state.techs,
-    board: state.board,
+    board: player && state.active && state.pendingTileOffer?.playerId === viewerId
+      ? { ...state.board, tileOffer: state.pendingTileOffer.preview }
+      : state.board,
     boardAreas: boardAreas(state.board, state.players),
     blockadedPieceIds: blockadedPieceIds(state),
     communismLocks: communismLocksOf(state),

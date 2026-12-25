@@ -4,7 +4,7 @@
  */
 
 import type { EngineError, GameState, PlayerView, Playerhand } from '@civ/engine'
-import { completeKick, expireTradeOffers, kickIsOverdue, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, tickClock, toPlayerView } from '@civ/engine'
+import { breaksTileOffer, completeKick, expireTradeOffers, kickIsOverdue, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, tickClock, toPlayerView } from '@civ/engine'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
@@ -353,6 +353,19 @@ export async function applyToGame(
   const given = options.record === false ? keyed : settleBlockades(keyed)
   const result = action(given)
   if (!result.ok) return sendEngineError(c, result.error)
+
+  // Keep a private preview bound to what it was made from. The explorer may not change the board at all; the others may
+  // do whatever leaves the offer as it was. Chat, notes and Live controls still work.
+  const offer = given.pendingTileOffer
+  const after = result.value
+  if (offer && after.active && after.pendingTileOffer) {
+    const own = currentPlayer(c).id === offer.playerId
+    if (breaksTileOffer(given, after) || (own && given.board !== after.board && !sameJson(given.board, after.board))) {
+      return sendError(c, 409, 'CONFLICT', own
+        ? 'Finish the tile choice before changing the board or ending Movement.'
+        : 'This has to wait until the current move is finished.')
+    }
+  }
 
   // Notes and other non-recorded writes make rev counters non-contiguous in history.
   // Capture the exact before-action revision rather than guessing from a primary log ID.

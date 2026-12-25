@@ -400,6 +400,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
           </form>
           {rulesOpen && (
             <HouseRulesDialog
+              live={live}
               value={houseRules}
               returnFocusTo={rulesButtonRef}
               onCancel={() => setRulesOpen(false)}

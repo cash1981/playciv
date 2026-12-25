@@ -291,8 +291,9 @@ export interface BroadcastRunDto {
   readonly finished: boolean
 }
 
-/** One entry of `POST /api/games` `houseRules`: a catalog rule by id, or the creator's own wording. */
+/** One entry of `POST /api/games` `houseRules`: a built-in, a catalog rule or the creator's own wording. */
 export type HouseRuleInput =
+  | { readonly automation: NonNullable<HouseRule['automation']> }
   | { readonly catalogId: string }
   | { readonly title: string; readonly description: string }
 
@@ -1257,6 +1258,8 @@ export const api = {
       ...(options.collectToken ? { collectToken: true } : {}),
       ...(options.fightVillage ? { fightVillage: true } : {}),
     }),
+  chooseTile: (gameId: string, offerId: number, choice: number) =>
+    post<PlayerView>(`/api/games/${gameId}/board/tile-choice`, { offerId, choice }),
   /** The same figures explore the fog next to their square together: one tile, 1 movement each. */
   exploreGroup: (gameId: string, pieceIds: readonly string[], column: number, row: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/explore-group`, { pieceIds, column, row }),

@@ -26,6 +26,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
+import { TileChoiceDialog } from './TileChoiceDialog.js'
 import { MoveChoiceDialog } from './MoveChoiceDialog.js'
 import type { MoveAnswer, MoveQuestion } from './MoveChoiceDialog.js'
 
@@ -133,7 +134,7 @@ interface StackTap {
 
 interface Props {
   readonly gameId: string
-  readonly board: Board
+  readonly board: PlayerView['board']
   readonly numOfPlayers: number
   readonly areas: readonly BoardArea[]
   readonly busy: boolean
@@ -178,6 +179,8 @@ interface Props {
   readonly repositionFigures?: readonly RepositionableFigure[]
   /** Asked before a figure moves or explores when it is not the viewer's turn; `null` when it is. */
   readonly outOfTurnQuestion?: string | null
+  /** Set when the tile choice house rule is on: whether the viewer may explore right now (#497). */
+  readonly tileChoice?: { readonly mayExplore: boolean }
   /** The player status sidebar, drawn to the right of the map (below it on a narrow screen). */
   readonly statusSidebar?: ReactNode
   readonly run: (action: () => Promise<PlayerView | unknown>) => Promise<void>
@@ -455,6 +458,7 @@ export function BoardView({
   movementOverlay = true,
   repositionFigures = [],
   outOfTurnQuestion = null,
+  tileChoice,
   statusSidebar,
   run,
 }: Props): React.JSX.Element {
@@ -512,6 +516,11 @@ export function BoardView({
   useEffect(() => {
     setRouteDraft((current) => (current !== null && current.pieceId !== selectedId ? null : current))
   }, [selectedId])
+  // Under the house rule nobody explores outside their own Movement phase, so no walk towards it is kept either
+  const mayExplore = tileChoice?.mayExplore ?? true
+  useEffect(() => {
+    if (!mayExplore) setRouteDraft((current) => (current?.exploreAfter === undefined ? current : null))
+  }, [mayExplore])
   /**
    * A stack of the viewer's figures is selected as a group first. Each further tap on it (or the Moving button) picks
    * one figure alone, then the next, and after the last the group again. `anchorId` is the figure the round started
@@ -1106,7 +1115,7 @@ export function BoardView({
   // Fog the figure cannot explore from where it stands but can reach: it walks to the nearest square next to it, then
   // explores. Never through a square that ends the move (hut, village, enemy), and only with 1 movement to spare.
   const exploreAhead = useMemo(() => {
-    if (selectedPlaying || selectedMovement === null) return []
+    if (!mayExplore || selectedPlaying || selectedMovement === null) return []
     const adjacentNow = new Set(selectedMovement.explore.map((cell) => `${cell.column},${cell.row}`))
     const found = new Map<string, { readonly fog: Cell; readonly from: Cell; readonly distance: number }>()
     for (const destination of selectedMovement.destinations) {
@@ -1125,7 +1134,7 @@ export function BoardView({
       }
     }
     return [...found.values()]
-  }, [board, selectedMovement, selectedPlaying])
+  }, [mayExplore, board, selectedMovement, selectedPlaying])
   const routeOpen = draft !== null
   useEffect(() => {
     if (!routeOpen) return
@@ -1817,6 +1826,10 @@ export function BoardView({
       tabIndex={-1}
       aria-labelledby={`${BOARD_PANEL_ID}-heading`}
     >
+      {!readOnly && board.tileOffer && (
+        <TileChoiceDialog key={board.tileOffer.offerId} offer={board.tileOffer} busy={busy}
+          onChoose={(offerId, choice) => void run(() => api.chooseTile(gameId, offerId, choice))} />
+      )}
       <div className="row">
         <h2 id={`${BOARD_PANEL_ID}-heading`} style={{ margin: 0 }}>Civilization Boardgame</h2>
         <span style={{ flex: 1 }} />
@@ -2193,7 +2206,7 @@ export function BoardView({
                   </button>
                 ))}
 
-                {(selectedPlaying ? [] : (selectedMovement?.explore ?? [])).map((cell) => (
+                {(selectedPlaying || !mayExplore ? [] : (selectedMovement?.explore ?? [])).map((cell) => (
                   <button
                     key={`explore-${cell.column}-${cell.row}`}
                     type="button"
@@ -2215,7 +2228,7 @@ export function BoardView({
                       if (outOfTurnQuestion !== null && !window.confirm(outOfTurnQuestion)) return
                       if (
                         !window.confirm(
-                          `Spend 1 movement${grouped ? ' with each figure of the group' : ''} to explore ${cell.label}? The next map tile is drawn and placed there.`,
+                          `Spend 1 movement${grouped ? ' with each figure of the group' : ''} to explore ${cell.label}?${tileChoice === undefined ? ' The next map tile is drawn and placed there.' : ''}`,
                         )
                       ) {
                         return

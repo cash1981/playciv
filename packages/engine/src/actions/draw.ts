@@ -45,7 +45,7 @@ import { seedTileTokens } from './tile-tokens.js'
 import type { SheetName } from '../sheet-name.js'
 import { SHEET_LABEL, SHUFFLABLE_ITEMS, TECHS } from '../sheet-name.js'
 import type { GameState, Playerhand } from '../state.js'
-import { barbarianBattleKey, barbarianDiscardUndoBlock, findPlayer, withPlayer } from '../state.js'
+import { barbarianBattleKey, barbarianDiscardUndoBlock, findPlayer, usesTileChoice, withPlayer } from '../state.js'
 import { turnHolder, turnStatus } from '../turn.js'
 import { TOKEN_SHEET_NAMES, releaseLooseToken, releaseTokenOf } from '../zheng-he.js'
 
@@ -125,6 +125,9 @@ function drawFromDeck(state: GameState, input: DrawInput): DrawResult {
   if (!turn.ok) return turn
   const player = turn.value
 
+  if (input.sheetName === 'TILES' && usesTileChoice(state)) {
+    return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: 'Use Explore on the map to choose a tile.' })
+  }
   // Java logged a warning and returned Optional.empty() here
   if (TECHS.has(input.sheetName)) {
     return err({ kind: 'TECHS_ARE_CHOSEN_NOT_DRAWN', sheetName: input.sheetName })

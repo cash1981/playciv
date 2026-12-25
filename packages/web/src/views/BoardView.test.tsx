@@ -2093,7 +2093,7 @@ describe('BoardView mobile placement', () => {
     cleanup()
   })
 
-  async function openMovementFixture(outOfTurnQuestion: string | null) {
+  async function openMovementFixture(outOfTurnQuestion: string | null, tileChoice?: { readonly mayExplore: boolean }) {
     vi.spyOn(api, 'boardAssets').mockResolvedValue([])
     const explore = vi.spyOn(api, 'exploreSquare').mockResolvedValue({} as PlayerView)
     const travel = vi.spyOn(api, 'travelFigure').mockResolvedValue({} as PlayerView)
@@ -2147,6 +2147,7 @@ describe('BoardView mobile placement', () => {
         movementPlayer={movementPlayer}
         movementTurn={1}
         outOfTurnQuestion={outOfTurnQuestion}
+        {...(tileChoice === undefined ? {} : { tileChoice })}
         run={async action => { await action() }}
       />,
     )
@@ -2164,10 +2165,30 @@ describe('BoardView mobile placement', () => {
     })) Object.defineProperty(event, name, { value })
     tile.dispatchEvent(event)
 
-    const fog = await screen.findByRole('button', { name: /Explore E2 with Red army for 1 movement/ })
     const moves = await screen.findAllByRole('button', { name: /Route Red army to/ })
-    return { explore, travel, fog, moves }
+    const fog = screen.queryByRole('button', { name: /Explore E2 with Red army for 1 movement/ })
+    return { explore, travel, fog: fog as HTMLElement, moves }
   }
+
+  it('offers no exploring, direct or after a walk, when the tile choice rule bars it now (#497)', async () => {
+    await openMovementFixture('It is not your turn.', { mayExplore: false })
+    expect(screen.queryByRole('button', { name: /explore/i })).toBeNull()
+    cleanup()
+  })
+
+  it.each([
+    ['without the tile choice rule', undefined, 'Spend 1 movement to explore E2? The next map tile is drawn and placed there.'],
+    ['with the tile choice rule', { mayExplore: true }, 'Spend 1 movement to explore E2?'],
+  ])('asks before exploring %s', async (_, tileChoice, question) => {
+    const { explore, fog } = await openMovementFixture(null, tileChoice)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    fireEvent.click(fog)
+    expect(confirm).toHaveBeenCalledWith(question)
+    expect(explore).not.toHaveBeenCalled()
+    confirm.mockRestore()
+    explore.mockRestore()
+    cleanup()
+  })
 
   it('offers to explore the fog next to the viewer’s figure for 1 movement (issue #302)', async () => {
     const { explore, fog } = await openMovementFixture(null)
