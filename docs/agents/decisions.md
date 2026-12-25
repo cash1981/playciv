@@ -1108,8 +1108,9 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   moves (a group the cutoff falls in plays whole); figures of a group keep their slot in every square they pass, so they stay
   apart, and a walking figure cannot be moved, grabbed or nudged with the arrow keys until it arrives.
 - **Water:** Sailing, Steam Power and Flight allow crossing and ending in water; England crosses but cannot end there, and
-  so does Navigation (human). Exception: a figure may stop in water that touches fog to explore, if it has movement left;
-  its next move must take it to land, which is not enforced. An unknown square is not water.
+  so does Navigation (human). Exception: a figure may stop in water that touches fog to explore, with 2 movement left: 1 to
+  explore and 1 to get back to land (human, 2026-12-26). From such water it may not explore with only 1 left. Leaving the water
+  is not enforced, nor is there a check that land is within reach. An unknown square is not water.
 - **Huts and villages:** a move must stop on one; with Flight it may fly over or land on it, and landing ends the move
   (human). An army may not walk past a relic without Flight either (human 2026-12-15: taking it ends the move); landing on
   one still ends the move only when the player confirms the taking. A scout is never stopped by one, as it may only stand on a relic with an army of its player. The movement

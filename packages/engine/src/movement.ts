@@ -331,11 +331,14 @@ export function figureMovementOptions(
   const speed = travelSpeedOf(player, piece, turnNumber)
   const remaining = Math.max(0, speed - used)
   const squareLocked = lockedCells.some((cell) => keyOf(cell) === keyOf(start))
+  // Exploring costs 1. A figure in water it may not end its move in (Navigation, England) needs 1 more after that to get out
+  const stranded = isWaterForMovement(board, start, metropolisSquares(board)) && !waterRulesOf(player).end
+  const toExplore = stranded ? 2 : 1
   // A lock (a move that ended on a hut, village or enemy, a spent allowance, Galileo, Steam Power) means no more
   // movement this turn, and exploring is movement.
   const cardLocked = saved?.locked === true
   const explore: MovementDestination[] =
-    remaining >= 1 && !cardLocked
+    remaining >= toExplore && !cardLocked
       ? exploreTargetsFrom(board, start).map((cell) => ({
           ...cell,
           label: `${columnLabel(cell.column)}${cell.row + 1}`,
@@ -446,9 +449,9 @@ function figureRulesOf(
     },
     endingAt: (cell, distance, remaining) => {
       // A figure that may only cross water (Navigation, England) still stops in it next to fog, to open the tile there, but only
-      // with movement left to explore with (1); the next move takes it out to land.
+      // with movement left to explore with (1) and then to get back to land (1).
       const mayEndHere = isWaterForMovement(board, cell, bridges)
-        ? water.end || (distance < remaining && exploreTargetsFrom(board, cell).length > 0)
+        ? water.end || (remaining - distance >= 2 && exploreTargetsFrom(board, cell).length > 0)
         : true
       const key = keyOf(cell)
       if (
