@@ -173,7 +173,6 @@ function buttonMoves(state: GameState, player: Playerhand): readonly ComputerMov
     .flatMap((candidate): readonly ComputerMove[] => {
       const kind = candidate.action
       const payment = candidate.payment?.options[0]?.choice
-      const paid = payment === undefined ? {} : { payments: [payment] }
       switch (kind) {
         case 'horsebackRiding':
           return rivals.map(({ playerId }) => action(kind, { targetId: playerId }))
@@ -196,7 +195,7 @@ function buttonMoves(state: GameState, player: Playerhand): readonly ComputerMov
         case 'philosophy':
           return resourcePayments(player, kind === 'pottery' ? 2 : 3).map((resources) => action(kind, { resources }))
         default:
-          return [Object.keys(paid).length === 0 ? action(kind) : action(kind, paid as AssistedPayload), action(kind)].slice(0, 1)
+          return [payment === undefined ? action(kind) : action(kind, { payments: [payment] } as AssistedPayload)]
       }
     })
 }

@@ -261,10 +261,6 @@ function fightOf(state: GameState, battle: Battle, side: BattleSideId, seed: num
   }
 }
 
-/**
- * The computer's move in the battle that is on, or `null` when the battle does not wait for it. `imagined` are guesses of the
- * same game: they agree on everything the computer can see.
- */
 /** Whether the battle waits for `playerId` to draw or to take their turn. */
 export function battleWaitsFor(state: GameState, playerId: string): boolean {
   const { battle } = state
@@ -274,6 +270,10 @@ export function battleWaitsFor(state: GameState, playerId: string): boolean {
   return battle.turn === side || (!hasDrawn(state, battle, side) && (findPlayer(state, playerId)?.items.some(isUnit) ?? false))
 }
 
+/**
+ * The computer's move in the battle that is on, or `null` when the battle does not wait for it. `imagined` are guesses of the
+ * same game: they agree on everything the computer can see.
+ */
 export function chooseBattleMove(imagined: readonly GameState[], playerId: string): ComputerMove | null {
   const [state] = imagined
   const battle = state?.battle ?? null
@@ -310,8 +310,19 @@ export function chooseBattleMove(imagined: readonly GameState[], playerId: strin
   return { kind: 'placeUnit', unitId: unit.id, side, position: positions[best.front] ?? free, attack: unit.attack, health: unit.health }
 }
 
+/** What a side is expected to bring to a battle: the attack and health of its units together, and its combat bonus. */
+export interface Brought {
+  readonly units: number
+  readonly bonus: number
+}
+
 /**
- * The chance that `mine` beats `theirs`, from the total strength each is expected to bring. The scale is fitted to battles the
- * computer played against itself.
+ * The attacker's chance against a player, or against the barbarians of a village. Fitted (logistic regression) to 178,000 battles
+ * played out by `rankPlacements` on both sides, with 3 to 7 units of rank 1 to 3 and a bonus of -8 to 12. The attacker starts
+ * behind, as it places first and loses a tie; a point of combat bonus decides more than a point of attack or health.
  */
-export const winChance = (mine: number, theirs: number): number => 1 / (1 + Math.exp(-(mine - theirs) / 3.5))
+export function winChance(attacker: Brought, defender: Brought, barbarians = false): number {
+  const units = attacker.units - defender.units
+  const bonus = attacker.bonus - defender.bonus
+  return 1 / (1 + Math.exp(-(barbarians ? -2.4 + 0.67 * units + 1.22 * bonus : -1.5 + 0.36 * units + 0.57 * bonus)))
+}

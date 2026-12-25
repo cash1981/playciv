@@ -28,11 +28,12 @@ import { squareIconsOfCell } from '../tile-icons.js'
 import { tradeCeilingOf } from '../limits.js'
 import { turnStatus } from '../turn.js'
 import { cultureMarkerOf } from '../culture-track.js'
-import { battleHandSize, fightersOf, strengthOf, winChance } from './battle.js'
+import { battleHandSize, battleHandSizeNow, fightersOf, strengthOf, winChance } from './battle.js'
+import type { Brought } from './battle.js'
 import type { Weights } from './weights.js'
 
 /** The three rank I barbarians of a village: 2 attack and 2 health each on average. */
-const BARBARIAN_STRENGTH = 12
+const BARBARIANS: Brought = { units: 12, bonus: 0 }
 
 const cellKey = (cell: Cell): string => `${cell.column}:${cell.row}`
 
@@ -158,8 +159,9 @@ function forceOf(state: GameState, player: Playerhand): Force {
   return { player, units: units.length, mean: units.length === 0 ? 0 : total / units.length, bonus: combatBonusOf(state, player) }
 }
 
-const broughtBy = (state: GameState, force: Force, armies: number, defendsCity: boolean): number =>
-  Math.min(force.units, battleHandSize(state, force.player, armies, defendsCity)) * force.mean + force.bonus
+const brought = (force: Force, handSize: number): Brought => ({ units: Math.min(force.units, handSize) * force.mean, bonus: force.bonus })
+
+const broughtBy = (state: GameState, force: Force, armies: number): Brought => brought(force, battleHandSize(state, force.player, armies, false))
 
 interface Figure {
   readonly piece: BoardPiece
@@ -194,15 +196,21 @@ function citiesOf(state: GameState, player: Playerhand): readonly City[] {
 
 const defenceOf = (city: City): number => (city.capital ? 12 : 6) + (city.walled ? 4 : 0)
 
+/** What the owner is expected to defend the city with. */
+function defendedBy(state: GameState, force: Force, city: City, handSize = battleHandSize(state, force.player, 1, true)): Brought {
+  const { units, bonus } = brought(force, handSize)
+  return { units, bonus: bonus + defenceOf(city) }
+}
+
 /** What the attacker's armies promise against the other side's cities and lone figures, by how near they are and their chance. */
 function menaceOf(state: GameState, attacker: Force, defender: Force, w: Weights, turnNumber: number): number {
   const cities = citiesOf(state, defender.player)
   const armies = figuresOf(state, attacker.player, 'army', turnNumber)
   let most = 0
   for (const army of armies) {
-    const strength = broughtBy(state, attacker, army.stack, false)
+    const strength = broughtBy(state, attacker, army.stack)
     for (const city of cities) {
-      const chance = winChance(strength, broughtBy(state, defender, 1, true) + defenceOf(city))
+      const chance = winChance(strength, defendedBy(state, defender, city))
       const turns = steps(army.cell, city.cell) / army.speed
       most = Math.max(most, (city.capital ? 1 : 0.3) * chance * w.patience ** turns)
     }
@@ -293,7 +301,7 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
     }
   }
   for (const army of figuresOf(state, player, 'army', turnNumber)) {
-    const chance = winChance(broughtBy(state, force, army.stack, false), BARBARIAN_STRENGTH)
+    const chance = winChance(broughtBy(state, force, army.stack), BARBARIANS, true)
     const prize = chance * w.village - (1 - chance) * (w.army + 2 * w.unit * force.mean)
     consider(army, [...huts, ...frontier, ...villages.map((cell) => ({ cell, worth: prize }))], 0)
   }
@@ -460,28 +468,42 @@ export function evaluate(state: GameState, playerId: string, w: Weights, map: Ma
   return points
 }
 
+/** What each side is expected to bring to the battle `playerId` has just started, or `null` when it started none. */
+export function battleStrengths(state: GameState, playerId: string): {
+  readonly mine: Brought
+  readonly theirs: Brought
+  readonly stack: number
+  /** The city under attack; `null` for a village or a figure outside a city. */
+  readonly attacked: City | null
+} | null {
+  const { battle } = state
+  const player = findPlayer(state, playerId)
+  if (player === undefined || battle === null || battle.attacker.playerId !== playerId || battle.attacker.kind !== 'player') return null
+  const army = state.board.pieces.find((piece) => piece.category === 'figure' && figureBelongsTo(player, piece) && (piece.movement?.locked ?? false))
+  const armies = figuresOf(state, player, 'army', 0)
+  const stack = army === undefined ? 1 : armies.find(({ piece }) => piece.id === army.id)?.stack ?? 1
+  const mine = brought(forceOf(state, player), battleHandSizeNow(state, battle, playerId))
+  if (battle.defender.kind === 'barbarians') return { mine, theirs: BARBARIANS, stack, attacked: null }
+  const rival = findPlayer(state, battle.defender.playerId)
+  if (rival === undefined) return null
+  const attacked = citiesOf(state, rival).find((city) => armies.some(({ cell }) => cellKey(cell) === cellKey(city.cell))) ?? null
+  const force = forceOf(state, rival)
+  const handSize = battleHandSizeNow(state, battle, rival.playerId)
+  return { mine, theirs: attacked === null ? brought(force, handSize) : defendedBy(state, force, attacked, handSize), stack, attacked }
+}
+
 /** What a battle the computer has just started is expected to bring. */
 function battleWorth(state: GameState, playerId: string, w: Weights): number {
-  const { battle } = state
-  if (battle === null || battle.attacker.playerId !== playerId || battle.attacker.kind !== 'player') return 0
   const player = findPlayer(state, playerId)
-  if (player === undefined) return 0
-  const mine = forceOf(state, player)
-  const lossOfUnits = 2 * w.unit * mine.mean
-  const army = state.board.pieces.find((piece) => piece.category === 'figure' && figureBelongsTo(player, piece) && (piece.movement?.locked ?? false))
-  const stack = army === undefined ? 1 : figuresOf(state, player, 'army', 0).find(({ piece }) => piece.id === army.id)?.stack ?? 1
-  if (battle.defender.kind === 'barbarians') {
-    const chance = winChance(broughtBy(state, mine, stack, false), BARBARIAN_STRENGTH)
+  const strengths = battleStrengths(state, playerId)
+  if (player === undefined || strengths === null) return 0
+  const { mine, theirs, stack, attacked } = strengths
+  const barbarians = state.battle?.defender.kind === 'barbarians'
+  const chance = winChance(mine, theirs, barbarians)
+  const lossOfUnits = 2 * w.unit * forceOf(state, player).mean
+  if (barbarians) {
     return chance * w.village - (1 - chance) * (w.army * stack + lossOfUnits) - lossOfUnits / 4
   }
-  const rival = findPlayer(state, battle.defender.playerId)
-  if (rival === undefined) return 0
-  const theirs = forceOf(state, rival)
-  const attacked = citiesOf(state, rival).find((city) => figuresOf(state, player, 'army', 0).some(({ cell }) => cellKey(cell) === cellKey(city.cell)))
-  const chance = winChance(
-    broughtBy(state, mine, stack, false),
-    broughtBy(state, theirs, 1, attacked !== undefined) + (attacked === undefined ? 0 : defenceOf(attacked)),
-  )
-  const prize = attacked === undefined ? w.army + 8 : attacked.capital ? 1000 : w.city * 2 + 12
+  const prize = attacked === null ? w.army + 8 : attacked.capital ? 1000 : w.city * 2 + 12
   return chance * prize - (1 - chance) * (w.army * stack + lossOfUnits + 8)
 }
