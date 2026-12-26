@@ -4,7 +4,22 @@
  * (`pnpm train:computer`).
  */
 
+import adjustments from '../../data/computer-civilizations.json' with { type: 'json' }
 import data from '../../data/computer-weights.json' with { type: 'json' }
+
+/** A weight that is a plain number, and one that is a table of names and points. */
+type NumberWeight = { [K in keyof Weights]-?: Weights[K] extends number ? K : never }[keyof Weights]
+
+/**
+ * What one civilization does differently: a factor on a plain number (1 leaves it as it is) and points added to the entries
+ * of a table. They live in `data/computer-civilizations.json`, which `pnpm train:computer --civilizations` rewrites.
+ */
+export interface Adjustment {
+  readonly scale?: Readonly<Partial<Record<NumberWeight, number>>>
+  readonly techs?: Readonly<Record<string, number>>
+  readonly policies?: Readonly<Record<string, number>>
+  readonly governments?: Readonly<Record<string, number>>
+}
 
 export interface Weights {
   /** The turn the game is expected to end in: what an income is worth depends on the turns left. */
@@ -60,6 +75,27 @@ export interface Weights {
   /** The social policies, the best first when a slot opens. */
   readonly policies: Readonly<Record<string, number>>
   readonly governments: Readonly<Record<string, number>>
+  /** By civilization name. A profile without it gets the bundled adjustments; `{}` switches them all off. */
+  readonly civilizations?: Readonly<Record<string, Adjustment>>
 }
 
 export const DEFAULT_WEIGHTS: Weights = data
+
+export const CIVILIZATION_ADJUSTMENTS: Readonly<Record<string, Adjustment>> = adjustments
+
+const added = (table: Readonly<Record<string, number>>, more: Readonly<Record<string, number>> = {}): Readonly<Record<string, number>> =>
+  Object.fromEntries([...new Set([...Object.keys(table), ...Object.keys(more)])].map((name) => [name, (table[name] ?? 0) + (more[name] ?? 0)]))
+
+/** What the computer wants when it plays `civilization`. */
+export function weightsFor(weights: Weights, civilization: string | undefined): Weights {
+  const adjustment = civilization === undefined ? undefined : (weights.civilizations ?? CIVILIZATION_ADJUSTMENTS)[civilization]
+  if (adjustment === undefined) return weights
+  const scaled = Object.entries(adjustment.scale ?? {}).map(([name, factor]) => [name, weights[name as NumberWeight] * factor])
+  return {
+    ...weights,
+    ...(Object.fromEntries(scaled) as Partial<Weights>),
+    techs: added(weights.techs, adjustment.techs),
+    policies: added(weights.policies, adjustment.policies),
+    governments: added(weights.governments, adjustment.governments),
+  }
+}

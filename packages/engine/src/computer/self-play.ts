@@ -13,6 +13,8 @@ export interface SelfPlayInput {
   /** The weights of the player who created the game, and of the other. */
   readonly weights: readonly [Weights, Weights]
   readonly maxTurns: number
+  /** The civilization of a seat, by name, for comparing weights on one; `null` or absent leaves it to the deal. */
+  readonly civilizations?: readonly [string | null, string | null]
   /** Who decides for a seat; the computer with that seat's weights when absent. Lets two versions of it meet. */
   readonly step?: (state: GameState, seat: number, playerId: string) => ReturnType<typeof computerStep>
   readonly onMove?: (state: GameState, playerId: string, move: ComputerMove) => void
@@ -31,21 +33,52 @@ const SEATS = ['computer-a', 'computer-b'] as const
 /** Far more than a turn takes; reached only when the computer repeats itself. */
 const MOVES_PER_TURN = 400
 
-export function selfPlay({ seed, weights, maxTurns, step: decide, onMove }: SelfPlayInput): SelfPlayResult {
-  let state: GameState = {
-    ...dealStartingCivs(
-      createGame({
-        name: seed,
-        numOfPlayers: 2,
-        seed,
-        players: [
-          { playerId: SEATS[0], username: 'Ada', color: 'Red', gameCreator: true, yourTurn: true },
-          { playerId: SEATS[1], username: 'Bo', color: 'Blue' },
-        ],
+/** The dealt game with each named seat holding only that civilization; the cards it held go back under the deck. */
+function withCivilizations(dealt: GameState, civilizations: readonly [string | null, string | null]): GameState {
+  return civilizations.reduce((state, name, seat) => {
+    if (name === null) return state
+    const playerId = SEATS[seat as 0 | 1]
+    const player = state.players.find((candidate) => candidate.playerId === playerId)
+    const holder = state.players.find((candidate) => candidate.items.some((item) => item.kind === 'civ' && item.name === name))
+    const card = [...state.items, ...(holder?.items ?? [])].find((item) => item.kind === 'civ' && item.name === name)
+    if (player === undefined || card === undefined) return state
+    const released = player.items.filter((item) => item.kind === 'civ' && item.id !== card.id)
+    // The other seat keeps as many cards as it was dealt: it gets one of those given up, or the next in the deck
+    const swapped = holder === undefined || holder.playerId === playerId ? undefined : released[0] ?? state.items.find((item) => item.kind === 'civ')
+    return {
+      ...state,
+      items: [
+        ...state.items.filter((item) => item.id !== card.id && item.id !== swapped?.id),
+        ...released.filter((item) => item.id !== swapped?.id).map((item) => ({ ...item, ownerId: null })),
+      ],
+      players: state.players.map((candidate) => {
+        if (candidate.playerId === playerId) {
+          return { ...candidate, items: [...candidate.items.filter((item) => item.kind !== 'civ'), { ...card, ownerId: playerId, hidden: true }] }
+        }
+        if (candidate.playerId !== holder?.playerId) return candidate
+        return {
+          ...candidate,
+          items: candidate.items.flatMap((item) =>
+            item.id !== card.id ? [item] : swapped === undefined ? [] : [{ ...swapped, ownerId: candidate.playerId, hidden: true }]),
+        }
       }),
-    ),
-    vsComputer: true,
-  }
+    }
+  }, dealt)
+}
+
+export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide, onMove }: SelfPlayInput): SelfPlayResult {
+  const dealt = dealStartingCivs(
+    createGame({
+      name: seed,
+      numOfPlayers: 2,
+      seed,
+      players: [
+        { playerId: SEATS[0], username: 'Ada', color: 'Red', gameCreator: true, yourTurn: true },
+        { playerId: SEATS[1], username: 'Bo', color: 'Blue' },
+      ],
+    }),
+  )
+  let state: GameState = { ...(civilizations === undefined ? dealt : withCivilizations(dealt, civilizations)), vsComputer: true }
   let moves = 0
   let stuck: string | null = null
   while (state.active && turnStatus(state).currentTurn <= maxTurns) {

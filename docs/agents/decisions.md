@@ -2068,6 +2068,10 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - **Incense counts for the advised techs only when a city has it beside it**, never a token in hand: the techs would lose value
   when the token was spent, and the computer would hoard it.
 - **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.
+- **It values things differently with each civilization** (human, 2026-12-26). `data/computer-civilizations.json` holds, by
+  civilization, a factor on some of the plain numbers and points added to the tables; `weightsFor` applies them for the
+  civilization the computer plays. They started from what each card says, and `pnpm train:computer --civilizations`
+  checks and trains them on pairs of the same game, so they are estimates, not rules.
 - **It learns only when it is trained**, never from games people play. `pnpm train:computer [minutes]` nudges all the numbers
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
   a separate match, with at least 100 seat-swapped pairs counted and no dispatched game stuck. The statistical threshold is

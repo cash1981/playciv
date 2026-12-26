@@ -5,6 +5,9 @@
  *   pnpm train:computer 120          trains for two hours
  *   pnpm train:computer --against old-weights.json
  *                                    only plays the saved weights against those in the file
+ *   pnpm train:computer 160 --civilizations all
+ *                                    trains what the computer does differently with each civilization, 160 minutes in all;
+ *                                    or name them: --civilizations Germans,Zulu
  *
  * What the computer wants is a list of numbers, `data/computer-weights.json`. Each round has two parts:
  *
@@ -16,6 +19,11 @@
  *
  * The file is written only after a passed exam, so the training can be stopped at any time. What the trying has led to is kept
  * in `.computer-training.json` as it goes, and the next run goes on from there. An exam that is stopped is lost.
+ *
+ * With --civilizations the numbers stay as they are, and what is tried is a factor on some of them for one civilization at a
+ * time (`data/computer-civilizations.json`). Both games of a pair are then the same game, with the same player holding that
+ * civilization, played once with each version. First the saved adjustment is checked against none and dropped if none does
+ * better; then the same trying and exam as above.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -27,6 +35,7 @@ import { parseArgs } from 'node:util'
 import { Worker, isMainThread, parentPort } from 'node:worker_threads'
 
 const WEIGHTS_FILE = fileURLToPath(new URL('../data/computer-weights.json', import.meta.url))
+const CIVILIZATIONS_FILE = fileURLToPath(new URL('../data/computer-civilizations.json', import.meta.url))
 const PROGRESS_FILE = fileURLToPath(new URL('../.computer-training.json', import.meta.url))
 const isEntry = process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])
 
@@ -46,14 +55,25 @@ const EXAM_MINIMUM = 100
 const TRAINING_NO_PROGRESS = 60
 const LUCK = 1 / 40
 
+/** The numbers a civilization may have its own factor on. */
+const CIVILIZATION_NUMBERS = [
+  'tradeIncome', 'production', 'cultureIncome', 'trade', 'culture', 'coin', 'step', 'tech', 'techLevel', 'city', 'army', 'scout',
+  'unit', 'combat', 'card', 'greatPerson', 'wonder', 'hut', 'village', 'explore', 'gather', 'conquest', 'fear', 'rival',
+  'openingTrade', 'earlyCity', 'techPath',
+]
+/** Pairs for the check of a saved adjustment, for one round of trying, and at most for one exam, with a civilization. */
+const CIVILIZATION_CHECK = 120
+const CIVILIZATION_TRIED = 120
+const CIVILIZATION_EXAM = 200
+
 // ---------------------------------------------------------------------------
 // Playing games on all the processors
 // ---------------------------------------------------------------------------
 
 if (isEntry && !isMainThread) {
   const { selfPlay } = await import('../dist/src/computer/self-play.js')
-  parentPort.on('message', ({ seed, weights }) => {
-    const { winner, stuck } = selfPlay({ seed, weights, maxTurns: MAX_TURNS })
+  parentPort.on('message', ({ seed, weights, civilizations }) => {
+    const { winner, stuck } = selfPlay({ seed, weights, maxTurns: MAX_TURNS, ...(civilizations === undefined ? {} : { civilizations }) })
     parentPort.postMessage({ winner, stuck })
   })
 }
@@ -66,9 +86,9 @@ class Players {
     this.games = 0
   }
 
-  play(seed, weights) {
+  play(seed, weights, civilizations) {
     return new Promise((resolve, reject) => {
-      this.waiting.push({ seed, weights, resolve, reject })
+      this.waiting.push({ seed, weights, civilizations, resolve, reject })
       this.next()
     })
   }
@@ -76,7 +96,7 @@ class Players {
   next() {
     if (this.waiting.length === 0 || this.idle.length === 0) return
     const worker = this.idle.pop()
-    const { seed, weights, resolve, reject } = this.waiting.shift()
+    const { seed, weights, civilizations, resolve, reject } = this.waiting.shift()
     const done = () => {
       worker.removeAllListeners('message')
       worker.removeAllListeners('error')
@@ -92,7 +112,7 @@ class Players {
       done()
       reject(error)
     })
-    worker.postMessage({ seed, weights })
+    worker.postMessage({ seed, weights, civilizations })
   }
 
   close() {
@@ -100,13 +120,29 @@ class Players {
   }
 }
 
+const points = (winner, seat) => (winner === null ? 0 : winner === seat ? 1 : -1)
+
+const stuckIn = (seed, games) => games.flatMap((game) => game.stuck === null ? [] : [`${seed}: ${game.stuck}`])
+
 /** One map played twice with the seats swapped. Stalls invalidate the pair; turn-limit draws score zero. */
 async function playPair(players, seed, a, b) {
   const [first, second] = await Promise.all([players.play(seed, [a, b]), players.play(seed, [b, a])])
-  const stuck = [first, second].flatMap((game) => game.stuck === null ? [] : [`${seed}: ${game.stuck}`])
+  const stuck = stuckIn(seed, [first, second])
   if (stuck.length > 0) return { stuck }
-  const points = (winner, seat) => (winner === null ? 0 : winner === seat ? 1 : -1)
   return { score: (points(first.winner, 0) + points(second.winner, 1)) / 2 }
+}
+
+/**
+ * One game played twice, with `a` and then `b` deciding for the player who holds `civilization`, against `opponent`. Every
+ * other pair seats that player second. The seed ends in the number of the pair.
+ */
+const civilizationPair = (civilization, opponent) => async (players, seed, a, b) => {
+  const seat = Number(seed.slice(seed.lastIndexOf('-') + 1)) % 2
+  const civilizations = seat === 0 ? [civilization, null] : [null, civilization]
+  const [first, second] = await Promise.all([a, b].map((own) => players.play(seed, seat === 0 ? [own, opponent] : [opponent, own], civilizations)))
+  const stuck = stuckIn(seed, [first, second])
+  if (stuck.length > 0) return { stuck }
+  return { score: (points(first.winner, seat) - points(second.winner, seat)) / 2 }
 }
 
 // ---------------------------------------------------------------------------
@@ -172,7 +208,7 @@ class Bet {
 }
 
 /** Plays `a` against `b`, draining all dispatched pairs before returning a verdict. */
-export async function exam(players, a, b, { pairs = EXAM_PAIRS, unclearAfter = pairs, allowEarlyWorse = true, timeLeft = () => true } = {}) {
+export async function exam(players, a, b, { pairs = EXAM_PAIRS, unclearAfter = pairs, allowEarlyWorse = true, timeLeft = () => true, play = playPair } = {}) {
   const better = new Bet()
   const worse = new Bet()
   const run = randomUUID()
@@ -195,7 +231,7 @@ export async function exam(players, a, b, { pairs = EXAM_PAIRS, unclearAfter = p
   const line = async () => {
     while (verdict === null && started < pairs && timeLeft()) {
       const index = started++
-      const result = await playPair(players, `${run}-${index}`, a, b)
+      const result = await play(players, `${run}-${index}`, a, b)
       // A provisional verdict stops new pairs, but even a late stall in an already dispatched pair invalidates it.
       if ('stuck' in result) {
         stuck.push(...result.stuck)
@@ -243,16 +279,103 @@ function writeJson(file, value) {
   renameSync(`${file}.new`, file)
 }
 
+// ---------------------------------------------------------------------------
+// The training of one civilization
+// ---------------------------------------------------------------------------
+
+const hasSome = (adjustment) => Object.values(adjustment ?? {}).some((part) => Object.keys(part).length > 0)
+
+/** `adjustment` with the factor of each trained number moved by so many steps; a factor that is left at 1 is not written. */
+function adjusted(adjustment, steps) {
+  const scale = Object.fromEntries(CIVILIZATION_NUMBERS.flatMap((name, index) => {
+    const factor = Number(((adjustment?.scale?.[name] ?? 1) * Math.exp(PART * steps[index])).toPrecision(3))
+    return factor === 1 ? [] : [[name, factor]]
+  }))
+  return { ...adjustment, scale }
+}
+
+async function trainCivilization(players, base, saved, civilization, timeLeft) {
+  const withOwn = (adjustment) => ({ ...base, civilizations: { ...saved, [civilization]: adjustment } })
+  const pair = () => civilizationPair(civilization, { ...base, civilizations: saved })
+  const examine = (a, b, pairs) => exam(players, withOwn(a), withOwn(b), { pairs, play: pair(), timeLeft })
+
+  if (hasSome(saved[civilization])) {
+    const result = await examine(saved[civilization], {}, CIVILIZATION_CHECK)
+    if (result.verdict === 'invalid') return reportInvalid(`${civilization}, the check`, result)
+    const kept = result.share >= 0.5
+    if (!kept && result.games > 0) {
+      delete saved[civilization]
+      writeJson(CIVILIZATIONS_FILE, saved)
+    }
+    say(`${civilization}: the saved adjustment scored ${percent(result.share)} against none in ${result.games} games, so it is ${kept ? 'kept' : 'dropped'}.`)
+  }
+
+  let steps = CIVILIZATION_NUMBERS.map(() => 0)
+  while (timeLeft()) {
+    const current = saved[civilization] ?? {}
+    const run = randomUUID()
+    const play = pair()
+    let tried = 0
+    const line = async () => {
+      while (tried < CIVILIZATION_TRIED && timeLeft()) {
+        const seed = `${run}-${tried++}`
+        const change = CIVILIZATION_NUMBERS.map(() => (Math.random() < 0.5 ? -1 : 1))
+        const [plus, minus] = [1, -1].map((side) => withOwn(adjusted(current, steps.map((step, index) => step + side * change[index]))))
+        const result = await play(players, seed, plus, minus)
+        if ('stuck' in result) continue
+        steps = steps.map((step, index) => step + LEARNING * 2 * result.score * change[index])
+      }
+    }
+    await Promise.all(Array.from({ length: Math.ceil(players.all.length / 2) + 1 }, line))
+    if (!timeLeft()) break
+    const candidate = adjusted(current, steps)
+    const result = await examine(candidate, current, CIVILIZATION_EXAM)
+    if (result.verdict === 'invalid') return reportInvalid(`${civilization}, a round`, result)
+    const score = `${civilization}: the new adjustment scored ${percent(result.share)} against the saved one in ${result.games} games.`
+    if (result.verdict === 'better') {
+      saved[civilization] = candidate
+      writeJson(CIVILIZATIONS_FILE, saved)
+      say(`${score} Saved.`)
+      steps = CIVILIZATION_NUMBERS.map(() => 0)
+    } else {
+      say(`${score} ${result.verdict === 'worse' ? 'Worse, so it starts again from the saved one.' : 'Not clear enough to save.'}`)
+      if (result.verdict === 'worse') steps = CIVILIZATION_NUMBERS.map(() => 0)
+    }
+  }
+}
+
+/** Trains each named civilization for an equal part of the time that is left. */
+async function trainCivilizations(players, wanted, minutes) {
+  const { createGame } = await import('../dist/src/index.js')
+  const all = createGame({ name: 'names', numOfPlayers: 2, seed: 'names', players: [] }).items.filter((item) => item.kind === 'civ').map((item) => item.name)
+  const names = wanted === 'all' ? all : wanted.split(',').map((name) => name.trim())
+  const unknown = names.filter((name) => !all.includes(name))
+  if (unknown.length > 0) {
+    console.error(`No civilization called ${unknown.join(', ')}. There are: ${all.join(', ')}.`)
+    process.exitCode = 1
+    return
+  }
+  const base = readWeights()
+  const saved = JSON.parse(readFileSync(CIVILIZATIONS_FILE, 'utf8'))
+  const end = Date.now() + minutes * 60_000
+  say(`Training ${names.length} civilizations for ${minutes} minutes in all. Stop with Ctrl-C whenever you like.`)
+  for (const [index, civilization] of names.entries()) {
+    const until = Date.now() + (end - Date.now()) / (names.length - index)
+    await trainCivilization(players, base, saved, civilization, () => Date.now() < until)
+  }
+  say(`${players.games} games played. The adjustments are in packages/engine/data/computer-civilizations.json; build and commit to use them.`)
+}
+
 export async function main(args = process.argv.slice(2), createPlayers = (processes) => new Players(processes)) {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { against: { type: 'string' }, processes: { type: 'string' } },
+    options: { against: { type: 'string' }, processes: { type: 'string' }, civilizations: { type: 'string' } },
   })
   const minutes = Number(positionals[0] ?? 30)
   const processes = Number(values.processes ?? Math.max(1, availableParallelism() - 2))
   if (!(minutes > 0) || !(processes >= 1)) {
-    console.error('Use: pnpm train:computer [minutes] [--processes n] [--against weights.json]')
+    console.error('Use: pnpm train:computer [minutes] [--processes n] [--against weights.json] [--civilizations all|name,…]')
     process.exitCode = 1
     return
   }
@@ -269,6 +392,12 @@ export async function main(args = process.argv.slice(2), createPlayers = (proces
       const verdict = { better: 'They are better.', worse: 'They are worse.', unclear: 'That can still be luck.' }[result.verdict]
       say(`The saved weights won ${percent(result.share)} of ${result.games} games. ${verdict}`)
     }
+    await players.close()
+    return
+  }
+
+  if (values.civilizations !== undefined) {
+    await trainCivilizations(players, values.civilizations, minutes)
     await players.close()
     return
   }

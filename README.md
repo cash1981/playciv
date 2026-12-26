@@ -53,6 +53,9 @@ game getting stuck. Commit the file to share the new weights. `pnpm train:comput
 the saved weights with another file without writing either profile. Ctrl-C stops training at any time; the next run resumes
 from the last checkpoint. `--processes 4` leaves more of the machine for other work.
 
+`pnpm train:computer 160 --civilizations all` instead trains what the computer does differently with each civilization,
+160 minutes in all (or name some: `--civilizations Germans,Zulu`), in `packages/engine/data/computer-civilizations.json`.
+
 ### Benchmarking decision strategies
 
 ```bash

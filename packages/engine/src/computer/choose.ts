@@ -21,7 +21,7 @@ import { shuffle } from '../random.js'
 import type { Result } from '../result.js'
 import { ok } from '../result.js'
 import type { EngineError } from '../errors.js'
-import { DEFAULT_WEIGHTS } from './weights.js'
+import { DEFAULT_WEIGHTS, weightsFor } from './weights.js'
 import type { Weights } from './weights.js'
 
 const WON = 1_000_000
@@ -195,7 +195,7 @@ export function chooseComputerMove(
   const imagined = imagine(state, playerId, seed)
   const player = findPlayer(imagined, playerId)
   if (player === undefined) return null
-  const mind: Mind = { playerId, weights, map: readMap(imagined.board) }
+  const mind: Mind = { playerId, weights: weightsFor(weights, player.civilization?.name), map: readMap(imagined.board) }
 
   const answer = answersOf(imagined, player)
   if (answer !== null) return answer
@@ -215,7 +215,7 @@ export function chooseComputerMove(
   const phase = phaseToPlay(imagined, playerId)
   if (phase === null) return null
   const { stay, ranked } = weigh(imagined, phase, mind, effort === 'full' ? undefined : seed)
-  const cities = phase === 'MOVEMENT' ? citiesFirst(imagined, playerId, ranked, stay + WORTH_DOING, weights) : { tried: ranked }
+  const cities = phase === 'MOVEMENT' ? citiesFirst(imagined, playerId, ranked, stay + WORTH_DOING, mind.weights) : { tried: ranked }
   const onwards = phase === 'MOVEMENT' ? goingOn(imagined, player, cities.tried, stay + WORTH_DOING) : undefined
   if (onwards !== undefined) return onwards.move
   if (cities.urged !== undefined) return cities.urged.move

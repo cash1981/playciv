@@ -188,7 +188,9 @@ const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(
 
 function isWeights(value: unknown): value is Weights {
   const keys = Object.entries(DEFAULT_WEIGHTS)
-  return isRecord(value) && Object.keys(value).length === keys.length && keys.every(([key, example]) => {
+  // The adjustments by civilization are the one part a profile may leave out
+  const own = isRecord(value) ? Object.keys(value).filter((key) => key !== 'civilizations') : []
+  return isRecord(value) && own.length === keys.length && (value['civilizations'] === undefined || isRecord(value['civilizations'])) && keys.every(([key, example]) => {
     if (!Object.hasOwn(value, key)) return false
     const field = value[key]
     return typeof example === 'number' ? finite(field) : isRecord(field) && Object.values(field).every(finite)
