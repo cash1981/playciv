@@ -268,7 +268,10 @@ describe('Harvest', () => {
   it('offers Angkor Wat what its own list allows, which may include a square the first harvest took', () => {
     const taken = HARVEST.choices.map((choice) => ({ ...choice, available: false, unavailableReason: 'Already harvested this turn.' }))
     const angkorWat = { status: 'ready' as const, reason: 'Harvest a second time with this city (Angkor Wat).', choices: HARVEST.choices }
-    renderPanel(viewOf([options({ harvest: { ...HARVEST, choices: taken, angkorWat } })]))
+    // As the engine gives it: with nothing left for an ordinary harvest, that harvest is unavailable
+    const spent = { status: 'unavailable' as const, reason: 'Everything left there was harvested this turn.' }
+    renderPanel(viewOf([options({ harvest: { ...HARVEST, ...spent, choices: taken, angkorWat } })]))
+    expect(harvestButton().disabled).toBe(false)
     fireEvent.click(harvestButton())
     const section = screen.getByRole('region', { name: 'Angkor Wat: a second harvest' })
     expect((within(section).getByRole('button', { name: 'Take a second Wheat under a scout at E5' }) as HTMLButtonElement).disabled).toBe(false)

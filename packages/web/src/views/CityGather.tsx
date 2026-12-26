@@ -87,6 +87,11 @@ function GatherButton({ status, reason, open, busy, label, ariaLabel, onToggle }
   )
 }
 
+/** Harvest opens for an ordinary harvest, and also when only Angkor Wat's second one has something left to take. */
+export const canHarvest = (harvest: CityActionOptions['harvest']): boolean =>
+  harvest.status === 'ready' ||
+  (harvest.angkorWat?.status === 'ready' && (harvest.angkorWat.choices ?? harvest.choices).some((choice) => choice.available))
+
 export function DevoteButton({
   city,
   options,
@@ -128,7 +133,7 @@ export function HarvestButton({
 }): React.JSX.Element {
   return (
     <GatherButton
-      status={options.status}
+      status={canHarvest(options) ? 'ready' : options.status}
       reason={options.reason}
       open={open}
       busy={busy}

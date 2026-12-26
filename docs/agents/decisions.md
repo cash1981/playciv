@@ -1676,7 +1676,7 @@ City actions on the assisted contract, reading only the board.
   (see "Wonder effects").
 - **Each resource icon once a turn** (human, 2026-12-26), by Feudalism or by a city, also not by two cities
   (`harvest-squares.ts`). Exceptions: the extra action of Ada Lovelace or Supply Drop, taken after the city's first
-  action, and Angkor Wat's second harvest beside its own city's. Atomic Theory's and Monarchy's extra actions are no
+  action, may take again what any earlier harvest took, and Angkor Wat's second harvest what its own city's took. Atomic Theory's and Monarchy's extra actions are no
   exception. A record keeps every square its choice covered and the player never picks one: a harvest fits while all of
   the turn's harvests can still have an icon each. Tokens placed by hand are not counted.
 - **Undo:** Devote is refused when the culture was spent, Harvest when the token left the player's area.

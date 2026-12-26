@@ -108,4 +108,21 @@ describe('a resource icon once a turn', () => {
     expect(fits(after(['C4', 'D5']), 'C4', 'D5')).toBe(true)
     expect(fits(after(['C4', 'D5'], ['C4', 'D5']), 'C4', 'D5')).toBe(false)
   })
+
+  it('lets a card’s extra action share an icon, whichever square it was free to take', () => {
+    const harvested = (id: string, cityPieceId: string, squares: string[], lovelaceCreditId?: string) => ({
+      id, kind: 'harvest', playerId: CASH1981, turnNumber: 1, phase: 'CM', usageKey: null, at: null, logId: id,
+      status: 'applied', effect: { kind: 'harvest', cityPieceId, resource: 'wheat', squares },
+      ...(lovelaceCreditId === undefined ? {} : { lovelaceCreditId }),
+    } as unknown as AssistedActionRecord)
+    const after = (...records: AssistedActionRecord[]): GameState => ({ ...scene(), assistedActions: records })
+    const wheat = (state: GameState, squares: string[]) => iconLeftFor(state, me(state), { resource: 'wheat', squares, city: 'two' })
+
+    // City one has two wheat squares and took one of them again with Ada Lovelace: D5 is left for city two
+    expect(wheat(after(harvested('a', 'one', ['C4', 'D5']), harvested('b', 'one', ['C4', 'D5'], 'ada')), ['D5'])).toBe(true)
+    // Without a card both harvests need an icon of their own
+    expect(wheat(after(harvested('a', 'one', ['C4', 'D5']), harvested('b', 'one', ['C4', 'D5'])), ['D5'])).toBe(false)
+    // The card's harvest shares nothing with a harvest made after it, which is no extra action
+    expect(wheat(after(harvested('b', 'one', ['C4'], 'ada')), ['C4'])).toBe(false)
+  })
 })
