@@ -65,16 +65,21 @@ const pieceOf = (state: GameState, assetId: string): BoardPiece => {
   return found
 }
 
-/** The army moves onto C2 (the village, or the city). `collectToken` says whether the village token is drawn. */
+/** A move onto a village starts the fight for it: taken off here, so a test can choose who is fought, and when. */
+const unfoughtVillage = (moved: GameState): GameState => (moved.battle?.defender.kind === 'barbarians' ? { ...moved, battle: null } : moved)
+
+/** The army moves onto C2 (the village, or the city). `collectToken` says whether the token there is drawn. */
 const march = (state: GameState, collectToken = false, playerId = CASH1981, assetId = 'figures/redarmy'): GameState =>
-  unwrap(
-    travelFigureCollecting(state, {
-      playerId,
-      pieceId: pieceOf(state, assetId).id,
-      column: C2.column,
-      row: C2.row,
-      ...(collectToken ? { collectToken } : {}),
-    }),
+  unfoughtVillage(
+    unwrap(
+      travelFigureCollecting(state, {
+        playerId,
+        pieceId: pieceOf(state, assetId).id,
+        column: C2.column,
+        row: C2.row,
+        ...(collectToken ? { collectToken } : { fightVillage: true }),
+      }),
+    ),
   )
 
 const lines = (state: GameState): string[] => state.log.map((entry) => entry.publicLog)
@@ -169,14 +174,30 @@ const reasonOf = (result: ReturnType<typeof claim>): string => {
 // ---------------------------------------------------------------------------
 
 describe('what an army move records as a pending conquest', () => {
-  it('records a Roman army that ends on a village, with or without drawing the token', () => {
-    for (const collect of [false, true]) {
-      const moved = march(villageScene(), collect)
-      expect(moved.pendingConquests).toEqual([
-        { playerId: CASH1981, pieceId: pieceOf(moved, 'figures/redarmy').id, column: 2, row: 1, square: 'C2', kind: 'village' },
-      ])
-      expect(offersOf(moved)).toEqual([])
+  it('records a Roman army that ends on a village', () => {
+    const moved = march(villageScene())
+    expect(moved.pendingConquests).toEqual([
+      { playerId: CASH1981, pieceId: pieceOf(moved, 'figures/redarmy').id, column: 2, row: 1, square: 'C2', kind: 'village' },
+    ])
+    expect(offersOf(moved)).toEqual([])
+  })
+
+  it('refuses an army that would end on a village without fighting for it, drawn or not', () => {
+    for (const civ of ['Romans', 'Chinese', 'Japanese']) {
+      const scene = villageScene({ civ })
+      const move = { playerId: CASH1981, pieceId: pieceOf(scene, 'figures/redarmy').id, column: C2.column, row: C2.row }
+      for (const input of [move, { ...move, collectToken: true }]) {
+        const refused = unwrapErr(travelFigureCollecting(scene, input))
+        expect(describeError(refused), civ).toContain('must fight the barbarians')
+      }
     }
+    // With a battle already on there is no fight to be had, so the army stays where it is
+    const scene = villageScene()
+    const busy = unwrap(initiateBattle(scene, { initiatorId: KARANDRAS1, opponentId: ITCHI }))
+    const refused = unwrapErr(
+      travelFigureCollecting(busy, { playerId: CASH1981, pieceId: pieceOf(busy, 'figures/redarmy').id, column: C2.column, row: C2.row, fightVillage: true }),
+    )
+    expect(describeError(refused)).toContain('End the battle that is on first')
   })
 
   it('records a Chinese army on a village, but not on another player’s city: that is for the Romans', () => {
@@ -186,12 +207,11 @@ describe('what an army move records as a pending conquest', () => {
     expect(city.pendingConquests).toBeUndefined()
   })
 
-  it('records the army of any civ on a village, and a collected village only for a civ with an extra', () => {
+  it('records the army of any civ on a village, and none for a village the Zulu draw', () => {
     const japanese = march(villageScene({ civ: 'Japanese' }))
     expect(japanese.pendingConquests?.map((entry) => entry.kind)).toEqual(['village'])
-    // Drawn on the move (a Zulu army), nothing is left to offer a civ without an extra; the Chinese still have their +3
+    // Drawn on the move (a Zulu army), nothing is left to offer
     expect(march(villageScene({ civ: 'Zulu' }), true).pendingConquests).toBeUndefined()
-    expect(march(villageScene({ civ: 'Chinese' }), true).pendingConquests?.map((entry) => entry.kind)).toEqual(['village'])
     // Another player's city is for the Romans alone
     expect(march(cityScene({ civ: 'Japanese' })).pendingConquests).toBeUndefined()
   })
@@ -222,7 +242,7 @@ describe('what an army move records as a pending conquest', () => {
     if (first === undefined || second === undefined) throw new Error('two armies expected')
     const other = { playerId: KARANDRAS1, pieceId: 'other', column: 0, row: 0, square: 'A1', kind: 'village' as const }
     const travel = (state: GameState, pieceId: string, column: number, row: number) =>
-      unwrap(travelFigureCollecting(state, { playerId: CASH1981, pieceId, column, row }))
+      unfoughtVillage(unwrap(travelFigureCollecting(state, { playerId: CASH1981, pieceId, column, row, fightVillage: true })))
     const onFirst = travel({ ...base, pendingConquests: [other] }, first.id, C2.column, C2.row)
     expect(onFirst.pendingConquests?.map((entry) => entry.square)).toEqual(['A1', 'C2'])
     const onSecond = travel(onFirst, second.id, 1, 2)
@@ -630,7 +650,7 @@ describe('fighting for a village', () => {
     expect(both.battle).not.toBeNull()
   })
 
-  it('is just a move without a village or while a battle is active, and meets another player’s figures with a battle against them', () => {
+  it('is just a move without a village, and meets another player’s figures with a battle against them', () => {
     const start = (state: GameState, column = C2.column, row = C2.row) =>
       unwrap(travelFigureCollecting(state, { playerId: CASH1981, pieceId: pieceOf(state, 'figures/redarmy').id, column, row, fightVillage: true }))
     // An empty square
@@ -638,12 +658,7 @@ describe('fighting for a village', () => {
     const onEmpty = start(put(empty, CASH1981, 'figures/redarmy', C3.column, C3.row))
     expect(onEmpty.battle).toBeNull()
     expect(armyCell(onEmpty)).toEqual(C2)
-    // A battle that is already on: no second battle, and the move is made
     const scene = villageScene()
-    const busy = unwrap(initiateBattle(scene, { initiatorId: KARANDRAS1, opponentId: ITCHI }))
-    const during = start(busy)
-    expect(during.battle?.attacker.playerId).toBe(KARANDRAS1)
-    expect(armyCell(during)).toEqual(C2)
     // A blue army on the village: the move ends in contact, which starts a battle against its owner, not for the village
     const contested = start(put(scene, KARANDRAS1, 'figures/bluearmy', C2.column, C2.row))
     expect(contested.battle).toMatchObject({ attacker: { playerId: CASH1981 }, defender: { kind: 'player', playerId: KARANDRAS1 } })

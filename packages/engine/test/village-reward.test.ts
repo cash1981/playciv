@@ -69,7 +69,11 @@ function scene(village: string, token = 'resources/village'): { state: GameState
     ...base,
     players: base.players.map((player, index) => ({ ...player, color: colours[index] ?? 'Yellow', stats: { ...player.stats, mvmt: '3', stacking: 2 } })),
   }
-  const placed = put(put(put(game, 'tiles/tile05', 0, 0), 'figures/redarmy', 3, 2), token, 3, 1)
+  // An army draws a village by moving onto it only as the Zulu: every other civ must fight for it (ruling 113)
+  const drawers: GameState = token === 'resources/village'
+    ? { ...game, players: game.players.map((player) => (player.playerId === CASH1981 ? { ...player, civilization: { kind: 'civ', name: 'Zulu' } as unknown as Playerhand['civilization'] } : player)) }
+    : game
+  const placed = put(put(put(drawers, 'tiles/tile05', 0, 0), 'figures/redarmy', 3, 2), token, 3, 1)
   const army = placed.board.pieces.find((piece) => piece.category === 'figure') as BoardPiece
   return { state: token === 'resources/hut' ? withTopCard(placed, 'HUTS', village) : withTopVillage(placed, village), armyId: army.id }
 }
@@ -346,14 +350,16 @@ describe('Friendly Barbarians (a hut)', () => {
 
 describe('a Great Person village with a choice (Greeks)', () => {
   it('takes the marker of the card the player keeps', () => {
-    const { state, armyId } = scene('Great person')
+    const { state } = scene('Great person')
     const greeks: GameState = {
       ...state,
       players: state.players.map((player) =>
         player.playerId === CASH1981 ? { ...player, civilization: { kind: 'civ', name: 'Greeks' } as unknown as Playerhand['civilization'] } : player,
       ),
     }
-    const moved = collect(greeks, armyId)
+    // The Greeks' army cannot draw it by moving: the village is drawn from its token
+    const fromPieceId = mapTokensOf(greeks.board)[0]?.piece.id ?? ''
+    const moved = unwrap(drawResolvingVillage(greeks, { playerId: CASH1981, sheetName: 'VILLAGES', fromPieceId }))
     const reward = me(moved).pendingRewards[0]
     expect(reward?.candidateIds.length).toBeGreaterThanOrEqual(2)
     // The id is transport-safe (the server's REQUEST_ID) whatever the square says

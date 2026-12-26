@@ -1396,13 +1396,12 @@ export function BoardView({
       const answer = await askMove({
         title: 'Village',
         text:
-          `${who} ends its move on a village on ${cell.label}. Fight the barbarians for it: the battle starts at once, and if you win you are offered ` +
-          'the village with the army still on the square. Just move: the village stays. Cancel: nothing moves.',
+          `${who} ends its move on a village on ${cell.label}, so the barbarians must be fought for it: the battle starts at once, and if you win ` +
+          'you are offered the village with the army still on the square. Cancel: nothing moves.',
         okLabel: 'Fight the barbarians',
-        otherLabel: 'Just move there',
       })
-      if (answer === 'cancel') return
-      fightsForVillage = answer === 'ok'
+      if (answer !== 'ok') return
+      fightsForVillage = true
     }
     const collectToken =
       !fightsForVillage &&
