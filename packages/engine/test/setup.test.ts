@@ -27,6 +27,8 @@ import type { Result } from '../src/result.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { EngineError } from '../src/errors.js'
 import {
+  chooseStartingBonus,
+  placeReservedWonder,
   countSetupTrade,
   finishSetupStep,
   passSetup,
@@ -40,7 +42,7 @@ import type { SetupStepId } from '../src/setup.js'
 import type { GameState, Playerhand } from '../src/state.js'
 import { activeTurnStatus, findPlayer, toPlayerView } from '../src/state.js'
 import { capitalOf } from '../src/sot.js'
-import { tradeAroundCitiesOf } from '../src/trade-collection.js'
+import { collectTradeForTurn, undoTradeCollection, tradeAroundCitiesOf } from '../src/trade-collection.js'
 import { tradeCeilingOf } from '../src/limits.js'
 
 import { CASH1981, CHUL, ITCHI, KARANDRAS1 } from './fixture.js'
@@ -100,7 +102,7 @@ function withCapital(state: GameState): GameState {
   return unwrap(setCapital(state, { playerId: CASH1981, column: square.column, row: square.row, ...(square.direction === undefined ? {} : { direction: square.direction }), at: AT }))
 }
 
-function withFigures(state: GameState, which: readonly ('army' | 'scout' | 'white')[] = ['army', 'scout']): GameState {
+function withFigures(state: GameState, which: readonly ('army' | 'scout' | 'white' | 'extra')[] = ['army', 'scout']): GameState {
   let next = state
   for (const figure of which) {
     const item = stepOf(next, 'figures').items.find((candidate) => candidate.id === figure)
@@ -1290,5 +1292,110 @@ describe('who holds the turn while setup is passed on', () => {
     expect(holderOf(state)).toBe('Karandras1')
     state = pass(reveal(state, KARANDRAS1, 'Chinese'), KARANDRAS1)
     expect(holderOf(state)).toBe('Itchi')
+  })
+})
+
+describe('Live starting bonus', () => {
+  const playerId = CASH1981
+  const offered = (name: string): GameState => {
+    const base = fourColours()
+    return revealed(name, { ...base, live: true, players: base.players.map((p) =>
+      p.playerId === playerId ? { ...p, startingBonus: 'pending' } : p) })
+  }
+
+  it('offers only new level I technologies, once, without spending trade or a research turn', () => {
+    const base = offered('Germans')
+    expect(setupView(base)?.bonusTechnologies).toContain('Navigation')
+    expect(setupView(base)?.bonusTechnologies).not.toContain('Metalworking')
+    expect(setupGateOf(base, me(base))).toContain('bonus')
+    expect(JSON.stringify(toPlayerView(base, KARANDRAS1))).not.toContain('bonusTechnologies')
+    for (const tech of ['Metalworking', 'Irrigation', '']) {
+      expect(chooseStartingBonus(base, { playerId, bonus: 'technology', tech }).ok).toBe(false)
+    }
+    const next = unwrap(chooseStartingBonus(base, { playerId, bonus: 'technology', tech: 'Navigation' }))
+    expect(me(next).techsChosen.at(-1)).toMatchObject({ name: 'Navigation', hidden: false, level: 1 })
+    expect(me(next).stats.trade).toBe(me(base).stats.trade)
+    expect(me(next).researchTurns).toEqual(me(base).researchTurns)
+    expect(setupView(next)?.bonusTechnologies).toBeUndefined()
+    expect(chooseStartingBonus(next, { playerId, bonus: 'army' }).ok).toBe(false)
+    expect(chooseStartingBonus({ ...base, live: false }, { playerId, bonus: 'army' }).ok).toBe(false)
+    expect(chooseStartingBonus(revealed('Romans'), { playerId, bonus: 'boost' }).ok).toBe(false)
+  })
+
+  it.each([['Russians', 'army'], ['Spanish', 'scout']] as const)('adds a separate colour figure for %s', (name, bonus) => {
+    const initial = withCapital(unwrap(chooseStartingBonus(offered(name), { playerId, bonus })))
+    const extra = withFigures(initial, ['extra'])
+    expect(stepOf(extra, 'figures').items.find((i) => i.id === bonus)?.status).toBe('todo')
+    const placed = withFigures(extra, ['army', 'scout', 'white'])
+    expect(piecesOf(placed, 'figures/red' + bonus)).toHaveLength(2)
+    expect(stepOf(placed, 'figures').status).toBe('done')
+    const undone = unwrap(undoSetupStep(placed, { playerId, step: 'figure', figure: 'extra' }))
+    expect(piecesOf(undone, 'figures/red' + bonus)).toHaveLength(1)
+    expect(stepOf(undone, 'figures').items.find((i) => i.id === 'extra')?.status).toBe('todo')
+    expect(stepOf(undone, 'figures').items.find((i) => i.id === bonus)?.status).toBe('done')
+    expect(stepOf(withFigures(undone, ['extra']), 'figures').status).toBe('done')
+  })
+
+  it('gives an ancient wonder outside the normal market draw and keeps the same piece on undo', () => {
+    const base = offered('Romans')
+    const ancient = (s: GameState) => s.items.filter((i) => i.sheetName === 'ANCIENT_WONDERS')
+    const granted = withCapital(unwrap(chooseStartingBonus(base, { playerId, bonus: 'wonder' })))
+    expect(ancient(granted)).toEqual(ancient(base).slice(0, -1))
+    const cell = stepOf(granted, 'wonder').squares[0]!
+    const placed = unwrap(placeSetupWonder(granted, { playerId, ...cell }))
+    expect(stepOf(placed, 'wonder').status).toBe('done')
+    const undone = unwrap(undoSetupStep(placed, { playerId, step: 'wonder' }))
+    expect(undone.board.pieces.filter((p) => p.category === 'wonder').map((p) => p.id))
+      .toEqual(granted.board.pieces.filter((p) => p.category === 'wonder').map((p) => p.id))
+    expect(chooseStartingBonus(undone, { playerId, bonus: 'wonder' }).ok).toBe(false)
+  })
+
+  it('keeps the Egyptian reserve inactive until a second city has a legal square', () => {
+    const granted = withPolicy(withFigures(withCapital(unwrap(chooseStartingBonus(offered('Egyptians'), { playerId, bonus: 'wonder' })))))
+    expect(me(granted).reservedWonder).toBeTruthy()
+    expect(granted.board.pieces.filter((p) => p.category === 'wonder')).toHaveLength(1)
+    const placed = unwrap(placeSetupWonder(granted, { playerId, ...stepOf(granted, 'wonder').squares[0]! }))
+    const done = unwrap(finishSetupStep(unwrap(countSetupTrade(placed, { playerId })), { playerId }))
+    expect(toPlayerView(done, playerId).you?.reserve?.squares).toEqual([])
+    expect(placeReservedWonder(done, { playerId, column: 1, row: 2 }).ok).toBe(false)
+    const city = unwrap(placePiece(done, { playerId, assetId: 'cities/redcity2', x: 3 * SQUARE_SIZE + 4, y: mapTop(done.board) + 3 * SQUARE_SIZE + 4 }))
+    const cell = toPlayerView(city, playerId).you?.reserve?.squares[0]!
+    expect(cell).toBeDefined()
+    const used = unwrap(placeReservedWonder(city, { playerId, ...cell }))
+    expect(me(used).reservedWonder).toBeUndefined()
+    expect(used.board.pieces.filter((p) => p.category === 'wonder')).toHaveLength(2)
+    expect(placeReservedWonder(used, { playerId, ...cell }).ok).toBe(false)
+  })
+
+  it('does not pay spent Golden age income twice when the phase is reopened', () => {
+    const state = unwrap(chooseStartingBonus(offered('Germans'), { playerId, bonus: 'boost' }))
+    const player = me(state)
+    const paid = collectTradeForTurn(state, player, createPlayerTurn(player.username, 1))
+    expect(paid.player.stats.trade).toBe(2)
+    for (const trade of [0, 1, 2]) {
+      const spent = { ...paid.player, stats: { ...paid.player.stats, trade, culture: 0 } }
+      const reopened = undoTradeCollection(spent, paid.turn)
+      expect(collectTradeForTurn(state, reopened.player, reopened.turn).player.stats).toEqual(spent.stats)
+    }
+  })
+
+  it('applies Golden age once per Trade in rounds 1–3 and only to the capital for production', () => {
+    const base = withCapital(unwrap(chooseStartingBonus(offered('Russians'), { playerId, bonus: 'boost' })))
+    const city = unwrap(placePiece(base, { playerId, assetId: 'cities/redcity2', x: 3 * SQUARE_SIZE + 4, y: mapTop(base.board) + 3 * SQUARE_SIZE + 4 }))
+    const start = unwrap(countSetupTrade(city, { playerId }))
+    expect(me(start).stats.trade).toBe(tradeAroundCitiesOf(city, me(city)))
+    for (const n of [1, 2, 3, 4]) {
+      const state = { ...start, chatOrdersStartTurn: n }
+      const player = me(state)
+      const active = n <= 3 ? 1 : 0
+      const cities = toPlayerView(state, playerId).you!.cities
+      expect(cities).toHaveLength(2)
+      for (const c of cities) expect(c.boost).toBe(c.pieceId === capitalOf(state, player)?.id ? active : 0)
+      const paid = collectTradeForTurn(state, player, createPlayerTurn(player.username, n))
+      expect(paid.player.stats.culture).toBe(player.stats.culture + active)
+      expect(paid.player.stats.trade).toBe(player.stats.trade + tradeAroundCitiesOf(state, player) + 2 * active)
+      expect(collectTradeForTurn(state, paid.player, paid.turn)).toEqual(paid)
+      expect(undoTradeCollection(paid.player, paid.turn).player.stats).toEqual(player.stats)
+    }
   })
 })

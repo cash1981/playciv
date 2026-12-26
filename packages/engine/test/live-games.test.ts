@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   answerEndGame,
+  assignStartingBonus,
   createGame,
   endGame,
   expireReadyCheck,
@@ -54,6 +55,27 @@ describe('a turn-based game', () => {
 })
 
 describe('the ready check', () => {
+  it('drops a bonus on a broken ready check and refuses it in turn-based games', () => {
+    const input = { playerId: 'id-anna', username: 'bo', at: LATER }
+    expect(assignStartingBonus(table(2, false), input).ok).toBe(false)
+    expect(assignStartingBonus(table(2), { ...input, at: TOO_LATE }).ok).toBe(false)
+    const assigned = unwrap(assignStartingBonus(table(2), input))
+    const reopened = unwrap(expireReadyCheck(ready(assigned, 'anna'), { at: TOO_LATE }))
+    expect(toPlayerView(join(reopened, 'cleo'), 'id-anna')).not.toHaveProperty('startingBonus')
+  })
+
+  it('reopens an already completed setup only for the designated seat', () => {
+    const state = unwrap(assignStartingBonus(table(2), { playerId: 'id-anna', username: 'bo', at: LATER }))
+    const civ = state.items.find((item) => item.kind === 'civ')
+    if (civ?.kind !== 'civ') throw new Error('Missing civ')
+    const early = { ...state, players: state.players.map((player) => ({
+      ...player, civilization: civ, setup: { required: true, finished: true, placed: [], historyIds: [] },
+    })) }
+    const started = ready(ready(early, 'anna'), 'bo')
+    expect(toPlayerView(started, 'id-bo').you?.setup?.bonusTechnologies?.length).toBeGreaterThan(0)
+    expect(toPlayerView(started, 'id-anna').you?.setup).toBeNull()
+  })
+
   it('opens when the last seat is taken instead of starting the game', () => {
     const state = table()
     expect(gameHasStarted(state)).toBe(false)

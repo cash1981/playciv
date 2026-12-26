@@ -142,3 +142,17 @@ describe('LivePanel (issue #473)', () => {
     expect(screen.getByRole('alert').textContent).toBe('The host refused you a seat at this table.')
   })
 })
+
+it('shows the starting bonus selector only to the unconfirmed host', async () => {
+  const assign = vi.spyOn(api, 'assignStartingBonus').mockResolvedValue(view({ rev: 1, startingBonus: { username: 'bo', choice: 'pending' } }))
+  const table = { id: 'g1', rev: 0, readyCheck: { deadline: null, ready: [] } }
+  const panel = (host: boolean) => <LivePanel view={view({ ...table, you: { username: 'anna', gameCreator: host } })}
+    signedIn busy={false} {...handlers()} />
+  const { rerender } = render(panel(false))
+  expect(screen.queryByRole('combobox')).toBeNull()
+  rerender(panel(true))
+  await act(async () => fireEvent.change(screen.getByRole('combobox'), { target: { value: 'bo' } }))
+  expect(assign).toHaveBeenCalledWith('g1', 'bo')
+  expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('bo')
+  assign.mockRestore()
+})

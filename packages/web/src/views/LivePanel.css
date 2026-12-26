@@ -70,3 +70,20 @@
 div.live-kick p {
   margin: 0.5rem 0 0;
 }
+
+.live-bonus {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0.75rem 0;
+  overflow-wrap: anywhere;
+}
+
+.live-bonus select {
+  max-width: 100%;
+}
+
+.live-bonus small {
+  flex-basis: 100%;
+}

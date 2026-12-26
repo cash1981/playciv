@@ -15,8 +15,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-import { squareLabel } from '@civ/engine'
-import type { GrowDirection } from '@civ/engine'
+import { STARTING_BONUSES, STARTING_BONUS_LABELS, squareLabel } from '@civ/engine'
+import type { GrowDirection, StartingBonus } from '@civ/engine'
 
 import { api } from '../lib/api.js'
 import type { PlayerView, SetupRequestBody } from '../lib/api.js'
@@ -239,8 +239,8 @@ export function SetupPanel({ gameId, view, busy, readOnly, run }: Props): React.
     if (square !== null) send(`figure:${item.id}`, { step: 'figure', figure: item.id, column: square.column, row: square.row })
   }
 
-  const placeWonder = async (): Promise<void> => {
-    const square = await pickSquare({ kind: 'wonder' }, 'wonder', "Egypt's wonder", (cell) => `Place Egypt's wonder on ${cell.label}`)
+  const placeWonder = async (label: string): Promise<void> => {
+    const square = await pickSquare({ kind: 'wonder' }, 'wonder', label, (cell) => `Place ${label} on ${cell.label}`)
     if (square !== null) send('wonder', { step: 'wonder', column: square.column, row: square.row })
   }
 
@@ -333,8 +333,8 @@ export function SetupPanel({ gameId, view, busy, readOnly, run }: Props): React.
       case 'wonder':
         return (
           <>
-            {step.status !== 'done' && pickButton('wonder', 'Place wonder', "Place Egypt's wonder", () => void placeWonder(), blocked)}
-            {step.canUndo && undoButton("Egypt's wonder", { undo: true, step: 'wonder' })}
+            {step.status !== 'done' && pickButton('wonder', 'Place wonder', `Place ${step.label}`, () => void placeWonder(step.label), blocked)}
+            {step.canUndo && undoButton(step.label, { undo: true, step: 'wonder' })}
           </>
         )
       case 'figures':
@@ -358,6 +358,8 @@ export function SetupPanel({ gameId, view, busy, readOnly, run }: Props): React.
 
   return (
     <section className="setup-panel" aria-label="Setup">
+      {setup.bonusTechnologies && <StartingBonusPicker techs={setup.bonusTechnologies} civ={you.civilization?.name ?? ''}
+        disabled={disabled} choose={(body) => send('bonus', body)} />}
       {setup.blocksTurn === null ? (
         <p className="setup-summary muted">Setup is complete. Press Finish setup to close it; until then you can still move or take back a step.</p>
       ) : (
@@ -413,5 +415,70 @@ export function SetupPanel({ gameId, view, busy, readOnly, run }: Props): React.
         ))}
       </ol>
     </section>
+  )
+}
+
+function StartingBonusPicker({ techs, civ, disabled, choose }: {
+  techs: readonly string[]
+  civ: string
+  disabled: boolean
+  choose: (body: Extract<SetupRequestBody, { step: 'bonus' }>) => void
+}) {
+  const [choice, select] = useState<StartingBonus>()
+  const [tech, setTech] = useState('')
+  const hints: Record<StartingBonus, string> = {
+    wonder: civ === 'Egyptians' ? 'Reserve it for another city. Keep your Egyptian wonder in the capital.' : 'Place it in your capital for free.',
+    army: civ === 'Russians' ? 'Start with three armies, including your white army.' : 'Place one more army in your capital’s outskirts.',
+    scout: civ === 'Spanish' ? 'Start with three scouts, including your white scout.' : 'Place one more scout in your capital’s outskirts.',
+    technology: 'Choose a new technology for free. You can still research this round.',
+    boost: 'Rounds 1–3 only. Gain 2 trade and 1 culture at Trade, plus 1 production in the capital.',
+  }
+  return (
+    <fieldset className="setup-step bonus-picker" disabled={disabled}>
+      <legend>Choose one starting bonus · {civ}</legend>
+      {STARTING_BONUSES.map((kind) => (
+        <label key={kind} className={choice === kind ? 'selected' : ''}>
+          <input type="radio" name="starting-bonus" checked={choice === kind} onChange={() => select(kind)} />
+          <span><strong>{STARTING_BONUS_LABELS[kind]}</strong><small>{hints[kind]}</small></span>
+        </label>
+      ))}
+      {choice === 'technology' && (
+        <select aria-label="Level I technology" value={tech} onChange={(event) => setTech(event.target.value)}>
+          <option value="">Choose a technology</option>
+          {techs.map((name) => <option key={name}>{name}</option>)}
+        </select>
+      )}
+      <small>This choice is final.</small>
+      <button type="button" className="primary" disabled={!choice || (choice === 'technology' && !techs.includes(tech))}
+        onClick={() => choice && choose({ step: 'bonus', bonus: choice, ...(choice === 'technology' ? { tech } : {}) })}>
+        Confirm bonus
+      </button>
+    </fieldset>
+  )
+}
+
+export function ReservedWonder({ gameId, view, busy, readOnly, run }: Props) {
+  const [picked, pick] = useState('')
+  const reserve = view.you?.reserve
+  if (!reserve || !view.you) return null
+  const cell = reserve.squares.find((square) => square.label === picked)
+  const place = () => {
+    if (!cell || !view.you) return
+    void pressOnce(`${gameId}:${view.you.playerId}:reserve:${picked}`, run,
+      (requestId) => api.setup(gameId, { step: 'reserve', column: cell.column, row: cell.row }, requestId, view.rev), view)
+  }
+  return (
+    <fieldset className="setup-step bonus-picker" disabled={busy || readOnly}>
+      <legend>Reserved wonder · {reserve.name}</legend>
+      {reserve.squares.length === 0 ? 'You need another city with an empty land square and no wonder.' : (
+        <>
+          <select aria-label="Wonder square" value={picked} onChange={(event) => pick(event.target.value)}>
+            <option value="">Choose a square</option>
+            {reserve.squares.map((square) => <option key={square.label}>{square.label}</option>)}
+          </select>
+          <button type="button" disabled={!cell} onClick={place}>Place free wonder</button>
+        </>
+      )}
+    </fieldset>
   )
 }

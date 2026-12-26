@@ -25,6 +25,7 @@ import { CITY_STATE_ICONS } from './city-state.js'
 import { coinSourcesOf, totalCoins } from './coins.js'
 import { blockingCells, blocksEmptySquare, isEmptySquare } from './empty-square.js'
 import { capitalOf, figuresOnMap, scoutDestinationsOf } from './sot.js'
+import { goldenAge } from './starting-bonus.js'
 import { turnStatus } from './turn.js'
 import type { GameState, Playerhand } from './state.js'
 import { disasterAt, terrainAt } from './terrain.js'
@@ -359,7 +360,7 @@ function productionBoostsOf(
   cityPieceId: string,
 ): readonly { readonly tech: string; readonly amount: number }[] {
   const turn = turnStatus(state).currentTurn
-  return state.assistedActions.flatMap((record) => {
+  const boosts = state.assistedActions.flatMap((record) => {
     if (record.status !== 'applied' || record.playerId !== player.playerId || record.turnNumber !== turn) return []
     const effect = record.effect
     if (effect.kind === 'productionBoost' && effect.cityPieceId === cityPieceId) return [{ tech: effect.tech, amount: effect.amount }]
@@ -368,6 +369,10 @@ function productionBoostsOf(
     if (effect.kind === 'playCard' && effect.hammers?.cityPieceId === cityPieceId) return [{ tech: effect.name, amount: effect.hammers.amount }]
     return []
   })
+  if (goldenAge(state, player, turn) && capitalOf(state, player)?.id === cityPieceId) {
+    boosts.push({ tech: 'Golden age', amount: 1 })
+  }
+  return boosts
 }
 
 /**

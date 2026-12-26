@@ -719,3 +719,21 @@ describe('the government', () => {
     expect(within(row('government')).queryAllByRole('button')).toHaveLength(0)
   })
 })
+
+describe('Starting bonus', () => {
+  it('offers five alternatives, requiring a specific technology only for that choice', async () => {
+    const send = vi.spyOn(api, 'setup').mockResolvedValue({} as PlayerView)
+    renderPanel(viewWith([], GATE, {
+      civilization: { name: 'Spanish' },
+      setup: { steps: [], blocksTurn: GATE, bonusTechnologies: ['Writing'] },
+    }))
+    expect(screen.getAllByRole('radio')).toHaveLength(5)
+    expect(screen.getByText(/three scouts/)).toBeTruthy()
+    expect(button('Confirm bonus').disabled).toBe(true)
+    fireEvent.click(screen.getByRole('radio', { name: /Level I technology/ }))
+    expect(button('Confirm bonus').disabled).toBe(true)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Writing' } })
+    fireEvent.click(button('Confirm bonus'))
+    await waitFor(() => expect(send.mock.calls[0]?.[1]).toEqual({ step: 'bonus', bonus: 'technology', tech: 'Writing' }))
+  })
+})

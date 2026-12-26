@@ -3,7 +3,7 @@
  * shows.
  */
 
-import { answerEndGame, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, refusePlayer, renameSeats, startKick } from '@civ/engine'
+import { answerEndGame, assignStartingBonus, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, refusePlayer, renameSeats, startKick } from '@civ/engine'
 import type { EngineError, GameState } from '@civ/engine'
 import type { Context } from 'hono'
 
@@ -24,6 +24,16 @@ type Action = (state: GameState) => { ok: true; value: GameState } | { ok: false
 export function registerLiveRoutes(app: App, context: AppContext): void {
   const auth = authenticateWith(context)
   const optionalAuth = authenticateOptionallyWith(context)
+
+  app.post('/api/games/:gameId/starting-bonus', auth, async (c) => {
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    const username = body['username']
+    if (username !== null && (typeof username !== 'string' || !username)) return sendError(c, 400, 'BAD_REQUEST', 'Choose a player or null.')
+    const playerId = currentPlayer(c).id
+    return applyToGame(context, c, c.req.param('gameId'),
+      (state) => assignStartingBonus(state, { playerId, username, at: new Date().toISOString() }),
+      undefined, { skipSaveWhenUnchanged: true })
+  })
 
   app.post('/api/games/:gameId/ready', auth, async (c) => {
     const playerId = currentPlayer(c).id
