@@ -1124,8 +1124,8 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   (human). An army may not walk past a relic without Flight either (human 2026-12-15: taking it ends the move); landing on
   one still ends the move only when the player confirms the taking. A scout is never stopped by one, as it may only stand on a relic with an army of its player. The movement
   culture cards (`cardRulesOf`) are not changed. Ruling 283 ("cross but not end on a hut or village with Flight") belongs to the Migrants, Colonists and
-  Immigrants cards, not ordinary travel. Not automated: a village is entered only after winning a barbarian battle (the Zulu
-  take villages free, ruling 113).
+  Immigrants cards, not ordinary travel. An army that ends its move on a village fights the barbarians for it (see Village
+  fight below); the Zulu take villages free (ruling 113).
 - **Scouts** may not enter a hut or village square, not even crossing (base p. 15 and 20), except huts under a revealed
   Pacifism, nor a relic square unless one of the owner's armies stands there. A Republic makes no difference.
 - **Other players' figures** (human): an army may end on them, asked first, and the battle starts at once ("Figure movement" below), the winner takes the loot ("Loot"); without Flight
@@ -1395,9 +1395,12 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 
 - **Romans:** a wonder build also advances the leader marker one space free, as a city does; the wonder is refused before
   placement while that advance is stopped.
-- **Village fight** (human): an army that is not a scout or Zulu and ends its move on a village is asked whether to fight
-  the barbarians for it. OK starts the battle at once and the token is not drawn; Cancel just moves there. The Zulu keep
-  "Draw the village now?".
+- **Village fight** (human 2026-12-26, replacing the choice to just move there): an army that is not Zulu cannot end its
+  move on a village without fighting the barbarians for it. The battle starts at once and the token is not drawn. The
+  engine refuses such a move without the fight, and therefore also while another battle is on. The web asks Fight the
+  barbarians or Cancel. The Zulu keep "Draw the village now?". Card moves that leave the village where it is start no fight.
+  The board Undo of the move calls the fight off while nothing has happened in it (the barbarians drawn stay with their
+  controller), and the Redo starts it again; that Redo is refused while another battle is on.
 - **Conquest offers** (human: always a prompt, never an automatic gain): after a won battle, every civ may take the village
   token and card; the Romans also advance one space free per village or city conquered, the Chinese gain 3 culture per
   village. A decline leaves the token on the map. The game has no conquest event, so `conquest.ts` infers it from the army's
@@ -1461,8 +1464,8 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   the battle starts against the city's owner, whoever else is on the square. A scout never attacks, so it does not enter. Only the
   centre squares are meant: a Brandenburg Gate keeps figures from ending in the outskirts, but they can still be crossed, and the
   centre can still be attacked.
-- **Village fight dialog** (human 2026-12-14): the question for an army on a village has three answers (Fight the barbarians,
-  Just move there, Cancel); Cancel no longer moves the army. In a city, "just move" is not an answer: it is Attack or Steal.
+- **Move questions** (human 2026-12-14): Cancel never moves the army. In a city, "just move" is not an answer: it is Attack
+  or Steal.
 - **Thomas Edison's list** (human 2026-12-14): taken when Play is pressed, techs of the chosen player that the player has not
   revealed and has room for on the pyramid (no level limit); the card is unavailable when no player has one. A tech learned earlier
   in the Start of Turn has made room by then.

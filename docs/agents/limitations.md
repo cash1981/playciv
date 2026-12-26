@@ -61,8 +61,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     changes owner is not modelled.
   - Only each player's last qualifying move is pending. A board Undo of that move leaves it in place; it counts only while the
     army stands on the recorded square, and a newer move or the next battle replaces or uses it up.
-  - The village fight question is asked by the web client from what it sees; when the engine ignores it (another player's
-    figures on the square, a battle already active) the army just moves.
+  - The village fight question is asked by the web client from what it sees. With another player's figures on the square the
+    engine starts the battle against them instead; with a battle already on it refuses the move.
 - **Legacy board layouts:** pre-shape three- and five-player saves that already hold pieces keep 16×16 rectangular slots; only
   an empty three-player board moves into the pyramid. On the legacy five-player rectangle, player 5 shares player 1's starting
   corner. `engine/test/board.test.ts` pins this; reshaping would move existing pieces.
