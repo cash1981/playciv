@@ -539,6 +539,7 @@ export interface PublicTradeOffer {
 /** The assisted actions the game can perform for a player. See `assisted.ts`. */
 export type AssistedActionKind =
   | CultureCardKind
+  | 'germanResource'
   | 'democracy'
   | 'printingPress'
   | 'cultureAdvance'
@@ -946,9 +947,11 @@ export type AssistedEffect =
       readonly grantId: string | null
     }
   | {
-      /** Big Ben or Machu Picchu: the tokens taken from the market into the player's area. */
+      /** Big Ben, Machu Picchu or the Germans: the tokens taken from the market into the player's area. */
       readonly kind: 'marketResources'
       readonly subject: string
+      /** The Germans only: the tech whose free resource this was. */
+      readonly germanTech?: string
       readonly tokens: readonly {
         readonly resource: string
         readonly pieceId: string
@@ -1590,6 +1593,10 @@ export interface TechRevealEffect {
    * same tech again does not pay it twice. Such a record carries no culture and no units.
    */
   readonly paid?: true
+  /** The Germans: the tech's free resource from the market is still to be taken (`assisted-germans.ts`). */
+  readonly resourceOwed?: true
+  /** The token the Germans took for it, so taking the tech back takes it back. */
+  readonly resourceToken?: { readonly resource: string; readonly pieceId: string; readonly historyId: string }
 }
 
 /** One player's last Discard of barbarian units (`barbarianDiscards`). */

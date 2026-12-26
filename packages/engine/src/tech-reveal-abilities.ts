@@ -23,6 +23,7 @@ import { deckWith } from './item-number.js'
 import { isUnit, itemName } from './item.js'
 import type { Item } from './item.js'
 import { appendLog, appendPublicLog } from './log.js'
+import { returnToMarket } from './market-resources.js'
 import { SHEET_LABEL } from './sheet-name.js'
 import type { GameState, TechRevealEffect } from './state.js'
 import { findPlayer, withPlayer } from './state.js'
@@ -94,7 +95,7 @@ export function applyTechRevealAbilities(state: GameState, playerId: string, tec
       units.push({ itemId: card.id, sheetName })
     }
     next = appendPublicLog(next, player.username, player.playerId, `may take one resource of their choice from the market as the Germans (${techName})`)
-    return recorded(next, { playerId, techName, culture: 0, units })
+    return recorded(next, { playerId, techName, culture: 0, units, resourceOwed: true })
   }
   return state
 }
@@ -124,6 +125,15 @@ export function undoTechRevealAbilities(state: GameState, playerId: string, tech
   const said: string[] = []
   let complete = true
   for (const effect of effects) {
+    // The free resource goes back too; one that was never taken just stops being owed
+    if (effect.resourceToken !== undefined) {
+      const returned = returnToMarket(next, playerId, [effect.resourceToken], null)
+      if (typeof returned === 'string') complete = false
+      else {
+        next = returned
+        said.push(`took back the free ${effect.resourceToken.resource}`)
+      }
+    }
     const holder = findPlayer(next, playerId)
     if (holder === undefined) continue
     const wanted = new Set(effect.units.map((unit) => unit.itemId))
