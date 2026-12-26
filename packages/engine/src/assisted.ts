@@ -25,6 +25,7 @@
  * `openCityManagementTurn` back.
  */
 
+import { iconLeftFor } from './harvest-squares.js'
 import { earnTechCoin, returnTechCoin } from './tech-coins.js'
 import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, putPieceBackKeepingSheet, removePiece, setWonderOwner } from './actions/board.js'
 import { availableKingId, holdsFaceupKing } from './twain.js'
@@ -45,6 +46,7 @@ import {
   engineeringSpentFor,
   freeTurnAction,
   lastLogId,
+  extraActionCardFor,
   extraCityActionFor,
   openCityManagementTurn,
   placeBack,
@@ -1760,6 +1762,8 @@ const harvest: AssistedActionDefinition = {
     if (area === undefined) return err(failed('You have no player area to put the token in.'))
     const again = earlierCityActions(state, player, city, context.confirmedAnotherCityAction, CITY_ACTION_LABELS.harvest ?? 'harvest')
     if (again.refusal !== undefined) return err(rejected('harvest', again.refusal))
+    // The choice is only open with no icon left when an extra action of a card can be used for it
+    const card = iconLeftFor(state, player, { resource, squares: choice.squares }) ? undefined : extraActionCardFor(state, player, city.cityPieceId)
     const region = areaSlotRegion(area)
     const placed = placeUnchecked(state, {
       playerId: player.playerId,
@@ -1777,7 +1781,7 @@ const harvest: AssistedActionDefinition = {
     const logged = appendLog(placed, {
       username: player.username,
       playerId: player.playerId,
-      publicLog: `${player.username} harvested ${resource} with ${city.label} (${choice.label})${again.note}`,
+      publicLog: `${player.username} harvested ${resource} with ${city.label} (${choice.label})${card === undefined ? again.note : ` again, with an extra city action from ${card.name}`}`,
       privateLog: '',
       createdAt: context.at ?? null,
       assistedActionId: context.requestId,
@@ -1791,6 +1795,8 @@ const harvest: AssistedActionDefinition = {
         resource,
         pieceId: piece.id,
         historyId: entry.id,
+        squares: choice.squares,
+        ...(card === undefined ? {} : { again: true }),
       },
       logId: lastLogId(logged),
     })
@@ -2238,8 +2244,13 @@ export function performAssistedAction(
   const status = turnStatus(state)
   const effect = applied.value.effect
   const cityAction = cityActionOf({ kind: input.action, effect })
+  // Harvesting a square again is what a card's extra action allows, so it uses the card even where another allowance would do
   const lovelaceCreditId =
-    cityAction === undefined ? undefined : extraCityActionFor(state, player, cityAction.cityPieceId, cityAction.label)?.creditId
+    cityAction === undefined
+      ? undefined
+      : effect.kind === 'harvest' && effect.again === true
+        ? extraActionCardFor(state, player, cityAction.cityPieceId)?.id
+        : extraCityActionFor(state, player, cityAction.cityPieceId, cityAction.label)?.creditId
   const record: AssistedActionRecord = {
     kingAtAction: availableKingId(state, player),
     kingFaceupAtAction: holdsFaceupKing(state, player),

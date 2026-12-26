@@ -382,7 +382,7 @@ export function HarvestPanel({
           </p>
           {angkor.status === 'ready' && (
             <ul className="build-choices">
-              {options.choices.map((choice) => (
+              {(angkor.choices ?? options.choices).map((choice) => (
                 <li key={`${choice.resource}:${choice.scoutPieceId ?? 'outskirts'}`} className="build-choice">
                   <span className="build-choice-text">
                     <strong>{choice.label}</strong>

@@ -72,7 +72,9 @@ export interface HarvestChoiceView {
   readonly label: string
   /** The scout whose square it is; `null` for a resource in the outskirts. */
   readonly scoutPieceId: string | null
-  /** Whether the market still has a token of it. */
+  /** The squares whose icon this choice would harvest: one of them is used up. */
+  readonly squares: readonly string[]
+  /** Whether it can be taken: the market has a token, and in the city's options an icon is left this turn. */
   readonly available: boolean
   /** Why not, when it is not available. */
   readonly unavailableReason: string | null
@@ -220,6 +222,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
   const unknown: string[] = []
   const coveredResources: string[] = []
   const found = new Map<ResourceKind, string[]>()
+  const foundSquares = new Map<ResourceKind, string[]>()
   const sentTo = new Map(scoutDestinationsOf(state, player).map((assignment) => [assignment.scoutPieceId, assignment]))
   const sentAway: string[] = []
   const sentAwayBy = new Set<string>()
@@ -247,6 +250,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
     for (const resource of reading.resources) {
       const square = reading.covered === 'city-state' ? `${reading.label} (${reading.source})` : reading.label
       found.set(resource, [...(found.get(resource) ?? []), square])
+      foundSquares.set(resource, [...(foundSquares.get(resource) ?? []), reading.label])
     }
   }
 
@@ -317,6 +321,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
         resource,
         label: `${resourceName(resource)} under ${army ? 'an army' : 'a scout'} at ${reading.label}${marker ? ` (${marker.label})` : ''}`,
         scoutPieceId: piece.id,
+        squares: [reading.label],
         available: true,
         unavailableReason: null,
       })
@@ -343,6 +348,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
           resource,
           label: `${resourceName(resource)} at ${listSquares(squares)}`,
           scoutPieceId: null,
+          squares: foundSquares.get(resource) ?? [],
           available: true,
           unavailableReason: null,
         },
@@ -359,7 +365,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
   if (coveredResources.length > 0) {
     harvestNotes.push(`${listSquares(coveredResources)} ${coveredResources.length === 1 ? 'is' : 'are'} covered by a building, wonder, Great Person or disaster token and cannot be harvested.`)
   }
-  harvestNotes.push('The same resource icon cannot be harvested twice in a turn, also not by two cities. The game does not track that.')
+  harvestNotes.push('A resource icon is harvested once a turn, also not by two cities. Only an extra action (Ada Lovelace, Supply Drop) or Angkor Wat takes one again.')
 
   return {
     devote: {

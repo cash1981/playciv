@@ -962,6 +962,8 @@ export type AssistedEffect =
       readonly pieceId: string
       readonly position: { readonly x: number; readonly y: number }
       readonly historyId: string
+      /** The squares the harvest could have used (`harvest-squares.ts`); absent in older saves. */
+      readonly squares?: readonly string[]
     }
   | {
       readonly kind: 'playCard'
@@ -1404,6 +1406,10 @@ export type AssistedEffect =
       /** The token that was placed and the board history entry that placed it. */
       readonly pieceId: string
       readonly historyId: string
+      /** The squares the harvest could have used (`harvest-squares.ts`); absent in older saves. */
+      readonly squares?: readonly string[]
+      /** A card's extra action took an icon that was already harvested this turn. */
+      readonly again?: boolean
       /** Angkor Wat's second harvest only: the record of the harvest it shares the city action with. */
       readonly pairedWith?: string
     }

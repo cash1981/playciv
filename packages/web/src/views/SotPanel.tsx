@@ -360,8 +360,8 @@ function FeudalismHarvest({
               cities, or under a scout (or a sent English army) that gathers for it. The list is what the map shows around each city.
             </p>
             <p>
-              The same resource icon cannot be harvested twice in a turn, also not by the Harvest of a city. The game
-              does not track that.
+              A resource icon is harvested once a turn, so what Feudalism takes here, a city cannot take again. Only an
+              extra action (Ada Lovelace, Supply Drop) or Angkor Wat takes one again.
             </p>
             <p>{feudalism.reason}</p>
             {options.length === 0 && <p>The map shows no resource in the outskirts of your cities.</p>}

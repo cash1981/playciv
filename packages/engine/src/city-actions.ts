@@ -14,8 +14,9 @@
  * call each other inside functions, never while the modules load.
  */
 
-import { PHASE_REASON, cityActionsTakenThisTurn, extraCityActionFor, openCityManagementTurn } from './assisted-core.js'
-import { angkorWatOptionOf } from './assisted-angkor.js'
+import { iconLeftFor } from './harvest-squares.js'
+import { PHASE_REASON, cityActionsTakenThisTurn, extraActionCardFor, extraCityActionFor, openCityManagementTurn } from './assisted-core.js'
+import { angkorWatOptionOf, harvestOfThisTurn } from './assisted-angkor.js'
 import type { AngkorWatOption } from './assisted-angkor.js'
 import { darwinStatusOf } from './assisted-arts.js'
 import { cityFootprintsOf, mapCellOf } from './blockade.js'
@@ -90,19 +91,30 @@ function marketHas(state: GameState, resource: string): boolean {
   return remaining === undefined || remaining > 0
 }
 
-function harvestOptionOf(state: GameState, gathering: HarvestGathering, label: string, open: boolean): HarvestOption {
-  const choices = gathering.choices.map((choice): HarvestChoiceView =>
-    marketHas(state, choice.resource)
-      ? choice
-      : { ...choice, available: false, unavailableReason: `The market has no ${choice.resource} token left.` },
-  )
+/** A choice with why it cannot be taken: no token in the market, or (unless `again`) no icon left this turn. */
+function harvestChoice(state: GameState, player: Playerhand, choice: HarvestChoiceView, again: boolean, secondOfCity?: string): HarvestChoiceView {
+  if (!marketHas(state, choice.resource)) {
+    return { ...choice, available: false, unavailableReason: `The market has no ${choice.resource} token left.` }
+  }
+  const harvest = { resource: choice.resource, squares: choice.squares, ...(secondOfCity === undefined ? {} : { city: secondOfCity, second: true }) }
+  return again || iconLeftFor(state, player, harvest)
+    ? choice
+    : { ...choice, available: false, unavailableReason: ALREADY_HARVESTED }
+}
+
+const ALREADY_HARVESTED = 'Already harvested this turn. Only an extra action of this city (Ada Lovelace, Supply Drop), after its first, can take it again.'
+
+function harvestOptionOf(state: GameState, player: Playerhand, cityPieceId: string, gathering: HarvestGathering, label: string, open: boolean): HarvestOption {
+  const again = extraActionCardFor(state, player, cityPieceId) !== undefined
+  const choices = gathering.choices.map((choice) => harvestChoice(state, player, choice, again))
   const base = { choices, notes: gathering.notes }
   if (!open) return { ...base, status: 'wrong-phase', reason: PHASE_REASON }
   if (choices.length === 0) {
     return { ...base, status: 'unavailable', reason: `No resource icon in the outskirts of ${label}, and none under a scout of yours (or an English army you sent).` }
   }
   if (!choices.some((choice) => choice.available)) {
-    return { ...base, status: 'unavailable', reason: 'The market has no token left of the resources there.' }
+    const spent = choices.some((choice) => choice.unavailableReason === ALREADY_HARVESTED)
+    return { ...base, status: 'unavailable', reason: spent ? 'Everything left there was harvested this turn.' : 'The market has no token left of the resources there.' }
   }
   return { ...base, status: 'ready', reason: 'Choose a resource.' }
 }
@@ -157,7 +169,14 @@ export function cityActionsOf(state: GameState, player: Playerhand): readonly Ci
       ? { ...gathering.devote, darwin, status: 'ready', reason: 'Ready to devote this city to the arts.' }
       : { ...gathering.devote, darwin, status: 'wrong-phase', reason: PHASE_REASON }
     const angkorWat = angkorWatOptionOf(state, player, city.pieceId)
-    const harvest = { ...harvestOptionOf(state, gathering.harvest, city.label, open), ...(angkorWat === null ? {} : { angkorWat }) }
+    // Angkor Wat's second harvest may take the first one's square again, which the ordinary choices may not
+    const second = angkorWat === null || harvestOfThisTurn(state, player, city.pieceId) === undefined
+      ? {}
+      : { choices: gathering.harvest.choices.map((choice) => harvestChoice(state, player, choice, false, city.pieceId)) }
+    const harvest = {
+      ...harvestOptionOf(state, player, city.pieceId, gathering.harvest, city.label, open),
+      ...(angkorWat === null ? {} : { angkorWat: { ...angkorWat, ...second } }),
+    }
     const actedThisTurn = cityActionsTakenThisTurn(state, player, city.pieceId)
     return [{ cityPieceId: city.pieceId, label: city.label, startBuildingProgram, devoteToTheArts, harvest, actedThisTurn, extraAction: extraCityActionFor(state, player, city.pieceId, undefined) !== undefined }]
   })

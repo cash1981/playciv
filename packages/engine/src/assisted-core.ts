@@ -861,6 +861,11 @@ function extraActionCredits(state: GameState, player: Playerhand, cityPieceId: s
   )
 }
 
+/** The Great Person or culture card play (Ada Lovelace, Supply Drop) this city could use now, as a second or later action. */
+export function extraActionCardFor(state: GameState, player: Playerhand, cityPieceId: string): { readonly id: string; readonly name: string } | undefined {
+  return cityActionsTakenThisTurn(state, player, cityPieceId).length === 0 ? undefined : extraActionCredits(state, player, cityPieceId)[0]
+}
+
 /**
  * Whether Atomic Theory's "extra action with each city" is in force this turn for the player: an applied, not undone,
  * record of it. Derived from the record, so the undo vote removes it.
