@@ -11,10 +11,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { endBattleAction, initiateBattle, killArenaUnit, placeUnitInArena, undoEndBattle } from '../src/actions/arena.js'
-import { movePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { movePiece, redoLastBoardChange, undoLastBoardChange } from '../src/actions/board.js'
 import { mapTokensOf } from '../src/zheng-he.js'
 import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
 import { travelFigureCollecting } from '../src/actions/token-collection.js'
+import { travelGroup } from '../src/actions/travel-group.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
 import { mapCellOf } from '../src/blockade.js'
@@ -664,6 +665,34 @@ describe('fighting for a village', () => {
     expect(contested.battle).toMatchObject({ attacker: { playerId: CASH1981 }, defender: { kind: 'player', playerId: KARANDRAS1 } })
     expect(contested.pendingConquests?.map((entry) => entry.kind) ?? []).toEqual(['village'])
     expect(villageTokens(contested)).toHaveLength(1)
+  })
+
+  it('calls the fight off with the board Undo of the move, and starts it again with the Redo', () => {
+    const fighting = fightMarch(villageScene())
+    const undone = unwrap(undoLastBoardChange(fighting, CASH1981))
+    expect(undone.battle).toBeNull()
+    expect(armyCell(undone)).toEqual({ column: C3.column, row: C3.row })
+    // The army can walk there again, and the barbarians already drawn are the ones it meets
+    expect(fightMarch(undone).battle?.defender.kind).toBe('barbarians')
+    const redone = unwrap(redoLastBoardChange(undone, CASH1981))
+    expect(armyCell(redone)).toEqual(C2)
+    expect(redone.battle).toMatchObject({ attacker: { playerId: CASH1981 }, defender: { kind: 'barbarians' } })
+    // With another battle on there is no fight to be had, so the army is not put back on the village
+    const busy = unwrap(initiateBattle(undone, { initiatorId: KARANDRAS1, opponentId: ITCHI }))
+    expect(describeError(unwrapErr(redoLastBoardChange(busy, CASH1981)))).toContain('End the battle that is on first')
+  })
+
+  it('takes a group onto a village only with the fight, which starts once and follows the Undo and Redo', () => {
+    const scene = put(villageScene(), CASH1981, 'figures/redarmy', C3.column, C3.row)
+    const pieceIds = scene.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy').map((piece) => piece.id)
+    const input = { playerId: CASH1981, pieceIds, column: C2.column, row: C2.row, route: [C2] }
+    expect(describeError(unwrapErr(travelGroup(scene, input)))).toContain('must fight the barbarians')
+    const fought = unwrap(travelGroup(scene, { ...input, fightVillage: true }))
+    expect(fought.battle?.defender.kind).toBe('barbarians')
+    expect(lines(fought).filter((line) => line.includes('initiated a battle'))).toHaveLength(1)
+    const undone = unwrap(undoLastBoardChange(fought, CASH1981))
+    expect(undone.battle).toBeNull()
+    expect(unwrap(redoLastBoardChange(undone, CASH1981)).battle?.defender.kind).toBe('barbarians')
   })
 
   it('fights for the village when only an enemy scout stands on it: the scout is no battle, and the barbarians are fought', () => {

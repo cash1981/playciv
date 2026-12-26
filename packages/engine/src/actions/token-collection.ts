@@ -143,7 +143,8 @@ function travelAndSettle(state: GameState, input: TravelCollectingInput): Result
     return started.ok && started.value.battle !== null ? ok(tagStartedBattle(started.value, recorded.endedBattle, input.pieceId)) : ok(recorded)
   }
   // The army stands on the village: the fight for it starts at once, against the barbarians
-  return initiateBattle(recorded, { initiatorId: input.playerId, opponentId: 'barbarians' })
+  const fought = initiateBattle(recorded, { initiatorId: input.playerId, opponentId: 'barbarians' })
+  return fought.ok ? ok(tagStartedBattle(fought.value, recorded.endedBattle, input.pieceId)) : fought
 }
 
 /**

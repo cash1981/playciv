@@ -2957,7 +2957,7 @@ describe('BoardView mobile placement', () => {
   it.each([
     // [figure, civilization, answer, the question asked, the call, a battle after the move, Battle panel opened]
     ['figures/redarmy', null, true, 'Fight the barbarians for it?', ['game', 'army-1', 2, 1, false, false, true, [{ column: 2, row: 1 }]], true, 1],
-    // The engine ignored the fight (another player's figures, a battle already active): no scroll to an empty arena
+    // No battle came of the move (another player's figures): no scroll to an empty arena
     ['figures/redarmy', null, true, 'Fight the barbarians for it?', ['game', 'army-1', 2, 1, false, false, true, [{ column: 2, row: 1 }]], false, 0],
     // Cancelled: the army does not go onto the village at all
     ['figures/redarmy', null, false, 'Fight the barbarians for it?', null, false, 0],
@@ -3026,7 +3026,7 @@ describe('BoardView mobile placement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
 
     if (question.startsWith('Fight')) {
-      // An army is asked in a dialog with three answers, not with a confirm
+      // An army is asked in a dialog, not with a confirm
       expect(confirm).not.toHaveBeenCalled()
       // The route bar has a Cancel of its own: the one in the question is meant
       const dialog = within(await screen.findByRole('dialog'))
@@ -3035,8 +3035,12 @@ describe('BoardView mobile placement', () => {
       expect(confirm).toHaveBeenCalledTimes(1)
       expect(confirm).toHaveBeenCalledWith(expect.stringContaining(question))
     }
-    if (call === null) expect(travel).not.toHaveBeenCalled()
-    else await waitFor(() => expect(travel).toHaveBeenCalledWith(...call))
+    if (call === null) {
+      // The question is closed, and what would follow the answer has had its turn to run, before looking
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+      expect(travel).not.toHaveBeenCalled()
+    } else await waitFor(() => expect(travel).toHaveBeenCalledWith(...call))
     // Only the fight question for an army asks anything about the battle; nothing is ever sent as a draw together with it
     expect(travel.mock.calls.some((args) => args[5] === true && args[6] === true)).toBe(false)
     await waitFor(() => expect(toggled).toHaveBeenCalledTimes(opened))

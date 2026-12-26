@@ -1617,6 +1617,7 @@ export interface StartedBattle {
   readonly endedBefore: EndedBattle | null
   /** The players of the battle, so a Redo of the move can start it again. */
   readonly attackerId: string
+  /** A player, or `'barbarians'` for the fight for a village. */
   readonly opponentId: string
   /** The army that made the move, so a Redo can check that it still meets the opponent. */
   readonly moverId: string

@@ -86,6 +86,7 @@ import type { MovementDestination } from '../movement.js'
 import { openPhaseOf } from '../sot.js'
 import { chooseTech, removeTech } from './player.js'
 import { startMarkerOf, startPlayerOf, turnStatus } from '../turn.js'
+import { mapTokensOf } from '../zheng-he.js'
 import { carriedTileTokens, collectedTokenIds, returnCollectedCard, seedTileTokens, tileOnMap, turnedTileTokens } from './tile-tokens.js'
 
 type ActionResult = Result<GameState, EngineError>
@@ -1686,13 +1687,14 @@ export function armyContactOpponent(state: GameState, moverId: string, playerId:
 export function tagStartedBattle(state: GameState, endedBefore: EndedBattle | null, moverId: string): GameState {
   const last = state.board.history.at(-1)
   const battle = state.battle
-  if (last === undefined || battle === null || battle.attacker.kind !== 'player' || battle.defender.kind !== 'player') return state
+  if (last === undefined || battle === null || battle.attacker.kind !== 'player') return state
+  const opponentId = battle.defender.kind === 'player' ? battle.defender.playerId : 'barbarians'
   const entry = { ...last, logLength: state.log.length }
   return {
     ...state,
     board: { ...state.board, history: [...state.board.history.slice(0, -1), entry] },
     // Only one battle is on at a time, so the record of an earlier one can never be used again
-    startedBattles: [{ historyId: last.id, battleId: battle.id, endedBefore, attackerId: battle.attacker.playerId, opponentId: battle.defender.playerId, moverId }],
+    startedBattles: [{ historyId: last.id, battleId: battle.id, endedBefore, attackerId: battle.attacker.playerId, opponentId, moverId }],
   }
 }
 
@@ -2134,12 +2136,33 @@ export function redoLastBoardChange(state: GameState, playerId: string): ActionR
   // A move whose battle the Undo called off starts it again: the army stands on the figures it met
   const last = redone.value.board.history.at(-1)
   const called = last === undefined ? undefined : redone.value.startedBattles?.find((candidate) => candidate.historyId === last.id && candidate.calledOff === true)
-  if (called === undefined || redone.value.battle !== null) return redone
+  if (called === undefined) return redone
+  if (called.opponentId === 'barbarians') return fightVillageAgain(redone.value, called)
+  if (redone.value.battle !== null) return redone
   // Only while the army still meets the same player: the board may have changed since (the other army left, another came)
   if (armyContactOpponent(redone.value, called.moverId, called.attackerId) !== called.opponentId) return redone
   const started = initiateBattle(redone.value, { initiatorId: called.attackerId, opponentId: called.opponentId })
   // A battle that cannot start (a player who has left) leaves the Redo as it was: the players start it by hand
   return ok(started.ok ? tagStartedBattle(started.value, redone.value.endedBattle, called.moverId) : redone.value)
+}
+
+/**
+ * The Redo of an army's move onto a village starts the fight for it again: the army may not stand there without one, so the
+ * whole Redo is refused while another battle is on. Nothing to fight for when the village is gone, or another player's army
+ * has arrived on it since.
+ */
+function fightVillageAgain(state: GameState, called: StartedBattle): ActionResult {
+  const mover = state.board.pieces.find((piece) => piece.id === called.moverId)
+  const at = mover === undefined ? null : mapCellOf(state.board, mover)
+  const onVillage = at !== null && mapTokensOf(state.board).some(
+    (token) => token.sheet === 'VILLAGES' && token.cell.column === at.column && token.cell.row === at.row,
+  )
+  if (!onVillage || armyContactOpponent(state, called.moverId, called.attackerId) !== undefined) return ok(state)
+  if (state.battle !== null) {
+    return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: 'An army that ends on a village must fight the barbarians for it. End the battle that is on first.' })
+  }
+  const started = initiateBattle(state, { initiatorId: called.attackerId, opponentId: 'barbarians' })
+  return started.ok ? ok(tagStartedBattle(started.value, state.endedBattle, called.moverId)) : started
 }
 
 function redoBoardChanges(state: GameState, playerId: string): ActionResult {

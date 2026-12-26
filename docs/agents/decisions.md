@@ -1363,6 +1363,8 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   move on a village without fighting the barbarians for it. The battle starts at once and the token is not drawn. The
   engine refuses such a move without the fight, and therefore also while another battle is on. The web asks Fight the
   barbarians or Cancel. The Zulu keep "Draw the village now?". Card moves that leave the village where it is start no fight.
+  The board Undo of the move calls the fight off while nothing has happened in it (the barbarians drawn stay with their
+  controller), and the Redo starts it again; that Redo is refused while another battle is on.
 - **Conquest offers** (human: always a prompt, never an automatic gain): after a won battle, every civ may take the village
   token and card; the Romans also advance one space free per village or city conquered, the Chinese gain 3 culture per
   village. A decline leaves the token on the map. The game has no conquest event, so `conquest.ts` infers it from the army's
