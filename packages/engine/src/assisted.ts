@@ -66,6 +66,7 @@ import { CITY_ACTIONS, ROMANS } from './assisted-city.js'
 import { ABILITY_ACTIONS } from './assisted-abilities.js'
 import { SOT_ACTIONS } from './assisted-sot.js'
 import { angkorSecondOf, angkorWatHarvest } from './assisted-angkor.js'
+import { germanResource } from './assisted-germans.js'
 import { pyramidsGovernment } from './pyramids-blockade.js'
 import { notreDameResearch } from './assisted-notre-dame.js'
 import { WONDER_FREE_ACTIONS } from './assisted-wonder-free.js'
@@ -2069,6 +2070,7 @@ export const ASSISTED_ACTIONS: readonly AssistedActionDefinition[] = [
   ...SOT_ACTIONS,
   ...WONDER_FREE_ACTIONS,
   angkorWatHarvest,
+  germanResource,
   pyramidsGovernment,
   notreDameResearch,
   ...ABILITY_ACTIONS,
