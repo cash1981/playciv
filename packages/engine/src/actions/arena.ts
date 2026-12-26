@@ -26,7 +26,7 @@ import { removePiece } from './board.js'
 import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
 import { settleConquests, takeBackConquest } from '../conquest.js'
-import { createLootClaim, lootClaimOf, removeLootClaim } from '../loot.js'
+import { createLootClaim, isLootSettled, lootClaimOf, removeLootClaim } from '../loot.js'
 import { applyBattleBoardEffects, applyWinnerArmyLosses, battleSquareOf, endedBattleRestoreBlock, restoreEndedBattleBoard } from '../loot-board.js'
 import type { BattleBoardEffects } from '../loot-board.js'
 import { SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, healOwed, playerSideOf, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
@@ -1910,7 +1910,9 @@ export function undoEndBattle(
     return err({
       kind: 'ASSISTED_UNDO_BLOCKED',
       logId: lootClaim.taken.at(-1)?.logId ?? '',
-      reason: 'The winner has taken some of the loot. Undo those takings first, then undo the end of the battle.',
+      reason: isLootSettled(state, lootClaim)
+        ? 'The winner took loot from this battle in an earlier turn. It can no longer be taken back, so the end of the battle cannot be undone.'
+        : 'The winner has taken some of the loot. Undo those takings first, then undo the end of the battle.',
     })
   }
 

@@ -597,6 +597,7 @@ function describeTaking(taking: UndoableTaking, loser: Playerhand): string {
 export function undoLootTaking(state: GameState, input: LootClaimInput): Result<GameState, EngineError> {
   const found = claimFor(state, input.playerId, input.claimId)
   if (!found.ok) return found
+  if (isLootSettled(state, found.value.claim)) return blockedUndo('That loot was taken in an earlier turn, so it can no longer be taken back.')
   const { claim, winner, loser } = found.value
   const taking = claim.taken.at(-1)
   if (taking === undefined) return blockedUndo('Nothing has been taken from this loot yet.')
@@ -735,7 +736,7 @@ export const publicLootClaimsOf = (state: GameState): readonly LootClaimSummary[
  * Used up or given up, and last taken from in an earlier turn: the winner is done with it, so their view drops it. It
  * stays in the game, where it keeps the end of the battle and the move that made it from being undone over its takings.
  */
-const isLootSettled = (state: GameState, claim: LootClaim): boolean =>
+export const isLootSettled = (state: GameState, claim: LootClaim): boolean =>
   !isLootOpen(claim) && claim.taken.at(-1)?.turnNumber !== turnStatus(state).currentTurn
 
 /** The viewer's own claims as the winner: with the effects open to them. Nothing for the loser or anyone else. */

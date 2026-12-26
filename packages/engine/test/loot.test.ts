@@ -678,8 +678,10 @@ describe('what other players see', () => {
     // Turns before this number count as finished for everybody
     const later: GameState = { ...state, chatOrdersStartTurn: 2 }
     expect(toPlayerView(later, CASH1981).you?.lootClaims).toEqual([])
-    // It stays in the game, so the end of the battle still cannot be undone over its taking
+    // It stays in the game, so the end of the battle still cannot be undone over its taking, and the refusals say why
     expect(claimsOf(later)).toHaveLength(1)
+    expect(describeError(unwrapErr(undoEndBattle(later, { playerId: CASH1981 })))).toContain('in an earlier turn')
+    expect(describeError(unwrapErr(undoLootTaking(later, { playerId: CASH1981, claimId: onlyClaim(later).id })))).toContain('earlier turn')
   })
 
   it('keeps loot not yet taken in the winner’s view in a later turn, and then until that turn is over', () => {
