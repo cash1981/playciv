@@ -584,7 +584,8 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
 - **Where the winner takes it** (human 2026-12-15): in "Your actions", above the tabs (not in "Your hand"), and an open claim
   counts as a choice waiting in its title. A trade or culture amount starts at the most that may be taken, as nearly always all
   of it is taken, and follows that maximum until the winner types another number. Loot that is used up or given up
-  leaves the winner's view once the turn it was last taken in is over (human 2026-12-26). Those takings are then final, so
+  leaves the panel at once, Undo last with it (human 2026-12-26), so the last taking can no longer be taken back there. The
+  claim itself stays in the winner's view until the turn it was last taken in is over. Those takings are then final, so
   the end of the battle or the scout move that gave them can no longer be undone, and the refusal says so. A page without "Your actions" reads only the
   public line.
 - **Privacy.** The public view of a claim names who has how much from whom and how much is left (`lootClaims`); the options and
@@ -771,7 +772,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     squares", Sabotage and Catastrophe). Wholesale Defection has no limit. Own figures never count.
   - **When** (game owner, 2026-12-23): all three are played in **every** player's Movement phase, not only the owner's own,
     whatever phase the owner is in (also after finishing the turn). Players work through their phases on their own, so this
-    means some active player's open phase is Movement; with nobody there the card is `wrong-phase`. Ready cards are listed
+    means some active player's open phase is Movement, or (game owner, 2026-12-26) another player has ended their movement
+    this turn, so a player who moves and ends the turn at once (the computer) cannot shut the card out. Otherwise the card
+    is `wrong-phase`. Ready cards are listed
     under every phase tab (`anyPlayersMovement`), and the public line says "(movement)". Every other rule of the cards is
     unchanged, and other Movement cards (Sabotage, Roaming Horde and the rest) stay in the owner's own Movement.
   - **After the fact** (human, 2026-12-24; `pull-back.ts`): a square another player's figure walked through this turn may be
@@ -2085,6 +2088,9 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - **Incense counts for the advised techs only when a city has it beside it**, never a token in hand: the techs would lose value
   when the token was spent, and the computer would hoard it.
 - **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.
+- **A resource in hand is worth a little** (human, 2026-12-26; the `resource` weight, one for each kind of token). Without
+  it a harvest scored the same as doing nothing, so the computer never used Feudalism. Keep it small, so that spending the
+  token still pays. Test: `computer-governments.test.ts`.
 - **It values things differently with each civilization** (human, 2026-12-26). `data/computer-civilizations.json` holds, by
   civilization, a factor on some of the plain numbers and points added to the tables; `weightsFor` applies them for the
   civilization the computer plays. They started from what each card says, and `pnpm train:computer --civilizations`

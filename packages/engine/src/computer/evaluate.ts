@@ -24,7 +24,8 @@ import type { GameState, Playerhand } from '../state.js'
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
 import { terrainAt } from '../terrain.js'
 import type { Terrain } from '../terrain.js'
-import { squareIconsOfCell } from '../tile-icons.js'
+import { findResourceToken } from '../assisted-resources.js'
+import { RESOURCE_KINDS, resourceName, squareIconsOfCell } from '../tile-icons.js'
 import { tradeCeilingOf } from '../limits.js'
 import { turnStatus } from '../turn.js'
 import { cultureMarkerOf } from '../culture-track.js'
@@ -452,6 +453,7 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   points += techs * (w.tech + (w.techRace * techs) / 2)
   for (const tech of player.techsChosen) points += techWorth(tech, w)
   points += w.culture * player.stats.culture
+  points += w.resource * RESOURCE_KINDS.filter((kind) => findResourceToken(state, player.playerId, resourceName(kind))?.kind === 'piece').length
 
   // Income: trade past what the dearest tech costs is worth little, and so is production past the dearest thing to build
   const tradeIncome = economy.trade

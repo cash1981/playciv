@@ -553,14 +553,24 @@ describe('the phase a Defection card can be played in', () => {
     expect(played.log.at(-1)?.publicLog).toContain('(movement)')
   })
 
-  it('is refused when no player is in Movement, whether they are before or past it', () => {
-    for (const state of [nobodyMoving(), finish(nobodyMoving(), RED, 'MOVEMENT')]) {
+  it('is still played after another player has ended their movement, or their whole turn', () => {
+    for (const upTo of ['MOVEMENT', 'RESEARCH'] as const) {
+      const { itemId, state: held } = withCardInHand(finish(nobodyMoving(), RED, upTo), 'Defection', BLUE)
+      expect(listed(held, itemId), upTo).toMatchObject({ status: 'ready', anyPlayersMovement: true })
+      expect(listed(held, itemId)?.reason, upTo).toContain('has moved')
+      const played = unwrap(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
+      expect(idsOf(played, 'figures/redarmy'), upTo).toHaveLength(0)
+    }
+  })
+
+  it('is refused while nobody is in Movement and no other player has moved', () => {
+    for (const state of [nobodyMoving(), finish(nobodyMoving(), BLUE, 'MOVEMENT')]) {
       for (const name of NAMES) {
         const { itemId, state: held } = withCardInHand(state, name, BLUE)
         expect(listed(held, itemId), name).toMatchObject({ status: 'wrong-phase' })
         expect(listed(held, itemId)?.anyPlayersMovement, name).toBeUndefined()
         const refused = reason(play(held, itemId, { column: 3, row: 1, pieceIds: idsOf(held, 'figures/redarmy') }))
-        expect(refused, name).toContain('No player is in movement')
+        expect(refused, name).toContain('no other player has moved')
       }
     }
   })

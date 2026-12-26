@@ -158,15 +158,24 @@ function playableIn(
   return { status: 'wrong-phase', reason: `Played in ${timingsText(timings)}. ${where}` }
 }
 
-/** Defection and its kin are played in every player's Movement phase, not only the owner's (game owner, 2026-12-23). */
+/**
+ * Defection and its kin are played in every player's Movement phase, not only the owner's (game owner, 2026-12-23), and
+ * for the rest of the turn once another player has moved, so that player ending the phase cannot shut the card out
+ * (game owner, 2026-12-26).
+ */
 function playableInAnyMovement(
   state: GameState,
   playerId: string,
 ): { readonly status: 'ready' | 'wrong-phase'; readonly reason: string; readonly anyPlayersMovement?: boolean } {
-  const moving = turnStatus(state).players.filter((candidate) => candidate.phase === 'MOVEMENT')
+  const { players } = turnStatus(state)
+  const moving = players.filter((candidate) => candidate.phase === 'MOVEMENT')
   const mover = moving.find((candidate) => candidate.playerId === playerId) ?? moving[0]
   if (mover === undefined) {
-    return { status: 'wrong-phase', reason: "Played in any player's movement. No player is in movement now." }
+    const moved = players.find((candidate) => candidate.playerId !== playerId && (candidate.phase === 'RESEARCH' || candidate.phase === null))
+    if (moved === undefined) {
+      return { status: 'wrong-phase', reason: "Played in any player's movement. No player is in movement and no other player has moved yet." }
+    }
+    return { status: 'ready', reason: `Can be played for the rest of the turn; ${moved.username} has moved.`, anyPlayersMovement: true }
   }
   const who = mover.playerId === playerId ? 'you are' : `${mover.username} is`
   return { status: 'ready', reason: `Can be played in any player's movement; ${who} in it.`, anyPlayersMovement: true }

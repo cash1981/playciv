@@ -214,7 +214,7 @@ describe('the loot panel of the winner', () => {
 
   it('disables Undo last, with a reason, while the last taking is a hidden item', () => {
     const undo = vi.spyOn(api, 'undoLoot').mockResolvedValue({} as PlayerView)
-    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'trade', cost: 1, final: false }, { effect: 'resource', cost: 1, final: true }] })]))
+    renderPanel(viewWith([claim({ remaining: 1, taken: [{ effect: 'trade', cost: 1, final: false }, { effect: 'resource', cost: 1, final: true }] })]))
     const button = screen.getByRole('button', { name: 'Undo last' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(button.title).toMatch(/hidden item the winner has seen/)
@@ -222,7 +222,7 @@ describe('the loot panel of the winner', () => {
     expect(undo).not.toHaveBeenCalled()
     cleanup()
     // A hidden item taken first does not stop the undo of a trade after it
-    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'resource', cost: 1, final: true }, { effect: 'trade', cost: 1, final: false }] })]))
+    renderPanel(viewWith([claim({ remaining: 1, taken: [{ effect: 'resource', cost: 1, final: true }, { effect: 'trade', cost: 1, final: false }] })]))
     expect((screen.getByRole('button', { name: 'Undo last' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -242,12 +242,10 @@ describe('the loot panel of the winner', () => {
     expect(dismiss).toHaveBeenCalledWith('game-1', 'claim-1')
   })
 
-  it('keeps a used-up claim that holds takings for the undo, without effects or Done', () => {
-    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'tech', cost: 2, final: false }] })]))
-    expect(screen.getByText('Loot from Bob: 0 left of 2')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Undo last' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull()
-    expect(screen.queryByRole('group')).toBeNull()
+  it('is gone once the loot is used up, also when something was taken', () => {
+    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'culture', cost: 1, final: false }] })]))
+    expect(screen.queryByRole('region', { name: 'Loot' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Undo last' })).toBeNull()
   })
 
   it('disables every button while busy or read-only', () => {

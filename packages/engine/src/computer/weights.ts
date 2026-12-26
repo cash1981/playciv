@@ -44,6 +44,8 @@ export interface Weights {
   readonly spareTrade: number
   readonly culture: number
   readonly coin: number
+  /** A resource token in hand, counted once for each kind: what it is kept for is not weighed, so without this it is never harvested. */
+  readonly resource: number
   /** Added for each coin already held, so the 15th is worth far more than the first. */
   readonly coinRace: number
   readonly step: number

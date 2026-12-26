@@ -224,7 +224,7 @@ export function LootPanel({
   readonly noticesOnly?: boolean
   readonly run: Run
 }): React.JSX.Element | null {
-  const own = noticesOnly ? [] : (view.you?.lootClaims ?? []).filter((claim) => claim.open || claim.taken.length > 0)
+  const own = noticesOnly ? [] : (view.you?.lootClaims ?? []).filter((claim) => claim.open)
   const viewerId = view.you?.playerId
   const others = (view.lootClaims ?? []).filter((claim) => claim.winnerId !== viewerId && claim.remaining > 0)
   if (own.length === 0 && others.length === 0) return null
