@@ -296,6 +296,9 @@ export function withdrawFromGame(
     return err({ kind: 'LIVE_REFUSED', reason: 'You cannot leave a live game that has started.' })
   }
 
+  // The computer cannot take over as creator, and nobody can take the seat
+  if (state.vsComputer === true) return err({ kind: 'GAME_CREATOR_MUST_END_GAME', playerId })
+
   const player = findPlayer(state, playerId) as Playerhand
   let next = state
 

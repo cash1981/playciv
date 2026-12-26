@@ -42,7 +42,7 @@ describe('the economic victory', () => {
     expect(added(acted, after)).toEqual([
       'System: cash1981 has 15 coins: an Economic victory',
       'System: cash1981 won the game! Congratulations!',
-      'System: The victory Ended this game',
+      'System: cash1981 has 15 coins: the economic victory Ended this game',
     ])
   })
 
@@ -87,6 +87,7 @@ describe('the other victories', () => {
     const [at19, at20, at21] = [2, 1, 0].map((left) => computerGame({ step: CULTURE_VICTORY_STEP - left })) as [GameState, GameState, GameState]
     expect(settleVictory(at19, at20)).toBe(at20)
     expect(settleVictory(at20, at21)).toMatchObject({ active: false, winner: 'cash1981' })
+    expect(lines(settleVictory(at20, at21)).at(-1)).toBe('System: cash1981 reached the Culture Victory space: the culture victory Ended this game')
   })
 })
 
@@ -115,7 +116,10 @@ describe('several winners in one action', () => {
     for (const playerId of winners) expect(victoriesReached(before, after, playerId)).toEqual(['tech'])
     const won = settleVictory(before, after)
     expect(won.winner).toBe(winner)
-    expect(added(after, won)).toEqual([`System: ${winner} won the game! Congratulations!`, 'System: The victory Ended this game'])
+    expect(added(after, won)).toEqual([
+      `System: ${winner} won the game! Congratulations!`,
+      `System: ${winner} researched Space Flight: the tech victory Ended this game`,
+    ])
   })
 })
 

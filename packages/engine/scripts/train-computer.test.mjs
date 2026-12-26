@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test, vi } from 'vitest'
+
+import { exam, main } from './train-computer.mjs'
+
+const candidate = Symbol('candidate')
+const saved = Symbol('saved')
+const players = (play) => ({ all: [null], play })
+const candidateWin = (first) => ({ winner: first === candidate ? 0 : 1, stuck: null })
+
+test('even uninterrupted wins need 100 counted seat-swapped pairs', async () => {
+  const winners = players((_seed, [first]) => candidateWin(first))
+  assert.deepEqual(await exam(winners, candidate, saved, { pairs: 99, unclearAfter: 60 }), {
+    verdict: 'unclear', games: 198, share: 1,
+  })
+  assert.deepEqual(await exam(winners, candidate, saved), { verdict: 'better', games: 200, share: 1 })
+})
+
+test('clear losses can end a training exam before 100 pairs', async () => {
+  const losers = players((_seed, [first]) => ({ winner: first === candidate ? 1 : 0, stuck: null }))
+  const result = await exam(losers, candidate, saved)
+  assert.equal(result.verdict, 'worse')
+  assert.ok(result.games < 200)
+})
+
+test.each([
+  [true, '100%', 'They are better.'],
+  [false, '0%', 'They are worse.'],
+])('--against waits for 100 pairs when the saved weights win: %s', async (savedWins, percent, verdict) => {
+  const dir = await mkdtemp(join(tmpdir(), 'civ-trainer-'))
+  const against = join(dir, 'weights.json')
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    await writeFile(against, JSON.stringify({ comparison: true }))
+    const fakePlayers = players((_seed, [first]) => ({
+      winner: (first.comparison !== true) === savedWins ? 0 : 1,
+      stuck: null,
+    }))
+    await main(['--against', against, '--processes', '1'], () => ({ ...fakePlayers, close: async () => {} }))
+    expect(log).toHaveBeenLastCalledWith(expect.stringContaining(`The saved weights won ${percent} of 200 games. ${verdict}`))
+  } finally {
+    log.mockRestore()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a late stall invalidates a provisional win before the exam can return it', async () => {
+  const stalledGame = Promise.withResolvers()
+  let stalledSeed
+  let dispatched = 0
+  const sometimesStuck = players((seed, [first]) => {
+    dispatched++
+    if (seed.endsWith('-100') && first === candidate) {
+      stalledSeed = seed
+      return stalledGame.promise
+    }
+    return candidateWin(first)
+  })
+
+  const result = exam(sometimesStuck, candidate, saved)
+  let settled = false
+  void result.then(() => { settled = true })
+  // All faked games complete in microtasks except the held game from pair 101.
+  await new Promise(setImmediate)
+  assert.ok(stalledSeed)
+  assert.equal(dispatched, 202)
+  assert.equal(settled, false)
+
+  stalledGame.resolve({ winner: null, stuck: 'nobody can move in turn 3' })
+  assert.deepEqual(await result, { verdict: 'invalid', stuck: [`${stalledSeed}: nobody can move in turn 3`] })
+  assert.equal(dispatched, 202)
+})
+
+test('ordinary turn-limit draws count as ties and respect the 300-pair cap', async () => {
+  let dispatched = 0
+  const draws = players(() => {
+    dispatched++
+    return { winner: null, stuck: null }
+  })
+  assert.deepEqual(await exam(draws, candidate, saved), { verdict: 'unclear', games: 600, share: 0.5 })
+  assert.equal(dispatched, 600)
+})

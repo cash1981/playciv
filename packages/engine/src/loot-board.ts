@@ -27,7 +27,7 @@ import type { RemovedPiece } from './card-removal.js'
 import { isCapital } from './city-defence.js'
 import type { CityDefence } from './city-defence.js'
 import { cityCentredAt, enemyCityCentredAt, figureKindOf } from './disband.js'
-import { boardEntryUndoable, createLootClaim, lootClaimOf, removeLootClaim } from './loot.js'
+import { boardEntryUndoable, createLootClaim, isLootSettled, lootClaimOf, removeLootClaim } from './loot.js'
 import { appendLog, appendPublicLog } from './log.js'
 import { figureBelongsTo } from './movement.js'
 import type { EndedBattle, GameState, Playerhand, StartedLoot } from './state.js'
@@ -156,7 +156,9 @@ export function scoutKillUndoBlock(state: GameState, record: StartedLoot): { rea
     if (claim !== undefined && claim.taken.length > 0) {
       return {
         logId: claim.taken.at(-1)?.logId ?? '',
-        reason: 'The winner has taken some of the loot of the scouts. Undo those takings first, then take the move back.',
+        reason: isLootSettled(state, claim)
+          ? 'The winner took loot of the scouts in an earlier turn. It can no longer be taken back, so neither can the move.'
+          : 'The winner has taken some of the loot of the scouts. Undo those takings first, then take the move back.',
       }
     }
   }

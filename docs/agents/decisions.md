@@ -304,6 +304,8 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   The player-facing text says the Great Person *tokens* are blockaded, not the figures. Every reader (card play, Twain, King,
   Adam Smith, Valmiki, Susan B. Anthony, Pasteur, Archimedes, Kurosawa, Darwin, Giannini, Shakespeare,
   Jim Henson, Sun Tzu, Zhukov, Henry Ford's Movement, the web hand and battle panels) asks `isGreatPersonBlockaded` / `activeGreatPerson`.
+- **A General's +4 combat bonus** (human, 2026-12-26) counts only while its token stands on a map square, not while it
+  waits in a player area. A blockade switches it off as before.
 - **Defended city** (base p. 23, F&F p. 7 and 9; human): a battle is for a city when an attacking army stands on a centre of
   the defender's city. The defender adds +6 city or +12 capital (a metropolis is the capital), +4 walled, +2 metropolis and
   +2 fortification. End battle removes the fortification whoever won (human); Undo end battle restores it. The +3 hand size
@@ -327,10 +329,13 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
   says so when the totals as they stand take a capital. Either combatant may press it, as in any battle.
 - **Between people, live or turn-based, the other three do not end the game or set a winner** (human, 2026-12-25): the players
   do that.
-- **Against the computer the first victory of any kind wins and ends the game** (human, 2026-12-25; `GameState.vsComputer`, which
-  nothing sets yet, issue #195). It is the base rules' own timing ("immediately wins", p. 22-23 and 26; F&F p. 6).
-- When a victory ends a game, the players get the usual "Game ended" mail (a live game sends none) and nobody is mailed that it is
-  their turn.
+- **Against the computer the first victory of any kind wins and ends the game** (human, 2026-12-25; `GameState.vsComputer`, see
+  "Computer opponent"). It is the base rules' own timing ("immediately wins", p. 22-23 and 26; F&F p. 6).
+- **The line that ends the game says who won and how** (human, 2026-12-26), a military victory with the loser and their
+  civilization: "testspiller destroyed the capital of Computer (Romans): the military victory Ended this game". It keeps
+  ending in "Ended this game", which the finish time is read from.
+- When a victory ends a game, the players get the usual "Game ended" mail (a live game or one against the computer sends none) and nobody is
+  mailed that it is their turn.
 - **Checked once, after every action**, by comparing the state before and after (`settleVictory`, called last in
   `applyToGame`). Coins change in many reducers and some are read from the board: an enemy leaving a coin square can give the
   15th (FAQ 2.0 p. 2). The coins are the public total of the status board, so invested coins (F&F p. 12) and a blockaded Panama
@@ -502,8 +507,9 @@ returns.
   battle cannot be undone after End battle while the saved cards are in the hand.
 - **Sun Tzu:** an arena button, not a card play: spends 3 trade, turns the card faceup, flips the battle turn, once per
   battle and only on the player's own battle turn.
-- **Georgy Zhukov:** either combatant, once per battle; one wound is owed per own unit killed after he is played, dealt to
-  an enemy unit the player picks (human: manual activation). The play cannot be undone once a wound was dealt.
+- **Georgy Zhukov:** either combatant, once per battle; one wound is owed per own unit killed in that battle, also before
+  he is played (human 2026-12-26: he may be revealed after the unit died), dealt to an enemy unit the player picks (human:
+  manual activation). The play cannot be undone once a wound was dealt.
 - **Gustavus Adolphus** (human: he acts before the battle, with no link to Zhukov): discards units drawn for the battle and
   not in the arena, and draws as many from the unit decks the player chooses. The public line names each discard in full and
   each new unit by type and item number only (human); the player's own log names them in full. Undo works while the new
@@ -577,7 +583,12 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   no military victory, the loot of a battle with no known square) and nothing is done to the board.
 - **Where the winner takes it** (human 2026-12-15): in "Your actions", above the tabs (not in "Your hand"), and an open claim
   counts as a choice waiting in its title. A trade or culture amount starts at the most that may be taken, as nearly always all
-  of it is taken, and follows that maximum until the winner types another number. A page without "Your actions" reads only the
+  of it is taken, and follows that maximum until the winner types another number. Loot that is used up or given up
+  stays in the panel with Undo last until the winner's Movement is over, and leaves it from Research on (human
+  2026-12-26). Loot taken after the winner had already finished Movement, as a defender's can be, keeps its Undo until
+  the next turn. The claim itself stays in the winner's view until the turn it was last taken in is over. Those takings are
+  then final, so
+  the end of the battle or the scout move that gave them can no longer be undone, and the refusal says so. A page without "Your actions" reads only the
   public line.
 - **Privacy.** The public view of a claim names who has how much from whom and how much is left (`lootClaims`); the options and
   what was taken are the winner's (`you.lootClaims`) and the loser's items are named only in the winner's and the loser's
@@ -652,6 +663,8 @@ rule.
 - **Your actions** is shown to every player in a running game, never to a spectator. City Management holds "Your cities"
   (human: the old Cities panel was hard to find); the opponents' cities panel was removed (human), though the projection
   still carries their cities.
+- **A city card says what it has used** (human, 2026-12-26): next to the name, "Action used" with the actions of this
+  turn, or in green "used · extra action left" while the engine still offers an extra action. Nothing before it acts.
 - **End turn** in Your actions ends the viewer's earliest open phase; ending Research for everyone starts the next turn.
 - **Panel focus** (human): tabs show only ready and used actions; reasons live in the button title and a `?` dialog, never
   as paragraphs. A blocked Advance culture stays visible and disabled with its reason (human: players could not find it with
@@ -763,7 +776,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     squares", Sabotage and Catastrophe). Wholesale Defection has no limit. Own figures never count.
   - **When** (game owner, 2026-12-23): all three are played in **every** player's Movement phase, not only the owner's own,
     whatever phase the owner is in (also after finishing the turn). Players work through their phases on their own, so this
-    means some active player's open phase is Movement; with nobody there the card is `wrong-phase`. Ready cards are listed
+    means some active player's open phase is Movement, or (game owner, 2026-12-26) another player has ended their movement
+    this turn, so a player who moves and ends the turn at once (the computer) cannot shut the card out. Otherwise the card
+    is `wrong-phase`. Ready cards are listed
     under every phase tab (`anyPlayersMovement`), and the public line says "(movement)". Every other rule of the cards is
     unchanged, and other Movement cards (Sabotage, Roaming Horde and the rest) stay in the owner's own Movement.
   - **After the fact** (human, 2026-12-24; `pull-back.ts`): a square another player's figure walked through this turn may be
@@ -899,8 +914,7 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
   (see "Wonder effects"). A wonder made obsolete is disabled and loses its effects (see "Wonder effects").
 - **Judgements not settled with the human:** a card over the hand size can still be played (base p. 18 says discard first);
   a passive Great Person with a timing word is listed and only turned faceup by "use"; a tech grant is spent by the first
-  matching-level hidden tech revealed in Start of Turn; "a scout placed this turn gathers next turn" is told, not enforced;
-  the same resource icon harvested twice in a turn is warned about, not tracked.
+  matching-level hidden tech revealed in Start of Turn; "a scout placed this turn gathers next turn" is told, not enforced.
 - **Not built:** Great Person abilities needing a map marker, killing markers, map tile 16a, effects of played cards on
   other players, metropolis growth, and a guard for the owner's board Undo against changes a vote undo made itself.
 
@@ -1073,6 +1087,12 @@ its lead army is on the square. The board Undo of the move calls the battle off 
 - **Pool** (human): moves draw on a pool shared with exploring, and a figure may move again while speed is left. It locks
   when the pool is spent or the move ends on a hut, village or another player's figures. Board Undo takes moves back one at
   a time.
+- **In one go** (human, 2026-12-26): once another of the player's figures travels or explores, a figure that had started
+  moving loses the rest of its movement for the turn. Figures that move together as a stack count as one move; one of them
+  going on alone ends the others'. The lock is part of the later move's board entry (`stilled`), so Undo gives it back
+  with that move (after an exploration that takes two: the tile, then the movement). A Communism or Defection rewind keeps
+  it, and a card can still be undone for a figure stopped this way. Movement cards and placing by hand neither lose nor
+  cause it.
 - **Routes (#362):** the preview sends the explicit squares to enter. The engine checks each square with the travel rules,
   allows no repeated square and charges the route's own length, so a detour costs more; the server re-checks against the
   current board. A move without a route is charged the shortest distance and records none. Waypoint planning is greedy: a
@@ -1108,14 +1128,16 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   moves (a group the cutoff falls in plays whole); figures of a group keep their slot in every square they pass, so they stay
   apart, and a walking figure cannot be moved, grabbed or nudged with the arrow keys until it arrives.
 - **Water:** Sailing, Steam Power and Flight allow crossing and ending in water; England crosses but cannot end there, and
-  so does Navigation (human). Exception: a figure may stop in water that touches fog to explore, if it has movement left;
-  its next move must take it to land, which is not enforced. An unknown square is not water.
+  so does Navigation (human). Exception: a figure may stop in water that touches fog to explore, if it has the movement to
+  explore (1) and then to walk to land it may end on (human, 2026-12-26). The same holds for exploring from such water. Only
+  land already on the map counts, not what the new tile may bring. Leaving the water is not enforced. An unknown square is not
+  water.
 - **Huts and villages:** a move must stop on one; with Flight it may fly over or land on it, and landing ends the move
   (human). An army may not walk past a relic without Flight either (human 2026-12-15: taking it ends the move); landing on
   one still ends the move only when the player confirms the taking. A scout is never stopped by one, as it may only stand on a relic with an army of its player. The movement
   culture cards (`cardRulesOf`) are not changed. Ruling 283 ("cross but not end on a hut or village with Flight") belongs to the Migrants, Colonists and
-  Immigrants cards, not ordinary travel. Not automated: a village is entered only after winning a barbarian battle (the Zulu
-  take villages free, ruling 113).
+  Immigrants cards, not ordinary travel. An army that ends its move on a village fights the barbarians for it (see Village
+  fight below); the Zulu take villages free (ruling 113).
 - **Scouts** may not enter a hut or village square, not even crossing (base p. 15 and 20), except huts under a revealed
   Pacifism, nor a relic square unless one of the owner's armies stands there. A Republic makes no difference.
 - **Other players' figures** (human): an army may end on them, asked first, and the battle starts at once ("Figure movement" below), the winner takes the loot ("Loot"); without Flight
@@ -1287,8 +1309,9 @@ refused when its square or freed supply place has been used since. A disabled wo
   battle is gone.
 - **Gunpowder** (any 2, City Management): the named resources are a preference: each is paid by its own token, else by any
   other token, and culture cards cover only the shortfall, so a card is never burned while a token could pay. Effect
-  (human): obsolete an ancient or medieval wonder a player owns, or destroy any building on a map square, never a wonder or
-  a city. Targets come from the public board, so the web lists what the engine accepts. Explicit payments are authoritative;
+  (human): obsolete an ancient or medieval wonder another player owns, or destroy a building on a map square, never a wonder
+  or a city. The player's own wonders and buildings are not targets (human 2026-12-26); a building in no single player's
+  outskirts is one. Targets come from the public board, so the web lists what the engine accepts. Explicit payments are authoritative;
   the named `resources` stay for compatibility.
 - **Combustion** (passive, Movement): the engine has no end-of-move trigger, so it is a free once-per-turn action naming one
   of the player's armies. It destroys the walls (the city marker turns back) or a building there that is not the player's
@@ -1337,7 +1360,7 @@ Democracy and Printing Press were already automated.
 - **Horseback Riding** (Silk, Trade): +9 trade for the player and +6 for a player they name, each capped at the track.
 - **Mysticism** (Spy): an opponent loses one coin token from a counter the player names; printed and wonder coins are not
   tokens.
-- **Monarchy** (Silk, City Management): obsolete an ancient wonder a player owns, the player's own included (human), or
+- **Monarchy** (Silk, City Management): obsolete an ancient wonder another player owns, never the player's own (human, 2026-12-26), or
   discard a random unit card from another player's hand. The kill is refused while any battle is on (human); a battle End
   battle set aside is over. The discarded unit is open information and named in full.
 - **Metalworking** (Iron, Battle): +3 to the attack of one own living arena unit, once per turn; a unit not yet announced is
@@ -1385,9 +1408,12 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 
 - **Romans:** a wonder build also advances the leader marker one space free, as a city does; the wonder is refused before
   placement while that advance is stopped.
-- **Village fight** (human): an army that is not a scout or Zulu and ends its move on a village is asked whether to fight
-  the barbarians for it. OK starts the battle at once and the token is not drawn; Cancel just moves there. The Zulu keep
-  "Draw the village now?".
+- **Village fight** (human 2026-12-26, replacing the choice to just move there): an army that is not Zulu cannot end its
+  move on a village without fighting the barbarians for it. The battle starts at once and the token is not drawn. The
+  engine refuses such a move without the fight, and therefore also while another battle is on. The web asks Fight the
+  barbarians or Cancel. The Zulu keep "Draw the village now?". Card moves that leave the village where it is start no fight.
+  The board Undo of the move calls the fight off while nothing has happened in it (the barbarians drawn stay with their
+  controller), and the Redo starts it again; that Redo is refused while another battle is on.
 - **Conquest offers** (human: always a prompt, never an automatic gain): after a won battle, every civ may take the village
   token and card; the Romans also advance one space free per village or city conquered, the Chinese gain 3 culture per
   village. A decline leaves the token on the map. The game has no conquest event, so `conquest.ts` infers it from the army's
@@ -1451,13 +1477,17 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   the battle starts against the city's owner, whoever else is on the square. A scout never attacks, so it does not enter. Only the
   centre squares are meant: a Brandenburg Gate keeps figures from ending in the outskirts, but they can still be crossed, and the
   centre can still be attacked.
-- **Village fight dialog** (human 2026-12-14): the question for an army on a village has three answers (Fight the barbarians,
-  Just move there, Cancel); Cancel no longer moves the army. In a city, "just move" is not an answer: it is Attack or Steal.
+- **Move questions** (human 2026-12-14): Cancel never moves the army. In a city, "just move" is not an answer: it is Attack
+  or Steal.
 - **Thomas Edison's list** (human 2026-12-14): taken when Play is pressed, techs of the chosen player that the player has not
   revealed and has room for on the pyramid (no level limit); the card is unavailable when no player has one. A tech learned earlier
   in the Start of Turn has made room by then.
 - **Germans:** the first reveal of a unit tech or Flight draws one free unit card per unit type it upgrades or unlocks, with
-  no cap (human: Logistics gives three). The free market resource is only logged and taken by hand.
+  no cap (human: Logistics gives three). The free market resource is taken with its own button (`assisted-germans.ts`,
+  human 2026-12-26): one for each unit type the tech really upgrades or unlocks (Logistics after Chivalry gives 2, alone
+  3), while free unit cards still come for every type it lists. Offered in any phase from the reveal until taken, one at a
+  time, the player picks the kind. An undo by vote makes one owed again, and taking the tech back takes the tokens back or
+  cancels what is still owed.
 - **Greeks:** a first reveal gives 1 culture per other player without the tech revealed, counted from public information
   only so it never reveals another player's research. The Greeks' extra draw applies to every assisted Great Person gain.
 - German and Greek rewards come with a first reveal, never for the starting tech, and are taken back with the tech. A
@@ -1544,12 +1574,16 @@ and a hand-set production (any player, board-undoable) wins over it, except as C
 - Outskirts: forest 2, mountain 1, else 0 (human; forest matches base p. 26). A building replaces every icon on its square
   (p. 16) with the human's table; a Great Person marker replaces terrain; a wonder square counts 0. Enemy figures blockade.
 - Per city: Infrastructure (max 3), Despotism +1, Chichen Itza +3, Susan B. Anthony +2, Military Science +1 per 3 coins. A
-  Building Program marker doubles only the outskirts (W&W p. 7). Urban Development and
-  one-turn cards are noted, not computed.
-- Communism (#494, W&W government card): every city produces what the player's most productive city does from its
-  outskirts. A hand-set number is that city's figure and takes part in the maximum; one that is lower than, or only
-  equals, a counted city's figure is not used. One-turn boosts and the caravan stay with their city; the Building Program doubles the shared outskirts in the
-  city with the marker. Tests: `engine/test/city-production.test.ts`, `assisted-build.test.ts`, `CityCard.test.tsx`.
+  Building Program marker doubles only the outskirts (W&W p. 7), except under Communism (below). One-turn cards are noted,
+  not computed.
+- **Urban Development** adds 3 to each city that meets its two-different-buildings condition (the card; the same condition as
+  for its culture, under **Urban Development** below).
+- Communism (#494, W&W government card): every city produces what the player's most productive city does. The highest
+  total counts, Urban Development included, and it is not added again in any city (human, 2026-12-26). A hand-set number
+  is that city's figure and takes part in the maximum; one that is lower than, or only equals, a counted city's figure is
+  not used. One-turn boosts and the caravan stay with their city. In the city with the marker the Building Program doubles
+  the whole shared figure, not only outskirts and never the city's own (human, 2026-12-26). Tests:
+  `engine/test/city-production.test.ts`, `assisted-build.test.ts`, `CityCard.test.tsx`.
 - A square in two own cities counts for each, noted (legacy data; new cities cannot overlap).
 
 Source: `engine/src/city-production.ts`, `building-data.ts`, `web/src/views/CityCard.tsx`.
@@ -1634,7 +1668,8 @@ A second action asks first and the engine refuses it without that confirmation. 
 - A building or wonder may be built on the player's own building, wonder or Great Person; the old piece is removed first. A
   building returns to supply, a wonder is destroyed for the game, a Great Person goes to reserve. Another player's wonder or
   a city-state blocks the square. With one wonder or limited building already in a city, a new one may only replace it; with
-  no supply left, a building may replace one of the same supply group. Replacing an identical building is allowed.
+  no supply left, a building may replace one of the same supply group. Building the very same building over itself is not
+  offered, as it changes nothing (human 2026-12-26); the basic or upgraded form of the same supply still replaces it.
 - **A Great Person replaces, not covers** (p. 18, the human's choice): placed on a building or wonder it removes it, also
   when dropped by hand in the placer's outskirts (never another player's wonder; destroying a wonder is confirmed first). A
   replaced Great Person waits in the player area in reserve, without effect, to be placed again by hand at a start of turn.
@@ -1695,12 +1730,17 @@ City actions on the assisted contract, reading only the board.
   counted, and the panel names them. The player may type another number, logged against the estimate.
 - **Urban Development** (the human's reading): +2 culture when the outskirts hold at least two different kinds of buildings
   or wonders (two Temples count once, a wonder always counts, Great Persons and blockaded squares do not). Only a revealed
-  policy counts, none under Anarchy (human). Its production half is only noted.
+  policy counts, none under Anarchy (human). Its production half uses the same condition (see "City production").
 - **Indians:** +1 culture per outskirts square with an uncovered, unblockaded resource icon.
 - **Harvest** (p. 18): one token of a resource whose icon is in the outskirts; blockaded squares give nothing. A resource
   under a building, wonder, Great Person or disaster token is covered (human, also for scouts), and a disaster token also
   covers culture (human). Market supply is as many as players, at most five. Angkor Wat's second harvest is a button
   (see "Wonder effects").
+- **Each resource icon once a turn** (human, 2026-12-26), by Feudalism or by a city, also not by two cities
+  (`harvest-squares.ts`). Exceptions: the extra action of Ada Lovelace or Supply Drop, taken after the city's first
+  action, may take again what any earlier harvest took, and Angkor Wat's second harvest what its own city's took. Atomic Theory's and Monarchy's extra actions are no
+  exception. A record keeps every square its choice covered and the player never picks one: a harvest fits while all of
+  the turn's harvests can still have an icon each. Tokens placed by hand are not counted.
 - **Undo:** Devote is refused when the culture was spent, Harvest when the token left the player's area.
 
 Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-person-data.ts`,
@@ -2003,6 +2043,100 @@ Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/
   reload instead of going blank.
 - **Styles stay in one file, in a fixed order** (`pageStyles.ts`): a style sheet that came with its page would apply
   after the site's rules instead of before. Add a new style sheet to that list; `pageStyles.test.ts` fails otherwise.
+
+## Computer opponent
+
+Asked for by the human (issue #195, 2026-12-25): one person against the computer, turn-based.
+
+- **It cannot cheat.** Before each decision `imagine` replaces everything the computer's seat cannot see (the opponent's hidden
+  cards, techs and policies, which units they drew for a battle, the order of the decks, private notes, orders and log lines, the
+  seed) with a guess shuffled from the same pool, seeded by public facts only. Everything after that sees the guess and never the
+  real game. Tests change the hidden parts and expect the same decision.
+- **It gets no rules of its own.** A `ComputerMove` names an existing reducer and its input. A move the real game refuses because
+  the guess was wrong is replaced by the simplest legal one, such as ending the phase.
+- **How it decides:** each legal move of the phase is tried on the imagined game, `evaluate` scores where it leads, and the best
+  one is made if it beats leaving it; otherwise the phase ends. Distances to huts, villages, city sites and enemy cities stand in
+  for later turns. Battles are searched properly (alpha-beta over eight imagined hands).
+- **It takes a win it can reach** (human, 2026-12-26; `finish.ts`): close to an Economic or Culture Victory it tries up to three
+  moves in a row of the phase for one that wins, such as devoting to the arts and then advancing on the culture track (easy
+  tries far fewer), and it researches Space Flight as soon as it may.
+- **It holds back an opponent who is about to win:** `nearnessToVictory` rises steeply as their coins, culture marker or level 4
+  techs near the end. The `threat` weight counts it against the computer, and their capital is worth more to reach.
+- **Levels** (human, 2026-12-26; `level.ts`): easy and normal, chosen when the game is created and kept in
+  `GameState.computerLevel`, absent for normal. Normal is the strongest the computer can play: it looks at all its options,
+  looks further ahead and counts what the opponent can do in reply. Easy looks at 24 of its options, searches a battle only
+  briefly and does neither. Neither sees anything the other does not. A move that fails on the server is made again with less
+  thought: full (no look-ahead), then little, then least.
+- **It counts the reply to a figure's move** (human, 2026-12-26): a move or exploration is scored less what it newly puts in
+  reach of an enemy army (`replyRisk`), so it does not give away a scout for a small gain, and still takes a risk that is
+  worth more than it costs. It counts who moves when (the human, 2026-12-26: the other player may move now and again first
+  in the next turn): with two moves in a row their armies gather, up to the stacking limit, and then attack, on figures and on
+  cities. Against the computer without it, this wins less (90 and 98 of 216 looking ahead, 102 of 224 without, against 106
+  and 110 counting one move), which is near the margin of chance; its copy does not attack that way, a person does.
+- **It looks further ahead** (`plan.ts`, effort `deep`): it follows up to three of its best moves up to two moves further, and
+  makes one only when its line, compared with ending the phase at once on each of three guesses of what is hidden (those
+  where the line can be played), ends better on average, counting `replyRisk`. A move that gains nothing by itself is followed
+  only when it spends something of the turn (movement, a city's action, the research), so no free move can be repeated for
+  ever. A figure already on its way, and the city-first rule, are decided without planning. Against itself this has not been
+  measurably stronger than without: the human asked for it because a person punishes what the computer's copy does not.
+- **It follows a player's advice** (human, 2026-12-26; `strategy.ts`): trade early (a capital with 3, then Agriculture and its
+  metropolis, else Expansionism or Organized Religion), a second city in turn 2 and a third in turn 3, Irrigation as the first
+  level 2 tech, Metalworking, then Chivalry and Metal Casting (more with incense), less faith in coins that can be looted, a level 3
+  tech before the culture steps that cost trade, and more care for defence on the way to a culture victory. Each is something
+  `evaluate` values, with its own number in the weights: 0 switches it off, and training tunes it. It is advice, not a rule, so
+  a better move elsewhere can outweigh it.
+- **While a city is missing in turns 1 to 3, its armies move before its scout** (`citiesFirst`): a scout that can reach a place
+  for a city goes there and stays; otherwise the armies explore, and then move, first. An exploration is made even when it scores
+  below staying, unlike the advice above. A value cannot say this, as it is about order. It too is off when `earlyCity` is 0.
+- **It goes on with a figure it has started**, while that still gains something, before it moves another, which would end
+  the first one's move.
+- **It gives back a policy when a lost city leaves it one too many** (W&W p. 10), the one it values least.
+- **A Great Person goes on the map at once** (human, 2026-12-26), on the empty square the evaluation likes best; nothing is
+  destroyed for it. One there was no square for, or that a building of its own has pushed off again, waits for a Start of Turn,
+  as the rule says. Where it may choose between Great Persons it keeps a General.
+- **Incense counts for the advised techs only when a city has it beside it**, never a token in hand: the techs would lose value
+  when the token was spent, and the computer would hoard it.
+- **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.
+- **A resource in hand is worth a little** (human, 2026-12-26; the `resource` weight, one for each kind of token). Without
+  it a harvest scored the same as doing nothing, so the computer never used Feudalism. Keep it small, so that spending the
+  token still pays. Test: `computer-governments.test.ts`.
+- **It values things differently with each civilization** (human, 2026-12-26). `data/computer-civilizations.json` holds, by
+  civilization, a factor on some of the plain numbers and points added to the tables; `weightsFor` applies them for the
+  civilization the computer plays. They started from what each card says, and `pnpm train:computer --civilizations`
+  checks and trains them on pairs of the same game, so they are estimates, not rules.
+- **The Greeks open with Rationalism** (human, 2026-12-26): the capital goes where setup gives 4 trade, the policy is
+  Rationalism, and in the first Start of Turn, after Democracy's 2 trade, its free tech is Horseback Riding, for the movement of
+  3 that gets a second city out, or Agriculture when that cannot be had (`keptToOpening`, `openingMove`; the `opening` entry in
+  `data/computer-civilizations.json`). It buys nothing more with Rationalism (`withoutLaterRationalism`). On 200 deals it won as
+  often as without the opening (135 to 132), so it is the player's start, not a proven gain.
+- **Measured and left out** (human, 2026-12-26: a suggestion that is not good is not implemented). On the same 200 deals: the
+  opening for the Egyptians with 6 trade won 92 with Agriculture and 83 with Horseback Riding, against 108 without; saving for a
+  level I and a level II tech together at 17 trade, with level III and higher still researched, won 70 for the Greeks and 53
+  for the Egyptians (15 and 8 with nothing researched); buying with Rationalism whenever the values liked it won 109 and 68.
+- **With three cities it takes no more scouts** (human, 2026-12-26: a spare scout is there to be looted; `wantsNoScout`): it
+  builds none, nor takes a free one from the Hanging Gardens or, when something else is offered, from Friendly Barbarians. The
+  exception the human named, a scout for a resource or for production, is not made: it could not protect one. Not building one
+  won 213 to 187 on 400 deals, a margin luck could give; building as before built one in 315 of 350 such games.
+- **It learns only when it is trained**, never from games people play. `pnpm train:computer [minutes]` nudges all the numbers
+  of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
+  a separate match, with at least 100 seat-swapped pairs counted and no dispatched game stuck. The statistical threshold is
+  40 to 1 against luck per exam. The file is reviewed and committed like code.
+- **Strategy comparisons are read-only.** `pnpm benchmark:computer` uses the self-play step hook, swaps the complete
+  strategies across seats on each seed, and reports turn-limit draws separately from stalls. Unlike the trainer, it
+  reports the observed results without a statistical promotion gate and never changes profiles.
+- **One move for each request** (`POST /api/games/:id/computer`), asked for by the open page of the person playing, so each move is
+  saved, logged and seen. The same position gives the same move and the same work, so the page tells how often the move has
+  failed, and each failure takes it one step down (`effortFor`): from what its level thinks (`full`, or `easy`) to a few of
+  its options (`little`), then none (`least`: the first legal answer, or the end of the phase). A move too heavy for the
+  server cannot hold the game.
+- **Unrated, always**, and it mails nobody, daily reminders included: the result says nothing about the person's play against
+  people. It cannot be withdrawn from, only ended or deleted. The computer agrees to every undo that can still be carried out, its own
+  actions included, votes no to the others, and declines every trade offer.
+- A person who takes the name "Computer" makes the computer "The computer": the log tells the two apart by name.
+
+Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts`, `packages/web/src/lib/computerOpponent.ts`; tests
+`computer.test.ts`, `computer-strategy.test.ts`, `computer-civilizations.test.ts`, `computer-wins.test.ts`, `computer-openings.test.ts`,
+`computer-plan.test.ts`, `computer-level.test.ts`, server `computer-games.test.ts`, web `computerOpponent.test.ts`.
 
 ## Unrated games
 

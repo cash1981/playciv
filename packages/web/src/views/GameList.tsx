@@ -51,6 +51,7 @@ import type { Reputation } from '@civ/engine'
 
 import { useReputations } from '../lib/reputation.js'
 import { ReputationBadge } from './ReputationBadge.js'
+import { computerGameLabel } from '../lib/computerOpponent.js'
 import { timeControlLabel } from './timeControl.js'
 
 /** The width at which the table's Rules column gives way to a chip under the name (the site's phone breakpoint). */
@@ -341,7 +342,9 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
             {game.name}
           </a>
           {game.timeControl != null && <div className="muted list-time-control">{timeControlLabel(game.timeControl)}</div>}
-          {game.unrated === true && <div className="muted">Unrated</div>}
+          {game.vsComputer === true
+            ? <div className="muted">{computerGameLabel(game.computerLevel)}</div>
+            : game.unrated === true && <div className="muted">Unrated</div>}
           {game.active && game.minReputation !== undefined && (
             <div className="muted">
               Needs {game.minReputation}% reputation

@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest'
 import { endBattleAction, initiateBattle, killArenaUnit, placeUnitInArena, undoEndBattle } from '../src/actions/arena.js'
 import { undoLastBoardChange } from '../src/actions/board.js'
 import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
+import { markPhasesDone } from '../src/actions/turn.js'
+import { turnStatus } from '../src/turn.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
 import { areaAt, playerAreas } from '../src/board.js'
 import { EMPTY_COIN_SOURCES } from '../src/coins.js'
@@ -618,6 +620,20 @@ function cardAway(state: GameState): GameState {
   return { ...state, players: state.players.map((player) => (player.playerId === CASH1981 ? { ...winner, items: kept } : player)) }
 }
 
+describe('the Undo of loot taken after Movement', () => {
+  const taken = (state: GameState) => toPlayerView(state, CASH1981).you?.lootClaims[0]?.taken[0]
+
+  it('marks a taking made after the winner finished Movement, so it stays in view', () => {
+    const state = claimOne()
+    const moved = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: turnStatus(state).currentTurn, upToPhase: 'MOVEMENT' }))
+    expect(taken(take(moved, { kind: 'trade', amount: 1 }))?.afterMovement).toBe(true)
+  })
+
+  it('leaves a taking made during Movement unmarked', () => {
+    expect(taken(take(claimOne(), { kind: 'trade', amount: 1 }))).not.toHaveProperty('afterMovement')
+  })
+})
+
 describe('what other players see', () => {
   const taken = (): GameState => take(take(claimTwo(), { kind: 'resource', item: 'village' }), { kind: 'resource', item: 'hut' })
   const before = claimTwo()
@@ -671,6 +687,25 @@ describe('what other players see', () => {
       expect(claims).not.toContain(itemName(item))
       expect(claims).not.toContain(`#${item.itemNumber}`)
     }
+  })
+
+  it('drops finished loot from the winner’s view once the turn it was taken in is over', () => {
+    const state = take(claimOne(), { kind: 'trade', amount: 1 })
+    // Turns before this number count as finished for everybody
+    const later: GameState = { ...state, chatOrdersStartTurn: 2 }
+    expect(toPlayerView(later, CASH1981).you?.lootClaims).toEqual([])
+    // It stays in the game, so the end of the battle still cannot be undone over its taking, and the refusals say why
+    expect(claimsOf(later)).toHaveLength(1)
+    expect(describeError(unwrapErr(undoEndBattle(later, { playerId: CASH1981 })))).toContain('in an earlier turn')
+    expect(describeError(unwrapErr(undoLootTaking(later, { playerId: CASH1981, claimId: onlyClaim(later).id })))).toContain('earlier turn')
+  })
+
+  it('keeps loot not yet taken in the winner’s view in a later turn, and then until that turn is over', () => {
+    const later: GameState = { ...claimOne(), chatOrdersStartTurn: 2 }
+    expect(toPlayerView(later, CASH1981).you?.lootClaims).toHaveLength(1)
+    const taken = take(later, { kind: 'trade', amount: 1 })
+    expect(toPlayerView(taken, CASH1981).you?.lootClaims[0]?.taken).toHaveLength(1)
+    expect(toPlayerView({ ...taken, chatOrdersStartTurn: 3 }, CASH1981).you?.lootClaims).toEqual([])
   })
 
   it('shows a closed or used up claim as nothing left to take', () => {

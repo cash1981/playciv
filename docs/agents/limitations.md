@@ -61,8 +61,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     changes owner is not modelled.
   - Only each player's last qualifying move is pending. A board Undo of that move leaves it in place; it counts only while the
     army stands on the recorded square, and a newer move or the next battle replaces or uses it up.
-  - The village fight question is asked by the web client from what it sees; when the engine ignores it (another player's
-    figures on the square, a battle already active) the army just moves.
+  - The village fight question is asked by the web client from what it sees. With another player's figures on the square the
+    engine starts the battle against them instead; with a battle already on it refuses the move.
 - **Legacy board layouts:** pre-shape three- and five-player saves that already hold pieces keep 16×16 rectangular slots; only
   an empty three-player board moves into the pyramid. On the legacy five-player rectangle, player 5 shares player 1's starting
   corner. `engine/test/board.test.ts` pins this; reshaping would move existing pieces.
@@ -175,6 +175,25 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   the 60 second safety poll. Anybody can open the 100 sockets of a game, which puts its players back on polling.
 - The front page and the live lobby parse the full state of each running live game on every refresh, and index every active
   game to count the turn-based ones.
+
+## Computer opponent
+
+- **It plays only while the person has the game open:** there is no job behind it.
+- **CPU time on Cloudflare:** on a laptop an easy decision takes about 2 ms, and 95% under 20 ms. Normal looks ahead and
+  averaged 44 ms, with the slowest at 3 seconds (self-play with 12 games at once, 2026-12-26). The Workers Free plan allows
+  10 ms for each request, so there many moves fail and are made with less thought, and the computer plays worse. The Paid
+  plan has room enough.
+- **At the same moment:** when the person acts while the computer moves (only possible while both have something to do), one of the
+  two is refused. The page asks the person to do it again.
+- One person against one computer. It does not trade, talk, or play the cards and techs that need the other player's answer or a
+  judgement the evaluation cannot make (`LEFT_ALONE` in `candidates.ts`).
+- It looks only a few moves ahead, within one phase. As a reply it sees only what enemy armies can reach and win, not the
+  rest of the opponent's turn, and it answers a threat only by moving figures, not by what it builds. It has not been shown to
+  be stronger against itself for it. An opponent
+  close to winning counts against the computer and draws it towards their capital; it does not plan how to stop them.
+- **The advice's strength is unmeasured:** no finished match shows that the computer with it beats the computer without it.
+- **Advice it cannot show to work:** games against itself end in a military victory, so what it was told about culture, coins and
+  defence has not been measured. A third city needs Irrigation, a level 2 tech, so it is hardly ever founded in turn 3.
 
 ## Scope
 

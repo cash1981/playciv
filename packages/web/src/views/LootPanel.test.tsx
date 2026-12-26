@@ -214,7 +214,7 @@ describe('the loot panel of the winner', () => {
 
   it('disables Undo last, with a reason, while the last taking is a hidden item', () => {
     const undo = vi.spyOn(api, 'undoLoot').mockResolvedValue({} as PlayerView)
-    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'trade', cost: 1, final: false }, { effect: 'resource', cost: 1, final: true }] })]))
+    renderPanel(viewWith([claim({ remaining: 1, taken: [{ effect: 'trade', cost: 1, final: false }, { effect: 'resource', cost: 1, final: true }] })]))
     const button = screen.getByRole('button', { name: 'Undo last' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(button.title).toMatch(/hidden item the winner has seen/)
@@ -222,7 +222,7 @@ describe('the loot panel of the winner', () => {
     expect(undo).not.toHaveBeenCalled()
     cleanup()
     // A hidden item taken first does not stop the undo of a trade after it
-    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'resource', cost: 1, final: true }, { effect: 'trade', cost: 1, final: false }] })]))
+    renderPanel(viewWith([claim({ remaining: 1, taken: [{ effect: 'resource', cost: 1, final: true }, { effect: 'trade', cost: 1, final: false }] })]))
     expect((screen.getByRole('button', { name: 'Undo last' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -242,12 +242,26 @@ describe('the loot panel of the winner', () => {
     expect(dismiss).toHaveBeenCalledWith('game-1', 'claim-1')
   })
 
-  it('keeps a used-up claim that holds takings for the undo, without effects or Done', () => {
-    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'tech', cost: 2, final: false }] })]))
-    expect(screen.getByText('Loot from Bob: 0 left of 2')).toBeTruthy()
+  it('keeps used-up loot with its Undo last until Movement is over, and drops it from Research on', () => {
+    const used = viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'culture', cost: 1, final: false }] })])
+    const inPhase = (phase: string | null): PlayerView =>
+      ({ ...used, activeTurn: { waitingFor: phase === null ? [] : [{ username: 'Alice', phase }] } }) as unknown as PlayerView
+    for (const phase of ['SOT', 'CM', 'MOVEMENT']) {
+      renderPanel(inPhase(phase))
+      expect(screen.getByRole('button', { name: 'Undo last' })).toBeTruthy()
+      cleanup()
+    }
+    for (const phase of ['RESEARCH', null]) {
+      renderPanel(inPhase(phase))
+      expect(screen.queryByRole('region', { name: 'Loot' })).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('keeps the Undo of loot taken after the viewer had finished Movement', () => {
+    const late = viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'culture', cost: 1, final: false, afterMovement: true }] })])
+    renderPanel({ ...late, activeTurn: { waitingFor: [{ username: 'Alice', phase: 'RESEARCH' }] } } as unknown as PlayerView)
     expect(screen.getByRole('button', { name: 'Undo last' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull()
-    expect(screen.queryByRole('group')).toBeNull()
   })
 
   it('disables every button while busy or read-only', () => {

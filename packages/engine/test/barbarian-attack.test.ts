@@ -82,7 +82,9 @@ function march(): GameState {
   const scene = put(put(base, CASH1981, 'figures/redarmy', 2, 2), CASH1981, 'resources/village', 2, 1)
   const army = scene.board.pieces.find((piece) => piece.assetId === 'figures/redarmy')
   if (army === undefined) throw new Error('no army')
-  return unwrap(travelFigureCollecting(scene, { playerId: CASH1981, pieceId: army.id, column: 2, row: 1 }))
+  const moved = unwrap(travelFigureCollecting(scene, { playerId: CASH1981, pieceId: army.id, column: 2, row: 1, fightVillage: true }))
+  // The fight for the village is taken back (its barbarians with it), so the horde is the only battle here
+  return { ...scene, board: moved.board, pendingConquests: moved.pendingConquests ?? [] }
 }
 
 const coins = (state: GameState, playerId: string): number => findPlayer(state, playerId)?.stats.coinSources.codeOfLaws ?? 0

@@ -17,7 +17,7 @@
  */
 
 import type { Board, BoardPiece } from './board.js'
-import { applyChange, mapTop, squareOf, whiteFigureCivilization } from './board.js'
+import { applyChange, mapTop, isMapCell, whiteFigureCivilization } from './board.js'
 import type { GameState, Playerhand } from './state.js'
 
 /** Public ownership information needed to derive blockades from either the state or a player view. */
@@ -86,11 +86,9 @@ interface CityFootprint {
  * neighbours of a city can be found.
  */
 export function mapCellOf(board: Board, piece: BoardPiece): Cell | null {
-  if (squareOf(board, piece) === null) return null
-  return {
-    column: Math.floor((piece.x + piece.width / 2) / board.squareSize),
-    row: Math.floor((piece.y + piece.height / 2 - mapTop(board)) / board.squareSize),
-  }
+  const column = Math.floor((piece.x + piece.width / 2) / board.squareSize)
+  const row = Math.floor((piece.y + piece.height / 2 - mapTop(board)) / board.squareSize)
+  return isMapCell(board, column, row) ? { column, row } : null
 }
 
 const keyOf = (cell: Cell): string => `${cell.column},${cell.row}`
@@ -145,50 +143,80 @@ function cityFootprint(board: Board, piece: BoardPiece, color: string): CityFoot
 /** Marks a white figure in the per-square colour sets, followed by its civ. */
 const WHITE_PREFIX = 'white:'
 
+/** What the board alone says: the cities on the map, and the colours of the figures in each square. */
+interface BoardLayout {
+  readonly cities: readonly (CityFootprint & {
+    readonly piece: BoardPiece
+    readonly outskirts: readonly Cell[]
+    readonly cellKeys: ReadonlySet<string>
+    readonly centerKeys: ReadonlySet<string>
+  })[]
+  readonly figureColors: ReadonlyMap<string, ReadonlySet<string | undefined>>
+}
+
+function readLayout(board: Board): BoardLayout {
+  const cities: BoardLayout['cities'][number][] = []
+  const figureColors = new Map<string, Set<string | undefined>>()
+  for (const piece of board.pieces) {
+    if (piece.category !== 'city' && piece.category !== 'figure') continue
+    const cell = mapCellOf(board, piece)
+    if (cell === null) continue
+    const color = pieceColorOf(piece)
+    if (piece.category === 'city') {
+      const footprint = color === undefined ? undefined : cityFootprint(board, piece, color)
+      if (footprint !== undefined) {
+        const centerKeys = new Set(footprint.centers.map(keyOf))
+        const outskirts = footprint.cells.filter((square) => !centerKeys.has(keyOf(square)))
+        cities.push({ ...footprint, piece, outskirts, cellKeys: new Set(footprint.cells.map(keyOf)), centerKeys })
+      }
+      continue
+    }
+    const seen = figureColors.get(keyOf(cell)) ?? new Set<string | undefined>()
+    // A white figure is kept under its owning civ, resolved to a colour on use
+    const whiteOwner = whiteFigureCivilization(piece.assetId)
+    seen.add(whiteOwner === undefined ? color : `${WHITE_PREFIX}${whiteOwner}`)
+    figureColors.set(keyOf(cell), seen)
+  }
+  return { cities, figureColors }
+}
+
 /**
- * Everything the questions below need, worked out once from the board: the
- * colours of the cities on the map and of the figures in each square.
+ * The layout of a board that has been read already. A board is never changed, only replaced, and one view or one decision of the
+ * computer asks about the same board hundreds of times.
+ */
+const LAYOUTS = new WeakMap<Board, BoardLayout>()
+
+function layoutOf(board: Board): BoardLayout {
+  const known = LAYOUTS.get(board)
+  if (known !== undefined) return known
+  const layout = readLayout(board)
+  LAYOUTS.set(board, layout)
+  return layout
+}
+
+/**
+ * The questions below, answered from the board's layout and the players.
  */
 class BlockadeIndex {
-  private readonly cities: readonly CityFootprint[]
-  private readonly figureColors = new Map<string, Set<string | undefined>>()
+  private readonly layout: BoardLayout
 
   constructor(private readonly state: BlockadeScene) {
-    const cities: CityFootprint[] = []
-    for (const piece of state.board.pieces) {
-      if (piece.category !== 'city' && piece.category !== 'figure') continue
-      const cell = mapCellOf(state.board, piece)
-      if (cell === null) continue
-      const color = pieceColorOf(piece)
-      if (piece.category === 'city') {
-        if (color !== undefined) {
-          const footprint = cityFootprint(state.board, piece, color)
-          if (footprint !== undefined) cities.push(footprint)
-        }
-        continue
-      }
-      const seen = this.figureColors.get(keyOf(cell)) ?? new Set<string | undefined>()
-      // A white figure is kept under its owning civ, resolved to a colour on use
-      const whiteOwner = whiteFigureCivilization(piece.assetId)
-      seen.add(whiteOwner === undefined ? color : `${WHITE_PREFIX}${whiteOwner}`)
-      this.figureColors.set(keyOf(cell), seen)
-    }
-    this.cities = cities
+    this.layout = layoutOf(state.board)
   }
 
   /** The colours of cities whose center or outskirts include this square. */
   cityColorsAround(cell: Cell): ReadonlySet<string> {
     const colors = new Set<string>()
-    for (const city of this.cities) {
-      if (city.cells.some((cityCell) => keyOf(cityCell) === keyOf(cell))) {
-        colors.add(city.color)
-      }
+    const key = keyOf(cell)
+    for (const city of this.layout.cities) {
+      if (city.cellKeys.has(key)) colors.add(city.color)
     }
     return colors
   }
 
   isCityCenter(cell: Cell): boolean {
-    return this.cities.some((city) => city.centers.some((center) => keyOf(center) === keyOf(cell)))
+    const key = keyOf(cell)
+    return this.layout.cities.some((city) => city.centerKeys.has(key))
   }
 
   /**
@@ -238,7 +266,7 @@ class BlockadeIndex {
 
   /** The same question for a square, whether or not a piece stands in it. */
   hasEnemyFigureAt(cell: Cell, color: string): boolean {
-    for (const figure of this.figureColors.get(keyOf(cell)) ?? []) {
+    for (const figure of this.layout.figureColors.get(keyOf(cell)) ?? []) {
       if (figure?.startsWith(WHITE_PREFIX)) {
         // A white figure is its civ's extra army or scout (Russia, Spain).
         // Without such a player it is nobody's, so an enemy to all. A player
@@ -367,20 +395,14 @@ export function cityFootprintsOf(
   color: string,
 ): readonly CityFootprintView[] {
   const index = new BlockadeIndex(state)
-  const views: CityFootprintView[] = []
-  for (const piece of state.board.pieces) {
-    if (piece.category !== 'city' || pieceColorOf(piece) !== color) continue
-    const footprint = cityFootprint(state.board, piece, color)
-    if (footprint === undefined) continue
-    const centerKeys = new Set(footprint.centers.map(keyOf))
-    views.push({
+  return layoutOf(state.board).cities
+    .filter((city) => city.color === color)
+    .map(({ piece, centers, outskirts }) => ({
       piece,
-      centers: footprint.centers,
-      outskirts: footprint.cells.filter((cell) => !centerKeys.has(keyOf(cell))),
+      centers,
+      outskirts,
       hasEnemyFigureAt: (cell) => index.hasEnemyFigureAt(cell, color),
-    })
-  }
-  return views
+    }))
 }
 
 /**
@@ -401,6 +423,9 @@ export function cityStateHolderColour(
   state: Pick<GameState, 'board' | 'players'>,
   target: BoardPiece,
 ): string | undefined {
+  const square = mapCellOf(state.board, state.board.pieces.find((piece) => piece.id === target.id) ?? target)
+  if (square === null || !layoutOf(state.board).figureColors.has(keyOf(square))) return undefined
+
   const colourOf = (piece: BoardPiece): string | undefined => {
     const whiteOwner = whiteFigureCivilization(piece.assetId)
     return whiteOwner === undefined ? pieceColorOf(piece) : civilizationColor(state, whiteOwner)
@@ -423,9 +448,9 @@ export function cityStateHolderColour(
     return found
   }
 
-  // Most of the time nobody stands there, so the history need not be read.
+  // Only when two colours stand there does it matter who came first, so the history is seldom read.
   const now = coloursOn(state.board.pieces)
-  if (now.length === 0) return undefined
+  if (now.length < 2) return now[0]
 
   let pieces: readonly BoardPiece[] = []
   /** Colour -> the step from which it has stood on the square without a break. */

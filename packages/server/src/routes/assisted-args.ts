@@ -651,6 +651,7 @@ const PARSERS: ReadonlyMap<string, Parser> = new Map<string, Parser>([
   ['notreDameResearch', parseNotreDame],
   ['feudalismHarvest', parseHarvest],
   ['sot:machuPicchu', parseMarketResource],
+  ['germanResource', parseMarketResource],
   ['foundCity', parseFoundCity],
   ['assignScout', parseAssignScout],
   ['claimConquest', parseClaimConquest],

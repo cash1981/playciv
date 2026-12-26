@@ -66,6 +66,7 @@ import type {
   TimeControl,
   Reputation,
   ReputationKind,
+  ComputerLevel,
 } from '@civ/engine'
 
 import { beginActivity } from './activity.js'
@@ -368,6 +369,10 @@ export interface GameSummary {
   readonly pace?: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** Set only for a game against the computer (issue #195). */
+  readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it. */
   readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
@@ -403,6 +408,10 @@ export interface PublicGameSummary {
   readonly pace?: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** Set only for a game against the computer (issue #195). */
+  readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it. */
   readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
@@ -847,6 +856,18 @@ export const api = {
       ...(unrated === true ? { unrated } : {}),
       ...(minReputation === undefined ? {} : { minReputation }),
     }),
+  /** One person against the computer (issue #195). Without a name the server names it after the player. */
+  createComputerGame: (name: string, color: string, houseRules?: readonly HouseRuleInput[], level: ComputerLevel = 'normal') =>
+    post<GameSummary>('/api/games', {
+      vsComputer: true,
+      ...(level === 'normal' ? {} : { computerLevel: level }),
+      ...(name.trim() === '' ? {} : { name }),
+      color,
+      ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
+    }),
+  /** Not through `post`: the player did not ask for it, so it does not bring up the "Working…" overlay. */
+  moveComputer: (gameId: string, failures: number) =>
+    send<PlayerView>('POST', `/api/games/${gameId}/computer`, failures === 0 ? {} : { failures }),
   /** Public. A name with nothing known about it is "New". */
   reputation: (usernames: readonly string[]) =>
     get<Readonly<Record<string, Reputation>>>(

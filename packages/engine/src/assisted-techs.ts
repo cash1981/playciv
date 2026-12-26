@@ -79,4 +79,5 @@ export const ASSISTED_TECH_PICKERS: ReadonlyMap<AssistedActionKind, TechPicker> 
   ['metalworking', { kind: 'arenaUnit' }],
   ['atomicTheory', { kind: 'atomic' }],
   ['sot:machuPicchu', { kind: 'marketResource' }],
+  ['germanResource', { kind: 'marketResource' }],
 ])

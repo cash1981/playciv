@@ -16,7 +16,7 @@ import {
   undoLastBoardChange,
 } from '../src/actions/board.js'
 import { setPlayerGovernment, setPlayerStat } from '../src/actions/player.js'
-import { SQUARE_SIZE, findBoardAsset, isInWondersArea, mapTop, wondersArea } from '../src/board.js'
+import { SQUARE_SIZE, findBoardAsset, isInWondersArea, mapTop, playerAreas, wondersArea } from '../src/board.js'
 import { combatBonusOf } from '../src/combat-bonus.js'
 import type { CivItem } from '../src/item.js'
 import { unwrap } from '../src/result.js'
@@ -85,6 +85,23 @@ describe('combatBonusOf', () => {
     state = place(state, CASH1981, 'great people/general', 1)
     expect(bonus(state)).toBe(8)
     expect(bonus(place(state, CASH1981, 'great people/scientist', 2))).toBe(8)
+  })
+
+  it('counts a General only while it is on the map, not while it waits in a player area', () => {
+    const start = firstCivGame()
+    const area = playerAreas(start.board, start.players).find((candidate) => candidate.playerId === CASH1981)
+    if (area === undefined) throw new Error('no player area')
+    const waiting = unwrap(placePiece(start, {
+      playerId: CASH1981, assetId: 'great people/general', x: area.x + 20, y: area.y + 40,
+    }))
+    const general = waiting.board.pieces.at(-1)
+    if (general === undefined) throw new Error('the General should be on the board')
+    expect(bonus(waiting)).toBe(0)
+
+    const placed = unwrap(movePiece(waiting, { playerId: CASH1981, pieceId: general.id, x: 40, y: 300 }))
+    expect(bonus(placed)).toBe(4)
+    const takenBack = unwrap(movePiece(placed, { playerId: CASH1981, pieceId: general.id, x: general.x, y: general.y }))
+    expect(bonus(takenBack)).toBe(0)
   })
 
   it.each([

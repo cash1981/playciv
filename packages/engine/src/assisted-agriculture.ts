@@ -20,7 +20,7 @@ import { putReplacedBack, removeReplaced, reservedUndoBlock } from './assisted-r
 import { techAbility } from './assisted-tech-abilities.js'
 import { cityCenterCells, mapCellOf } from './blockade.js'
 import type { BoardPiece } from './board.js'
-import { findBoardAsset } from './board.js'
+import { findBoardAsset, ownMovement } from './board.js'
 import { brandenburgForbiddenFor } from './brandenburg.js'
 import { squareLabel } from './build-options.js'
 import { GROW_DIRECTIONS, growableCapital, isGrowDirection, metropolisFigureTargets, metropolisGrowthsOf } from './metropolis.js'
@@ -205,11 +205,12 @@ export const agriculture = techAbility<'agriculture', Plan>({
     }
     for (const move of figures) {
       const piece = state.board.pieces.find((candidate) => candidate.id === move.piece.id)
+      const now = ownMovement(piece?.movement ?? null)
+      const then = ownMovement(move.piece.movement ?? null)
       if (piece === undefined || piece.x !== move.to.x || piece.y !== move.to.y ||
           piece.assetId !== move.piece.assetId || piece.rotation !== move.piece.rotation ||
           piece.width !== move.piece.width || piece.height !== move.piece.height ||
-          piece.movement?.turn !== move.piece.movement?.turn || piece.movement?.used !== move.piece.movement?.used ||
-          piece.movement?.locked !== move.piece.movement?.locked || piece.movement?.reason !== move.piece.movement?.reason) {
+          now?.turn !== then?.turn || now?.used !== then?.used || now?.locked !== then?.locked || now?.reason !== then?.reason) {
         return err('A displaced figure has moved or changed its movement. Undo that first.')
       }
     }

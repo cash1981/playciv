@@ -93,7 +93,7 @@ describe('finishedAt in the games list', () => {
     const endedAt = finishedAtOf(game)
     expect(endedAt).toEqual(expect.any(String))
     const line = game.log.at(-1)!
-    expect(line.publicLog).toBe('System: The victory Ended this game')
+    expect(line.publicLog).toBe('System: victor has 15 coins: the economic victory Ended this game')
     const again = { ...line, publicLog: 'System: admin Ended this game', createdAt: '2099-01-01T00:00:00.000Z' }
     expect(finishedAtOf({ ...game, log: [...game.log, again] })).toBe(endedAt)
   })

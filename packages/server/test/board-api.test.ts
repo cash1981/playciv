@@ -576,10 +576,11 @@ describe('history over HTTP', () => {
   })
 
   it.each([
-    ['resources/village', true, true],
-    ['resources/village', false, false],
-    ['resources/hut', true, false],
-  ])('starts the battle against the barbarians when an army ends on a %s with fightVillage %s, and never draws the token (%s battle)', async (marker, fight, battles) => {
+    ['resources/village', true, 200, true],
+    // An army does not go onto a village without fighting for it
+    ['resources/village', false, 400, false],
+    ['resources/hut', true, 200, false],
+  ])('an army ending on a %s with fightVillage %s answers %s, with a battle against the barbarians: %s', async (marker, fight, status, battles) => {
     const { gameId, starter, starterName } = await startedGame(`Fight-${marker.slice(10)}-${fight}`)
     const state = await repo.findGame(gameId)
     if (state === undefined) throw new Error('missing game')
@@ -602,16 +603,18 @@ describe('history over HTTP', () => {
       headers: bearer(starter),
       payload: { column: 2, row: 1, fightVillage: fight, collectToken: true },
     })
-    expect(travelled.status).toBe(200)
+    expect(travelled.status).toBe(status)
     const saved = await repo.findGame(gameId)
     expect(saved?.battle !== null).toBe(battles)
     if (battles) {
       expect(saved?.battle?.defender.kind).toBe('barbarians')
       // The move never drew the token, though it asked to
       expect(saved?.tokenCollections).toBeUndefined()
-    } else if (marker === 'resources/hut' || !fight) {
-      // A hut is not fought for, and without fightVillage the token is drawn as asked
+    } else if (status === 200) {
+      // A hut is not fought for: it is drawn as asked
       expect(saved?.tokenCollections).toHaveLength(1)
+    } else {
+      expect(saved?.tokenCollections).toBeUndefined()
     }
   })
 

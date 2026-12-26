@@ -783,7 +783,11 @@ type MonarchyPlan =
   | { readonly mode: 'kill'; readonly target: Playerhand; readonly units: readonly UnitItem[] }
 
 const BATTLE_ON = 'A battle is on, so no unit can be killed until it is over.'
-const NO_WONDER = 'No ancient wonder is owned by a player, so there is none to obsolete.'
+const NO_WONDER = 'No ancient wonder is owned by another player, so there is none to obsolete.'
+
+/** Never the player's own: nobody means to obsolete those (human, 2026-12-26). */
+const rivalWondersOf = (state: GameState, player: Playerhand): readonly ObsoletableWonder[] =>
+  obsoletableWondersOf(state.board, state.players.filter((other) => other.playerId !== player.playerId))
 
 /**
  * The unit cards in a hand that a kill may take: every one of them. No battle is on (a kill is refused then), so none is in a
@@ -801,10 +805,10 @@ const monarchy = techAbility<'monarchy', MonarchyPlan>({
   payment: { kind: 'one', resource: 'Silk' },
 
   // The button stays ready for the mode that works: the warning says why the other does not. Obsolete needs an ancient wonder
-  // a player owns; the kill waits for the end of a battle
-  warn(state) {
+  // another player owns; the kill waits for the end of a battle
+  warn(state, player) {
     const cautions = [
-      ...(obsoletableWondersOf(state.board, state.players).length === 0 ? [NO_WONDER] : []),
+      ...(rivalWondersOf(state, player).length === 0 ? [NO_WONDER] : []),
       ...(state.battle === null ? [] : [BATTLE_ON]),
     ]
     return cautions.length === 0 ? undefined : cautions.join(' ')
@@ -814,9 +818,9 @@ const monarchy = techAbility<'monarchy', MonarchyPlan>({
     const mode = payload['mode']
     if (mode === 'obsolete') {
       const id = payload['wonderPieceId']
-      const wonder = typeof id === 'string' ? obsoletableWondersOf(state.board, state.players).find((candidate) => candidate.pieceId === id) : undefined
+      const wonder = typeof id === 'string' ? rivalWondersOf(state, player).find((candidate) => candidate.pieceId === id) : undefined
       return wonder === undefined
-        ? err('Choose an ancient wonder that a player owns and that is not disabled yet. Nothing was spent.')
+        ? err('Choose an ancient wonder that another player owns and that is not disabled yet. Nothing was spent.')
         : ok({ mode, wonder })
     }
     if (mode !== 'kill') return err('Choose obsolete or kill.')

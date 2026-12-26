@@ -283,6 +283,25 @@ describe('one-figure cards', () => {
     expect(result?.ok === false ? result.error.kind : null).toBe('ASSISTED_UNDO_BLOCKED')
   })
 
+describe('a card move undone after another figure moved', () => {
+  it('is allowed, and the figure stays stopped', () => {
+    const { state, itemId } = withCardInHand(movementTurn(), 'Migrants')
+    const start = place(place(state, 'figures/redarmy', 2, 2), 'figures/redscout', 3, 2)
+    const army = figuresIn(start, 2, 2)[0]
+    const scout = figuresIn(start, 3, 2)[0]
+    if (army === undefined || scout === undefined) throw new Error('missing figure')
+    const walked = unwrap(travelFigure(start, { playerId: CASH1981, pieceId: army.id, column: 2, row: 3 }))
+    const played = unwrap(play(walked, itemId, 'Migrants', { column: 2, row: 3 }, { column: 4, row: 3 }, { figureId: army.id }))
+    const other = unwrap(travelFigure(played, { playerId: CASH1981, pieceId: scout.id, column: 3, row: 3 }))
+    expect(figuresIn(other, 4, 3)[0]?.movement).toMatchObject({ used: 1, locked: true, endedByAnother: true })
+
+    const record = other.assistedActions.at(-1)
+    if (record === undefined) throw new Error('missing record')
+    const undone = voted(unwrap(initiateUndo(other, { logId: record.logId, playerId: CASH1981 })), record.logId)
+    expect(figuresIn(undone, 2, 3)[0]?.movement).toMatchObject({ used: 1, locked: true, endedByAnother: true })
+  })
+})
+
 describe('group cards', () => {
   it('moves every chosen player’s figure together and keeps their normal movement', () => {
     const { state, itemId } = withCardInHand(cmTurn(), 'Lost')

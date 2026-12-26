@@ -29,9 +29,31 @@
   border-radius: var(--radius);
 }
 
+.city-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+}
+
 .city-label {
   margin: 0;
   font-size: 1.25rem;
+}
+
+.city-acted {
+  padding: 0.1rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The city can still act: it should stand out from the used ones */
+.city-acted-extra {
+  border-color: var(--good);
+  color: var(--good);
 }
 
 .city-figure {

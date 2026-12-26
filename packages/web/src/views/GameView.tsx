@@ -20,6 +20,7 @@ import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { useInLiveLobby } from '../lib/presence.js'
 import { followLiveGame, isUrgent, LIVE_CONNECTED_MS, whenVisible } from '../lib/polling.js'
+import { computerGameLabel, useComputerOpponent } from '../lib/computerOpponent.js'
 import { useLiveAlerts } from '../lib/liveAlerts.js'
 import { LivePanel } from './LivePanel.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
@@ -605,9 +606,13 @@ export function GameView({
         if (isUnauthorized(caught) && player !== null) return onUnauthorized()
         // On conflict: reload so rev is fresh before the next action
         if (caught instanceof ApiError && caught.status === 409) {
+          const atTheTime = liveRevisionRef.current
           await reload()
           // The table turning out to be gone is all there is to say
           if (activeSessionRef.current !== sessionKey || tableClosedRef.current) return
+          if (viewRef.current?.vsComputer === true && liveRevisionRef.current > atTheTime) {
+            return setError('The computer moved at the same moment. Please do that again.')
+          }
         }
         if (!tableGone(caught)) setError(errorMessage(caught))
       } finally {
@@ -621,6 +626,11 @@ export function GameView({
     },
     [gameId, reload, onUnauthorized, player, sessionKey, tableGone],
   )
+
+  // A game against the computer goes on for as long as this page is open (issue #195)
+  const moveComputer = useCallback(async (tooMuch: number) => (await api.moveComputer(gameId, tooMuch)).rev, [gameId])
+  const reloadQuietly = useCallback(() => reload(true), [reload])
+  const computer = useComputerOpponent(view, { paused: busy, move: moveComputer, reload: reloadQuietly })
 
   const onLiveReady = useCallback(() => {
     void run(() => retryOnConflict(() => api.readyUp(gameId)), { playsOn: false })
@@ -927,7 +937,12 @@ export function GameView({
           </h1>
           <span className="muted" style={{ fontSize: '0.9rem' }}>{displayedView.name}</span>
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
-          {displayedView.unrated === true && <span className="tag">Unrated</span>}
+          {displayedView.vsComputer === true
+            ? <span className="tag" role="status">{computer.playing ? 'The computer is playing …' : computerGameLabel(displayedView.computerLevel)}</span>
+            : displayedView.unrated === true && <span className="tag">Unrated</span>}
+          {computer.stopped && (
+            <button type="button" className="small info" onClick={computer.retry}>Let the computer try again</button>
+          )}
           {ended && displayedView.winner !== null && <span className="tag">ended</span>}
           <span style={{ flex: 1 }} />
           {view?.live === true && view.active && view.you !== null && <AlertSoundSwitch />}

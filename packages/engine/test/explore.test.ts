@@ -256,50 +256,70 @@ describe('exploreSquare', () => {
 })
 
 describe('Navigation and fog', () => {
-  it('lets a figure that only crosses water stop in water that touches fog, to explore from there', () => {
-    // D3 (forest) -> D2 (forest) -> D1 (water); E1 east of D1 is fog
-    const base = place(withStartTile(game()), 'figures/redarmy', 3, 2)
-    const navigator: GameState = {
+  /** The army on D3, with `speed` movement; D3 (forest) -> D2 (forest) -> D1 (water), and E1 east of D1 is fog. */
+  const crossing = (speed: string, how: 'Navigation' | 'Sailing' | 'England', column = 3, row = 2): GameState => {
+    const base = place(withStartTile(game()), 'figures/redarmy', column, row)
+    return {
       ...base,
       players: base.players.map((player) =>
         player.playerId === CASH1981
-          ? { ...player, techsChosen: [{ name: 'Navigation', hidden: false }] as unknown as Playerhand['techsChosen'] }
+          ? {
+              ...player,
+              stats: { ...player.stats, mvmt: speed },
+              ...(how === 'England'
+                ? { civilization: { name: 'England' } as Playerhand['civilization'] }
+                : { techsChosen: [{ name: how, hidden: false }] as unknown as Playerhand['techsChosen'] }),
+            }
           : player,
       ),
     }
-    const withNavigation = optionsOf(navigator)
-    expect(withNavigation.destinations).toContainEqual(expect.objectContaining({ column: 3, row: 0, distance: 2 }))
-    // Without Navigation water is not entered at all
-    expect(optionsOf(base).destinations.some((cell) => cell.column === 3 && cell.row === 0)).toBe(false)
+  }
+  const offersD1 = (state: GameState): boolean => optionsOf(state).destinations.some((cell) => cell.column === 3 && cell.row === 0)
+
+  it('lets a figure that only crosses water stop in water that touches fog, with movement to explore and then leave', () => {
+    for (const how of ['Navigation', 'England'] as const) {
+      expect(offersD1(crossing('4', how))).toBe(true)
+      // Water that touches no fog (A3) is still never an ending square
+      expect(optionsOf(crossing('4', how)).destinations.some((cell) => cell.column === 0 && cell.row === 2)).toBe(false)
+    }
+    // Without either, water is not entered at all
+    expect(offersD1(place(withStartTile(game()), 'figures/redarmy', 3, 2))).toBe(false)
   })
 
-  it('gives England the same: it crosses water and may stop in water that touches fog', () => {
-    const base = place(withStartTile(game()), 'figures/redarmy', 3, 2)
-    const english: GameState = {
-      ...base,
-      players: base.players.map((player) =>
-        player.playerId === CASH1981 ? { ...player, civilization: { name: 'England' } as Playerhand['civilization'] } : player,
-      ),
-    }
-    expect(optionsOf(english).destinations).toContainEqual(expect.objectContaining({ column: 3, row: 0, distance: 2 }))
-    // Water that touches no fog (A3) is still never an ending square
-    expect(optionsOf(english).destinations.some((cell) => cell.column === 0 && cell.row === 2)).toBe(false)
+  it('does not offer that water when exploring from it would leave nothing to get back to land with', () => {
+    // D1 is 2 away: speed 3 leaves 1, enough to explore but not to leave again (human, 2026-12-26)
+    expect(offersD1(crossing('3', 'Navigation'))).toBe(false)
+    expect(offersD1(crossing('3', 'England'))).toBe(false)
+    expect(offersD1(crossing('2', 'Navigation'))).toBe(false)
   })
 
-  it('does not offer water next to fog as an ending when the last point of movement would be spent getting there', () => {
-    const base = place(withStartTile(game()), 'figures/redarmy', 3, 2)
-    const slow: GameState = {
-      ...base,
-      players: base.players.map((player) =>
-        player.playerId === CASH1981
-          ? { ...player, civilization: { name: 'England' } as Playerhand['civilization'], stats: { ...player.stats, mvmt: '2' } }
-          : player,
-      ),
+  it('does not let a figure already in such water explore with its last movement but one to spare', () => {
+    const stuck = crossing('1', 'Navigation', 3, 0)
+    expect(optionsOf(stuck).explore).toEqual([])
+    const refused = unwrapErr(exploreSquare(stuck, { playerId: CASH1981, pieceId: armyOf(stuck).id, column: 4, row: 0 }))
+    expect(refused).toMatchObject({ kind: 'FIGURE_MOVE_ILLEGAL', reason: expect.stringContaining('get back to land') })
+    expect(optionsOf(crossing('2', 'Navigation', 3, 0)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 0 }))
+  })
+
+  it('counts the whole walk back to land, not just one square of it', () => {
+    // Tile 14: B1 is land, C1 and D1 water with fog east of D1, and no land nearer D1 than 2 squares
+    const deep = (speed: string, column: number): GameState => {
+      const state = crossing(speed, 'Navigation', column, 0)
+      return { ...state, board: { ...state.board, pieces: state.board.pieces.map((piece) => (piece.category === 'tile' ? { ...piece, assetId: 'tiles/tile14' } : piece)) } }
     }
-    // D1 is 2 away and the speed is 2: nothing left to explore E1 with
-    expect(optionsOf(slow).destinations.some((cell) => cell.column === 3 && cell.row === 0)).toBe(false)
+    expect(optionsOf(deep('2', 3)).explore).toEqual([])
+    expect(optionsOf(deep('3', 3)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 0 }))
+    // From B1 the way out to D1 is 2 and so is the way back: with 4 movement the exploring cannot be paid for as well
+    expect(offersD1(deep('4', 1))).toBe(false)
+    expect(offersD1(deep('5', 1))).toBe(true)
+  })
+
+  it('lets one movement do on land, and in water where the figure may end its move', () => {
+    expect(optionsOf(crossing('1', 'Sailing', 3, 0)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 0 }))
+    expect(optionsOf(crossing('1', 'Navigation', 3, 1)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 1 }))
   })
 })
+
 describe('exploring as a group', () => {
   it('draws one tile, charges every figure 1 movement and is taken back by one Undo', () => {
     const state = place(place(withStartTile(game()), 'figures/redarmy', 3, 1), 'figures/redscout', 3, 1)
@@ -429,5 +449,17 @@ describe('tile choice', () => {
     const last = unwrap(beginExploration({ ...state, items: state.items.filter(i => i.sheetName !== 'TILES' || i === one) }, input))
     expect(last.pendingTileOffer).toBeUndefined()
     expect(tilesOn(last)).toBe(tilesOn(state) + 1)
+  })
+})
+
+describe('exploring and moving on in one go (human, 2026-12-26)', () => {
+  it('ends the move of a figure that explored once another figure explores', () => {
+    const state = place(place(withStartTile(game()), 'figures/redarmy', 3, 1), 'figures/redscout', 3, 3)
+    const idOf = (kind: string, from: GameState): string => from.board.pieces.find((piece) => piece.assetId === `figures/red${kind}`)!.id
+    const first = unwrap(exploreSquare(state, { playerId: CASH1981, pieceId: idOf('army', state), column: 4, row: 1 }))
+    const second = unwrap(exploreSquare(first, { playerId: CASH1981, pieceId: idOf('scout', first), column: 3, row: 4 }))
+    const armyIn = (from: GameState) => movementOf(from.board.pieces.find((piece) => piece.id === idOf('army', from))!, 1)
+    expect(armyIn(first)).toMatchObject({ used: 1, locked: false })
+    expect(armyIn(second)).toMatchObject({ used: 1, locked: true })
   })
 })

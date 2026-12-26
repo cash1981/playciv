@@ -75,6 +75,7 @@ import { brandenburgForbiddenFor } from '../brandenburg.js'
 import { repositionableFiguresOf } from '../build-reposition.js'
 import { stackingLimitOf } from '../great-person-effects.js'
 import {
+  lockedReason,
   checkRoute,
   destinationTo,
   figureBelongsTo,
@@ -86,6 +87,7 @@ import type { MovementDestination } from '../movement.js'
 import { openPhaseOf } from '../sot.js'
 import { chooseTech, removeTech } from './player.js'
 import { startMarkerOf, startPlayerOf, turnStatus } from '../turn.js'
+import { mapTokensOf } from '../zheng-he.js'
 import { carriedTileTokens, collectedTokenIds, returnCollectedCard, seedTileTokens, tileOnMap, turnedTileTokens } from './tile-tokens.js'
 
 type ActionResult = Result<GameState, EngineError>
@@ -659,6 +661,8 @@ export function movePieceUnchecked(
 export interface TravelFigureInput {
   readonly playerId: string
   readonly pieceId: string
+  /** The figures moving together when this is one step of a stack's move; alone when absent. The caller's, never a request's. */
+  readonly together?: readonly string[]
   /** False when the caller writes the public log line itself (a group move names all its figures in one). */
   readonly announce?: boolean
 
@@ -681,6 +685,8 @@ export interface TravelFigureInput {
   readonly at?: string
   /** A walk made again by a rewind (Communism): no game was saved before it, so it cannot be rewound to. */
   readonly replayed?: boolean
+  /** For a walk made again: which of the player's other part-way figures it ends the move of. */
+  readonly stills?: (pieceId: string) => boolean
 }
 
 export interface MoveFigureWithMovementInput {
@@ -694,11 +700,34 @@ export interface MoveFigureWithMovementInput {
   readonly movementTo: PieceMovement | null
   /** The squares entered, for an enforced route (issue #362). */
   readonly route?: readonly Cell[]
+  /**
+   * Set when this spends movement by travel or exploring: which of the player's other figures lose the rest of a move
+   * they are part way through. Those moving together with this one do not.
+   */
+  readonly stills?: (pieceId: string) => boolean
   /** What the history line says, after the actor's name and a space. */
   readonly description: string
   readonly at?: string
   /** The game this walk was made from (`BoardChange`); only ordinary travel passes it. */
   readonly rev?: number
+}
+
+/** The player's figures `stills` names that have spent movement this turn and are not locked yet, each with the lock. */
+function partWay(
+  state: GameState,
+  playerId: string,
+  moverId: string,
+  stills: (pieceId: string) => boolean,
+): readonly { readonly pieceId: string; readonly from: PieceMovement | null; readonly to: PieceMovement }[] {
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return []
+  const turnNumber = turnStatus(state).currentTurn
+  return state.board.pieces.flatMap((piece) => {
+    if (piece.id === moverId || !figureBelongsTo(player, piece) || !stills(piece.id)) return []
+    const spent = movementOf(piece, turnNumber)
+    if (spent === null || spent.locked || spent.used === 0) return []
+    return [{ pieceId: piece.id, from: piece.movement ?? null, to: { ...spent, locked: true, endedByAnother: true as const } }]
+  })
 }
 
 /**
@@ -723,7 +752,13 @@ export function moveFigureWithMovementUnchecked(
           return { ...rest, x, y }
         })()
       : { ...piece, x, y, movement: input.movementTo }
-  const others = state.board.pieces.filter((candidate) => candidate.id !== piece.id)
+  const stilled = input.stills === undefined ? [] : partWay(state, input.playerId, piece.id, input.stills)
+  const others = state.board.pieces
+    .filter((candidate) => candidate.id !== piece.id)
+    .map((candidate) => {
+      const closed = stilled.find((entry) => entry.pieceId === candidate.id)
+      return closed === undefined ? candidate : { ...candidate, movement: closed.to }
+    })
   const pieces = [...others, moved]
 
   return record(input, {
@@ -736,6 +771,7 @@ export function moveFigureWithMovementUnchecked(
       to: { x, y },
       fromIndex,
       movement: { from: input.movementFrom, to: input.movementTo },
+      ...(stilled.length === 0 ? {} : { stilled }),
       ...(input.route === undefined ? {} : { route: input.route.map(({ column, row }) => ({ column, row })) }),
       ...(input.rev === undefined ? {} : { rev: input.rev }),
     },
@@ -749,7 +785,13 @@ export function moveFigureWithMovementUnchecked(
  */
 export function placeWalkedFigure(
   state: GameState,
-  input: { readonly playerId: string; readonly pieceId: string; readonly route: readonly Cell[]; readonly at?: string },
+  input: {
+    readonly playerId: string
+    readonly pieceId: string
+    readonly route: readonly Cell[]
+    readonly at?: string
+    readonly stills?: (pieceId: string) => boolean
+  },
 ): ActionResult {
   const piece = findPiece(state.board, input.pieceId)
   const square = input.route.at(-1)
@@ -764,6 +806,7 @@ export function placeWalkedFigure(
     movementFrom: piece.movement ?? null,
     movementTo: { turn: turnNumber, used: (movementOf(piece, turnNumber)?.used ?? 0) + input.route.length, locked: false, reason: 'travel' },
     route: input.route,
+    ...(input.stills === undefined ? {} : { stills: input.stills }),
     description: `moved ${piece.label} to ${squareName(square)}`,
     ...(input.at === undefined ? {} : { at: input.at }),
   })
@@ -793,10 +836,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
   }
   const saved = movementOf(piece, turnNumber)
   if (saved?.locked === true) {
-    return err({
-      kind: 'FIGURE_MOVE_ILLEGAL',
-      reason: `${piece.label} has no movement left this turn. Undo a move on the board to move it again.`,
-    })
+    return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: lockedReason(piece.label, saved) })
   }
   const movementPlayer = {
     ...player,
@@ -877,6 +917,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
     movementTo: movement,
     ...(route === undefined ? {} : { route }),
     ...(input.replayed === true ? {} : { rev: state.rev }),
+    stills: input.replayed === true ? (input.stills ?? (() => false)) : (id) => !(input.together ?? [piece.id]).includes(id),
     description: travelSentence(piece.label, locationOf(state.board, areas, piece), destination, route),
     ...(input.at === undefined ? {} : { at: input.at }),
   })
@@ -1686,13 +1727,14 @@ export function armyContactOpponent(state: GameState, moverId: string, playerId:
 export function tagStartedBattle(state: GameState, endedBefore: EndedBattle | null, moverId: string): GameState {
   const last = state.board.history.at(-1)
   const battle = state.battle
-  if (last === undefined || battle === null || battle.attacker.kind !== 'player' || battle.defender.kind !== 'player') return state
+  if (last === undefined || battle === null || battle.attacker.kind !== 'player') return state
+  const opponentId = battle.defender.kind === 'player' ? battle.defender.playerId : 'barbarians'
   const entry = { ...last, logLength: state.log.length }
   return {
     ...state,
     board: { ...state.board, history: [...state.board.history.slice(0, -1), entry] },
     // Only one battle is on at a time, so the record of an earlier one can never be used again
-    startedBattles: [{ historyId: last.id, battleId: battle.id, endedBefore, attackerId: battle.attacker.playerId, opponentId: battle.defender.playerId, moverId }],
+    startedBattles: [{ historyId: last.id, battleId: battle.id, endedBefore, attackerId: battle.attacker.playerId, opponentId, moverId }],
   }
 }
 
@@ -2134,12 +2176,33 @@ export function redoLastBoardChange(state: GameState, playerId: string): ActionR
   // A move whose battle the Undo called off starts it again: the army stands on the figures it met
   const last = redone.value.board.history.at(-1)
   const called = last === undefined ? undefined : redone.value.startedBattles?.find((candidate) => candidate.historyId === last.id && candidate.calledOff === true)
-  if (called === undefined || redone.value.battle !== null) return redone
+  if (called === undefined) return redone
+  if (called.opponentId === 'barbarians') return fightVillageAgain(redone.value, called)
+  if (redone.value.battle !== null) return redone
   // Only while the army still meets the same player: the board may have changed since (the other army left, another came)
   if (armyContactOpponent(redone.value, called.moverId, called.attackerId) !== called.opponentId) return redone
   const started = initiateBattle(redone.value, { initiatorId: called.attackerId, opponentId: called.opponentId })
   // A battle that cannot start (a player who has left) leaves the Redo as it was: the players start it by hand
   return ok(started.ok ? tagStartedBattle(started.value, redone.value.endedBattle, called.moverId) : redone.value)
+}
+
+/**
+ * The Redo of an army's move onto a village starts the fight for it again: the army may not stand there without one, so the
+ * whole Redo is refused while another battle is on. Nothing to fight for when the village is gone, or another player's army
+ * has arrived on it since.
+ */
+function fightVillageAgain(state: GameState, called: StartedBattle): ActionResult {
+  const mover = state.board.pieces.find((piece) => piece.id === called.moverId)
+  const at = mover === undefined ? null : mapCellOf(state.board, mover)
+  const onVillage = at !== null && mapTokensOf(state.board).some(
+    (token) => token.sheet === 'VILLAGES' && token.cell.column === at.column && token.cell.row === at.row,
+  )
+  if (!onVillage || armyContactOpponent(state, called.moverId, called.attackerId) !== undefined) return ok(state)
+  if (state.battle !== null) {
+    return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: 'An army that ends on a village must fight the barbarians for it. End the battle that is on first.' })
+  }
+  const started = initiateBattle(state, { initiatorId: called.attackerId, opponentId: 'barbarians' })
+  return started.ok ? ok(tagStartedBattle(started.value, state.endedBattle, called.moverId)) : started
 }
 
 function redoBoardChanges(state: GameState, playerId: string): ActionResult {

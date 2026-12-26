@@ -132,6 +132,7 @@ export function travelGroup(state: GameState, input: TravelGroupInput): Result<G
       row: input.row,
       route: input.route,
       announce: false,
+      together: input.pieceIds,
       ...(input.disband === true ? { disband: true } : {}),
       ...(isLead && input.collectToken === true ? { collectToken: true } : {}),
       ...(isLead && input.fightVillage === true ? { fightVillage: true } : {}),
@@ -164,7 +165,7 @@ export function exploreGroup(state: GameState, input: ExploreGroupInput): Result
   for (const piece of pieces) {
     const options = figureMovementOptions(state.board, movementPlayer, piece, turnNumber, locks, forbidden)
     if (options === null || !options.explore.some((cell) => cell.column === input.column && cell.row === input.row)) {
-      return refuse(`${piece.label} cannot explore ${squareName(input)}: it has no movement left, or the square is not next to the group.`)
+      return refuse(`${piece.label} cannot explore ${squareName(input)}: it has no movement left (from water, also enough to get back to land), or the square is not next to the group.`)
     }
   }
   const lead = pieces[0] as BoardPiece
@@ -177,6 +178,7 @@ export function exploreGroup(state: GameState, input: ExploreGroupInput): Result
     column: input.column,
     row: input.row,
     announce: false,
+    together: input.pieceIds,
     ...(input.at === undefined ? {} : { at: input.at }),
   })
   if (!explored.ok) return explored

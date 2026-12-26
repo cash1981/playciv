@@ -26,7 +26,7 @@ import { removePiece } from './board.js'
 import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
 import { settleConquests, takeBackConquest } from '../conquest.js'
-import { createLootClaim, lootClaimOf, removeLootClaim } from '../loot.js'
+import { createLootClaim, isLootSettled, lootClaimOf, removeLootClaim } from '../loot.js'
 import { applyBattleBoardEffects, applyWinnerArmyLosses, battleSquareOf, endedBattleRestoreBlock, restoreEndedBattleBoard } from '../loot-board.js'
 import type { BattleBoardEffects } from '../loot-board.js'
 import { SUN_TZU, SUN_TZU_COST, TECH_WOUNDS, ZHUKOV, healOwed, playerSideOf, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
@@ -349,7 +349,7 @@ export function initiateBarbarianAttack(
 // ---------------------------------------------------------------------------
 
 /** Artillery trumps Infantry, Infantry trumps Mounted, Mounted trumps Artillery. */
-const TRUMPS: Readonly<Partial<Record<UnitItem['kind'], UnitItem['kind']>>> = {
+export const TRUMPS: Readonly<Partial<Record<UnitItem['kind'], UnitItem['kind']>>> = {
   artillery: 'infantry',
   infantry: 'mounted',
   mounted: 'artillery',
@@ -1007,7 +1007,7 @@ const rotationOfLevel = (bonus: number): Rotation => ((360 - 90 * bonus) % 360) 
  * The steps up from the printed card that the player's techs give a unit: its level minus one, from the unit level the player
  * has (`stats`, raised when a unit tech is revealed, or set by hand) and the revealed techs. Aircraft have no levels.
  */
-function unitTechBonus(player: Playerhand, unit: Pick<UnitItem, 'kind'>): number {
+export function unitTechBonus(player: Playerhand, unit: Pick<UnitItem, 'kind'>): number {
   if (unit.kind === 'aircraft') return 0
   const raw = player.stats[unit.kind]
   const fromStats = Number.isFinite(raw) ? Math.min(4, Math.max(1, Math.floor(raw))) : 1
@@ -1019,7 +1019,7 @@ function unitTechBonus(player: Playerhand, unit: Pick<UnitItem, 'kind'>): number
  * The steps up from the printed card a barbarian unit is placed at: none for rank I (a village fight), one for the rank II
  * barbarians of Roaming Horde. Aircraft have no levels.
  */
-function barbarianLevelBonus(battle: Pick<Battle, 'barbarianRank'>, unit: Pick<UnitItem, 'kind'>): number {
+export function barbarianLevelBonus(battle: Pick<Battle, 'barbarianRank'>, unit: Pick<UnitItem, 'kind'>): number {
   return unit.kind === 'aircraft' || battle.barbarianRank === undefined ? 0 : battle.barbarianRank - 1
 }
 
@@ -1357,7 +1357,7 @@ export function zhukovWound(state: GameState, input: ZhukovWoundInput): ActionRe
   if (card !== undefined && card.kind === 'greatperson' && isGreatPersonBlockaded(state, player, card)) {
     return refuse(greatPersonBlockadeReason(card, ZHUKOV))
   }
-  if (zhukovOwed(battle, input.playerId) <= 0) return refuse(`${ZHUKOV} has no wound to deal: none of your units has been killed since you played him.`)
+  if (zhukovOwed(battle, input.playerId) <= 0) return refuse(`${ZHUKOV} has no wound to deal: one is owed for each of your units killed in this battle, and none is left.`)
   const target = battle.arena.find((unit) => unit.id === input.arenaUnitId)
   if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId: input.arenaUnitId })
   if (target.side === side) return refuse('Choose an enemy unit.')
@@ -1910,7 +1910,9 @@ export function undoEndBattle(
     return err({
       kind: 'ASSISTED_UNDO_BLOCKED',
       logId: lootClaim.taken.at(-1)?.logId ?? '',
-      reason: 'The winner has taken some of the loot. Undo those takings first, then undo the end of the battle.',
+      reason: isLootSettled(state, lootClaim)
+        ? 'The winner took loot from this battle in an earlier turn. It can no longer be taken back, so the end of the battle cannot be undone.'
+        : 'The winner has taken some of the loot. Undo those takings first, then undo the end of the battle.',
     })
   }
 

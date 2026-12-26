@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createGame, joinGame, publicTurnKey, renameSeats, turnHolderStage } from '../src/index.js'
+import { COMPUTER_PLAYER_ID, createGame, joinGame, publicTurnKey, renameSeats, turnHolderStage } from '../src/index.js'
 import type { BoardHistoryEntry, GameState } from '../src/index.js'
 import { loggedItemNumber } from '../src/log.js'
 
@@ -50,6 +50,21 @@ describe('renameSeats', () => {
     // The starter is still found, so the turn does not fall back to the first seat
     expect(turnHolderStage(renamed)?.holder.playerId).toBe(turnHolderStage(state)?.holder.playerId)
     expect(state.turnStarters).toEqual({ 1: 'Bob' })
+  })
+
+  it('gives way when the person playing the computer takes its name, and takes it back afterwards', () => {
+    const base = game()
+    const versus: GameState = {
+      ...base,
+      vsComputer: true,
+      players: base.players.map((seat) => (seat.playerId === 'p2' ? { ...seat, playerId: COMPUTER_PLAYER_ID } : seat)),
+      log: base.log.map((entry) => (entry.playerId === 'p2' ? { ...entry, playerId: COMPUTER_PLAYER_ID } : entry)),
+    }
+    const nameOf = (state: GameState, playerId: string) => state.players.find((seat) => seat.playerId === playerId)?.username
+    const taken = renameSeats(versus, new Map([['p1', 'computer']]))
+    expect(nameOf(taken, 'p1')).toBe('computer')
+    expect(nameOf(taken, COMPUTER_PLAYER_ID)).toBe('The computer')
+    expect(nameOf(renameSeats(taken, new Map([['p1', 'Alice']])), COMPUTER_PLAYER_ID)).toBe('Computer')
   })
 
   it('keeps two players apart when they swapped names', () => {

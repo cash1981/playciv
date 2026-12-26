@@ -52,6 +52,15 @@ export function FaqView(): React.JSX.Element {
           </p>
         </CollapsiblePanel>
 
+        <CollapsiblePanel id="faq-computer" title="Can I play against the computer?" defaultOpen={false}>
+          <p className="faq-answer">
+            Yes. Open Turn-based games, choose Easy or Normal, and press <strong>Play against the computer</strong>. Easy looks at only some of what it could do, Normal at all of it. The game starts at once, for you alone against the computer. The first victory of any kind ends it, and it counts neither in the highscore nor in the rating.
+          </p>
+          <p className="faq-answer">
+            The computer follows the same rules as you and sees only what a player in its seat would see: never your hidden cards, techs or notes. It plays while you have the game open, accepts every undo that is still possible, and turns down every trade.
+          </p>
+        </CollapsiblePanel>
+
         <CollapsiblePanel id="faq-native-art" title="Where did my Native Art token go?" defaultOpen={false}>
           <p className="faq-answer">
             Native Art is revealed and discarded immediately. Your culture goes up by 3 for a hut or
@@ -198,7 +207,7 @@ export function FaqView(): React.JSX.Element {
           <p className="faq-answer">
             In your open City Management phase, press <strong>Start Building Program</strong> on
             your city in Your actions. The marker is put on the city centre, so the next build
-            in that city doubles its outskirts production. A city can have only one marker, and the
+            in that city doubles its outskirts production. Under Communism it doubles the production all your cities share. A city can have only one marker, and the
             build removes it. The button is greyed out, with the reason shown on the city card, when the phase is
             not open or the marker is already there.
           </p>
@@ -238,9 +247,10 @@ export function FaqView(): React.JSX.Element {
             <strong>Harvest</strong> lists the resources whose icon is in the city&rsquo;s
             outskirts, or under one of your scouts. Press <strong>Take</strong> next to one and the
             token is put in your player area, ready to pay for a card. A resource the market has
-            run out of is greyed out. An enemy figure on a square blockades it, and a building, wonder, Great Person or disaster token on a square covers its resource, so it cannot be harvested. A disaster token also covers the square's culture icon. The game does not
-            keep track of which scout has been sent where, and the rules say one resource icon may
-            be harvested only once a turn, so you watch that yourself. A city takes one action each
+            run out of is greyed out. An enemy figure on a square blockades it, and a building, wonder, Great Person or disaster token on a square covers its resource, so it cannot be harvested. A disaster token also covers the square's culture icon. A resource
+            icon is harvested once a turn, also not by two cities or by Feudalism and a city: the game
+            refuses a second time, except for an extra action (Ada Lovelace, Supply Drop) and
+            Angkor Wat. A city takes one action each
             turn: Build, Start Building Program, Devote to the Arts or Harvest. If the city has
             already acted, the game asks whether you are sure, and you can say yes. The map
             icons were read by eye from the tile images and may be wrong; if so, place the token or

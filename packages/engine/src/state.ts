@@ -85,6 +85,7 @@ import { cultureMarkerOf } from './culture-track.js'
 import type { CultureLevel, CultureSpaceKind } from './culture-track.js'
 import type { SheetName } from './sheet-name.js'
 import type { GamePace } from './game-pace.js'
+import type { ComputerLevel } from './computer/level.js'
 
 /**
  * A government a player lost to Anarchy (The Citizens are Revolting!, or the Pyramids made obsolete), with what an undo needs
@@ -539,6 +540,7 @@ export interface PublicTradeOffer {
 /** The assisted actions the game can perform for a player. See `assisted.ts`. */
 export type AssistedActionKind =
   | CultureCardKind
+  | 'germanResource'
   | 'democracy'
   | 'printingPress'
   | 'cultureAdvance'
@@ -946,9 +948,11 @@ export type AssistedEffect =
       readonly grantId: string | null
     }
   | {
-      /** Big Ben or Machu Picchu: the tokens taken from the market into the player's area. */
+      /** Big Ben, Machu Picchu or the Germans: the tokens taken from the market into the player's area. */
       readonly kind: 'marketResources'
       readonly subject: string
+      /** The Germans only: the tech whose free resource this was. */
+      readonly germanTech?: string
       readonly tokens: readonly {
         readonly resource: string
         readonly pieceId: string
@@ -962,6 +966,8 @@ export type AssistedEffect =
       readonly pieceId: string
       readonly position: { readonly x: number; readonly y: number }
       readonly historyId: string
+      /** The squares the harvest could have used (`harvest-squares.ts`); absent in older saves. */
+      readonly squares?: readonly string[]
     }
   | {
       readonly kind: 'playCard'
@@ -1404,6 +1410,10 @@ export type AssistedEffect =
       /** The token that was placed and the board history entry that placed it. */
       readonly pieceId: string
       readonly historyId: string
+      /** The squares the harvest could have used (`harvest-squares.ts`); absent in older saves. */
+      readonly squares?: readonly string[]
+      /** A card's extra action took an icon that was already harvested this turn. */
+      readonly again?: boolean
       /** Angkor Wat's second harvest only: the record of the harvest it shares the city action with. */
       readonly pairedWith?: string
     }
@@ -1590,6 +1600,10 @@ export interface TechRevealEffect {
    * same tech again does not pay it twice. Such a record carries no culture and no units.
    */
   readonly paid?: true
+  /** The Germans: free resources from the market still to be taken for the tech (`assisted-germans.ts`). */
+  readonly resourcesOwed?: number
+  /** The tokens the Germans took for it, so taking the tech back takes them back. */
+  readonly resourceTokens?: readonly { readonly resource: string; readonly pieceId: string; readonly historyId: string }[]
 }
 
 /** One player's last Discard of barbarian units (`barbarianDiscards`). */
@@ -1617,6 +1631,7 @@ export interface StartedBattle {
   readonly endedBefore: EndedBattle | null
   /** The players of the battle, so a Redo of the move can start it again. */
   readonly attackerId: string
+  /** A player, or `'barbarians'` for the fight for a village. */
   readonly opponentId: string
   /** The army that made the move, so a Redo can check that it still meets the opponent. */
   readonly moverId: string
@@ -1942,9 +1957,11 @@ export interface GameState {
   readonly live?: boolean
   /**
    * A game against the computer (issue #195): the first victory of any kind ends it (`settleVictory`, human 2026-12-25). Absent on
-   * a game between people, which only a military victory ends by itself. Nothing creates such a game yet.
+   * a game between people, which only a military victory ends by itself.
    */
   readonly vsComputer?: boolean
+  /** How hard the computer of such a game plays; absent means normal. */
+  readonly computerLevel?: ComputerLevel
   /** The ready check of a full live game that has not started yet; `null` or absent when none is running. */
   readonly readyCheck?: ReadyCheck | null
   /** Account ids the host of a live table has refused a seat: they cannot take one here again. Absent when none. */
@@ -2833,6 +2850,10 @@ export interface PlayerView {
   readonly pace: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** Set only for a game against the computer (issue #195). */
+  readonly vsComputer?: boolean
+  /** Set only when its computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** Set only for a live game that asks for a reputation to join. */
   readonly minReputation?: number
   /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
@@ -3172,6 +3193,8 @@ export function toPlayerView(
     houseRules: state.houseRules,
     pace: state.pace ?? null,
     ...(state.unrated === true ? { unrated: true } : {}),
+    ...(state.vsComputer === true ? { vsComputer: true } : {}),
+    ...(state.computerLevel === undefined ? {} : { computerLevel: state.computerLevel }),
     ...(state.minReputation === undefined ? {} : { minReputation: state.minReputation }),
     ...liveViewOf(state),
     ...(state.refusedPlayerIds?.includes(viewerId) === true ? { refusedYou: true as const } : {}),

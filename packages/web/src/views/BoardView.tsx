@@ -476,7 +476,7 @@ export function BoardView({
    * The route being previewed for a figure (issue #362): the destination tapped, the waypoints chosen and whether
    * the next tap picks another one. Nothing is sent until Move; Cancel just drops it.
    */
-  // The question a move asks with three answers (a Russian in an enemy city, an army on a village): its answer resolves the promise
+  // The question a move asks in a dialog (a Russian in an enemy city, an army on a village): its answer resolves the promise
   const [moveQuestion, setMoveQuestion] = useState<(MoveQuestion & { readonly resolve: (answer: MoveAnswer) => void }) | null>(null)
   // The board as the question saw it: a change to it while the question is open (another player moved) cancels the question, so a
   // route planned on the old board is never sent
@@ -1396,13 +1396,12 @@ export function BoardView({
       const answer = await askMove({
         title: 'Village',
         text:
-          `${who} ends its move on a village on ${cell.label}. Fight the barbarians for it: the battle starts at once, and if you win you are offered ` +
-          'the village with the army still on the square. Just move: the village stays. Cancel: nothing moves.',
+          `${who} ends its move on a village on ${cell.label}, so the barbarians must be fought for it: the battle starts at once, and if you win ` +
+          'you are offered the village with the army still on the square. Cancel: nothing moves.',
         okLabel: 'Fight the barbarians',
-        otherLabel: 'Just move there',
       })
-      if (answer === 'cancel') return
-      fightsForVillage = answer === 'ok'
+      if (answer !== 'ok') return
+      fightsForVillage = true
     }
     const collectToken =
       !fightsForVillage &&
@@ -1429,7 +1428,7 @@ export function BoardView({
           : api.travelFigure(gameId, mover.id, cell.column, cell.row, disband, collect, fight, routePlan.route)
     if (fightsForVillage) {
       // The battle exists once the move is done: bring the Battle panel (the arena) into view. The engine
-      // ignores the fight on a contested square or while a battle is active, so only a started battle scrolls.
+      // ignores the fight on a contested square, so only a started battle scrolls.
       void run(async () => {
         const result = await travel(true, false)
         if (result.battle != null && result.battle.id !== battleId) revealPanel('battle')

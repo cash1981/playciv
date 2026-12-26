@@ -119,6 +119,10 @@ export type LootTaking = {
   readonly cost: 1 | 2
   /** The id of the public log line that told of it. */
   readonly logId: string
+  /** The turn it was taken in; absent on takings saved before it was recorded, which count as an earlier turn. */
+  readonly turnNumber?: number
+  /** Taken when the winner had already finished Movement, so the Undo stays in their view until the next turn. */
+  readonly afterMovement?: true
 } & (
   | { readonly effect: 'trade'; readonly amount: number; readonly gained: number }
   | { readonly effect: 'culture'; readonly amount: number }
@@ -548,7 +552,10 @@ export function takeLoot(state: GameState, input: TakeLootInput): Result<GameSta
   }
   next = appendPublicLog(next, winner.username, winner.playerId, `takes ${said} as loot (${claim.remaining - cost} left)`)
   const logId = next.log.at(-1)?.id ?? ''
-  const entry = { ...taking, cost, logId } as LootTaking
+  const status = turnStatus(next)
+  const phase = status.players.find((player) => player.playerId === winner.playerId)?.phase
+  const moved = phase === 'RESEARCH' || phase === null
+  const entry = { ...taking, cost, logId, turnNumber: status.currentTurn, ...(moved ? { afterMovement: true } : {}) } as LootTaking
   const updated: LootClaim = { ...claim, remaining: claim.remaining - cost, taken: [...claim.taken, entry], rng: applied.value.rng ?? claim.rng }
   return ok(replaceClaim(next, updated))
 }
@@ -595,6 +602,7 @@ function describeTaking(taking: UndoableTaking, loser: Playerhand): string {
 export function undoLootTaking(state: GameState, input: LootClaimInput): Result<GameState, EngineError> {
   const found = claimFor(state, input.playerId, input.claimId)
   if (!found.ok) return found
+  if (isLootSettled(state, found.value.claim)) return blockedUndo('That loot was taken in an earlier turn, so it can no longer be taken back.')
   const { claim, winner, loser } = found.value
   const taking = claim.taken.at(-1)
   if (taking === undefined) return blockedUndo('Nothing has been taken from this loot yet.')
@@ -710,7 +718,7 @@ export interface LootClaimView extends LootClaimSummary {
   readonly open: boolean
   readonly options: readonly LootOption[]
   /** `final`: a hidden item the winner has seen, which cannot be taken back (nor can the takings before it). */
-  readonly taken: readonly { readonly effect: LootEffectKind; readonly cost: 1 | 2; readonly final: boolean }[]
+  readonly taken: readonly { readonly effect: LootEffectKind; readonly cost: 1 | 2; readonly final: boolean; readonly afterMovement?: true }[]
 }
 
 const summaryOf = (state: GameState, claim: LootClaim): LootClaimSummary => ({
@@ -729,14 +737,26 @@ const summaryOf = (state: GameState, claim: LootClaim): LootClaimSummary => ({
 /** The claims everyone sees. */
 export const publicLootClaimsOf = (state: GameState): readonly LootClaimSummary[] => (state.lootClaims ?? []).map((claim) => summaryOf(state, claim))
 
+/**
+ * Used up or given up, and last taken from in an earlier turn: the winner is done with it, so their view drops it. It
+ * stays in the game, where it keeps the end of the battle and the move that made it from being undone over its takings.
+ */
+export const isLootSettled = (state: GameState, claim: LootClaim): boolean =>
+  !isLootOpen(claim) && claim.taken.at(-1)?.turnNumber !== turnStatus(state).currentTurn
+
 /** The viewer's own claims as the winner: with the effects open to them. Nothing for the loser or anyone else. */
 export function lootClaimViewsOf(state: GameState, player: Playerhand): readonly LootClaimView[] {
   return (state.lootClaims ?? [])
-    .filter((claim) => claim.winnerId === player.playerId)
+    .filter((claim) => claim.winnerId === player.playerId && !isLootSettled(state, claim))
     .map((claim) => ({
       ...summaryOf(state, claim),
       open: isLootOpen(claim),
       options: lootAvailability(state, claim),
-      taken: claim.taken.map((taking) => ({ effect: taking.effect, cost: taking.cost, final: isFinalLootEffect(taking.effect) })),
+      taken: claim.taken.map((taking) => ({
+        effect: taking.effect,
+        cost: taking.cost,
+        final: isFinalLootEffect(taking.effect),
+        ...(taking.afterMovement === true ? { afterMovement: true as const } : {}),
+      })),
     }))
 }

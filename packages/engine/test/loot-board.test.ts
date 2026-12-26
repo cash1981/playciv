@@ -33,6 +33,7 @@ import { me, put, sotTurn } from './sot-fixture.js'
 import { FORTIFICATION_ASSET_ID } from '../src/disband.js'
 import { cityDefenceOf } from '../src/city-defence.js'
 import { cityCenterCells } from '../src/blockade.js'
+import type { CivItem } from '../src/item.js'
 import { settleVictory } from '../src/victory.js'
 
 /** The loser holds this, so there is something to loot unless a test empties it. */
@@ -872,6 +873,15 @@ describe('a capital that falls', () => {
     expect(settleVictory(first(fought, 14), first(state, 15))).toMatchObject({ active: false, winner: 'cash1981' })
     // The next action after it is not a second victory
     expect(settleVictory(state, { ...state })).toMatchObject({ active: true, winner: null })
+    // The closing line says who did what to whom, the loser with their civilization (human, 2026-12-26)
+    const asRomans = (game: GameState): GameState => ({
+      ...game,
+      players: game.players.map((player) => (player.playerId === KARANDRAS1 ? { ...player, civilization: { kind: 'civ', name: 'Romans' } as unknown as CivItem } : player)),
+    })
+    expect(lines(settleVictory(asRomans(fought), asRomans(state))).slice(-2)).toEqual([
+      'System: cash1981 won the game! Congratulations!',
+      'System: cash1981 destroyed the capital of Karandras1 (Romans): the military victory Ended this game',
+    ])
   })
 
   it('is not won again when the Undo of a later move puts the ended battle back (a game that went on after a capital fell)', () => {

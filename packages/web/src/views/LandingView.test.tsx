@@ -15,6 +15,7 @@ const apiMocks = vi.hoisted(() => ({
   sendLobbyChat: vi.fn(),
   highscore: vi.fn(async () => ({ players: [] })),
   createGame: vi.fn(async () => ({ id: 'created' })),
+  createComputerGame: vi.fn(async () => ({ id: 'against-computer' })),
   houseRuleCatalog: vi.fn(async () => [
     { id: 'c1', title: 'No Relics', description: 'Map tiles with relics are not used.' },
     { id: 'c2', title: 'Nerf Spain', description: 'Spain only gets free buildings in its capital.' },
@@ -154,6 +155,34 @@ describe('LandingView house rules (issue #402)', () => {
   it('is not offered to a signed-out visitor', () => {
     render(<LandingView player={null} onOpenGame={() => {}} onSignIn={() => {}} />)
     expect(screen.queryByRole('button', { name: /^House rules:/ })).toBeNull()
+  })
+})
+
+describe('playing against the computer (issue #195)', () => {
+  const button = () => screen.queryByRole('button', { name: 'Play against the computer' })
+
+  it('starts a game with one press, without a name, in the chosen colour', async () => {
+    const onOpenGame = vi.fn()
+    render(<LandingView player={player} onOpenGame={onOpenGame} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Player color'), { target: { value: 'Red' } })
+    fireEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(onOpenGame).toHaveBeenCalledWith('against-computer'))
+    expect(apiMocks.createComputerGame).toHaveBeenCalledWith('', 'Red', undefined, 'normal')
+    expect(apiMocks.createGame).not.toHaveBeenCalled()
+  })
+
+  it('starts it at the chosen difficulty', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Difficulty of the computer'), { target: { value: 'easy' } })
+    fireEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(apiMocks.createComputerGame).toHaveBeenLastCalledWith('', 'Green', undefined, 'easy'))
+  })
+
+  it('is offered among the turn-based games only, and to those signed in', () => {
+    const { rerender } = render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(button()).toBeNull()
+    rerender(<LandingView player={null} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(button()).toBeNull()
   })
 })
 
