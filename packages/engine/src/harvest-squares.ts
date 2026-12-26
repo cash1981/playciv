@@ -59,7 +59,8 @@ function fits(demands: readonly (readonly string[])[]): boolean {
 }
 
 interface Demand {
-  readonly city?: string
+  /** The cities that took this harvest's icon: its own, and those that took it again. */
+  readonly holders: readonly (string | undefined)[]
   readonly icons: readonly string[]
   /** Its place among the turn's harvests, in the order they were made. */
   readonly order: number
@@ -76,15 +77,15 @@ function share(owners: readonly Demand[], sharing: readonly (IconHarvest & Deman
   return owners.some((host, index) => {
     // Only what was taken before can be taken again. A card's extra action takes any harvest's icon, Angkor Wat's
     // second harvest only one of its own city's
-    if (host.order > next.order || (next.again !== true && host.city !== next.city)) return false
+    if (host.order > next.order || (next.again !== true && !host.holders.includes(next.city))) return false
     const shared = host.icons.filter((icon) => wanted.includes(icon))
-    return shared.length > 0 && share(owners.map((owner, at) => (at === index ? { ...owner, icons: shared } : owner)), rest)
+    return shared.length > 0 && share(owners.map((owner, at) => (at === index ? { ...owner, icons: shared, holders: [...owner.holders, next.city] } : owner)), rest)
   })
 }
 
 /** Whether `next` fits beside the turn's harvests. */
 export function iconLeftFor(state: GameState, player: Playerhand, next: IconHarvest): boolean {
-  const all = [...harvestsOfThisTurn(state, player), next].map((harvest, order) => ({ ...harvest, icons: iconsOf(harvest), order }))
+  const all = [...harvestsOfThisTurn(state, player), next].map((harvest, order) => ({ ...harvest, icons: iconsOf(harvest), order, holders: [harvest.city] }))
   const maySharers = all.filter(mayShare)
   // Each of those takes an icon of its own or shares one: try every split
   const split = (index: number, owners: readonly Demand[], sharing: readonly (typeof all)[number][]): boolean => {

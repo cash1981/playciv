@@ -125,4 +125,22 @@ describe('a resource icon once a turn', () => {
     // The card's harvest shares nothing with a harvest made after it, which is no extra action
     expect(wheat(after(harvested('b', 'one', ['C4'], 'ada')), ['C4'])).toBe(false)
   })
+
+  it('lets Angkor Wat repeat what its city took again with a card', () => {
+    const record = (id: string, effect: object, lovelaceCreditId?: string) => ({
+      id, kind: 'harvest', playerId: CASH1981, turnNumber: 1, phase: 'CM', usageKey: null, at: null, logId: id, status: 'applied', effect,
+      ...(lovelaceCreditId === undefined ? {} : { lovelaceCreditId }),
+    } as unknown as AssistedActionRecord)
+    // Feudalism took the only iron, and city one took it again with Ada Lovelace
+    const state: GameState = {
+      ...scene(),
+      assistedActions: [
+        record('f', { kind: 'feudalismHarvest', resource: 'iron', squares: ['A1'] }),
+        record('a', { kind: 'harvest', cityPieceId: 'one', resource: 'iron', squares: ['A1'] }, 'ada'),
+      ],
+    }
+    const angkor = (cityPieceId: string) => iconLeftFor(state, me(state), { resource: 'iron', squares: ['A1'], city: cityPieceId, second: true })
+    expect(angkor('one')).toBe(true)
+    expect(angkor('two')).toBe(false)
+  })
 })
