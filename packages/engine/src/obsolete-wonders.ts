@@ -4,8 +4,8 @@
  * the piece stays and is drawn crossed out.
  *
  * Which wonders may be chosen, from the public board alone (like `atomic-theory.ts`), so the browser lists what the engine
- * accepts: a wonder of an allowed era (`wonder-data.ts`: ancient for Monarchy, ancient or medieval for Gunpowder) that a player owns and that is not already disabled. Any player's, the user's
- * own included. A wonder still in the market has no owner and is not a candidate.
+ * accepts: a wonder of an allowed era (`wonder-data.ts`: ancient for Monarchy, ancient or medieval for Gunpowder) that a player owns and that is not already disabled. Any player's: Monarchy
+ * may take the user's own, Gunpowder leaves it out (`gunpowderTargetsOf`). A wonder still in the market has no owner and is not a candidate.
  */
 
 import type { Board } from './board.js'
