@@ -304,6 +304,8 @@ Source: `packages/engine/src/board.ts`, `actions/board.ts`, `terrain.ts`, `actio
   The player-facing text says the Great Person *tokens* are blockaded, not the figures. Every reader (card play, Twain, King,
   Adam Smith, Valmiki, Susan B. Anthony, Pasteur, Archimedes, Kurosawa, Darwin, Giannini, Shakespeare,
   Jim Henson, Sun Tzu, Zhukov, Henry Ford's Movement, the web hand and battle panels) asks `isGreatPersonBlockaded` / `activeGreatPerson`.
+- **A General's +4 combat bonus** (human, 2026-12-26) counts only while its token stands on a map square, not while it
+  waits in a player area. A blockade switches it off as before.
 - **Defended city** (base p. 23, F&F p. 7 and 9; human): a battle is for a city when an attacking army stands on a centre of
   the defender's city. The defender adds +6 city or +12 capital (a metropolis is the capital), +4 walled, +2 metropolis and
   +2 fortification. End battle removes the fortification whoever won (human); Undo end battle restores it. The +3 hand size

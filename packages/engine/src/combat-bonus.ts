@@ -9,7 +9,7 @@
  * system behind them, since the old status sheet was typed in by hand.
  */
 
-import { blockadeCheckFor, cityStateHolderColour } from './blockade.js'
+import { blockadeCheckFor, cityStateHolderColour, mapCellOf } from './blockade.js'
 import type { BoardPiece } from './board.js'
 import type { GameState, Playerhand } from './state.js'
 
@@ -38,7 +38,9 @@ const CITY_STATE_4_BONUS = 2
 
 /**
  * A player's combat bonus. Buildings and generals are attributed by `placedBy`
- * (see `buildingCountOf` in `state.ts` for why); the Statue of Zeus counts only
+ * (see `buildingCountOf` in `state.ts` for why). A General counts only while
+ * its token stands on a map square: one still in a player area gives nothing
+ * (human, 2026-12-26). The Statue of Zeus counts only
  * for its explicit owner, wherever the piece sits (Egypt's starting wonder is
  * owned but lives in Egypt's own area, not the shared Wonders area). A building
  * or general adds nothing while a figure of another colour than the player's
@@ -60,8 +62,8 @@ export function combatBonusOf(state: GameState, player: Playerhand): number {
 
   for (const piece of state.board.pieces) {
     if (piece.placedBy === player.playerId) {
-      const value =
-        (BUILDING_BONUS[piece.assetId] ?? 0) + (piece.assetId === GENERAL_ASSET_ID ? GENERAL_BONUS : 0)
+      const onMap = piece.assetId === GENERAL_ASSET_ID && mapCellOf(state.board, piece) !== null
+      const value = (BUILDING_BONUS[piece.assetId] ?? 0) + (onMap ? GENERAL_BONUS : 0)
       if (value > 0 && !switchedOff(piece)) bonus += value
     }
     // A blockaded wonder's ability cannot be used (base rulebook p. 27).
