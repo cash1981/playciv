@@ -1,17 +1,4 @@
 {
-  "Romans": {
-    "scale": {
-      "wonder": 1.4,
-      "city": 1.2,
-      "conquest": 1.2
-    }
-  },
-  "French": {
-    "scale": {
-      "conquest": 1.3,
-      "army": 1.2
-    }
-  },
   "Russians": {
     "scale": {
       "army": 1.4,
@@ -20,8 +7,33 @@
   },
   "Indians": {
     "scale": {
-      "cultureIncome": 1.5,
-      "gather": 1.3
+      "tradeIncome": 0.856,
+      "production": 1.23,
+      "cultureIncome": 1.45,
+      "trade": 1.14,
+      "culture": 0.988,
+      "coin": 1.06,
+      "step": 0.919,
+      "tech": 0.988,
+      "techLevel": 0.988,
+      "city": 0.942,
+      "army": 1.11,
+      "scout": 0.965,
+      "unit": 0.988,
+      "combat": 1.14,
+      "card": 0.942,
+      "greatPerson": 1.11,
+      "wonder": 0.965,
+      "hut": 0.965,
+      "village": 0.942,
+      "explore": 0.965,
+      "gather": 1.35,
+      "conquest": 0.988,
+      "fear": 0.835,
+      "rival": 1.11,
+      "openingTrade": 1.01,
+      "earlyCity": 1.11,
+      "techPath": 1.01
     }
   },
   "Greeks": {
@@ -30,24 +42,10 @@
       "tech": 1.2
     }
   },
-  "Aztecs": {
-    "scale": {
-      "conquest": 1.3,
-      "village": 1.4,
-      "unit": 1.2
-    }
-  },
   "Zulu": {
     "scale": {
       "village": 1.7,
       "hut": 1.3
-    }
-  },
-  "Germans": {
-    "scale": {
-      "tech": 1.2,
-      "unit": 1.3,
-      "conquest": 1.2
     }
   },
   "Mongols": {
@@ -56,47 +54,182 @@
       "army": 1.2
     }
   },
-  "Arabs": {
-    "scale": {
-      "culture": 1.3,
-      "step": 1.2,
-      "hut": 1.2
-    }
-  },
-  "Americans": {
-    "scale": {
-      "greatPerson": 1.3,
-      "tradeIncome": 1.3
-    }
-  },
-  "Chinese": {
-    "scale": {
-      "village": 1.4,
-      "hut": 1.4
-    }
-  },
   "Spanish": {
     "scale": {
-      "explore": 1.5,
-      "scout": 1.3
-    }
-  },
-  "Japanese": {
-    "scale": {
-      "tech": 1.3,
-      "techLevel": 1.2
-    }
-  },
-  "England": {
-    "scale": {
-      "army": 1.3,
-      "gather": 1.4
+      "tradeIncome": 0.953,
+      "production": 1.1,
+      "cultureIncome": 0.825,
+      "trade": 0.908,
+      "culture": 0.887,
+      "coin": 0.976,
+      "tech": 0.953,
+      "techLevel": 0.931,
+      "city": 0.976,
+      "army": 1.1,
+      "scout": 1.43,
+      "unit": 0.976,
+      "combat": 1.1,
+      "greatPerson": 0.953,
+      "wonder": 1.15,
+      "hut": 0.953,
+      "village": 1.05,
+      "explore": 1.54,
+      "gather": 0.953,
+      "conquest": 1.13,
+      "fear": 1.13,
+      "rival": 1.13,
+      "openingTrade": 1.02,
+      "earlyCity": 1.1
     }
   },
   "Egyptians": {
     "scale": {
       "wonder": 1.5,
       "production": 1.2
+    }
+  },
+  "Romans": {
+    "scale": {
+      "production": 0.931,
+      "cultureIncome": 0.931,
+      "trade": 0.976,
+      "culture": 1.02,
+      "step": 1.07,
+      "techLevel": 1.05,
+      "city": 1.13,
+      "army": 0.976,
+      "scout": 1.15,
+      "unit": 0.976,
+      "combat": 1.05,
+      "card": 0.931,
+      "wonder": 0.931,
+      "hut": 0.931,
+      "village": 1.15,
+      "gather": 1.02,
+      "conquest": 0.908,
+      "fear": 0.908,
+      "rival": 1.05,
+      "openingTrade": 0.976,
+      "earlyCity": 0.953,
+      "techPath": 0.931
+    }
+  },
+  "Chinese": {
+    "scale": {
+      "tradeIncome": 0.908,
+      "trade": 1.1,
+      "culture": 1.05,
+      "coin": 0.787,
+      "tech": 0.908,
+      "techLevel": 1.13,
+      "city": 0.953,
+      "army": 1.02,
+      "scout": 0.845,
+      "unit": 0.887,
+      "combat": 1.1,
+      "card": 1.05,
+      "greatPerson": 0.976,
+      "wonder": 1.02,
+      "village": 0.953,
+      "explore": 0.976,
+      "gather": 0.908,
+      "conquest": 1.1,
+      "fear": 0.908,
+      "rival": 0.953,
+      "openingTrade": 0.953,
+      "earlyCity": 0.887,
+      "techPath": 1.07
+    }
+  },
+  "Arabs": {
+    "scale": {
+      "tradeIncome": 0.898,
+      "production": 1.01,
+      "cultureIncome": 1.09,
+      "trade": 0.965,
+      "culture": 1.04,
+      "coin": 0.942,
+      "step": 0.988,
+      "tech": 1.01,
+      "techLevel": 1.11,
+      "city": 0.988,
+      "army": 0.965,
+      "scout": 1.11,
+      "unit": 0.988,
+      "combat": 1.11,
+      "card": 0.965,
+      "greatPerson": 0.988,
+      "wonder": 1.04,
+      "hut": 0.942,
+      "village": 1.01,
+      "explore": 0.988,
+      "gather": 1.06,
+      "conquest": 0.965,
+      "fear": 0.988,
+      "rival": 1.01,
+      "openingTrade": 0.919,
+      "earlyCity": 0.988,
+      "techPath": 0.988
+    }
+  },
+  "Germans": {
+    "scale": {
+      "tradeIncome": 0.856,
+      "production": 1.04,
+      "cultureIncome": 0.965,
+      "trade": 1.04,
+      "culture": 0.898,
+      "coin": 1.04,
+      "step": 1.09,
+      "tech": 0.835,
+      "techLevel": 1.04,
+      "city": 0.942,
+      "army": 0.919,
+      "scout": 0.919,
+      "unit": 0.876,
+      "combat": 1.2,
+      "card": 1.17,
+      "greatPerson": 0.942,
+      "wonder": 1.17,
+      "hut": 0.942,
+      "village": 1.14,
+      "explore": 1.17,
+      "gather": 1.04,
+      "conquest": 0.898,
+      "fear": 0.988,
+      "rival": 0.988,
+      "openingTrade": 1.14,
+      "earlyCity": 0.856,
+      "techPath": 1.01
+    }
+  },
+  "Japanese": {
+    "scale": {
+      "tradeIncome": 0.845,
+      "production": 0.976,
+      "cultureIncome": 1.18,
+      "trade": 1.05,
+      "culture": 0.931,
+      "coin": 1.05,
+      "step": 0.976,
+      "tech": 1.07,
+      "techLevel": 1.02,
+      "army": 1.02,
+      "scout": 0.976,
+      "unit": 0.976,
+      "combat": 1.1,
+      "card": 0.931,
+      "greatPerson": 1.02,
+      "wonder": 0.931,
+      "hut": 1.07,
+      "village": 0.908,
+      "explore": 1.13,
+      "gather": 1.18,
+      "fear": 1.3,
+      "rival": 0.768,
+      "openingTrade": 0.953,
+      "earlyCity": 0.976,
+      "techPath": 0.825
     }
   }
 }
