@@ -3,7 +3,9 @@
  * join, withdraw, end, chat.
  */
 
+import { COMPUTER_LEVELS, isComputerLevel } from '@civ/engine'
 import type {
+  ComputerLevel,
   GamePace,
   GameState,
   HouseRule,
@@ -163,6 +165,8 @@ export interface GameSummary {
   readonly unrated?: boolean
   /** Set only for a game against the computer (issue #195). */
   readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it; absent when anybody may. */
   readonly minReputation?: number
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
@@ -202,6 +206,8 @@ export interface PublicGameSummary {
   readonly unrated?: boolean
   /** Set only for a game against the computer (issue #195). */
   readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it; absent when anybody may. */
   readonly minReputation?: number
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
@@ -281,6 +287,7 @@ function toSummary(game: GameState, viewerId: string): GameSummary {
     pace: game.pace ?? null,
     ...(game.unrated === true ? { unrated: true } : {}),
     ...(game.vsComputer === true ? { vsComputer: true } : {}),
+    ...(game.computerLevel === undefined ? {} : { computerLevel: game.computerLevel }),
     ...(game.minReputation === undefined ? {} : { minReputation: game.minReputation }),
     finishedAt: finishedAtOf(game),
     ...liveSummaryOf(game),
@@ -310,6 +317,7 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
     pace: game.pace ?? null,
     ...(game.unrated === true ? { unrated: true } : {}),
     ...(game.vsComputer === true ? { vsComputer: true } : {}),
+    ...(game.computerLevel === undefined ? {} : { computerLevel: game.computerLevel }),
     ...(game.minReputation === undefined ? {} : { minReputation: game.minReputation }),
     finishedAt: finishedAtOf(game),
     ...liveSummaryOf(game),
@@ -557,6 +565,10 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     const name = requireString(body, 'name')
     const vsComputer = body['vsComputer'] ?? false
     if (typeof vsComputer !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'vsComputer must be true or false')
+    const computerLevel = body['computerLevel'] ?? undefined
+    if (computerLevel !== undefined && (!vsComputer || !isComputerLevel(computerLevel))) {
+      return sendError(c, 400, 'BAD_REQUEST', `computerLevel is for a game against the computer, one of ${COMPUTER_LEVELS.join(', ')}`)
+    }
     const numOfPlayers = optionalNumber(body, 'numOfPlayers') ?? (vsComputer ? 2 : 4)
     const color = optionalString(body, 'color')
     const invitedNames = optionalStringList(body, 'invitedUsernames')
@@ -650,6 +662,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       // Beating the computer says nothing about how one plays other people
       unrated: unrated || vsComputer,
       vsComputer,
+      ...(computerLevel === undefined ? {} : { computerLevel }),
       live,
       ...(typeof minReputation === 'number' ? { minReputation } : {}),
       ...(timeControl !== undefined ? { timeControl } : {}),

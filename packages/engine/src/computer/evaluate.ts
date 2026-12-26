@@ -5,7 +5,7 @@
 
 import { cityCenterCells, cityFootprintsOf, mapCellOf } from '../blockade.js'
 import type { Cell } from '../blockade.js'
-import { isMapCell, mapTop } from '../board.js'
+import { CULTURE_VICTORY_STEP, isMapCell, mapTop } from '../board.js'
 import type { Board, BoardPiece } from '../board.js'
 import { cityLimitOf } from '../city-founding.js'
 import { cityGatheringOf } from '../city-gather.js'
@@ -28,6 +28,7 @@ import { squareIconsOfCell } from '../tile-icons.js'
 import { tradeCeilingOf } from '../limits.js'
 import { turnStatus } from '../turn.js'
 import { cultureMarkerOf } from '../culture-track.js'
+import { COINS_FOR_ECONOMIC_VICTORY } from '../victory.js'
 import { grantedTechs, openGrants } from './candidates.js'
 import { battleHandSize, battleHandSizeNow, fightersOf, strengthOf, winChance } from './battle.js'
 import type { Brought } from './battle.js'
@@ -498,6 +499,64 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   return points
 }
 
+/** The coins and culture steps from which a player is on the way to winning, and the level of the techs that lead to Space Flight. */
+const COINS_AHEAD = 6
+const STEPS_AHEAD = 7
+const LATE_TECH = 4
+
+/**
+ * How close a player is to one of the victories that can be seen coming, from 0 to 1, rising faster the nearer they are: the
+ * coins, the culture track, or level 4 techs, which are the last step before Space Flight.
+ */
+export function nearnessToVictory(state: GameState, player: Playerhand): number {
+  const coins = economyOf(state, player).coins
+  const step = cultureMarkerOf(state, player)?.step ?? 0
+  const late = player.techsChosen.filter((tech) => tech.level >= LATE_TECH).length
+  const near = (at: number, end: number, from: number): number => Math.min(1, Math.max(0, at - (end - from)) / from) ** 2
+  return Math.max(
+    near(coins, COINS_FOR_ECONOMIC_VICTORY, COINS_AHEAD),
+    near(step, CULTURE_VICTORY_STEP, STEPS_AHEAD),
+    near(late, 3, 3),
+  )
+}
+
+/**
+ * What the opponent's next move may cost: a figure of the player's that an enemy army can reach is at risk of it, and a scout
+ * alone is simply lost. Cities are left to the evaluation, which counts their danger already.
+ */
+export function replyRisk(state: GameState, playerId: string, w: Weights): number {
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return 0
+  const turnNumber = turnStatus(state).currentTurn
+  const force = forceOf(state, player)
+  const safe = new Set(citiesOf(state, player).map((city) => cellKey(city.cell)))
+  const armies = figuresOf(state, player, 'army', turnNumber)
+  const mine = [
+    // Who fights for a figure: the armies on its square. A scout without one has nobody, however many scouts stand there
+    ...armies.map((figure) => ({ figure, army: true, fighting: figure.stack })),
+    ...figuresOf(state, player, 'scout', turnNumber).map((figure) => ({
+      figure,
+      army: false,
+      fighting: armies.filter((other) => cellKey(other.cell) === cellKey(figure.cell)).length,
+    })),
+  ].filter(({ figure }) => !safe.has(cellKey(figure.cell)))
+  if (mine.length === 0) return 0
+
+  let risk = 0
+  for (const rival of state.players) {
+    if (rival.playerId === playerId) continue
+    const theirs = forceOf(state, rival)
+    const attackers = figuresOf(state, rival, 'army', turnNumber + 1)
+    for (const { figure, army, fighting } of mine) {
+      const chance = Math.max(0, ...attackers
+        .filter((attacker) => steps(attacker.cell, figure.cell) <= attacker.speed)
+        .map((attacker) => (fighting > 0 ? winChance(broughtBy(state, theirs, attacker.stack), broughtBy(state, force, fighting)) : 1)))
+      risk += chance * (army ? w.army + 2 * w.unit * force.mean : w.scout)
+    }
+  }
+  return risk
+}
+
 /** The position as `playerId` sees it: their standing, the dangers between the two, and part of the opponent's standing against it. */
 export function evaluate(state: GameState, playerId: string, w: Weights, map: MapKnowledge): number {
   const player = findPlayer(state, playerId)
@@ -508,8 +567,11 @@ export function evaluate(state: GameState, playerId: string, w: Weights, map: Ma
   for (const rival of state.players) {
     if (rival.playerId === playerId) continue
     const theirs = forceOf(state, rival)
+    // One who is about to win is to be held back: by their coins and culture, and above all by taking their capital
+    const nearness = nearnessToVictory(state, rival)
     points -= w.rival * standingOf(state, rival, w, map, false)
-    points += w.conquest * menaceOf(state, force, theirs, w, turnNumber)
+    points -= w.threat * nearness
+    points += w.conquest * (1 + nearness) * menaceOf(state, force, theirs, w, turnNumber)
     points -= guardedFear(cultureMarkerOf(state, player)?.step ?? 0, w) * menaceOf(state, theirs, force, w, turnNumber)
   }
   points += battleWorth(state, playerId, w)

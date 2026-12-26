@@ -5,8 +5,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { REPUTATION_MINIMUMS, GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isGamePace } from '@civ/engine'
-import type { GamePace, TimeControl } from '@civ/engine'
+import { COMPUTER_LEVELS, REPUTATION_MINIMUMS, GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isComputerLevel, isGamePace } from '@civ/engine'
+import type { ComputerLevel, GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
@@ -47,6 +47,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
   const [name, setName] = useState('')
   const [numOfPlayers, setNumOfPlayers] = useState(4)
   const [color, setColor] = useState('Green')
+  const [level, setLevel] = useState<ComputerLevel>('normal')
   const [isPrivate, setIsPrivate] = useState(false)
   const [invited, setInvited] = useState<readonly string[]>([])
   const [houseRules, setHouseRules] = useState<HouseRulesSelection>(NO_HOUSE_RULES)
@@ -204,13 +205,25 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
           <h2>New game</h2>
           {!live && (
             <div className="row play-computer">
+              <label className="inline-label">
+                Difficulty
+                <select
+                  aria-label="Difficulty of the computer"
+                  value={level}
+                  onChange={(event) => { if (isComputerLevel(event.target.value)) setLevel(event.target.value) }}
+                >
+                  {COMPUTER_LEVELS.map((choice) => (
+                    <option key={choice} value={choice}>{choice[0]!.toUpperCase() + choice.slice(1)}</option>
+                  ))}
+                </select>
+              </label>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
                   void run(async () => {
                     const rules = houseRuleCount(houseRules) > 0 ? toHouseRuleInputs(houseRules) : undefined
-                    const created = await api.createComputerGame(name, color, rules)
+                    const created = await api.createComputerGame(name, color, rules, level)
                     setName('')
                     setHouseRules(NO_HOUSE_RULES)
                     onOpenGame(created.id)

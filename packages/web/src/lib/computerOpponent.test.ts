@@ -65,36 +65,36 @@ describe('useComputerOpponent', () => {
     expect(move).toHaveBeenCalledTimes(1)
   })
 
-  it('gives up after three failures in a row and goes on when the player asks', async () => {
+  it('gives up after four failures in a row and goes on when the player asks', async () => {
     const move = vi.fn(async (_tooMuch: number): Promise<number> => { throw new TypeError('offline') })
     const { result } = setUp(waiting, move)
     await passSlowly()
     // Being offline is no reason to think less
-    expect(move.mock.calls).toEqual([[0], [0], [0]])
+    expect(move.mock.calls).toEqual([[0], [0], [0], [0]])
     expect(result.current).toMatchObject({ playing: false, stopped: true })
     act(() => { result.current.retry() })
     await pass(COMPUTER_PAUSE_MS)
-    expect(move).toHaveBeenCalledTimes(4)
+    expect(move).toHaveBeenCalledTimes(5)
   })
 
   it('asks for less thought each time the server gives up on the move, and still does when the player asks again', async () => {
     const move = vi.fn(async (_tooMuch: number): Promise<number> => { throw new ApiError(503, 'HTTP_503', 'Exceeded resource limits') })
     const { result, rerender } = setUp(waiting, move)
     await passSlowly()
-    expect(move.mock.calls).toEqual([[0], [1], [2]])
+    expect(move.mock.calls).toEqual([[0], [1], [2], [3]])
     act(() => { result.current.retry() })
     await pass(COMPUTER_PAUSE_MS)
-    expect(move.mock.calls[3]).toEqual([3])
+    expect(move.mock.calls[4]).toEqual([4])
     // The next move is another one, with all the thought it can get
     rerender({ view: { ...waiting, rev: 6 }, paused: false })
     await pass(COMPUTER_PAUSE_MS)
-    expect(move.mock.calls[4]).toEqual([0])
+    expect(move.mock.calls[5]).toEqual([0])
   })
 
   it('does not ask for ever when the computer makes no move', async () => {
     const { result, move } = setUp(waiting, vi.fn(async (_tooMuch: number) => 5))
     await passSlowly()
-    expect(move.mock.calls).toEqual([[0], [1], [2]])
+    expect(move.mock.calls).toEqual([[0], [1], [2], [3]])
     expect(result.current.stopped).toBe(true)
   })
 
@@ -116,6 +116,6 @@ describe('useComputerOpponent', () => {
     expect(result.current.stopped).toBe(true)
     act(() => { document.dispatchEvent(new Event('visibilitychange')) })
     await pass(COMPUTER_PAUSE_MS)
-    expect(move).toHaveBeenCalledTimes(4)
+    expect(move).toHaveBeenCalledTimes(5)
   })
 })

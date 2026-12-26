@@ -85,6 +85,7 @@ import { cultureMarkerOf } from './culture-track.js'
 import type { CultureLevel, CultureSpaceKind } from './culture-track.js'
 import type { SheetName } from './sheet-name.js'
 import type { GamePace } from './game-pace.js'
+import type { ComputerLevel } from './computer/level.js'
 
 /**
  * A government a player lost to Anarchy (The Citizens are Revolting!, or the Pyramids made obsolete), with what an undo needs
@@ -1959,6 +1960,8 @@ export interface GameState {
    * a game between people, which only a military victory ends by itself.
    */
   readonly vsComputer?: boolean
+  /** How hard the computer of such a game plays; absent means normal. */
+  readonly computerLevel?: ComputerLevel
   /** The ready check of a full live game that has not started yet; `null` or absent when none is running. */
   readonly readyCheck?: ReadyCheck | null
   /** Account ids the host of a live table has refused a seat: they cannot take one here again. Absent when none. */
@@ -2849,6 +2852,8 @@ export interface PlayerView {
   readonly unrated?: boolean
   /** Set only for a game against the computer (issue #195). */
   readonly vsComputer?: boolean
+  /** Set only when its computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** Set only for a live game that asks for a reputation to join. */
   readonly minReputation?: number
   /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
@@ -3189,6 +3194,7 @@ export function toPlayerView(
     pace: state.pace ?? null,
     ...(state.unrated === true ? { unrated: true } : {}),
     ...(state.vsComputer === true ? { vsComputer: true } : {}),
+    ...(state.computerLevel === undefined ? {} : { computerLevel: state.computerLevel }),
     ...(state.minReputation === undefined ? {} : { minReputation: state.minReputation }),
     ...liveViewOf(state),
     ...(state.refusedPlayerIds?.includes(viewerId) === true ? { refusedYou: true as const } : {}),

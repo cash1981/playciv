@@ -20,7 +20,7 @@ import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { useInLiveLobby } from '../lib/presence.js'
 import { followLiveGame, isUrgent, LIVE_CONNECTED_MS, whenVisible } from '../lib/polling.js'
-import { useComputerOpponent } from '../lib/computerOpponent.js'
+import { computerGameLabel, useComputerOpponent } from '../lib/computerOpponent.js'
 import { useLiveAlerts } from '../lib/liveAlerts.js'
 import { LivePanel } from './LivePanel.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
@@ -938,7 +938,7 @@ export function GameView({
           <span className="muted" style={{ fontSize: '0.9rem' }}>{displayedView.name}</span>
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
           {displayedView.vsComputer === true
-            ? <span className="tag" role="status">{computer.playing ? 'The computer is playing …' : 'Against the computer'}</span>
+            ? <span className="tag" role="status">{computer.playing ? 'The computer is playing …' : computerGameLabel(displayedView.computerLevel)}</span>
             : displayedView.unrated === true && <span className="tag">Unrated</span>}
           {computer.stopped && (
             <button type="button" className="small info" onClick={computer.retry}>Let the computer try again</button>

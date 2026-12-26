@@ -66,6 +66,7 @@ import type {
   TimeControl,
   Reputation,
   ReputationKind,
+  ComputerLevel,
 } from '@civ/engine'
 
 import { beginActivity } from './activity.js'
@@ -370,6 +371,8 @@ export interface GameSummary {
   readonly unrated?: boolean
   /** Set only for a game against the computer (issue #195). */
   readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it. */
   readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
@@ -407,6 +410,8 @@ export interface PublicGameSummary {
   readonly unrated?: boolean
   /** Set only for a game against the computer (issue #195). */
   readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it. */
   readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
@@ -852,9 +857,10 @@ export const api = {
       ...(minReputation === undefined ? {} : { minReputation }),
     }),
   /** One person against the computer (issue #195). Without a name the server names it after the player. */
-  createComputerGame: (name: string, color: string, houseRules?: readonly HouseRuleInput[]) =>
+  createComputerGame: (name: string, color: string, houseRules?: readonly HouseRuleInput[], level: ComputerLevel = 'normal') =>
     post<GameSummary>('/api/games', {
       vsComputer: true,
+      ...(level === 'normal' ? {} : { computerLevel: level }),
       ...(name.trim() === '' ? {} : { name }),
       color,
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),

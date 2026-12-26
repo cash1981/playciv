@@ -1,15 +1,11 @@
 /** The computer opponent (issue #195): it moves when the page of the person it plays asks it to, one move for each request. */
 
-import { COMPUTER_PLAYER_ID, computerStep, hasComputerSeat } from '@civ/engine'
-import type { Effort } from '@civ/engine'
+import { COMPUTER_PLAYER_ID, computerStep, effortFor, hasComputerSeat } from '@civ/engine'
 
 import type { App } from '../app.js'
 import { applyToGame, asRecord, authenticateWith, currentPlayer } from '../context.js'
 import type { AppContext } from '../context.js'
 import { sendError } from '../errors.js'
-
-const effortAfter = (failures: unknown): Effort =>
-  typeof failures !== 'number' || failures <= 0 ? 'full' : failures === 1 ? 'little' : 'least'
 
 export function registerComputerRoutes(app: App, context: AppContext): void {
   const auth = authenticateWith(context)
@@ -35,7 +31,8 @@ export function registerComputerRoutes(app: App, context: AppContext): void {
       c,
       gameId,
       (state) => {
-        const step = computerStep(state, COMPUTER_PLAYER_ID, new Date().toISOString(), undefined, effortAfter(failures))
+        const effort = effortFor(state.computerLevel, typeof failures === 'number' ? failures : 0)
+        const step = computerStep(state, COMPUTER_PLAYER_ID, new Date().toISOString(), undefined, effort)
         if (step.ok) return { ok: true, value: step.value.state }
         // Why it was refused may name what the computer holds: that is for the server's log, and the person sees that nothing happened
         console.error('The computer could not move', gameId, step.error)

@@ -59,6 +59,8 @@ export interface Weights {
   readonly fear: number
   /** How much the opponent's standing counts against the computer's own. */
   readonly rival: number
+  /** What an opponent who is about to win counts against the computer, on top of their standing. */
+  readonly threat: number
   /**
    * How hard the advice of `strategy.ts` is pushed; 0 switches a piece off. Trade in the opening, cities founded early, the
    * advised techs, how much a threat of loot takes off the coin race, how far culture waits for a level 3 tech, and how much

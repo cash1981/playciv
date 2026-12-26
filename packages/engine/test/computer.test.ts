@@ -6,6 +6,7 @@ import { chooseTech } from '../src/actions/player.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { initiateUndo } from '../src/actions/undo.js'
 import { chooseComputerMove, computerStep, computerToMove } from '../src/computer/choose.js'
+import { phaseToPlay } from '../src/computer/candidates.js'
 import { imagine } from '../src/computer/imagine.js'
 import type { ComputerMove } from '../src/computer/moves.js'
 import { selfPlay } from '../src/computer/self-play.js'
@@ -155,6 +156,16 @@ describe('what the computer knows', () => {
     // The opponent did hold something hidden in most of them
     expect(changed).toBeGreaterThan(10)
   }, 60_000)
+
+  it('decides the same whatever it cannot see when it plans ahead', () => {
+    // Planning is slow, so a few moments: one in each phase that has any
+    const few = [...new Map(sample().map((moment) => [phaseToPlay(moment.state, moment.playerId), moment])).values()]
+    expect(few.length).toBeGreaterThan(2)
+    for (const { state, playerId } of few) {
+      expect(chooseComputerMove(withOtherSecrets(state, playerId), playerId, undefined, 'deep'))
+        .toEqual(chooseComputerMove(state, playerId, undefined, 'deep'))
+    }
+  }, 120_000)
 
   it('knows how many units the opponent drew for a battle, and not which', () => {
     const drawnBy = (state: GameState, playerId: string): readonly string[] =>

@@ -2,11 +2,17 @@
 
 import { COMPUTER_PLAYER_ID, computerStep, computerToMove } from '@civ/engine'
 import type { GameState, PlayerView } from '@civ/engine'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createTestApp } from '../src/app.js'
 import type { Mailer } from '../src/mail.js'
 import { bearer, inject } from './helpers.js'
+
+// Watched, to see how much thought the route asks for
+vi.mock('@civ/engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@civ/engine')>()
+  return { ...actual, computerStep: vi.fn(actual.computerStep) }
+})
 
 type View = PlayerView & { readonly rev: number; readonly computerToMove?: boolean }
 
@@ -66,6 +72,37 @@ describe('a game against the computer', () => {
     }
     expect((await post('/api/games', { name: 'Odd', vsComputer: 'yes' })).status).toBe(400)
   })
+
+  it('keeps the difficulty it was created with, and shows it, unless it is the normal one', async () => {
+    const { app, repo, post, create } = await setUp()
+    const hard = await create({ computerLevel: 'hard' })
+    const normal = await create({ computerLevel: 'normal' })
+    expect((await repo.findGame(hard))?.computerLevel).toBe('hard')
+    expect((await repo.findGame(normal))?.computerLevel).toBeUndefined()
+    const listed = await (await inject(app, { url: '/api/public/games' })).json<{ id: string; computerLevel?: string }[]>()
+    expect(listed.find((game) => game.id === hard)?.computerLevel).toBe('hard')
+    expect(listed.find((game) => game.id === normal)).not.toHaveProperty('computerLevel')
+    const view = (await (await post(`/api/games/${hard}/computer`)).json()) as View
+    expect(view.computerLevel).toBe('hard')
+    for (const payload of [{ vsComputer: true, computerLevel: 'brutal' }, { computerLevel: 'easy' }]) {
+      expect((await post('/api/games', { name: 'Odd', ...payload })).status).toBe(400)
+    }
+  }, 30_000)
+
+  it('thinks as much as the level of the game says, and less for a move that has failed', async () => {
+    const { post, create } = await setUp()
+    const effortOf = async (id: string, failures: number): Promise<unknown> => {
+      vi.mocked(computerStep).mockClear()
+      await post(`/api/games/${id}/computer`, failures === 0 ? {} : { failures })
+      return vi.mocked(computerStep).mock.lastCall?.[4]
+    }
+    const hard = await create({ computerLevel: 'hard' })
+    expect(await effortOf(hard, 1)).toBe('full')
+    expect(await effortOf(hard, 0)).toBe('deep')
+    const easy = await create({ computerLevel: 'easy' })
+    expect(await effortOf(easy, 0)).toBe('easy')
+    expect(await effortOf(await create(), 0)).toBe('full')
+  }, 30_000)
 
   it('moves the computer one step for each request, in its own name, until it waits for the person', async () => {
     const { repo, post, create } = await setUp()

@@ -5,15 +5,22 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
-import type { PlayerView } from '@civ/engine'
+import type { ComputerLevel, PlayerView } from '@civ/engine'
 
 import { ApiError } from './api.js'
 import { whenVisible } from './polling.js'
 
+/** How a game against the computer is named in the list and above the board. */
+export const computerGameLabel = (level: ComputerLevel | undefined): string =>
+  level === undefined ? 'Against the computer' : `Against the computer (${level})`
+
 /** Time to see what the computer did before it does the next thing. */
 export const COMPUTER_PAUSE_MS = 500
-/** Failures in a row before the player is asked to try again: a single one is often just the network. */
-const MOST_FAILURES = 3
+/**
+ * Failures in a row before the player is asked to try again: a single one is often just the network. Four, so that the server
+ * gets down to a move with no thought at all at every level.
+ */
+const MOST_FAILURES = 4
 
 export type ComputerView = Pick<PlayerView, 'rev' | 'active' | 'vsComputer'> & { readonly you: unknown; readonly computerToMove?: boolean }
 

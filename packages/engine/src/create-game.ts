@@ -11,6 +11,7 @@ import { DEFAULT_TIME_CONTROL, newClock } from './clock.js'
 import type { TimeControl } from './clock.js'
 import gamedataWaw from '../data/gamedata-faf-waw.json' with { type: 'json' }
 
+import type { ComputerLevel } from './computer/level.js'
 import { createBoardForPlayers, tileAssetIdForNumber } from './board.js'
 import type { CultureEventReference, GameDataFile, GreatPersonReference, WonderReference } from './gamedata.js'
 import { cultureEventReference, greatPersonReference, readDeck, wonderReference } from './gamedata.js'
@@ -129,6 +130,8 @@ export interface CreateGameOptions {
   readonly unrated?: boolean
   /** A game against the computer (issue #195). It takes its seat by `joinGame`, like anybody. */
   readonly vsComputer?: boolean
+  /** How hard the computer plays; normal when left out. Only a game against it keeps one. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation needed to join; only a live game keeps it. */
   readonly minReputation?: number
 }
@@ -244,6 +247,7 @@ export function createGame(options: CreateGameOptions): GameState {
     pace: options.pace ?? null,
     ...(options.unrated === true ? { unrated: true } : {}),
     ...(options.vsComputer === true ? { vsComputer: true } : {}),
+    ...(options.vsComputer === true && options.computerLevel !== undefined && options.computerLevel !== 'normal' ? { computerLevel: options.computerLevel } : {}),
     ...(options.live === true
       ? { live: true, clock: newClock(options.timeControl ?? DEFAULT_TIME_CONTROL) }
       : {}),

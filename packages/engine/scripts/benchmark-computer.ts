@@ -143,8 +143,8 @@ function positiveInteger(value: string, flag: string): number {
 }
 
 function effortOf(value: string): Effort {
-  if (value === 'full' || value === 'little' || value === 'least') return value
-  throw new Error(`Unknown effort ${JSON.stringify(value)}; use full, little or least`)
+  if (value === 'deep' || value === 'full' || value === 'easy' || value === 'little' || value === 'least') return value
+  throw new Error(`Unknown effort ${JSON.stringify(value)}; use deep, full, easy, little or least`)
 }
 
 export function parseBenchmarkArgs(args: string[]) {

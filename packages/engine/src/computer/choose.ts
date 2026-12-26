@@ -11,7 +11,10 @@ import { turnStatus } from '../turn.js'
 import type { TurnPhase } from '../turn.js'
 import { battleWaitsFor, chooseBattleMove } from './battle.js'
 import { answersOf, boostMoves, buildMoves, openChoices, phaseMoves, phaseToPlay, setupMoves } from './candidates.js'
-import { evaluate, readMap } from './evaluate.js'
+import { evaluate, readMap, replyRisk } from './evaluate.js'
+import { winningMove } from './finish.js'
+import { planAhead } from './plan.js'
+import type { Tried } from './plan.js'
 import type { MapKnowledge } from './evaluate.js'
 import { imagine } from './imagine.js'
 import { applyComputerMove } from './moves.js'
@@ -30,13 +33,18 @@ const WORTH_DOING = 0.001
 const BATTLE_GUESSES = 8
 
 /**
- * How much the computer may think about a move. `little` looks at a few of the options and `least` at none of them: for a server
- * that has no time for more.
+ * How much the computer may think about a move. `deep` also follows its best moves to the end of the phase (`plan.ts`) and
+ * `easy` looks at only some of the options. `little` looks at a few and `least` at none: for a server that has no time.
  */
-export type Effort = 'full' | 'little' | 'least'
-/** The options of a phase, and the guesses in a battle, that `little` looks at. */
+export type Effort = 'deep' | 'full' | 'easy' | 'little' | 'least'
+/** The guesses of the hidden part, besides the first, that `deep` judges a line on. */
+const OTHER_GUESSES = 2
+/** The options of a phase that `easy` and `little` look at. */
+const EASY_OPTIONS = 24
 const FEW_OPTIONS = 8
+/** The guesses in a battle that both of them make, and the moves they try when they look for a way to win in several. */
 const FEW_GUESSES = 2
+const FEW_TRIES = 80
 
 /** A seed from what everyone can see: the same game gives the same decision. */
 function publicSeed(state: GameState, playerId: string): number {
@@ -45,12 +53,6 @@ function publicSeed(state: GameState, playerId: string): number {
     hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
   }
   return hash | 0
-}
-
-interface Scored {
-  readonly move: ComputerMove
-  readonly score: number
-  readonly next: GameState
 }
 
 interface Mind {
@@ -69,10 +71,10 @@ function scoreOf(before: GameState, after: GameState, mind: Mind): number {
   return score
 }
 
-function rank(state: GameState, moves: readonly ComputerMove[], mind: Mind): readonly Scored[] {
+function rank(state: GameState, moves: readonly ComputerMove[], mind: Mind): readonly Tried[] {
   const seen = mind.map
   return moves
-    .flatMap((move): readonly Scored[] => {
+    .flatMap((move): readonly Tried[] => {
       const applied = applyComputerMove(state, mind.playerId, move)
       if (!applied.ok || applied.value === state) return []
       mind.map = seen
@@ -84,23 +86,23 @@ function rank(state: GameState, moves: readonly ComputerMove[], mind: Mind): rea
 }
 
 /** A production boost is only worth its resource for what it lets the city build, so the two are scored as one. */
-function rankBoosts(state: GameState, mind: Mind): readonly Scored[] {
+function rankBoosts(state: GameState, mind: Mind): readonly Tried[] {
   const player = findPlayer(state, mind.playerId)
   if (player === undefined) return []
-  return boostMoves(state, player).flatMap(({ move, cityPieceId }): readonly Scored[] => {
+  return boostMoves(state, player).flatMap(({ move, cityPieceId }): readonly Tried[] => {
     const boosted = applyComputerMove(state, mind.playerId, move)
     if (!boosted.ok) return []
     const owner = findPlayer(boosted.value, mind.playerId)
     const [best] = owner === undefined ? [] : rank(boosted.value, buildMoves(boosted.value, owner, cityPieceId), mind)
-    return best === undefined ? [] : [{ move, score: best.score, next: best.next }]
+    return best === undefined ? [] : [{ move, rest: [best.move], score: best.score, next: best.next }]
   })
 }
 
 const sortOf = (move: ComputerMove): string =>
   move.kind !== 'action' ? move.kind : move.action === 'build' ? `build ${JSON.stringify((move.payload as { readonly item?: unknown }).item)}` : move.action
 
-/** A few of the moves, of as many sorts as possible. `seed` differs from move to move, so the rest get their turn later. */
-function fewOf(moves: readonly ComputerMove[], seed: number): readonly ComputerMove[] {
+/** `count` of the moves, of as many sorts as possible. `seed` differs from move to move, so the rest get their turn later. */
+function fewOf(moves: readonly ComputerMove[], seed: number, count: number): readonly ComputerMove[] {
   const [mixed] = shuffle(moves, seed)
   const met = new Map<string, number>()
   return mixed
@@ -111,20 +113,20 @@ function fewOf(moves: readonly ComputerMove[], seed: number): readonly ComputerM
       return { move, round }
     })
     .sort((a, b) => a.round - b.round)
-    .slice(0, FEW_OPTIONS)
+    .slice(0, count)
     .map(({ move }) => move)
 }
 
 /** Every optional move of the phase with its score, the best first, and what leaving them all is worth. */
-function weigh(state: GameState, phase: TurnPhase, mind: Mind, few?: number): { readonly stay: number; readonly ranked: readonly Scored[] } {
+function weigh(state: GameState, phase: TurnPhase, mind: Mind, few?: { readonly seed: number; readonly count: number }): { readonly stay: number; readonly ranked: readonly Tried[] } {
   const all = phaseMoves(state, mind.playerId, phase)
-  const moves = rank(state, few === undefined ? all : fewOf(all, few), mind)
+  const moves = rank(state, few === undefined ? all : fewOf(all, few.seed, few.count), mind)
   const boosts = phase === 'CM' && few === undefined ? rankBoosts(state, mind) : []
   return { stay: scoreOf(state, state, mind), ranked: [...moves, ...boosts].sort((a, b) => b.score - a.score) }
 }
 
 /** A figure moves in one go: what it has left is lost once another moves, so its worthwhile moves come before any other's. */
-function goingOn(state: GameState, player: Playerhand, tried: readonly Scored[], bar: number): Scored | undefined {
+function goingOn(state: GameState, player: Playerhand, tried: readonly Tried[], bar: number): Tried | undefined {
   const turn = turnStatus(state).currentTurn
   const started = new Set(
     state.board.pieces
@@ -200,9 +202,11 @@ export function chooseComputerMove(
   const answer = answersOf(imagined, player)
   if (answer !== null) return answer
 
+  // How many options it looks at, when it does not look at them all
+  const options = effort === 'easy' ? EASY_OPTIONS : effort === 'little' ? FEW_OPTIONS : undefined
   if (imagined.battle !== null) {
-    const guesses = [imagined, ...Array.from({ length: (effort === 'full' ? BATTLE_GUESSES : FEW_GUESSES) - 1 }, (_, index) => imagine(state, playerId, seed + index + 1))]
-    return chooseBattleMove(guesses, playerId, effort === 'full' ? undefined : 1)
+    const guesses = [imagined, ...Array.from({ length: (options === undefined ? BATTLE_GUESSES : FEW_GUESSES) - 1 }, (_, index) => imagine(state, playerId, seed + index + 1))]
+    return chooseBattleMove(guesses, playerId, options === undefined ? undefined : 1)
   }
   if (holdsOldBarbarians(imagined, player)) return { kind: 'discardBarbarians' }
 
@@ -214,11 +218,33 @@ export function chooseComputerMove(
 
   const phase = phaseToPlay(imagined, playerId)
   if (phase === null) return null
-  const { stay, ranked } = weigh(imagined, phase, mind, effort === 'full' ? undefined : seed)
+  const win = winningMove(imagined, playerId, phase, options === undefined ? undefined : FEW_TRIES)
+  if (win !== null) return win
+  const { stay, ranked } = weigh(imagined, phase, mind, options === undefined ? undefined : { seed, count: options })
   const cities = phase === 'MOVEMENT' ? citiesFirst(imagined, playerId, ranked, stay + WORTH_DOING, mind.weights) : { tried: ranked }
   const onwards = phase === 'MOVEMENT' ? goingOn(imagined, player, cities.tried, stay + WORTH_DOING) : undefined
   if (onwards !== undefined) return onwards.move
   if (cities.urged !== undefined) return cities.urged.move
+  if (effort === 'deep' && cities.tried.length > 0) {
+    const planned = planAhead(imagined, cities.tried, Array.from({ length: OTHER_GUESSES }, (_, index) => imagine(state, playerId, seed + index + 1)), {
+      playerId,
+      phase,
+      stay,
+      margin: WORTH_DOING,
+      next: (at) => {
+        const further = weigh(at, phase, mind)
+        const [step] = further.ranked
+        return step !== undefined && step.score > further.stay + WORTH_DOING ? step : undefined
+      },
+      worth: (end) => {
+        const seen = mind.map
+        const worth = scoreOf(imagined, end, mind) - replyRisk(end, playerId, mind.weights)
+        mind.map = seen
+        return worth
+      },
+    })
+    return planned ?? { kind: 'endPhase', phase, turnNumber: turnStatus(imagined).currentTurn }
+  }
   const [best] = cities.tried
   if (best !== undefined && best.score > stay + WORTH_DOING) return best.move
   return { kind: 'endPhase', phase, turnNumber: turnStatus(imagined).currentTurn }

@@ -167,8 +167,15 @@ describe('playing against the computer (issue #195)', () => {
     fireEvent.change(screen.getByLabelText('Player color'), { target: { value: 'Red' } })
     fireEvent.click(button() as HTMLElement)
     await waitFor(() => expect(onOpenGame).toHaveBeenCalledWith('against-computer'))
-    expect(apiMocks.createComputerGame).toHaveBeenCalledWith('', 'Red', undefined)
+    expect(apiMocks.createComputerGame).toHaveBeenCalledWith('', 'Red', undefined, 'normal')
     expect(apiMocks.createGame).not.toHaveBeenCalled()
+  })
+
+  it('starts it at the chosen difficulty', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Difficulty of the computer'), { target: { value: 'hard' } })
+    fireEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(apiMocks.createComputerGame).toHaveBeenLastCalledWith('', 'Green', undefined, 'hard'))
   })
 
   it('is offered among the turn-based games only, and to those signed in', () => {

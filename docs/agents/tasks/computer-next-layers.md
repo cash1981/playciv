@@ -24,3 +24,8 @@ Eight games per policy, with the computer made to take it first:
 - **Left for item 2:** switching with Bureaucracy. It would seldom gain while the ranking of policies is nearly the same
   in every position, though it could: after a weak opening, or once a city has Urban Development's two buildings. The
   weight of Urban Development was also trained before its production counted.
+
+## Status, 2026-12-26
+
+Items 1 to 5 are built and recorded in decisions.md ("Computer opponent"). Hard is not measurably stronger than normal.
+The training of `computer-weights.json` and `computer-civilizations.json` is run by the human; commit what it saves.
