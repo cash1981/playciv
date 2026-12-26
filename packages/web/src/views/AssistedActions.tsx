@@ -597,7 +597,7 @@ function TechPickerForm({ pick, setPick, view, label, canSubmit, picker, payment
   }
 
   if (pick.kind === 'monarchy') {
-    // Only what can be done now is offered: an ancient wonder a player owns to obsolete, an opponent holding a unit card to
+    // Only what can be done now is offered: an ancient wonder another player owns to obsolete, an opponent holding a unit card to
     // kill from. No unit is killed while a battle is on (the game refuses it)
     const wonders = obsoletableWondersInView(view)
     const killTargets = view.battle != null ? [] : opponents.filter((opponent) => opponent.publicHand.units > 0)
@@ -1127,7 +1127,7 @@ export function AssistedActionButton({
           setHint(
             view.battle != null
               ? 'No ancient wonder is owned by another player, and no unit is killed while a battle is on, so Monarchy has nothing to act on.'
-              : 'No ancient wonder is owned by a player and no opponent holds a unit card, so Monarchy has nothing to act on.',
+              : 'No ancient wonder is owned by another player and no opponent holds a unit card, so Monarchy has nothing to act on.',
           )
           return
         }

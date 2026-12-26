@@ -799,6 +799,7 @@ describe('the tech resource abilities in the tech dialog (issue #327, slice 2)',
     it('opens nothing, and says why, when there is no wonder to obsolete and no unit to kill', async () => {
       const send = await open('Monarchy', 'monarchy', { pieces: [WONDERS[2]!, WONDERS[3]!], opponents: [rival('p3', 'Itchi', 0, {})] })
       expect(screen.getAllByRole('dialog')).toHaveLength(1)
+      expect(screen.getByRole('dialog').textContent).toContain('No ancient wonder is owned by another player')
       expect(screen.getByRole('dialog').textContent).toContain('Monarchy has nothing to act on')
       expect(send).not.toHaveBeenCalled()
     })
