@@ -2,7 +2,7 @@
 
 import type { Effort } from './choose.js'
 
-export const COMPUTER_LEVELS = ['easy', 'normal', 'hard'] as const
+export const COMPUTER_LEVELS = ['easy', 'normal'] as const
 export type ComputerLevel = (typeof COMPUTER_LEVELS)[number]
 
 export const isComputerLevel = (value: unknown): value is ComputerLevel => COMPUTER_LEVELS.some((level) => level === value)
@@ -11,7 +11,6 @@ export const isComputerLevel = (value: unknown): value is ComputerLevel => COMPU
 const EFFORTS: Readonly<Record<ComputerLevel, readonly [Effort, ...Effort[]]>> = {
   easy: ['easy', 'little', 'least'],
   normal: ['full', 'little', 'least'],
-  hard: ['deep', 'full', 'little', 'least'],
 }
 
 /** The thought that goes into a move that has failed `failures` times before. A game without a level is normal. */

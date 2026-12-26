@@ -54,7 +54,7 @@ export function FaqView(): React.JSX.Element {
 
         <CollapsiblePanel id="faq-computer" title="Can I play against the computer?" defaultOpen={false}>
           <p className="faq-answer">
-            Yes. Open Turn-based games, choose Easy, Normal or Hard, and press <strong>Play against the computer</strong>. Easy looks at only some of what it could do, Normal at all of it, and Hard also plans a few moves ahead. The game starts at once, for you alone against the computer. The first victory of any kind ends it, and it counts neither in the highscore nor in the rating.
+            Yes. Open Turn-based games, choose Easy or Normal, and press <strong>Play against the computer</strong>. Easy looks at only some of what it could do, Normal at all of it. The game starts at once, for you alone against the computer. The first victory of any kind ends it, and it counts neither in the highscore nor in the rating.
           </p>
           <p className="faq-answer">
             The computer follows the same rules as you and sees only what a player in its seat would see: never your hidden cards, techs or notes. It plays while you have the game open, accepts every undo that is still possible, and turns down every trade.

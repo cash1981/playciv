@@ -179,17 +179,16 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 ## Computer opponent
 
 - **It plays only while the person has the game open:** there is no job behind it.
-- **CPU time on Cloudflare:** on a laptop half the decisions take about 2 ms at every level. 95% take under 20 ms on easy,
-  40 ms on normal and 150 ms on hard, and the slowest seen were 0.05, 0.2 and 1.1 seconds (self-play, 2026-12-26). The Workers
+- **CPU time on Cloudflare:** on a laptop half the decisions take about 2 ms at both levels. 95% take under 20 ms on easy,
+  40 ms on normal, and the slowest seen were 0.05 and 0.2 seconds (self-play, 2026-12-26). The Workers
   Free plan allows 10 ms for each request, so there some moves can fail and be made with less thought, and the computer plays
   worse. The Paid plan has room enough.
 - **At the same moment:** when the person acts while the computer moves (only possible while both have something to do), one of the
   two is refused. The page asks the person to do it again.
 - One person against one computer. It does not trade, talk, or play the cards and techs that need the other player's answer or a
   judgement the evaluation cannot make (`LEFT_ALONE` in `candidates.ts`).
-- Easy and normal look one move ahead. Hard looks a little further, which has not made it measurably stronger against the
-  computer itself, and nothing shows how it does against a person. An opponent close to winning counts against the computer
-  and draws it towards their capital; it does not plan how to stop them.
+- It looks one move ahead. Planning further (`deep`, used by no level) has not made it measurably stronger against itself. An
+  opponent close to winning counts against the computer and draws it towards their capital; it does not plan how to stop them.
 - **The advice's strength is unmeasured:** no finished match shows that the computer with it beats the computer without it.
 - **Advice it cannot show to work:** games against itself end in a military victory, so what it was told about culture, coins and
   defence has not been measured. A third city needs Irrigation, a level 2 tech, so it is hardly ever founded in turn 3.

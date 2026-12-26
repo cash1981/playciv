@@ -63,7 +63,7 @@ deployment reports do not establish present health.
 - Unrated games: chosen at creation, counted nowhere in the highscore.
 - Expected pace (#448): optional creation-time play pace (Relaxed, Moderate, Fast, or unset), shown as unit-ring icons in the lobby Rules column, Join dialog, and game header.
 - Computer opponent (#195): "Play against the computer" in the turn-based lobby starts an unrated 1v1 game; the engine plays the other
-  seat (`packages/engine/src/computer/`) one move for each request, at the level chosen for the game (easy, normal, hard),
+  seat (`packages/engine/src/computer/`) one move for each request, at the level chosen for the game (easy, normal),
   and `pnpm train:computer` tunes it.
 - Victories: Economic (15 coins), Tech, Culture and Military are announced; Military ends every game, the others only a game against the computer (`victory.ts`).
 - Trade: free-text trade offers (#265); trade resets to coins at turn start for

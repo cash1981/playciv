@@ -9,14 +9,14 @@ describe('the levels of the computer', () => {
     const after = (level: (typeof COMPUTER_LEVELS)[number]): readonly string[] => [0, 1, 2, 3, 9].map((failures) => effortFor(level, failures))
     expect(after('easy')).toEqual(['easy', 'little', 'least', 'least', 'least'])
     expect(after('normal')).toEqual(['full', 'little', 'least', 'least', 'least'])
-    expect(after('hard')).toEqual(['deep', 'full', 'little', 'least', 'least'])
     expect(effortFor(undefined, 0)).toBe('full')
-    expect(effortFor('hard', -1)).toBe('deep')
+    expect(effortFor('easy', -1)).toBe('easy')
   })
 
-  it('are three, and nothing else is one', () => {
+  it('are two, and nothing else is one', () => {
+    expect(COMPUTER_LEVELS).toEqual(['easy', 'normal'])
     expect(COMPUTER_LEVELS.every(isComputerLevel)).toBe(true)
-    expect(isComputerLevel('brutal')).toBe(false)
+    expect(isComputerLevel('hard')).toBe(false)
     expect(isComputerLevel(undefined)).toBe(false)
   })
 
@@ -26,6 +26,6 @@ describe('the levels of the computer', () => {
     expect(made({ vsComputer: true, computerLevel: 'easy' })).toBe('easy')
     expect(made({ vsComputer: true, computerLevel: 'normal' })).toBeUndefined()
     expect(made({ vsComputer: true })).toBeUndefined()
-    expect(made({ computerLevel: 'hard' })).toBeUndefined()
+    expect(made({ computerLevel: 'easy' })).toBeUndefined()
   })
 })

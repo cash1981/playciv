@@ -2055,17 +2055,18 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   tries far fewer), and it researches Space Flight as soon as it may.
 - **It holds back an opponent who is about to win:** `nearnessToVictory` rises steeply as their coins, culture marker or level 4
   techs near the end. The `threat` weight counts it against the computer, and their capital is worth more to reach.
-- **Levels** (human, 2026-12-26; `level.ts`), chosen when the game is created and kept in `GameState.computerLevel`, absent for
-  normal. Easy looks at 24 of its options and searches a battle only briefly, normal looks at all of them, and hard
-  (`plan.ts`) also follows up to three of its best moves up to two moves further. It makes one only when its line, compared with ending the phase at once on each of three
-  guesses of what is hidden (those where the line can be played), ends better on average, counting what the opponent's next
-  move could take (`replyRisk`: a figure their army can reach). A move that gains nothing by itself is followed only when it
-  spends something of the turn (movement, a city's action, the research), so no free move can be repeated for ever. A figure
-  already on its way, and the city-first rule, are decided without planning. No level sees anything another does not.
-- **How strong they are** (self-play, 2026-12-26): easy beats normal in about one game in three (38 of 120). Hard is **not**
-  measurably stronger than normal (98 of 200; 100 without the reply risk, 101 following six moves instead of three), so
-  its planning is there for a person to judge, not a proven gain. Looking at only 8 options, as a server's fallback does,
-  lost 119 of 120.
+- **Levels** (human, 2026-12-26; `level.ts`): easy and normal, chosen when the game is created and kept in
+  `GameState.computerLevel`, absent for normal. Easy looks at 24 of its options and searches a battle only briefly, normal
+  looks at all of them. Neither sees anything the other does not. Easy beats normal in about one game in three (38 of 120,
+  self-play); looking at only 8 options, as a server's fallback does, lost 119 of 120.
+- **There is no hard level** (human, 2026-12-26): planning ahead (`plan.ts`, effort `deep`) was not measurably stronger than
+  normal (98 of 200; 100 without the reply risk, 101 following six moves instead of three). The code stays for measuring
+  (`pnpm benchmark:computer --a deep`). It follows up to three of its best moves up to two moves further, and makes one only
+  when its line, compared with ending the phase at once on each of three guesses of what is hidden (those where the line can
+  be played), ends better on average, counting what the opponent's next move could take (`replyRisk`: a figure their army can
+  reach). A move that gains nothing by itself is followed only when it spends something of the turn (movement, a city's
+  action, the research), so no free move can be repeated for ever. A figure already on its way, and the city-first rule, are
+  decided without planning.
 - **It follows a player's advice** (human, 2026-12-26; `strategy.ts`): trade early (a capital with 3, then Agriculture and its
   metropolis, else Expansionism or Organized Religion), a second city in turn 2 and a third in turn 3, Irrigation as the first
   level 2 tech, Metalworking, then Chivalry and Metal Casting (more with incense), less faith in coins that can be looted, a level 3
@@ -2097,9 +2098,9 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   reports the observed results without a statistical promotion gate and never changes profiles.
 - **One move for each request** (`POST /api/games/:id/computer`), asked for by the open page of the person playing, so each move is
   saved, logged and seen. The same position gives the same move and the same work, so the page tells how often the move has
-  failed, and each failure takes it one step down (`effortFor`): planning ahead (`deep`), every option (`full`), a few of them
-  (`little`), none (`least`: the first legal answer, or the end of the phase). The page stops and asks only after four
-  failures, which reaches the last step from every level, so a move too heavy for the server cannot hold the game.
+  failed, and each failure takes it one step down (`effortFor`): from what its level thinks (`full`, or `easy`) to a few of
+  its options (`little`), then none (`least`: the first legal answer, or the end of the phase). A move too heavy for the
+  server cannot hold the game.
 - **Unrated, always**, and it mails nobody, daily reminders included: the result says nothing about the person's play against
   people. It cannot be withdrawn from, only ended or deleted. The computer agrees to every undo that can still be carried out, its own
   actions included, votes no to the others, and declines every trade offer.

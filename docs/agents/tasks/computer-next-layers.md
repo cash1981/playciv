@@ -27,5 +27,6 @@ Eight games per policy, with the computer made to take it first:
 
 ## Status, 2026-12-26
 
-Items 1 to 5 are built and recorded in decisions.md ("Computer opponent"). Hard is not measurably stronger than normal.
+Items 1 to 5 are built and recorded in decisions.md ("Computer opponent"). Hard was not measurably stronger than normal,
+and the human had it removed: the levels are easy and normal.
 The training of `computer-weights.json` and `computer-civilizations.json` is run by the human; commit what it saves.

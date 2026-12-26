@@ -75,16 +75,16 @@ describe('a game against the computer', () => {
 
   it('keeps the difficulty it was created with, and shows it, unless it is the normal one', async () => {
     const { app, repo, post, create } = await setUp()
-    const hard = await create({ computerLevel: 'hard' })
+    const easy = await create({ computerLevel: 'easy' })
     const normal = await create({ computerLevel: 'normal' })
-    expect((await repo.findGame(hard))?.computerLevel).toBe('hard')
+    expect((await repo.findGame(easy))?.computerLevel).toBe('easy')
     expect((await repo.findGame(normal))?.computerLevel).toBeUndefined()
     const listed = await (await inject(app, { url: '/api/public/games' })).json<{ id: string; computerLevel?: string }[]>()
-    expect(listed.find((game) => game.id === hard)?.computerLevel).toBe('hard')
+    expect(listed.find((game) => game.id === easy)?.computerLevel).toBe('easy')
     expect(listed.find((game) => game.id === normal)).not.toHaveProperty('computerLevel')
-    const view = (await (await post(`/api/games/${hard}/computer`)).json()) as View
-    expect(view.computerLevel).toBe('hard')
-    for (const payload of [{ vsComputer: true, computerLevel: 'brutal' }, { computerLevel: 'easy' }]) {
+    const view = (await (await post(`/api/games/${easy}/computer`)).json()) as View
+    expect(view.computerLevel).toBe('easy')
+    for (const payload of [{ vsComputer: true, computerLevel: 'hard' }, { computerLevel: 'easy' }]) {
       expect((await post('/api/games', { name: 'Odd', ...payload })).status).toBe(400)
     }
   }, 30_000)
@@ -96,10 +96,8 @@ describe('a game against the computer', () => {
       await post(`/api/games/${id}/computer`, failures === 0 ? {} : { failures })
       return vi.mocked(computerStep).mock.lastCall?.[4]
     }
-    const hard = await create({ computerLevel: 'hard' })
-    expect(await effortOf(hard, 1)).toBe('full')
-    expect(await effortOf(hard, 0)).toBe('deep')
     const easy = await create({ computerLevel: 'easy' })
+    expect(await effortOf(easy, 1)).toBe('little')
     expect(await effortOf(easy, 0)).toBe('easy')
     expect(await effortOf(await create(), 0)).toBe('full')
   }, 30_000)

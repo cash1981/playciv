@@ -18,7 +18,7 @@ import { unwrap } from '../src/result.js'
 import { findPlayer } from '../src/state.js'
 import type { GameState } from '../src/state.js'
 
-// Watched, to see that only the hard level plans
+// Watched, to see that only `deep` plans
 vi.mock('../src/computer/plan.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/computer/plan.js')>()
   return { ...actual, planAhead: vi.fn(actual.planAhead) }
@@ -121,8 +121,8 @@ describe('a plan of several moves', () => {
   })
 })
 
-describe('the levels that plan', () => {
-  it('are the hard one only', () => {
+describe('planning ahead', () => {
+  it('is done at `deep` only, which no level uses', () => {
     const { state, playerId } = moment
     vi.mocked(planAhead).mockClear()
     chooseComputerMove(state, playerId, weights, 'full')

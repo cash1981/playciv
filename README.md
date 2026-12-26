@@ -65,8 +65,8 @@ pnpm --silent benchmark:computer --seed baseline-2 --seats ba --a full --b littl
 
 The benchmark uses the headless engine without training or writing weights. It plays each indexed seed (`baseline-0`,
 `baseline-1`, …) with the strategies in both seat orders. Repeat `--seed` to supply specific seeds. The default is four pairs
-with a 30-turn limit; set `--max-turns` to change it. Strategies use the decision efforts `deep` (hard),
-`full` (normal), `easy` (easy), or the two a server falls back on, `little` and `least`. Both use the bundled weights unless you pass `--a-weights` or `--b-weights` with a JSON profile.
+with a 30-turn limit; set `--max-turns` to change it. Strategies use the decision efforts `full` (normal),
+`easy` (easy), `deep` (plans ahead; no level uses it), or the two a server falls back on, `little` and `least`. Both use the bundled weights unless you pass `--a-weights` or `--b-weights` with a JSON profile.
 
 The JSON records the Git revision and dirty flag, Node version, decision presets, exact weights, and per-game seed, seat
 order, civilizations, turn, move count and outcome, including victory kinds. A turn-limit draw is not a stall. Decisions
