@@ -1297,8 +1297,9 @@ refused when its square or freed supply place has been used since. A disabled wo
   battle is gone.
 - **Gunpowder** (any 2, City Management): the named resources are a preference: each is paid by its own token, else by any
   other token, and culture cards cover only the shortfall, so a card is never burned while a token could pay. Effect
-  (human): obsolete an ancient or medieval wonder a player owns, or destroy any building on a map square, never a wonder or
-  a city. Targets come from the public board, so the web lists what the engine accepts. Explicit payments are authoritative;
+  (human): obsolete an ancient or medieval wonder another player owns, or destroy a building on a map square, never a wonder
+  or a city. The player's own wonders and buildings are not targets (human 2026-12-26); a building in no single player's
+  outskirts is one. Targets come from the public board, so the web lists what the engine accepts. Explicit payments are authoritative;
   the named `resources` stay for compatibility.
 - **Combustion** (passive, Movement): the engine has no end-of-move trigger, so it is a free once-per-turn action naming one
   of the player's armies. It destroys the walls (the city marker turns back) or a building there that is not the player's
@@ -1347,7 +1348,7 @@ Democracy and Printing Press were already automated.
 - **Horseback Riding** (Silk, Trade): +9 trade for the player and +6 for a player they name, each capped at the track.
 - **Mysticism** (Spy): an opponent loses one coin token from a counter the player names; printed and wonder coins are not
   tokens.
-- **Monarchy** (Silk, City Management): obsolete an ancient wonder a player owns, the player's own included (human), or
+- **Monarchy** (Silk, City Management): obsolete an ancient wonder another player owns, never the player's own (human, 2026-12-26), or
   discard a random unit card from another player's hand. The kill is refused while any battle is on (human); a battle End
   battle set aside is over. The discarded unit is open information and named in full.
 - **Metalworking** (Iron, Battle): +3 to the attack of one own living arena unit, once per turn; a unit not yet announced is
