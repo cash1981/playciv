@@ -382,6 +382,16 @@ describe('the clock, the kick and leaving', () => {
     expect(finishedAtOf({ ...game, log: [...game.log, later] })).toBe(ending?.createdAt)
   })
 
+  it('goes on after a victory: ending it still needs everybody', async () => {
+    const { id, anna, bo } = await startedGame()
+    const playerId = (await repo.findGame(id))?.players.find((player) => player.username === 'anna')?.playerId
+    const reached = await post(anna, `/api/games/${id}/players/${playerId}/coin`, { source: 'sheet', value: 15 })
+    expect(await reached.json<View>()).toMatchObject({ active: true, winner: null })
+    const log = await inject(app, { url: `/api/games/${id}/log/public`, headers: bearer(bo) })
+    expect(log.body).toContain('anna has 15 coins: an Economic victory')
+    expect(await repo.reputationEventsFor(['anna', 'bo'])).toEqual([])
+  })
+
   it('sends no game mail at all for a live game, whose players are at the table', async () => {
     const { id, anna, bo } = await startedGame()
     const before = await repo.findGame(id)

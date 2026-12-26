@@ -349,6 +349,17 @@ export function startPlayerName(state: GameState, turnNumber: number): string | 
   return startPlayerOf(state)?.username ?? null
 }
 
+/** The active players in the order they act in the current turn: from its start player (or `startPlayerNumber`), clockwise. */
+export function turnOrderOf(state: GameState, startPlayerNumber?: number): readonly Playerhand[] {
+  const seats = bySeat(state.players)
+  const starter = seats.find((player) => player.username === startPlayerName(state, turnStatus(state).currentTurn))
+  const startNumber = startPlayerNumber ?? starter?.playernumber ?? 1
+  // No seat at or after the start number (it is above every seat): begin at seat 1.
+  const found = seats.findIndex((player) => player.playernumber >= startNumber)
+  const from = found === -1 ? 0 : found
+  return [...seats.slice(from), ...seats.slice(0, from)]
+}
+
 /**
  * Whether the setup stage (issue #374) is on: it exists only in the first turn (as `setupStillOpen` in `actions/player.ts`
  * opens setup), and some player passed the turn on from the Setup tab and has never marked Start of Turn done. Finishing
@@ -391,12 +402,7 @@ export function turnHolderStage(
   )
   if (earliest === undefined) return undefined
 
-  const starter = seats.find((player) => player.username === startPlayerName(state, currentTurn))
-  const startNumber = startPlayerNumber ?? starter?.playernumber ?? 1
-  // No seat at or after the start number (it is above every seat): begin at seat 1.
-  const found = seats.findIndex((player) => player.playernumber >= startNumber)
-  const from = found === -1 ? 0 : found
-  const ordered = [...seats.slice(from), ...seats.slice(0, from)]
+  const ordered = turnOrderOf(state, startPlayerNumber)
 
   if (setupStageOn(state, seats, currentTurn)) {
     const waiting = ordered.find((player) => !isDone(turnOf(player, currentTurn), 'SOT') && setupStageWaitsFor(player))

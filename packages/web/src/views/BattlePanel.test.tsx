@@ -48,7 +48,7 @@ const view = {
     defender: { playerId: 'other', kind: 'player' },
     turn: 'attacker', arena: [], departedUnits: [],
   },
-  battleSummary: [], rev: 4,
+  battleSummary: [], board: { pieces: [] }, rev: 4,
 } as unknown as PlayerView
 
 const run: Run = async (action) => { await action() }
@@ -992,6 +992,28 @@ describe('BattlePanel End battle and the Chinese save', () => {
     fireEvent.click(rendered.getByText('Battle'))
     fireEvent.click(rendered.getByText('End battle'))
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('revealed in the log'))
+    expect(api.endBattleArena).not.toHaveBeenCalled()
+  })
+
+  it('warns that taking a capital ends the game, and sends nothing when the player says no', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const side = { kind: 'player', unitCount: 1, totalAttack: 1, cityDefence: null }
+    const v = {
+      ...view,
+      battle: killedArena,
+      board: { pieces: [{ id: 'city', assetId: 'cities/bluecapital2' }] },
+      battleSummary: [
+        { ...side, side: 'attacker', playerId: 'me', label: 'Alice', totalHealth: 13, combatBonus: 0 },
+        {
+          ...side, side: 'defender', playerId: 'other', label: 'Bob', totalHealth: 0, combatBonus: 12,
+          cityDefence: { cityPieceId: 'city', cityLabel: 'Capital C2', parts: [], total: 12, fortificationPieceId: null },
+        },
+      ],
+    } as unknown as PlayerView
+    const rendered = render(<BattlePanel gameId="game" busy={false} run={run} view={v} />)
+    fireEvent.click(rendered.getByText('Battle'))
+    fireEvent.click(rendered.getByText('End battle'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Alice takes Capital C2 and wins by a military victory. The game ends for everybody'))
     expect(api.endBattleArena).not.toHaveBeenCalled()
   })
 

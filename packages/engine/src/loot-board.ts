@@ -7,7 +7,7 @@
  *   scouts leave the board as entries of their own, in the move's board group, so one Undo of the move puts them back and
  *   takes the claim away (refused while the winner has taken any of it), and a Redo does both again (`StartedLoot`).
  * - **End of a battle** between two players, on its square (`battleSquareOf`): the loser's figures there are killed, a defended
- *   capital that falls is a military victory (a line and a banner, never the end of the game), and a defended city that is not the
+ *   capital that falls is a military victory (a line and a banner; `victory.ts` then ends the game), and a defended city that is not the
  *   capital is razed with the buildings, wonders and Great Persons in its outskirts. All of it goes on `EndedBattle`, so undoing
  *   the end of the battle puts it all back.
  *

@@ -178,7 +178,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
         <h1>{live ? 'Live games' : 'Turn-based games'}</h1>
         <p className="muted">
           {live
-            ? 'Everybody plays in one sitting, each with a clock. A game starts when the table is full and everybody is ready. It ends when everybody agrees, or when somebody leaves or is kicked.'
+            ? 'Everybody plays in one sitting, each with a clock. A game starts when the table is full and everybody is ready. It ends when everybody agrees, at a military victory, or when somebody leaves or is kicked.'
             : 'Play your turn when it suits you. Browse active and finished games, compare the highscore and follow the lobby chat.'}
         </p>
       </section>

@@ -263,7 +263,7 @@ export function FaqView(): React.JSX.Element {
             Everybody starts at <strong>75%</strong>. After that:
           </p>
           <ul className="faq-answer">
-            <li><strong>+1</strong> for finishing a live game, whether it ends with a winner agreed by all or with somebody else leaving or being kicked.</li>
+            <li><strong>+1</strong> for finishing a live game, whether it ends with a military victory, with a winner agreed by all or with somebody else leaving or being kicked.</li>
             <li><strong>0</strong> for finishing a game in which your clock had run out.</li>
             <li><strong>&minus;4</strong> for not answering the ready check in time.</li>
             <li><strong>&minus;10</strong> for leaving a running game, or being kicked. The first time ever is only a warning.</li>
