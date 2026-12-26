@@ -117,17 +117,44 @@ describe('a game against the computer', () => {
       ]
       const game = await repo.findGame(id)
       const computer = game?.players.find((player) => player.playerId === COMPUTER_PLAYER_ID)
-      const secrets = [...(computer?.items ?? []), ...(computer?.techsChosen ?? []), ...(computer?.socialPolicies ?? [])].filter((item) => item.hidden)
+      // Cards from a deck only: each has an id of its own, where a tech or social policy shares its id with every other copy
+      const cards = (computer?.items ?? []).filter((item) => item.hidden)
       const privateLines = game?.log.filter((entry) => entry.playerId === COMPUTER_PLAYER_ID && entry.privateLog !== '' && entry.privateLog !== entry.publicLog) ?? []
-      expect(secrets.length).toBeGreaterThan(0)
+      expect(cards.length).toBeGreaterThan(0)
       expect(privateLines.length).toBeGreaterThan(0)
       for (const answer of answers) {
-        for (const secret of secrets) expect(answer).not.toContain(`"${secret.id}"`)
+        for (const card of cards) expect(answer).not.toContain(`"${card.id}"`)
         for (const line of privateLines) expect(answer).not.toContain(JSON.stringify(line.privateLog))
         checked++
       }
     }
     expect(checked).toBe(36)
+
+    // The id of a tech or social policy is also in the list of all of them and on the person's own copy, so those are left
+    // out of the search. The computer turns its own face up at once: turn them down first, so there are some to find.
+    const last = (await repo.findGame(id)) as GameState
+    const down = last.players.map((player) => player.playerId !== COMPUTER_PLAYER_ID ? player : {
+      ...player,
+      techsChosen: player.techsChosen.map((tech) => ({ ...tech, hidden: true })),
+      socialPolicies: player.socialPolicies.map((policy) => ({ ...policy, hidden: true })),
+    })
+    await repo.saveGame({ ...last, players: down })
+    const faceDown = down.flatMap((player) => player.playerId === COMPUTER_PLAYER_ID ? [...player.techsChosen, ...player.socialPolicies] : [])
+    expect(faceDown.length).toBeGreaterThan(0)
+    type Seen = { playerId: string }
+    const view = (await (await inject(app, { url: `/api/games/${id}`, headers: bearer(anna) })).json()) as
+      { you: Seen; opponents: Seen[]; log: (Seen & { item?: { ownerId: string | null } | null })[] }
+    expect(view.opponents.map((player) => player.playerId)).toContain(COMPUTER_PLAYER_ID)
+    // The computer's civilization card is public and names its starting tech, face down or not
+    const told = JSON.stringify({
+      ...view,
+      techs: undefined,
+      you: undefined,
+      opponents: view.opponents.map((player) => player.playerId === COMPUTER_PLAYER_ID ? { ...player, civilization: undefined } : player),
+      // The person's own lines keep their own cards
+      log: view.log.map((entry) => entry.playerId === view.you.playerId && entry.item?.ownerId === view.you.playerId ? { ...entry, item: undefined } : entry),
+    })
+    for (const item of faceDown) expect(told).not.toContain(`"${item.id}"`)
   }, 60_000)
 
   it('answers when the person asks for an undo, also of what the computer did', async () => {
