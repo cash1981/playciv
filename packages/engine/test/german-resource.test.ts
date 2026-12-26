@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 
+import { undoLastBoardChange } from '../src/actions/board.js'
 import { removeTech, revealTech } from '../src/actions/player.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
@@ -79,6 +80,13 @@ describe('the Germans’ free resource', () => {
     expect(marketCount(removed, 'iron')).toBe(marketCount(revealed, 'iron'))
     expect(offered(removed)?.status).toBe('not-owned')
     expect(offered(unwrap(removeTech(revealed, { playerId: CASH1981, techName: 'Chivalry' })))?.status).toBe('not-owned')
+  })
+
+  it('does not let the board’s Undo bring a taken-back token home', () => {
+    const revealed = learn(germans(), 'Chivalry')
+    const removed = unwrap(removeTech(unwrap(take(revealed, 'iron')), { playerId: CASH1981, techName: 'Chivalry' }))
+    const undone = undoLastBoardChange(removed, { playerId: CASH1981 })
+    expect(tokens(undone.ok ? undone.value : removed)).toHaveLength(tokens(revealed).length)
   })
 
   it('keeps the record of what is owed out of the other players’ views', () => {
