@@ -1432,8 +1432,10 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   in the Start of Turn has made room by then.
 - **Germans:** the first reveal of a unit tech or Flight draws one free unit card per unit type it upgrades or unlocks, with
   no cap (human: Logistics gives three). The free market resource is taken with its own button (`assisted-germans.ts`,
-  human 2026-12-26): one per such tech, offered in any phase from the reveal until taken, the player picks the kind. An
-  undo by vote makes it owed again, and taking the tech back takes the token back or cancels what is still owed.
+  human 2026-12-26): one for each unit type the tech really upgrades or unlocks (Logistics after Chivalry gives 2, alone
+  3), while free unit cards still come for every type it lists. Offered in any phase from the reveal until taken, one at a
+  time, the player picks the kind. An undo by vote makes one owed again, and taking the tech back takes the tokens back or
+  cancels what is still owed.
 - **Greeks:** a first reveal gives 1 culture per other player without the tech revealed, counted from public information
   only so it never reveals another player's research. The Greeks' extra draw applies to every assisted Great Person gain.
 - German and Greek rewards come with a first reveal, never for the starting tech, and are taken back with the tech. A

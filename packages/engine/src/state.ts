@@ -1593,10 +1593,10 @@ export interface TechRevealEffect {
    * same tech again does not pay it twice. Such a record carries no culture and no units.
    */
   readonly paid?: true
-  /** The Germans: the tech's free resource from the market is still to be taken (`assisted-germans.ts`). */
-  readonly resourceOwed?: true
-  /** The token the Germans took for it, so taking the tech back takes it back. */
-  readonly resourceToken?: { readonly resource: string; readonly pieceId: string; readonly historyId: string }
+  /** The Germans: free resources from the market still to be taken for the tech (`assisted-germans.ts`). */
+  readonly resourcesOwed?: number
+  /** The tokens the Germans took for it, so taking the tech back takes them back. */
+  readonly resourceTokens?: readonly { readonly resource: string; readonly pieceId: string; readonly historyId: string }[]
 }
 
 /** One player's last Discard of barbarian units (`barbarianDiscards`). */
