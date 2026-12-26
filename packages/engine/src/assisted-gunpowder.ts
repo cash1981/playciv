@@ -5,10 +5,10 @@
  * The payment is the first "Any N" (`spendAnyResources`): the player names the resources to pay, as a preference: one it does
  * not hold is paid by any other token, and only what tokens cannot cover by a culture card. Then one of two modes (human,
  * 2026-11-13), both through the board actions so the board history records them and the undo vote takes them back:
- * - `obsolete` (`wonderPieceId`): an ANCIENT or MEDIEVAL wonder that a player owns and that is not disabled is marked disabled,
- *   as Monarchy does (`disableWonder`); modern wonders are not eligible.
- * - `destroy` (`buildingPieceId`): any building on a map square, whoever's, the player's own included, is removed from the
- *   board. The undo puts it back exactly, unless the piece is on the board again or another building, wonder, city or city-state
+ * - `obsolete` (`wonderPieceId`): an ANCIENT or MEDIEVAL wonder that ANOTHER player owns and that is not disabled is marked
+ *   disabled, as Monarchy does (`disableWonder`); modern wonders are not eligible.
+ * - `destroy` (`buildingPieceId`): a building on a map square that is not the player's own (human, 2026-12-26) is removed
+ *   from the board. The undo puts it back exactly, unless the piece is on the board again or another building, wonder, city or city-state
  *   now stands on its square.
  * Nothing is spent when the chosen target is not eligible.
  */
@@ -17,10 +17,11 @@ import { removePiece } from './actions/board.js'
 import { blocked } from './assisted-core.js'
 import { disableWonder, enableWonder, techAbility } from './assisted-tech-abilities.js'
 import { destroyableBuildingsOf, restoreDestroyedBuilding } from './destroy-buildings.js'
-import type { DestroyableBuilding } from './destroy-buildings.js'
+import type { BuildingOwner, DestroyableBuilding } from './destroy-buildings.js'
 import { obsoletableWondersOf } from './obsolete-wonders.js'
-import type { ObsoletableWonder } from './obsolete-wonders.js'
+import type { ObsoletableWonder, WonderOwner } from './obsolete-wonders.js'
 import { err, ok } from './result.js'
+import type { GameState } from './state.js'
 import type { WonderEra } from './wonder-data.js'
 
 export const GUNPOWDER_NAME = 'Gunpowder'
@@ -29,9 +30,25 @@ export const GUNPOWDER_COST = 2
 /** The eras whose wonders Gunpowder may obsolete. */
 export const GUNPOWDER_ERAS: readonly WonderEra[] = ['Ancient', 'Medieval']
 
-const NOTHING_TO_DO = 'There is no ancient or medieval wonder owned by a player to obsolete and no building on the map to destroy, so Gunpowder has nothing to do.'
-const NO_WONDER = 'No ancient or medieval wonder is owned by a player, so there is none to obsolete.'
-const NO_BUILDING = 'No building stands on the map, so there is none to destroy.'
+const NOTHING_TO_DO = 'No other player owns an ancient or medieval wonder and no building but your own stands on the map, so Gunpowder has nothing to do.'
+const NO_WONDER = 'No other player owns an ancient or medieval wonder, so there is none to obsolete.'
+const NO_BUILDING = 'No building but your own stands on the map, so there is none to destroy.'
+
+/**
+ * What the player's Gunpowder may be used on, from the public board, so the browser lists what the engine accepts: never the
+ * player's own wonder or building. A building in no single player's outskirts is nobody's, so it may be chosen.
+ */
+export function gunpowderTargetsOf(
+  state: Pick<GameState, 'board' | 'players'>,
+  players: readonly (WonderOwner & BuildingOwner)[],
+  userId: string,
+): { readonly wonders: readonly ObsoletableWonder[]; readonly buildings: readonly DestroyableBuilding[] } {
+  const own = players.find((player) => player.playerId === userId)?.username
+  return {
+    wonders: obsoletableWondersOf(state.board, players, GUNPOWDER_ERAS).filter((wonder) => wonder.ownerId !== userId),
+    buildings: destroyableBuildingsOf(state, players).filter((building) => building.ownerUsername === null || building.ownerUsername !== own),
+  }
+}
 
 type Plan =
   | { readonly mode: 'obsolete'; readonly wonder: ObsoletableWonder }
@@ -46,32 +63,31 @@ export const gunpowder = techAbility<'gunpowder', Plan>({
   payment: { kind: 'any', count: GUNPOWDER_COST },
 
   // Not usable with nothing to obsolete and nothing to destroy; with only one of them the warning says which
-  block(state) {
-    const none = obsoletableWondersOf(state.board, state.players, GUNPOWDER_ERAS).length === 0
-    return none && destroyableBuildingsOf(state, state.players).length === 0 ? blocked('unavailable', NOTHING_TO_DO) : undefined
+  block(state, player) {
+    const { wonders, buildings } = gunpowderTargetsOf(state, state.players, player.playerId)
+    return wonders.length === 0 && buildings.length === 0 ? blocked('unavailable', NOTHING_TO_DO) : undefined
   },
 
-  warn(state) {
-    const cautions = [
-      ...(obsoletableWondersOf(state.board, state.players, GUNPOWDER_ERAS).length === 0 ? [NO_WONDER] : []),
-      ...(destroyableBuildingsOf(state, state.players).length === 0 ? [NO_BUILDING] : []),
-    ]
+  warn(state, player) {
+    const { wonders, buildings } = gunpowderTargetsOf(state, state.players, player.playerId)
+    const cautions = [...(wonders.length === 0 ? [NO_WONDER] : []), ...(buildings.length === 0 ? [NO_BUILDING] : [])]
     return cautions.length === 0 ? undefined : cautions.join(' ')
   },
 
-  plan(state, _player, payload) {
+  plan(state, player, payload) {
+    const targets = gunpowderTargetsOf(state, state.players, player.playerId)
     const mode = payload['mode']
     if (mode === 'obsolete') {
       const id = payload['wonderPieceId']
-      const wonder = typeof id === 'string' ? obsoletableWondersOf(state.board, state.players, GUNPOWDER_ERAS).find((candidate) => candidate.pieceId === id) : undefined
+      const wonder = typeof id === 'string' ? targets.wonders.find((candidate) => candidate.pieceId === id) : undefined
       return wonder === undefined
-        ? err('Choose an ancient or medieval wonder that a player owns and that is not disabled yet. Nothing was spent.')
+        ? err('Choose an ancient or medieval wonder that another player owns and that is not disabled yet. Nothing was spent.')
         : ok({ mode, wonder })
     }
     if (mode !== 'destroy') return err('Choose obsolete or destroy.')
     const id = payload['buildingPieceId']
-    const building = typeof id === 'string' ? destroyableBuildingsOf(state, state.players).find((candidate) => candidate.pieceId === id) : undefined
-    return building === undefined ? err('Choose a building on the map. Nothing was spent.') : ok({ mode, building })
+    const building = typeof id === 'string' ? targets.buildings.find((candidate) => candidate.pieceId === id) : undefined
+    return building === undefined ? err('Choose a building on the map that is not yours. Nothing was spent.') : ok({ mode, building })
   },
 
   act(state, player, plan, spent, context) {

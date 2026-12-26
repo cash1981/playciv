@@ -33,7 +33,7 @@ import {
   nukeTargetsOf,
   resourceName,
   obsoletableWondersOf,
-  destroyableBuildingsOf,
+  gunpowderTargetsOf,
   occupancyOf,
   squareLabel,
   steamPowerDestinations,
@@ -272,18 +272,19 @@ function atomicModes(view: PlayerView, hasTarget: boolean): ModeOption<'extraAct
   return modes
 }
 
-/** The wonders a player owns that Monarchy (ancient) or Gunpowder (ancient and medieval) may obsolete, from the public board and the players' names. */
-function obsoletableWondersInView(view: PlayerView, eras: readonly ('Ancient' | 'Medieval')[] = ['Ancient']) {
+/** The ancient wonders a player owns that Monarchy may obsolete, from the public board and the players' names. */
+function obsoletableWondersInView(view: PlayerView) {
   const me = view.you
   if (me === null) return []
-  return obsoletableWondersOf(view.board, [me, ...(view.opponents ?? [])].map((player) => ({ playerId: player.playerId, username: player.username })), eras)
+  return obsoletableWondersOf(view.board, [me, ...(view.opponents ?? [])].map((player) => ({ playerId: player.playerId, username: player.username })))
 }
 
-/** The buildings on the map Gunpowder may destroy, with the player whose outskirts hold each. */
-function destroyableBuildingsInView(view: PlayerView) {
+/** What Gunpowder may be used on, from the public board and the players' names and colours: never the viewer's own. */
+function gunpowderTargetsInView(view: PlayerView) {
   const me = view.you
-  if (me === null) return []
-  return destroyableBuildingsOf({ board: view.board, players: [] }, [me, ...(view.opponents ?? [])].map((player) => ({ username: player.username, color: player.color })))
+  if (me === null) return { wonders: [], buildings: [] }
+  const players = [me, ...(view.opponents ?? [])].map((player) => ({ playerId: player.playerId, username: player.username, color: player.color }))
+  return gunpowderTargetsOf({ board: view.board, players: [] }, players, me.playerId)
 }
 
 /** The cities of other players Atomic Theory may nuke, with what each would take with it: the public board and the players' colours. */
@@ -371,8 +372,7 @@ function TechPickerForm({ pick, setPick, view, label, canSubmit, picker, payment
   }
 
   if (pick.kind === 'gunpowder') {
-    const wonders = obsoletableWondersInView(view, ['Ancient', 'Medieval'])
-    const buildings = destroyableBuildingsInView(view)
+    const { wonders, buildings } = gunpowderTargetsInView(view)
     const modes: ModeOption<'obsolete' | 'destroy'>[] = []
     if (wonders.length > 0) modes.push({ value: 'obsolete', label: 'Obsolete an ancient or medieval wonder' })
     if (buildings.length > 0) modes.push({ value: 'destroy', label: 'Destroy a building' })
@@ -1049,10 +1049,11 @@ export function AssistedActionButton({
         setPick({ kind: 'resources' })
         return
       case 'gunpowder': {
-        const wonder = obsoletableWondersInView(view, ['Ancient', 'Medieval'])[0]
-        const building = destroyableBuildingsInView(view)[0]
+        const { wonders, buildings } = gunpowderTargetsInView(view)
+        const wonder = wonders[0]
+        const building = buildings[0]
         if (wonder === undefined && building === undefined) {
-          setHint('No ancient or medieval wonder is owned by a player and no building stands on the map, so Gunpowder has nothing to act on.')
+          setHint('No other player owns an ancient or medieval wonder and no building but your own stands on the map, so Gunpowder has nothing to act on.')
           return
         }
         setPick({
