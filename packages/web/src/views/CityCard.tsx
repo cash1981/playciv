@@ -395,7 +395,7 @@ function CityArithmetic({ city }: { readonly city: CityProduction }): React.JSX.
         </ul>
       )}
 
-      <p className="city-caption">Added to every city</p>
+      <p className="city-caption">Added to this city</p>
       {city.modifiers.length === 0 ? (
         <p className="muted">Nothing is added.</p>
       ) : (

@@ -17,6 +17,7 @@ import type { Item } from '../src/item.js'
 import { shuffle } from '../src/random.js'
 import { unwrap } from '../src/result.js'
 import { openPhaseOf } from '../src/sot.js'
+import { socialPolicySlots } from '../src/social-policy-slots.js'
 import { findPlayer } from '../src/state.js'
 import type { GameState, Playerhand, TechGrant } from '../src/state.js'
 
@@ -221,6 +222,30 @@ describe('an undo the computer is asked for', () => {
     // It agrees where it can, and says no to what later play depends on
     expect(answers).toContain(true)
     expect(answers).toContain(false)
+  })
+})
+
+describe('a policy too many, after a city is lost', () => {
+  it('gives back the one it values least, and then keeps what it has', () => {
+    const { state, playerId } = moments.find(({ state: at, playerId: id, move }) =>
+      move.kind === 'endPhase' && findPlayer(at, id)!.setup?.finished === true && findPlayer(at, id)!.socialPolicies.length > 0)!
+    const player = findPlayer(state, playerId)!
+    const worth = (name: string): number => DEFAULT_WEIGHTS.policies[name] ?? 0
+    const held = new Set(player.socialPolicies.flatMap((policy) => [policy.name, policy.flipside]))
+    const spare = state.socialPolicies.filter((policy) => !held.has(policy.name)).sort((a, b) => worth(a.name) - worth(b.name))
+    const policies = [...player.socialPolicies]
+    while (policies.length <= socialPolicySlots(state, player).maximum) {
+      policies.push({ ...spare.find((policy) => !policies.some((own) => own.name === policy.name || own.flipside === policy.name))!, hidden: false, ownerId: playerId })
+    }
+    const over = { ...state, players: state.players.map((p) => (p.playerId === playerId ? { ...p, socialPolicies: policies } : p)) }
+
+    expect(computerToMove(over, playerId)).toBe(true)
+    const step = unwrap(computerStep(over, playerId))
+    const least = [...policies].sort((a, b) => worth(a.name) - worth(b.name))[0]!.name
+    expect(step.move).toEqual({ kind: 'returnPolicy', name: least })
+    expect(findPlayer(step.state, playerId)!.socialPolicies).toHaveLength(policies.length - 1)
+    const after = chooseComputerMove(step.state, playerId)
+    expect(after?.kind === 'returnPolicy' || after?.kind === 'choosePolicy').toBe(false)
   })
 })
 

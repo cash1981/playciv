@@ -994,6 +994,78 @@ describe('modifiers', () => {
   })
 })
 
+describe('Urban Development: 3 more for a city with two different buildings or wonders', () => {
+  /** A Temple and a Library in the outskirts of the B2 city, on C2 and B1. */
+  const built = (): GameState => put(put(scene(), CASH1981, 'buildings/temple', 2, 1), CASH1981, 'buildings/library', 1, 0)
+  const adopted = (state: GameState): GameState => withSocialPolicy(state, 'Urban Development', true)
+  const urban = (city: CityProduction | undefined) => city?.modifiers.find((modifier) => modifier.label === 'Urban Development')
+
+  it('adds 3 to the estimate, and not to the outskirts the Building Program doubles', () => {
+    const without = only(built())
+    const city = only(adopted(built()))
+    expect(urban(city)).toEqual({ label: 'Urban Development', amount: 3, applied: true, note: null })
+    expect(city.outskirts).toBe(without.outskirts)
+    expect(city.estimate).toBe(without.estimate + 3)
+    expect(city.effective).toBe(without.effective + 3)
+    const marked = only(put(adopted(built()), CASH1981, 'markers/Building Program', 1, 1))
+    expect(marked.withBuildingProgram).toBe(marked.outskirts * 2 + 3)
+  })
+
+  it('counts two of the same building once', () => {
+    const twins = put(put(scene(), CASH1981, 'buildings/temple', 2, 1), CASH1981, 'buildings/temple', 1, 0)
+    const city = only(adopted(twins))
+    expect(urban(city)).toBeUndefined()
+    expect(city.notes).toContain('Urban Development needs 2 different buildings or wonders in the outskirts, which this city does not have.')
+    expect(city.estimate).toBe(only(twins).estimate)
+  })
+
+  it('does not count a blockaded square, a hidden card or a card under Anarchy', () => {
+    const blockaded = put(adopted(built()), KARANDRAS1, 'figures/bluearmy', 2, 1)
+    expect(urban(only(blockaded))).toBeUndefined()
+    expect(urban(only(withSocialPolicy(built(), 'Urban Development', false)))).toBeUndefined()
+    const anarchy: GameState = {
+      ...adopted(built()),
+      players: adopted(built()).players.map((p) => (p.playerId === CASH1981 ? { ...p, government: 'Anarchy' as const } : p)),
+    }
+    expect(urban(only(anarchy))).toBeUndefined()
+  })
+
+  /** A second city off the tile, with no outskirts that count and no buildings. */
+  const two = (): GameState => put(built(), CASH1981, 'cities/redcity2', 5, 1)
+
+  it('under Communism is part of the highest production, which every city gets, with nothing added on top', () => {
+    const communist = withGovernment(adopted(two()), 'Communism')
+    const alone = citiesOf(adopted(two()))[0]!
+    const [best, other] = citiesOf(communist)
+    expect([best?.effective, other?.effective]).toEqual([alone.estimate, alone.estimate])
+    expect(other?.communism).toMatchObject({ amount: alone.estimate, pieceId: best?.pieceId })
+    const marked = citiesOf(put(communist, CASH1981, 'markers/Building Program', 5, 1))[1]
+    expect(marked?.withBuildingProgram).toBe(alone.estimate * 2)
+  })
+
+  /** A city off the B2 tile, whose only production is from the two buildings in its outskirts. */
+  const addRival = (state: GameState, first: string, second: string): GameState =>
+    put(put(put(state, CASH1981, 'cities/redcity2', 5, 1), CASH1981, first, 6, 1), CASH1981, second, 6, 2)
+
+  it('under Communism makes the city that meets it the best one when the 3 puts it ahead', () => {
+    // B2 has outskirts 7; the other city has outskirts 5 and the 3
+    const far = adopted(addRival(scene(), 'buildings/aqueduct', 'buildings/workshop'))
+    expect(citiesOf(far).map((city) => [city.outskirts, city.estimate])).toEqual([[7, 7], [5, 8]])
+    const communist = withGovernment(far, 'Communism')
+    const [near, other] = citiesOf(communist)
+    expect([near?.effective, other?.effective]).toEqual([8, 8])
+    expect(near?.communism?.pieceId).toBe(other?.pieceId)
+    // The Building Program doubles the shared 8, not the B2 city's own outskirts of 7
+    const marked = citiesOf(put(communist, CASH1981, 'markers/Building Program', 1, 1))[0]
+    expect(marked?.withBuildingProgram).toBe(16)
+
+    // A number set by hand is that city's total, and is what every city gets when it is the highest
+    const typed = citiesOf(unwrap(setCityProductionOverride(communist, { playerId: CASH1981, pieceId: other!.pieceId, value: 20 })))
+    expect(typed.map((city) => city.effective)).toEqual([20, 20])
+    expect(typed.map(usesOwnOverride)).toEqual([false, true])
+  })
+})
+
 describe('Communism (#494): every city produces what the best one does', () => {
   /** The B2 city (outskirts 7) and a second city off the tile (outskirts 0), with Infrastructure 2. */
   const two = (): GameState => put(withStat(scene(), 'infra', 2), CASH1981, 'cities/redcity2', 5, 1)
@@ -1025,11 +1097,11 @@ describe('Communism (#494): every city produces what the best one does', () => {
     expect(citiesOf(setByHand(communist(), 1, 12))[0]?.communism?.setByHand).toBe(true)
   })
 
-  it('doubles the shared outskirts in the city with the Building Program', () => {
+  it('doubles the whole shared figure in the city with the Building Program', () => {
     const state = put(communist(), CASH1981, 'markers/Building Program', 5, 1)
     const [first, second] = citiesOf(state)
     expect(first?.withBuildingProgram).toBeNull()
-    expect(second?.withBuildingProgram).toBe(7 * 2 + 2)
+    expect(second?.withBuildingProgram).toBe((7 + 2) * 2)
   })
 
   it('uses a number typed for the marker city only when it sets the shared figure', () => {
@@ -1040,10 +1112,10 @@ describe('Communism (#494): every city produces what the best one does', () => {
       return [city.effective, city.withBuildingProgram, usesOwnOverride(city)]
     }
     // Below the shared 9, and equal to it: the count stands, and the marker doubles it
-    expect(second(8)).toEqual([9, 16, false])
-    expect(second(9)).toEqual([9, 16, false])
+    expect(second(8)).toEqual([9, 18, false])
+    expect(second(9)).toEqual([9, 18, false])
     // Above it: typed by hand, so it is what the city produces with, not doubled
-    expect(second(10)).toEqual([10, 11 + 7, true])
+    expect(second(10)).toEqual([10, 20, true])
   })
 
   it('keeps a tech ability boost in the city that got it', () => {
@@ -1068,6 +1140,8 @@ describe('Communism (#494): every city produces what the best one does', () => {
       ],
     }
     expect(figures(boosted)).toEqual([9, 13])
+    // The Building Program doubles the shared 9, and not the boost
+    expect(citiesOf(put(boosted, CASH1981, 'markers/Building Program', 5, 1))[1]?.withBuildingProgram).toBe(9 * 2 + 4)
   })
 })
 
@@ -1114,10 +1188,7 @@ describe('notes', () => {
     expect(city.notes.every((note) => !/\bcomplete\b/i.test(note) || /not a complete/i.test(note))).toBe(true)
   })
 
-  it('name a revealed Urban Development and the Great Lighthouse', () => {
-    const urban = only(withSocialPolicy(scene(), 'Urban Development', true))
-    expect(urban.notes.some((note) => note.includes('Urban Development'))).toBe(true)
-
+  it('name the Great Lighthouse', () => {
     const lighthouse = put(scene(), CASH1981, 'wonders/greatlighthouse', 8, 8)
     const owned = unwrap(setWonderOwner(lighthouse, { playerId: CASH1981, pieceId: lastPiece(lighthouse).id, ownerId: CASH1981 }))
     expect(only(owned).notes.some((note) => note.includes('Great Lighthouse'))).toBe(true)

@@ -6,7 +6,7 @@
 import { placeUnitInArena, endBattleAction, endBattleTurn } from '../actions/arena.js'
 import { movePiece } from '../actions/board.js'
 import { discardBarbarians, drawUnitsForBattle } from '../actions/draw.js'
-import { chooseSocialPolicy, chooseTech, discardItem, revealItem, revealSocialPolicy, revealTech } from '../actions/player.js'
+import { chooseSocialPolicy, chooseTech, discardItem, removeSocialPolicy, revealItem, revealSocialPolicy, revealTech } from '../actions/player.js'
 import { beginExploration } from '../actions/tile-choice.js'
 import { travelGroup } from '../actions/travel-group.js'
 import { travelFigureCollecting } from '../actions/token-collection.js'
@@ -41,6 +41,7 @@ export type ComputerMove =
   | { readonly kind: 'setupTrade' }
   | { readonly kind: 'choosePolicy'; readonly name: string }
   | { readonly kind: 'revealPolicy'; readonly name: string }
+  | { readonly kind: 'returnPolicy'; readonly name: string }
   | { readonly kind: 'action'; readonly action: AssistedActionKind; readonly payload?: AssistedPayload }
   | ({ readonly kind: 'reposition'; readonly pieceId: string } & Square)
   | ({ readonly kind: 'placeGreatPerson'; readonly pieceId: string } & Square)
@@ -87,6 +88,8 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
       return chooseSocialPolicy(state, { playerId, name: move.name })
     case 'revealPolicy':
       return revealSocialPolicy(state, { playerId, name: move.name })
+    case 'returnPolicy':
+      return removeSocialPolicy(state, { playerId, name: move.name })
     case 'action':
       return performAssistedAction(state, {
         ...who,

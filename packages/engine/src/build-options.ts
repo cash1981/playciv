@@ -163,8 +163,8 @@ export interface BuildUnavailable {
 }
 
 /**
- * Where the production figure comes from; `building-program` is the doubled outskirts of a city with the marker,
- * `communism` the figure of the player's most productive city.
+ * Where the production figure comes from; `building-program` is the doubled figure of a city with the marker (its
+ * outskirts, or under Communism what every city shares), `communism` the figure of the player's most productive city.
  */
 export type BuildProductionSource = 'override' | 'building-program' | 'estimate' | 'communism'
 

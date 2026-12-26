@@ -1567,12 +1567,16 @@ and a hand-set production (any player, board-undoable) wins over it, except as C
 - Outskirts: forest 2, mountain 1, else 0 (human; forest matches base p. 26). A building replaces every icon on its square
   (p. 16) with the human's table; a Great Person marker replaces terrain; a wonder square counts 0. Enemy figures blockade.
 - Per city: Infrastructure (max 3), Despotism +1, Chichen Itza +3, Susan B. Anthony +2, Military Science +1 per 3 coins. A
-  Building Program marker doubles only the outskirts (W&W p. 7). Urban Development and
-  one-turn cards are noted, not computed.
-- Communism (#494, W&W government card): every city produces what the player's most productive city does from its
-  outskirts. A hand-set number is that city's figure and takes part in the maximum; one that is lower than, or only
-  equals, a counted city's figure is not used. One-turn boosts and the caravan stay with their city; the Building Program doubles the shared outskirts in the
-  city with the marker. Tests: `engine/test/city-production.test.ts`, `assisted-build.test.ts`, `CityCard.test.tsx`.
+  Building Program marker doubles only the outskirts (W&W p. 7), except under Communism (below). One-turn cards are noted,
+  not computed.
+- **Urban Development** adds 3 to each city that meets its two-different-buildings condition (the card; the same condition as
+  for its culture, under **Urban Development** below).
+- Communism (#494, W&W government card): every city produces what the player's most productive city does. The highest
+  total counts, Urban Development included, and it is not added again in any city (human, 2026-12-26). A hand-set number
+  is that city's figure and takes part in the maximum; one that is lower than, or only equals, a counted city's figure is
+  not used. One-turn boosts and the caravan stay with their city. In the city with the marker the Building Program doubles
+  the whole shared figure, not only outskirts and never the city's own (human, 2026-12-26). Tests:
+  `engine/test/city-production.test.ts`, `assisted-build.test.ts`, `CityCard.test.tsx`.
 - A square in two own cities counts for each, noted (legacy data; new cities cannot overlap).
 
 Source: `engine/src/city-production.ts`, `building-data.ts`, `web/src/views/CityCard.tsx`.
@@ -1719,7 +1723,7 @@ City actions on the assisted contract, reading only the board.
   counted, and the panel names them. The player may type another number, logged against the estimate.
 - **Urban Development** (the human's reading): +2 culture when the outskirts hold at least two different kinds of buildings
   or wonders (two Temples count once, a wonder always counts, Great Persons and blockaded squares do not). Only a revealed
-  policy counts, none under Anarchy (human). Its production half is only noted.
+  policy counts, none under Anarchy (human). Its production half uses the same condition (see "City production").
 - **Indians:** +1 culture per outskirts square with an uncovered, unblockaded resource icon.
 - **Harvest** (p. 18): one token of a resource whose icon is in the outskirts; blockaded squares give nothing. A resource
   under a building, wonder, Great Person or disaster token is covered (human, also for scouts), and a disaster token also
@@ -2057,6 +2061,7 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   below staying, unlike the advice above. A value cannot say this, as it is about order. It too is off when `earlyCity` is 0.
 - **It goes on with a figure it has started**, while that still gains something, before it moves another, which would end
   the first one's move.
+- **It gives back a policy when a lost city leaves it one too many** (W&W p. 10), the one it values least.
 - **A Great Person goes on the map at once** (human, 2026-12-26), on the empty square the evaluation likes best; nothing is
   destroyed for it. One there was no square for, or that a building of its own has pushed off again, waits for a Start of Turn,
   as the rule says. Where it may choose between Great Persons it keeps a General.

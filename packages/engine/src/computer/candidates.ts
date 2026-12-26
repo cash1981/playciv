@@ -178,6 +178,9 @@ export function openChoices(state: GameState, player: Playerhand): readonly Comp
   if (isCultureHandOver(state, player)) {
     return player.items.filter(isCultureCard).map((item) => ({ kind: 'discardCard', sheetName: item.sheetName, itemNumber: item.itemNumber, name: itemName(item) }))
   }
+  // A lost city leaves a policy too many, and its player gives back one of their choice (W&W p. 10)
+  const slots = socialPolicySlots(state, player)
+  if (slots.held > slots.maximum) return player.socialPolicies.map(({ name }) => ({ kind: 'returnPolicy', name }))
   return []
 }
 

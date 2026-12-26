@@ -31,8 +31,9 @@ import { wonderCultureOf } from './wonder-data.js'
 const URBAN_DEVELOPMENT = 'Urban Development'
 /** What Urban Development adds to a city that has the buildings it asks for. */
 const URBAN_DEVELOPMENT_CULTURE = 2
+export const URBAN_DEVELOPMENT_PRODUCTION = 3
 /** How many different buildings or wonders in the outskirts Urban Development asks for. */
-const URBAN_DEVELOPMENT_TILES = 2
+export const URBAN_DEVELOPMENT_TILES = 2
 /** The civilization whose cities produce 1 extra culture for each square with a resource in the outskirts when devoted. */
 const INDIANS = 'Indians'
 
@@ -182,6 +183,26 @@ const sourceLabel = (reading: SquareReading): string =>
 const listSquares = (squares: readonly string[]): string =>
   squares.length <= 1 ? squares.join('') : `${squares.slice(0, -1).join(', ')} and ${squares.at(-1) ?? ''}`
 
+/** Whether Urban Development is in effect for a player: revealed, and not switched off by Anarchy (human). */
+export const hasUrbanDevelopment = (player: Playerhand): boolean =>
+  player.government !== 'Anarchy' && player.socialPolicies.some((policy) => policy.name === URBAN_DEVELOPMENT && !policy.hidden)
+
+/**
+ * The different buildings and wonders Urban Development counts for a city, by asset id: those in its outskirts, on a
+ * square it uses. A blockaded square and one a scout sends to another city are not used.
+ */
+export function urbanTilesOf(state: GameState, player: Playerhand, footprint: CityFootprintView): ReadonlyMap<string, string> {
+  const elsewhere = scoutDestinationsOf(state, player).filter((assignment) => assignment.cityPieceId !== footprint.piece.id)
+  const tiles = new Map<string, string>()
+  for (const cell of footprint.outskirts) {
+    if (!isMapCell(state.board, cell.column, cell.row) || footprint.hasEnemyFigureAt(cell)) continue
+    if (elsewhere.some((assignment) => sameCell(assignment, cell))) continue
+    const { tile } = readSquare(state, cell, undefined)
+    if (tile !== null) tiles.set(tile.assetId, tile.name)
+  }
+  return tiles
+}
+
 /**
  * What one of the player's cities can gather. Outskirts squares that an enemy figure
  * stands in give nothing (base rules p. 27); a scout gathers from its own square even if
@@ -217,7 +238,6 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
   const parts: CultureShare[] = [{ label: isMetropolis ? 'The metropolis itself' : 'The city itself', amount: isMetropolis ? 2 : 1 }]
   const notes: string[] = []
   const blockadedWithIcons: string[] = []
-  const urbanTiles = new Map<string, string>()
   const resourceSquares: string[] = []
   const unknown: string[] = []
   const coveredResources: string[] = []
@@ -243,7 +263,6 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
       continue
     }
     if (!reading.known) unknown.push(reading.label)
-    if (reading.tile !== null) urbanTiles.set(reading.tile.assetId, reading.tile.name)
     if (reading.culture > 0) parts.push({ label: `${sourceLabel(reading)} at ${reading.label}`, amount: reading.culture })
     if (reading.coveredResource !== null) coveredResources.push(`${resourceName(reading.coveredResource)} at ${reading.label}`)
     if (reading.resources.length > 0) resourceSquares.push(reading.label)
@@ -270,7 +289,8 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
   if (player.civilization?.name === INDIANS && resourceSquares.length > 0) {
     parts.push({ label: `Indians: resources at ${listSquares(resourceSquares)}`, amount: resourceSquares.length })
   }
-  if (player.socialPolicies.some((policy) => policy.name === URBAN_DEVELOPMENT && !policy.hidden) && player.government !== 'Anarchy') {
+  if (hasUrbanDevelopment(player)) {
+    const urbanTiles = urbanTilesOf(state, player, footprint)
     if (urbanTiles.size >= URBAN_DEVELOPMENT_TILES) {
       parts.push({ label: `${URBAN_DEVELOPMENT} (${listSquares([...urbanTiles.values()])})`, amount: URBAN_DEVELOPMENT_CULTURE })
     } else {

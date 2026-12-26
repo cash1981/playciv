@@ -207,7 +207,7 @@ export function FaqView(): React.JSX.Element {
           <p className="faq-answer">
             In your open City Management phase, press <strong>Start Building Program</strong> on
             your city in Your actions. The marker is put on the city centre, so the next build
-            in that city doubles its outskirts production. A city can have only one marker, and the
+            in that city doubles its outskirts production. Under Communism it doubles the production all your cities share. A city can have only one marker, and the
             build removes it. The button is greyed out, with the reason shown on the city card, when the phase is
             not open or the marker is already there.
           </p>
