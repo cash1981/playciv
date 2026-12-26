@@ -285,14 +285,17 @@ describe('the order the figures move in while a city is missing', () => {
     const player = findPlayer(state, playerId)
     return player !== undefined && foundingFiguresOf(state, player).some((figure) => foundCityCheck(state, player, figure).ok)
   }
-  const reaches = ({ move, next }: TriedMove, playerId: string): boolean => move.kind === 'travel' && canFound(next, playerId)
-  const settlerThere = (state: GameState, playerId: string): string => {
-    const player = findPlayer(state, playerId)!
-    return foundingFiguresOf(state, player).find((figure) => foundCityCheck(state, player, figure).ok)!.id
+  /** The figure that can found a city where the move took it: a move that only lets another one do so does not count. */
+  const settlerThere = ({ move, next }: TriedMove, playerId: string): string | undefined => {
+    const player = findPlayer(next, playerId)!
+    return move.kind === 'travel'
+      ? foundingFiguresOf(next, player).find((figure) => move.pieceIds.includes(figure.id) && foundCityCheck(next, player, figure).ok)?.id
+      : undefined
   }
+  const reaches = (option: TriedMove, playerId: string): boolean => settlerThere(option, playerId) !== undefined
   /** Whether the scout that got there still has somewhere to walk: without that, "it stays" proves nothing. */
   const couldWalkOn = (option: TriedMove, playerId: string): boolean => {
-    const id = settlerThere(option.next, playerId)
+    const id = settlerThere(option, playerId)!
     return phaseMoves(option.next, playerId, 'MOVEMENT').some((move) => (move.kind === 'travel' || move.kind === 'explore') && move.pieceIds.includes(id))
   }
 
@@ -344,7 +347,7 @@ describe('the order the figures move in while a city is missing', () => {
     expect(urged && reaches(urged, playerId)).toBe(true)
 
     const there = urged!.next
-    const scout = settlerThere(there, playerId)
+    const scout = settlerThere(urged!, playerId)!
     const onwards = phaseMoves(there, playerId, 'MOVEMENT').map((move): TriedMove => ({ move, score: 1, next: there }))
     const ofTheScout = ({ move }: TriedMove): boolean => (move.kind === 'travel' || move.kind === 'explore') && move.pieceIds.includes(scout)
     expect(onwards.some(ofTheScout)).toBe(true)
