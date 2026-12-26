@@ -77,7 +77,8 @@ import { chineseSaveViewOf } from './chinese-save.js'
 import type { ChineseSaveView } from './chinese-save.js'
 import { playableCardsOf } from './assisted-cards.js'
 import { startOfTurnViewOf } from './assisted-sot.js'
-import { setupViewOf } from './setup.js'
+import type { StartingBonus } from './starting-bonus.js'
+import { reserveViewOf, setupViewOf } from './setup.js'
 import type { SetupView } from './setup.js'
 import type { GovernmentOption } from './sot.js'
 import type { PlayableCard } from './card-timing.js'
@@ -315,12 +316,15 @@ export interface Playerhand {
    * `PlayerViewSelf.setup` instead.
    */
   readonly setup?: PlayerSetup
+  /** A Live seat's one-time choice. Egypt keeps its second wonder off the board until it can be placed. */
+  readonly startingBonus?: 'pending' | StartingBonus
+  readonly reservedWonder?: string
 }
 
 /** What setup puts on the board and in the stats, as pieces and ids to take back. Never projected as is. */
 export interface SetupPlacement {
   /** `capital` (the city marker), the colour `army` and `scout`, the civilization's `white` figure, or Egypt's `wonder`. */
-  readonly slot: 'capital' | 'army' | 'scout' | 'white' | 'wonder'
+  readonly slot: 'capital' | 'army' | 'scout' | 'white' | 'extra' | 'wonder'
   readonly pieceId: string
   /**
    * `true` for a piece setup created (taking the step back removes it); `false` for one that was lying in the player's
@@ -1881,6 +1885,7 @@ export function usesTileChoice(state: Pick<GameState, 'live' | 'houseRules'>): b
 
 /** Who has confirmed a live game may start, and until when the others can. */
 export interface ReadyCheck {
+  readonly bonusPlayerId?: string
   /** ISO time after which the players who did not answer lose their seats; `null` when the caller gave no time. */
   readonly deadline: string | null
   readonly readyPlayerIds: readonly string[]
@@ -2717,6 +2722,7 @@ export interface PlayerViewSelf extends Omit<Playerhand, 'pendingRewards' | 'set
    * or setup is finished). Only ever the viewer's own, and blanked for a replayed revision.
    */
   readonly setup: SetupView | null
+  readonly reserve?: ReturnType<typeof reserveViewOf>
   /** Effective stacking from the typed base, revealed techs, Russia and active Louis Pasteur. */
   readonly stackingLimit: number
   /** Whether the viewer's last Discard of barbarian units can still be taken back. */
@@ -2838,6 +2844,7 @@ export interface PlayerView {
   /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
   readonly live?: boolean
   readonly started?: boolean
+  readonly startingBonus?: { readonly username: string; readonly choice: 'pending' | StartingBonus }
   /** Usernames that have confirmed, and the deadline; `null` when no ready check is running. Public. */
   readonly readyCheck?: { readonly deadline: string | null; readonly ready: readonly string[] } | null
   /** Set only for a viewer the host of this live table has refused a seat. Nobody else is told who was refused. */
@@ -2958,14 +2965,16 @@ function clockViewOf(state: GameState): ClockView | null {
 }
 
 /** The live-game fields of a view: nothing at all for a turn-based game. Usernames only, all of it public. */
-function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'started' | 'readyCheck' | 'endVote' | 'clock' | 'kick' | 'forfeit'> {
+function liveViewOf(state: GameState): Pick<PlayerView, 'live' | 'started' | 'readyCheck' | 'startingBonus' | 'endVote' | 'clock' | 'kick' | 'forfeit'> {
   if (state.live !== true) return {}
   const namesOf = (ids: readonly string[]): readonly string[] =>
     state.players.filter((player) => ids.includes(player.playerId)).map((player) => player.username)
   const { readyCheck, endVote } = state
+  const recipient = state.players.find((p) => p.playerId === readyCheck?.bonusPlayerId || p.startingBonus !== undefined)
   return {
     live: true,
     started: gameHasStarted(state),
+    ...(recipient === undefined ? {} : { startingBonus: { username: recipient.username, choice: recipient.startingBonus ?? 'pending' } }),
     readyCheck: readyCheck == null ? null : { deadline: readyCheck.deadline, ready: namesOf(readyCheck.readyPlayerIds) },
     endVote: endVote == null ? null : {
       proposedBy: namesOf([endVote.proposedBy])[0] ?? '',
@@ -3161,6 +3170,7 @@ export function toPlayerView(
           lootClaims: lootClaimViewsOf(state, player),
           chineseSave: chineseSaveViewOf(state, player),
           setup: setupViewOf(state, player),
+          ...(player.reservedWonder === undefined ? {} : { reserve: reserveViewOf(state, player) }),
         }
   return {
     id: state.id,

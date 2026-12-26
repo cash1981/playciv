@@ -10,6 +10,7 @@ import { noteServerDate } from './serverClock.js'
 import type {
   CancellationCommand,
   ActiveTurnStatus,
+  StartingBonus,
   AssistedActionKind,
   Board,
   BoardArea,
@@ -134,6 +135,8 @@ export type {
  * `direction` is only for the Indian metropolis (the neighbouring central square it also covers lies that way).
  */
 export type SetupRequestBody =
+  | { readonly step: 'bonus'; readonly bonus: StartingBonus; readonly tech?: string }
+  | { readonly step: 'reserve'; readonly column: number; readonly row: number }
   | { readonly step: 'capital'; readonly column: number; readonly row: number; readonly direction?: GrowDirection }
   | { readonly step: 'figure'; readonly figure: SetupFigure; readonly column: number; readonly row: number }
   | { readonly step: 'trade' }
@@ -857,6 +860,8 @@ export const api = {
   status: () => get<SiteStatusDto>('/api/public/status'),
   /** Not through `post`: a heartbeat must not show the global spinner. */
   presence: (place: PresencePlace) => send<void>('POST', '/api/presence', { place }),
+  assignStartingBonus: (gameId: string, username: string | null) =>
+    post<PlayerView>(`/api/games/${gameId}/starting-bonus`, { username }),
   readyUp: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/ready`),
   // Asked by a timer, not by the player, so neither brings up the "Working…" overlay
   expireReady: (gameId: string) => send<PlayerView>('POST', `/api/games/${gameId}/ready/expire`, {}),

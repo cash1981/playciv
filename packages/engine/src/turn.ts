@@ -65,6 +65,8 @@ export interface PlayerTurn {
    * Absent until the collection happens, and on turns saved before it existed.
    */
   readonly tradeCollected?: number
+  /** The culture added at Trade by a Live starting bonus, independent of a manual trade override. */
+  readonly bonusCulture?: true
 }
 
 /** The once-per-turn marker `setPlayerStat` writes when the player's trade is set, from any panel. */

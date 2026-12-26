@@ -1891,6 +1891,16 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 ## Live games (#473)
 
+- **Optional starting bonus (Live house rule).** During the ready check, before confirming, the host may designate
+  one other seated player. The assignment expires with the check if the table breaks up. Once the game starts the
+  choice follows the player through the seat shuffle. After revealing their civilization they must select exactly
+  one bonus in Setup. The choice is final and public. The starting technology is an additional face-up level I
+  tech, with no research cost or research rewards. The extra army or scout uses the normal colour supply and
+  placement rules, alongside any national white figure. The random ancient wonder comes from the tail of the
+  shuffled deck to preserve the normal market. Egypt reserves it, inactive, for a free placement in another city.
+  Golden age grants +2 trade (subject to the dial limit) and +1 culture at Trade, and +1 production in the capital
+  only, in rounds 1 through 3. Setup trade never includes this income. Manual trade totals remain authoritative.
+
 - **A separate kind of game.** `GameState.live` is fixed at creation and absent on a turn-based game, whose state and views
   carry no live field at all. Live and turn-based games are listed on separate pages (`/live`, `/turn-based`); `/` is a
   front page with the two choices, who is online and the running live games.

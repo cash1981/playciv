@@ -18,6 +18,10 @@
  * name no card.
  */
 
+import { drawWonderToBoard } from './actions/draw.js'
+import { unitLevelFromTechs } from './build-item.js'
+import { STARTING_BONUS_LABELS, STARTING_BONUSES } from './starting-bonus.js'
+import type { StartingBonus } from './starting-bonus.js'
 import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, removePiece, rotatePieceUnchecked } from './actions/board.js'
 import { blocked, playerOf, withPlayerHand } from './assisted-core.js'
 import type { BlockedAvailability } from './assisted-core.js'
@@ -34,6 +38,7 @@ import {
   playerAreas,
   remainingBoardAssetCount,
   whiteFigureFor,
+  wonderAssetId,
 } from './board.js'
 import type { BoardPiece, Rotation } from './board.js'
 import { buildSquareRefusal, figureAssetIdOf, squareCentre, squareLabel } from './build-options.js'
@@ -75,7 +80,7 @@ export const SETUP_STEP_IDS = ['capital', 'figures', 'policy', 'greatPerson', 't
 export type SetupStepId = (typeof SETUP_STEP_IDS)[number]
 
 /** The figures of the figures step: the colour army and scout, and the civilization's white figure. */
-export const SETUP_FIGURES = ['army', 'scout', 'white'] as const
+export const SETUP_FIGURES = ['army', 'scout', 'white', 'extra'] as const
 export type SetupFigure = (typeof SETUP_FIGURES)[number]
 
 export const isSetupFigure = (value: unknown): value is SetupFigure =>
@@ -135,6 +140,7 @@ export interface SetupStepView {
 }
 
 export interface SetupView {
+  readonly bonusTechnologies?: readonly string[]
   readonly steps: readonly SetupStepView[]
   /** Why setup cannot be finished yet (the Finish setup button and Start of Turn); `null` when no step is missing. */
   readonly blocksTurn: string | null
@@ -322,11 +328,10 @@ function wonderPiecesOf(state: GameState, player: Playerhand): { readonly waitin
 }
 
 /** The empty squares of the capital's outskirts where the wonder may stand, in reading order. */
-function wonderSquaresOf(state: GameState, player: Playerhand, wonder: BoardPiece): readonly SetupSquare[] {
+function wonderSquaresOf(state: GameState, player: Playerhand, assetId: string, cityId = capitalOf(state, player)?.id): readonly SetupSquare[] {
   const colour = colourOf(player)
-  const capital = capitalOf(state, player)
-  if (colour === undefined || capital === undefined) return []
-  const footprint = cityFootprintsOf(state, colour).find((candidate) => candidate.piece.id === capital.id)
+  if (colour === undefined || cityId === undefined) return []
+  const footprint = cityFootprintsOf(state, colour).find((candidate) => candidate.piece.id === cityId)
   if (footprint === undefined) return []
   const standing = (cell: Cell): boolean =>
     state.board.pieces.some((piece) => {
@@ -337,7 +342,7 @@ function wonderSquaresOf(state: GameState, player: Playerhand, wonder: BoardPiec
   return [...footprint.outskirts]
     .filter((cell) => isMapCell(state.board, cell.column, cell.row))
     .sort((a, b) => a.row - b.row || a.column - b.column)
-    .filter((cell) => !standing(cell) && buildSquareRefusal(state, player, capital.id, { kind: 'wonder', assetId: wonder.assetId }, cell) === undefined)
+    .filter((cell) => !standing(cell) && buildSquareRefusal(state, player, cityId, { kind: 'wonder', assetId }, cell) === undefined)
     .map((cell) => ({ column: cell.column, row: cell.row, label: squareLabel(cell) }))
 }
 
@@ -356,37 +361,50 @@ const rewardPending = (player: Playerhand, record: AssistedActionRecord): boolea
 /** Whether the colour (or white) figure is on the map: a figure placed by hand counts as done. */
 function figureOnMap(state: GameState, player: Playerhand, figure: SetupFigure): boolean {
   const assetId = figureAssetOf(player, figure)
-  return assetId !== undefined && state.board.pieces.some((piece) => piece.category === 'figure' && piece.assetId === assetId && isOnMap(state, piece))
+  if (assetId === undefined) return false
+  const claimed = player.setup?.placed.find((entry) => entry.slot === 'extra')?.pieceId
+  const matches = state.board.pieces.filter((piece) => piece.category === 'figure' && piece.assetId === assetId && isOnMap(state, piece))
+  // A manually placed colour figure fills the ordinary slot first.
+  return figure === 'extra' ? matches.length >= 2 || matches.some((piece) => piece.id === claimed)
+    : matches.some((piece) => piece.id !== claimed)
 }
+
+const extraKind = (player: Playerhand) => player.startingBonus === 'army' ? 'army' : 'scout'
+const figureKind = (player: Playerhand, figure: SetupFigure) =>
+  figure === 'white' ? whiteKindOf(player) : figure === 'extra' ? extraKind(player) : figure
 
 function figureAssetOf(player: Playerhand, figure: SetupFigure): string | undefined {
   if (figure === 'white') return player.civilization === null ? undefined : whiteFigureFor(player.civilization.name)
   const colour = colourOf(player)
-  return colour === undefined ? undefined : figureAssetIdOf(colour, figure)
+  return colour === undefined ? undefined : figureAssetIdOf(colour, figureKind(player, figure))
 }
 
 /** The figures this civilization places: the colour army and scout, and a white figure for the Russians and the Spanish. */
 function figuresOf(player: Playerhand): readonly SetupFigure[] {
-  return player.civilization !== null && whiteFigureFor(player.civilization.name) !== undefined ? ['army', 'scout', 'white'] : ['army', 'scout']
+  const figures: SetupFigure[] = ['army', 'scout']
+  if (player.civilization && whiteFigureFor(player.civilization.name)) figures.push('white')
+  if (player.startingBonus === 'army' || player.startingBonus === 'scout') figures.push('extra')
+  return figures
 }
 
 const FIGURE_LABEL: Readonly<Record<'army' | 'scout', string>> = { army: 'Army', scout: 'Scout' }
 
 function figureLabelOf(player: Playerhand, figure: SetupFigure): string {
+  if (figure === 'extra') return 'Extra ' + extraKind(player)
   if (figure !== 'white') return FIGURE_LABEL[figure]
   return player.civilization?.name === 'Russians' ? 'White army (Russians)' : 'White scout (Spanish)'
 }
 
 /** The figure as a sentence names it: "army", "white scout". */
 function figureNounOf(player: Playerhand, figure: SetupFigure): string {
-  return figure === 'white' ? `white ${whiteKindOf(player)}` : figure
+  return figure === 'white' ? `white ${whiteKindOf(player)}` : figure === 'extra' ? `extra ${extraKind(player)}` : figure
 }
 
 /** What needs the capital and is still done: a capital cannot be taken back while any of it stands. */
 const dependentsOf = (state: GameState, setup: PlayerSetup): readonly string[] => [
   ...(setup.trade === undefined ? [] : ['the starting trade']),
   ...(SETUP_FIGURES.some((slot) => placementOf(state, setup, slot) !== undefined) ? ['the figures'] : []),
-  ...(placementOf(state, setup, 'wonder') === undefined ? [] : ["Egypt's wonder"]),
+  ...(placementOf(state, setup, 'wonder') === undefined ? [] : ['the starting wonder']),
 ]
 
 const STEP: Readonly<Record<GrowDirection, Cell>> = {
@@ -414,7 +432,7 @@ function figureItemView(state: GameState, player: Playerhand, setup: PlayerSetup
   if (capitalOf(state, player) === undefined) return { ...base, status: 'blocked', reason: NOT_STARTED, squares: [] }
   const supply = figureSupplyBlock(state, player, figure)
   if (supply !== undefined) return { ...base, status: 'blocked', reason: supply, squares: [] }
-  const squares = figureSquaresOf(state, player, figure === 'white' ? whiteKindOf(player) : figure)
+  const squares = figureSquaresOf(state, player, figureKind(player, figure))
   if (squares.length === 0) return { ...base, status: 'blocked', reason: `No square in the outskirts of your capital can take the ${noun}.`, squares: [] }
   return { ...base, status: 'todo', reason: `Place the ${noun} in the outskirts of your capital.`, squares }
 }
@@ -441,7 +459,7 @@ function requiredSteps(player: Playerhand): readonly { readonly id: SetupStepId;
     { id: 'policy', label: 'social policy' },
     ...(civ === AMERICANS ? [{ id: 'greatPerson' as const, label: 'great person' }] : []),
     { id: 'trade', label: 'starting trade' },
-    ...(civ === EGYPTIANS ? [{ id: 'wonder' as const, label: "Egypt's wonder" }] : []),
+    ...(civ === EGYPTIANS || player.startingBonus === 'wonder' ? [{ id: 'wonder' as const, label: wonderLabel(player) }] : []),
   ]
 }
 
@@ -469,6 +487,7 @@ function stepDone(state: GameState, player: Playerhand, setup: PlayerSetup, id: 
 
 /** The sentence that stops Start of Turn, or `undefined` when setup is finished or not required (or the player has no setup). */
 export function setupGateOf(state: GameState, player: Playerhand): string | undefined {
+  if (player.startingBonus === 'pending') return 'Reveal your civilization and choose your starting bonus in Setup.'
   const setup = player.setup
   if (setup === undefined || !setup.required || setup.finished) return undefined
   const missing = requiredSteps(player).filter((step) => !stepDone(state, player, setup, step.id)).map((step) => step.label)
@@ -481,6 +500,7 @@ export function setupStarted(state: GameState, player: Playerhand): boolean {
   const setup = player.setup
   if (setup === undefined) return false
   return (
+    (player.startingBonus !== undefined && player.startingBonus !== 'pending') ||
     setup.trade !== undefined ||
     setup.placed.some((entry) => placementOf(state, setup, entry.slot) !== undefined) ||
     greatPersonRecordOf(state, player.playerId) !== undefined
@@ -635,13 +655,13 @@ export function setupViewOf(state: GameState, player: Playerhand): SetupView | n
   })
 
   // 7. Egypt's wonder
-  if (civ === EGYPTIANS) {
+  if (civ === EGYPTIANS || player.startingBonus === 'wonder') {
     const { waiting, placed } = wonderPiecesOf(state, player)
     const wonderPlaced = placementOf(state, setup, 'wonder')
     if (placed !== undefined) {
       steps.push({
         id: 'wonder',
-        label: "Egypt's wonder",
+        label: wonderLabel(player),
         status: 'done',
         reason: `${placed.label} is on ${squareLabel(mapCellOf(state.board, placed) ?? { column: 0, row: 0 })}.`,
         squares: [],
@@ -650,14 +670,14 @@ export function setupViewOf(state: GameState, player: Playerhand): SetupView | n
         items: [],
       })
     } else {
-      const squares = waiting === undefined || capital === undefined ? [] : wonderSquaresOf(state, player, waiting)
+      const squares = waiting === undefined || capital === undefined ? [] : wonderSquaresOf(state, player, waiting.assetId)
       steps.push({
         id: 'wonder',
-        label: "Egypt's wonder",
+        label: wonderLabel(player),
         status: waiting === undefined || capital === undefined || squares.length === 0 ? 'blocked' : 'todo',
         reason:
           waiting === undefined
-            ? "Egypt's wonder is not in your area."
+            ? `${wonderLabel(player)} is not in your area.`
             : capital === undefined
               ? NOT_STARTED
               : squares.length === 0
@@ -671,7 +691,8 @@ export function setupViewOf(state: GameState, player: Playerhand): SetupView | n
     }
   }
 
-  return { steps, blocksTurn: setupGateOf(state, player) ?? null, passed: setup.passed === true }
+  const choices = player.startingBonus === 'pending' ? { bonusTechnologies: bonusTechs(state, player).map((tech) => tech.name) } : {}
+  return { ...choices, steps, blocksTurn: setupGateOf(state, player) ?? null, passed: setup.passed === true }
 }
 
 // ---------------------------------------------------------------------------
@@ -783,7 +804,7 @@ function resetDependents(state: GameState, playerId: string, at: string | undefi
   for (const entry of setup.placed) {
     if (entry.slot === 'capital' || placementOf(state, setup, entry.slot) === undefined) continue
     next = lift(next, holder, entry, at)
-    lifted.push(entry.slot === 'wonder' ? "Egypt's wonder" : entry.slot === 'white' ? 'the white figure' : `the ${entry.slot}`)
+    lifted.push(entry.slot === 'wonder' ? wonderLabel(holder) : entry.slot === 'white' ? 'the white figure' : `the ${entry.slot}`)
   }
   const current = playerOf(next, playerId)
   if (current?.setup === undefined) return { state: next, lifted }
@@ -914,6 +935,7 @@ export function placeSetupFigure(state: GameState, input: PlaceSetupFigureInput)
   const access = held(state, input.playerId, 'figures')
   if (!access.ok) return access
   const { player, setup } = access.value
+  if (input.figure === 'extra' && !figuresOf(player).includes('extra')) return err(refuse('figures', 'No extra figure to place.'))
   if (!figuresOf(player).includes(input.figure)) return err(refuse('figures', 'Your civilization has no white figure to place.'))
   const label = figureNounOf(player, input.figure)
   const cell: Cell = { column: input.column, row: input.row }
@@ -931,10 +953,10 @@ export function placeSetupFigure(state: GameState, input: PlaceSetupFigureInput)
   const supply = figureSupplyBlock(state, player, input.figure)
   if (supply !== undefined) return err(refuse('figures', supply))
   if (!Number.isInteger(cell.column) || !Number.isInteger(cell.row) || cell.column < 0 || cell.row < 0) return err(refuse('figures', 'Choose a square on the map.'))
-  const allowed = figureSquaresOf(state, player, input.figure === 'white' ? whiteKindOf(player) : input.figure)
+  const allowed = figureSquaresOf(state, player, figureKind(player, input.figure))
   if (!allowed.some((square) => square.column === cell.column && square.row === cell.row)) {
     const capital = capitalOf(state, player)
-    const kind = input.figure === 'white' ? whiteKindOf(player) : input.figure
+    const kind = figureKind(player, input.figure)
     const why = capital === undefined ? undefined : buildSquareRefusal(state, player, capital.id, { kind }, cell)
     return err(refuse('figures', why ?? `The ${label} cannot be placed on ${where}: it must stand on a legal square in the outskirts of your capital, within your stacking limit.`))
   }
@@ -1011,7 +1033,7 @@ export function placeSetupWonder(state: GameState, input: PlaceSetupWonderInput)
   const access = held(state, input.playerId, 'wonder')
   if (!access.ok) return access
   const { player, setup } = access.value
-  if (player.civilization?.name !== EGYPTIANS) return err(refuse('wonder', 'Only the Egyptians place a free wonder in setup.'))
+  if (player.civilization?.name !== EGYPTIANS && player.startingBonus !== 'wonder') return err(refuse('wonder', 'Only the Egyptians place a free wonder in setup.'))
   const cell: Cell = { column: input.column, row: input.row }
   const { waiting, placed: onMap } = wonderPiecesOf(state, player)
   if (onMap !== undefined) {
@@ -1019,10 +1041,10 @@ export function placeSetupWonder(state: GameState, input: PlaceSetupWonderInput)
     if (placementOf(state, setup, 'wonder')?.pieceId === onMap.id && at !== null && sameCell(at, cell)) return ok(state)
     return err(refuse('wonder', `${onMap.label} is already on the map. Take it back first to place it elsewhere.`))
   }
-  if (waiting === undefined) return err(refuse('wonder', "Egypt's wonder is not in your area."))
+  if (waiting === undefined) return err(refuse('wonder', `${wonderLabel(player)} is not in your area.`))
   if (capitalOf(state, player) === undefined) return err(refuse('wonder', NOT_STARTED))
   if (!Number.isInteger(cell.column) || !Number.isInteger(cell.row) || cell.column < 0 || cell.row < 0) return err(refuse('wonder', 'Choose a square on the map.'))
-  if (!wonderSquaresOf(state, player, waiting).some((square) => square.column === cell.column && square.row === cell.row)) {
+  if (!wonderSquaresOf(state, player, waiting.assetId).some((square) => square.column === cell.column && square.row === cell.row)) {
     return err(refuse('wonder', `${waiting.label} cannot be placed on ${squareLabel(cell)}: it needs an empty land square in the outskirts of your capital.`))
   }
   const centre = squareCentre(state.board, cell)
@@ -1113,7 +1135,7 @@ export function undoSetupStep(state: GameState, input: UndoSetupInput): ActionRe
         return wonderPiecesOf(state, player).placed === undefined ? ok(state) : err(refuse('wonder', 'The wonder was not placed by setup, so setup cannot take it back.'))
       }
       const lifted = lift(state, player, entry, input.at)
-      return ok(commit(state, lifted, player.playerId, (current) => withoutPlacement(current, 'wonder'), "took Egypt's wonder back in setup", input.at))
+      return ok(commit(state, lifted, player.playerId, (current) => withoutPlacement(current, 'wonder'), `took ${wonderLabel(player)} back in setup`, input.at))
     }
   }
 }
@@ -1199,3 +1221,86 @@ export const SETUP_DIRECTIONS: readonly GrowDirection[] = GROW_DIRECTIONS
 
 export const isSetupDirection = (value: unknown): value is GrowDirection =>
   typeof value === 'string' && (GROW_DIRECTIONS as readonly string[]).includes(value)
+
+const wonderLabel = (player: Playerhand) => player.civilization?.name === EGYPTIANS ? "Egypt's wonder" : 'Bonus wonder'
+
+function bonusTechs(state: GameState, player: Playerhand) {
+  return state.techs.filter((tech) => tech.level === 1 && tech.name !== player.civilization?.startingTech.name &&
+    !player.techsChosen.some((known) => known.name === tech.name))
+}
+
+/** Lock the choice before revealing any random reward. The bonus is part of setup, never an ordinary research or build. */
+export function chooseStartingBonus(state: GameState, input: SetupAtInput & { readonly bonus: StartingBonus; readonly tech?: string }): ActionResult {
+  const access = held(state, input.playerId, 'bonus')
+  if (!access.ok) return access
+  const { player } = access.value
+  const { bonus, tech, playerId } = input
+  if (!state.live || !state.active || player.startingBonus !== 'pending' || !STARTING_BONUSES.includes(bonus)) {
+    return err(refuse('bonus', 'You have no starting bonus to choose.'))
+  }
+  if (bonus !== 'technology' && tech !== undefined) return err(refuse('bonus', 'Only the technology bonus takes a technology.'))
+  let next = state
+  let receiver: Playerhand = { ...player, startingBonus: bonus }
+  let label = STARTING_BONUS_LABELS[bonus]
+  if (bonus === 'technology') {
+    const card = bonusTechs(state, player).find((entry) => entry.name === tech)
+    if (!card) return err(refuse('bonus', 'Choose a level I technology you do not know.'))
+    receiver = {
+      ...receiver,
+      techsChosen: [...player.techsChosen, { ...card, ownerId: playerId, hidden: false }],
+      stats: {
+        ...player.stats,
+        infantry: Math.max(player.stats.infantry, unitLevelFromTechs('infantry', [card.name])),
+        artillery: Math.max(player.stats.artillery, unitLevelFromTechs('artillery', [card.name])),
+        mounted: Math.max(player.stats.mounted, unitLevelFromTechs('mounted', [card.name])),
+      },
+    }
+    label = card.name
+  } else if (bonus === 'wonder') {
+    // Take the tail of the seeded shuffle so neither Egypt nor the public market loses its normal draw.
+    const card = state.items.filter((entry) => entry.sheetName === 'ANCIENT_WONDERS').at(-1)
+    if (card?.kind !== 'wonder') return err(refuse('bonus', 'No ancient wonder remains.'))
+    const items = state.items.filter((entry) => entry.id !== card.id)
+    if (player.civilization?.name === EGYPTIANS) {
+      next = { ...state, items }
+      receiver = { ...receiver, reservedWonder: card.name }
+      label = card.name + ' (reserved for another city)'
+    } else {
+      const drawn = drawWonderToBoard({ ...state, items: [card, ...items] }, playerId, 'ANCIENT_WONDERS', 'player', 'own-area')
+      if (!drawn.ok) return drawn
+      next = drawn.value
+      label = card.name
+    }
+  }
+  return ok(commit(state, withPlayerHand(next, receiver), playerId, (setup) => setup, 'chose a starting bonus: ' + label, input.at))
+}
+
+/** Keeping the Egyptian bonus out of the board also keeps its passive powers off until it is placed. */
+export function reserveViewOf(state: GameState, player: Playerhand) {
+  const name = player.reservedWonder
+  const colour = colourOf(player)
+  if (!state.live || !state.active || !name || !colour || player.startingBonus !== 'wonder' || !player.setup?.finished) return undefined
+  const capital = capitalOf(state, player)
+  const squares = cityFootprintsOf(state, colour).flatMap(({ piece }) =>
+    piece.id === capital?.id ? [] : wonderSquaresOf(state, player, wonderAssetId(name), piece.id))
+  return { name, squares }
+}
+
+export function placeReservedWonder(state: GameState, input: PlaceSetupWonderInput): ActionResult {
+  const player = playerOf(state, input.playerId)
+  if (!player) return err({ kind: 'NO_ACCESS', playerId: input.playerId })
+  const reserve = reserveViewOf(state, player)
+  const cell = reserve?.squares.find((square) => sameCell(square, input))
+  if (!reserve || !cell) return err(refuse('reserve', 'Choose an empty land square of another city without a wonder.'))
+  const asset = findBoardAsset(wonderAssetId(reserve.name))
+  if (!asset) return err(refuse('reserve', 'Wonder unavailable.'))
+  const centre = squareCentre(state.board, cell)
+  const placed = placeUnchecked(state, {
+    playerId: input.playerId, ownerId: input.playerId, assetId: asset.id,
+    x: centre.x - asset.width / 2, y: centre.y - asset.height / 2, ...stamp(input.at),
+  })
+  if (!placed) return err(refuse('reserve', 'Could not place the wonder.'))
+  const { reservedWonder, ...rest } = player
+  return ok(commit(state, withPlayerHand(placed, rest), input.playerId, (setup) => setup,
+    `placed their reserved ${reservedWonder} on ${cell.label}`, input.at))
+}

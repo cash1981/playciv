@@ -8,6 +8,7 @@
  * never added to, so an early guess cannot be counted twice.
  */
 
+import { goldenAge } from './starting-bonus.js'
 import { cityProductionsOf } from './city-production.js'
 import { tradeCeilingOf } from './limits.js'
 import type { GameState, Playerhand } from './state.js'
@@ -31,14 +32,17 @@ export function collectTradeForTurn(
   turn: PlayerTurn,
 ): { readonly player: Playerhand; readonly turn: PlayerTurn } {
   if (turn.tradeCollected !== undefined) return { player, turn }
-  if (turn.usedActions.includes(TRADE_SET_KEY)) return { player, turn }
+  const bonus = goldenAge(state, player, turn.turnNumber)
+  const manual = turn.usedActions.includes(TRADE_SET_KEY)
+  const culture = bonus && !turn.bonusCulture ? 1 : 0
+  if (manual && !culture) return { player, turn }
 
   const ceiling = tradeCeilingOf(player.civilization?.name)
-  const after = Math.min(ceiling, player.stats.trade + tradeAroundCitiesOf(state, player))
-  const amount = Math.max(0, after - player.stats.trade)
+  const after = Math.min(ceiling, player.stats.trade + tradeAroundCitiesOf(state, player) + (bonus ? 2 : 0))
+  const amount = manual ? 0 : Math.max(0, after - player.stats.trade)
   return {
-    player: { ...player, stats: { ...player.stats, trade: player.stats.trade + amount } },
-    turn: { ...turn, tradeCollected: amount },
+    player: { ...player, stats: { ...player.stats, trade: player.stats.trade + amount, culture: player.stats.culture + culture } },
+    turn: { ...turn, ...(manual ? {} : { tradeCollected: amount }), ...(culture ? { bonusCulture: true } : {}) },
   }
 }
 
@@ -47,10 +51,14 @@ export function undoTradeCollection(
   player: Playerhand,
   turn: PlayerTurn,
 ): { readonly player: Playerhand; readonly turn: PlayerTurn } {
-  if (turn.tradeCollected === undefined) return { player, turn }
-  const { tradeCollected, ...rest } = turn
+  if (turn.tradeCollected === undefined && !turn.bonusCulture) return { player, turn }
+  // Keep a collection that was already spent. Reopening the phase must not mint another bonus.
+  if (turn.bonusCulture && (turn.tradeCollected ?? 0) > player.stats.trade) return { player, turn }
+  const { tradeCollected = 0, bonusCulture, ...rest } = turn
+  // A spent culture cannot be recalled. Keep the marker so reopening cannot pay it twice.
+  const recall = bonusCulture && player.stats.culture > 0
   return {
-    player: { ...player, stats: { ...player.stats, trade: Math.max(0, player.stats.trade - tradeCollected) } },
-    turn: rest,
+    player: { ...player, stats: { ...player.stats, trade: Math.max(0, player.stats.trade - tradeCollected), culture: player.stats.culture - (recall ? 1 : 0) } },
+    turn: bonusCulture && !recall ? { ...rest, bonusCulture: true } : rest,
   }
 }
