@@ -148,7 +148,7 @@ export function undoTechRevealAbilities(state: GameState, playerId: string, tech
       if (typeof returned === 'string') complete = false
       else {
         // Not the board Undo's to bring home: the reward would be had again with the tech
-        next = markFollowsCard(next, returned)
+        next = markFollowsCard(next, returned, [token.historyId])
         said.push(`took back the free ${token.resource}`)
       }
     }

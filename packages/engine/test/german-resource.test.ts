@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { undoLastBoardChange } from '../src/actions/board.js'
+import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
 import { removeTech, revealTech } from '../src/actions/player.js'
 import { initiateUndo, vote } from '../src/actions/undo.js'
 import { performAssistedAction } from '../src/assisted.js'
@@ -107,18 +107,23 @@ describe('the Germans’ free resource', () => {
     expect(offered(unwrap(removeTech(revealed, { playerId: CASH1981, techName: 'Chivalry' })))?.status).toBe('not-owned')
   })
 
-  it('does not let the board’s Undo bring a taken-back token home', () => {
-    const revealed = learn(germans(), 'Chivalry')
-    const removed = unwrap(removeTech(unwrap(take(revealed, 'iron')), { playerId: CASH1981, techName: 'Chivalry' }))
-    const undone = undoLastBoardChange(removed, CASH1981)
-    expect(tokens(undone.ok ? undone.value : removed)).toHaveLength(tokens(revealed).length)
+  /** The reveal, then a move of the player's own on the board, before any token is taken. */
+  const afterAMove = (): GameState =>
+    unwrap(placePiece(learn(germans(), 'Chivalry'), { playerId: CASH1981, assetId: 'figures/redarmy', x: 100, y: 100 }))
+  const armies = (state: GameState) => state.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy')
+  /** The board's Undo takes back the move made before the token, and leaves the token where it went. */
+  const expectMoveUndone = (state: GameState) => {
+    const undone = unwrap(undoLastBoardChange(state, CASH1981))
+    expect(armies(undone)).toHaveLength(armies(state).length - 1)
+    expect(tokens(undone)).toHaveLength(tokens(state).length)
+  }
+
+  it('lets the board’s Undo pass a token the tech took back, without bringing it home', () => {
+    expectMoveUndone(unwrap(removeTech(unwrap(take(afterAMove(), 'iron')), { playerId: CASH1981, techName: 'Chivalry' })))
   })
 
-  it('does not let the board’s Undo bring back a token a vote took back', () => {
-    const revealed = learn(germans(), 'Chivalry')
-    const undone = undoTake(unwrap(take(revealed, 'iron')))
-    const after = undoLastBoardChange(undone, CASH1981)
-    expect(tokens(after.ok ? after.value : undone)).toHaveLength(tokens(revealed).length)
+  it('lets the board’s Undo pass a token a vote took back, without bringing it home', () => {
+    expectMoveUndone(undoTake(unwrap(take(afterAMove(), 'iron'))))
   })
 
   it('keeps the record of what is owed out of the other players’ views', () => {

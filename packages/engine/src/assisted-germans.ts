@@ -83,7 +83,7 @@ export const germanResource: AssistedActionDefinition = {
       (entry) => entry.playerId === player.playerId && entry.techName === effect.germanTech && entry.resourceTokens?.some((token) => token.pieceId === pieceId),
     )
     // Not the board Undo's to bring home: the token would be had again with the resource that is owed again
-    let next = markFollowsCard(state, back)
+    let next = markFollowsCard(state, back, effect.tokens.map((token) => token.historyId))
     if (claimed !== undefined) {
       next = replaceEffect(next, claimed, {
         ...claimed,
