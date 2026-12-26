@@ -117,9 +117,29 @@ function preferredOf(state: GameState, player: Playerhand, candidateIds: readonl
   return generals.length > 0 ? generals : candidateIds
 }
 
+const VILLAGE_TOKEN = 'resources/village'
+
 /**
- * Putting a Great Person marker of its own area on the map: at once when it is new, and at the start of a turn when a building
- * of its own has pushed it off again. Only empty squares are offered, so nothing is destroyed for it.
+ * Whether the marker has only just been gained: it has not moved, and the board has not changed since it landed, apart from
+ * other Great Persons and the village token that gave it (taken off after the marker, on the same line).
+ */
+function justGained(state: GameState, markerId: string): boolean {
+  const { history, pieces } = state.board
+  const at = history.reduce((found, { change }, index) => (change.kind === 'place' && change.piece.id === markerId ? index : found), -1)
+  const gain = history[at]
+  if (gain === undefined) return false
+  const isPerson = (id: string): boolean => pieces.some((piece) => piece.id === id && piece.category === 'greatperson')
+  return history.slice(at + 1).every(({ change, logLength }) => {
+    if (change.kind === 'place') return change.piece.category === 'greatperson'
+    if (change.kind === 'move') return change.pieceId !== markerId && isPerson(change.pieceId)
+    return change.kind === 'remove' && change.piece.assetId === VILLAGE_TOKEN && logLength === gain.logLength
+  })
+}
+
+/**
+ * Putting a Great Person marker of its own area on the map: at once when it has just been gained, and otherwise only at the
+ * start of a turn (one a building of its own has pushed off, or one there was no square for). Only empty squares are offered,
+ * so nothing is destroyed for it.
  */
 function greatPersonMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
   const area = playerAreas(state.board, state.players).find((candidate) => candidate.playerId === player.playerId)
@@ -127,8 +147,7 @@ function greatPersonMoves(state: GameState, player: Playerhand): readonly Comput
   const held = state.board.pieces.filter(
     (piece) => piece.category === 'greatperson' && areaAt([area], piece.x + piece.width / 2, piece.y + piece.height / 2) !== undefined,
   )
-  const hasMoved = (pieceId: string): boolean => state.board.history.some(({ change }) => change.kind === 'move' && change.pieceId === pieceId)
-  const marker = held.find((piece) => !hasMoved(piece.id) || phaseToPlay(state, player.playerId) === 'SOT')
+  const marker = held.find((piece) => justGained(state, piece.id) || phaseToPlay(state, player.playerId) === 'SOT')
   if (marker === undefined) return []
   return greatPersonSquaresOf(state, player)
     .filter((square) => square.replaces === undefined)

@@ -8,11 +8,12 @@ import { evaluate, readMap } from '../src/computer/evaluate.js'
 import { cultureCellCenter } from '../src/board.js'
 import { cultureMarkerOf } from '../src/culture-track.js'
 import type { Item } from '../src/item.js'
-import { movePiece } from '../src/actions/board.js'
+import { movePiece, placePiece, removePiece } from '../src/actions/board.js'
+import { resolveAutoVillage } from '../src/actions/village-reward.js'
 import { draw } from '../src/actions/draw.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { mapCellOf } from '../src/blockade.js'
-import { greatPersonSquaresOf } from '../src/build-options.js'
+import { greatPersonSquaresOf, squareCentre } from '../src/build-options.js'
 import { unwrap } from '../src/result.js'
 import { turnHolder, turnStatus } from '../src/turn.js'
 import { movementOf } from '../src/movement.js'
@@ -170,6 +171,18 @@ describe('the computer acting on the advice', () => {
   }
   const cellOf = (state: GameState, pieceId: string) => mapCellOf(state.board, state.board.pieces.find((piece) => piece.id === pieceId)!)
 
+  /** The start of the computer's next turn, past the other player's if they begin it. */
+  const nextStartOfTurn = (state: GameState): GameState => {
+    const { playerId } = early
+    const turnNumber = turnStatus(state).currentTurn
+    const next = state.players.reduce(
+      (game, player) => unwrap(markPhasesDone(game, { playerId: player.playerId, turnNumber, upToPhase: 'RESEARCH' })),
+      state,
+    )
+    const holder = turnHolder(next)!.playerId
+    return holder === playerId ? next : unwrap(markPhasesDone(next, { playerId: holder, turnNumber: turnStatus(next).currentTurn, upToPhase: 'SOT' }))
+  }
+
   it('puts a new Great Person on an empty square of its city at once', () => {
     const { state, pieceId } = drawn('General')
     const { playerId } = early
@@ -192,16 +205,39 @@ describe('the computer acting on the advice', () => {
     const back = unwrap(movePiece(placed, { playerId, pieceId, x: held.x, y: held.y }))
     expect(phaseToPlay(back, playerId)).toBe('MOVEMENT')
     expect(chooseComputerMove(back, playerId, weights)?.kind).not.toBe('placeGreatPerson')
-    const turnNumber = turnStatus(back).currentTurn
-    const nextTurn = back.players.reduce(
-      (game, player) => unwrap(markPhasesDone(game, { playerId: player.playerId, turnNumber, upToPhase: 'RESEARCH' })),
-      back,
-    )
-    // The other player may have the start of the turn first
-    const holder = turnHolder(nextTurn)!.playerId
-    const mine = holder === playerId ? nextTurn : unwrap(markPhasesDone(nextTurn, { playerId: holder, turnNumber: turnStatus(nextTurn).currentTurn, upToPhase: 'SOT' }))
+    const mine = nextStartOfTurn(back)
     expect(phaseToPlay(mine, playerId)).toBe('SOT')
     expect(chooseComputerMove(mine, playerId, weights)).toMatchObject({ kind: 'placeGreatPerson', pieceId })
+  }, 120_000)
+
+  it('keeps one there was no square for until a start of turn, also when a square is freed before', () => {
+    const { playerId } = early
+    const empty = greatPersonSquaresOf(early.state, findPlayer(early.state, playerId)!).filter((square) => square.replaces === undefined)
+    // Two kinds of building, as the box holds only a few of each
+    const full = empty.reduce((game, square, index) => {
+      const centre = squareCentre(game.board, square)
+      const assetId = index < 4 ? 'buildings/barracks' : 'buildings/library'
+      return unwrap(placePiece(game, { playerId, assetId, x: centre.x - 20, y: centre.y - 20 }))
+    }, early.state)
+    const only = { ...full, items: full.items.filter((item) => item.kind !== 'greatperson' || item.type === 'General') }
+    const gained = unwrap(draw(only, { playerId, sheetName: 'GREAT_PERSON', confirmedOutOfTurn: true }))
+    expect(chooseComputerMove(gained, playerId, weights)?.kind).not.toBe('placeGreatPerson')
+    const freed = unwrap(removePiece(gained, { playerId, pieceId: full.board.pieces.at(-1)!.id }))
+    expect(phaseToPlay(freed, playerId)).toBe('MOVEMENT')
+    expect(chooseComputerMove(freed, playerId, weights)?.kind).not.toBe('placeGreatPerson')
+    expect(chooseComputerMove(nextStartOfTurn(freed), playerId, weights)?.kind).toBe('placeGreatPerson')
+  }, 120_000)
+
+  it('puts one from a village on the map at once, though the village token is taken off after it', () => {
+    const { playerId } = early
+    const only = { ...early.state, items: early.state.items.filter((item) => item.kind !== 'greatperson' || item.type === 'General') }
+    const centre = squareCentre(only.board, { column: 0, row: 0 })
+    const withToken = unwrap(placePiece(only, { playerId, assetId: 'resources/village', x: centre.x - 10, y: centre.y - 10 }))
+    const piece = withToken.board.pieces.at(-1)!
+    const card = withToken.items.find((item) => item.kind === 'village')!
+    const worked = resolveAutoVillage(withToken, playerId, { piece, cell: { column: 0, row: 0 }, sheet: 'VILLAGES' }, card as never, 'greatperson', 'A1', undefined)!
+    expect(worked.state.board.history.at(-1)!.change.kind).toBe('remove')
+    expect(chooseComputerMove(worked.state, playerId, weights)?.kind).toBe('placeGreatPerson')
   }, 120_000)
 
   it('keeps the General when it may choose between Great Persons', () => {
