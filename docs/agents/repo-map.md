@@ -39,6 +39,7 @@ the seed held in state. This is where the game lives.
 | `src/migrate.ts` | Brings old saved games forward when the state shape changes. |
 | `data/` | Generated JSON: the deck (`gamedata-faf-waw.json`) and the board asset manifest (`board-assets.json`). Do not hand-edit. |
 | `data/computer-weights.json`, `scripts/train-computer.mjs` | What the computer opponent thinks things are worth, and the script that improves it (`pnpm train:computer`). |
+| `scripts/benchmark-computer.ts` | Plays two versions of the computer against each other and reports the results (`pnpm benchmark:computer`). |
 | `test/` | Vitest. |
 
 ## packages/server
