@@ -435,8 +435,9 @@ describe('one limited building per city', () => {
     // A Library on C2 could be replaced by a Market, but the Temple on A2 already is the city's limited building
     const state = put(put(ready(['Currency', 'Philosophy', 'Writing'], 99), CASH1981, 'buildings/temple', 0, 1), CASH1981, LIBRARY, 2, 1)
     expect(cellsOf(choiceFor(optionsOf(state), MARKET)?.squares)).toEqual([[0, 1]])
-    // A Library is not limited: grassland is C2, where the Library of this test stands
-    expect(cellsOf(choiceFor(optionsOf(state), LIBRARY)?.squares)).toEqual([[2, 1]])
+    // A Library is not limited, but the only grassland is C2, where the Library of this test already stands
+    expect(choiceFor(optionsOf(state), LIBRARY)).toBeUndefined()
+    expect(reasonFor(optionsOf(state), LIBRARY)).toContain('already has its Library, and there is no other square for one.')
   })
 
   it('a limited building outside the outskirts does not count', () => {

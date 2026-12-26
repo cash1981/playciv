@@ -760,6 +760,10 @@ export function greatPersonSquaresOf(state: GameState, player: Playerhand): read
   )
 }
 
+/** A building put down over the very same building changes nothing, so such a square is not offered. */
+const changesSomething = (squares: readonly BuildSquare[], assetId: string): readonly BuildSquare[] =>
+  squares.filter((square) => square.replaces?.assetId !== assetId)
+
 /**
  * The empty squares in the outskirts of one of the player's cities where a building of the
  * given asset may stand, without asking whether the player has unlocked it or what it costs
@@ -841,9 +845,10 @@ function legalFreeBuildings(
     const squares = footprints.flatMap((footprint) => {
       const outskirts = mapOutskirts(state.board, footprint)
       const placed = placedSquaresOf(scene, footprint, rules, outskirts, player.playerId, onlyReplacingOf(scene, outskirts, item))
+      const offered = changesSomething(placed.squares, assetId)
       const legal = soldOut
-        ? placed.squares.filter((square) => square.replaces?.kind === 'building' && sameSupply(square.replaces.assetId, assetId))
-        : placed.squares
+        ? offered.filter((square) => square.replaces?.kind === 'building' && sameSupply(square.replaces.assetId, assetId))
+        : offered
       return legal.map((square) => ({
         cityPieceId: footprint.piece.id,
         cityLabel: cityLabelOf(state.board, footprint.piece),
@@ -1202,9 +1207,14 @@ function optionsForCity(
     // With none left in the supply, a building can still replace one of the same supply: it goes back before the new one is placed (base rules p. 17)
     const remaining = remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers)
     const soldOut = remaining !== undefined && remaining <= 0
+    const offered = changesSomething(placed.squares, assetId)
+    if (offered.length === 0 && placed.squares.length > 0) {
+      skip(`${city.label} already has its ${label}, and there is no other square for one.`)
+      continue
+    }
     const squares = soldOut
-      ? placed.squares.filter((square) => square.replaces?.kind === 'building' && sameSupply(square.replaces.assetId, assetId))
-      : placed.squares
+      ? offered.filter((square) => square.replaces?.kind === 'building' && sameSupply(square.replaces.assetId, assetId))
+      : offered
     if (soldOut && squares.length === 0) {
       const shared = Object.hasOwn(BUILDING_UPGRADES, assetId) || Object.values(BUILDING_UPGRADES).includes(assetId)
       skip(

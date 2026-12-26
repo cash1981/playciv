@@ -1608,7 +1608,8 @@ A second action asks first and the engine refuses it without that confirmation. 
 - A building or wonder may be built on the player's own building, wonder or Great Person; the old piece is removed first. A
   building returns to supply, a wonder is destroyed for the game, a Great Person goes to reserve. Another player's wonder or
   a city-state blocks the square. With one wonder or limited building already in a city, a new one may only replace it; with
-  no supply left, a building may replace one of the same supply group. Replacing an identical building is allowed.
+  no supply left, a building may replace one of the same supply group. Building the very same building over itself is not
+  offered, as it changes nothing (human 2026-12-26); the basic or upgraded form of the same supply still replaces it.
 - **A Great Person replaces, not covers** (p. 18, the human's choice): placed on a building or wonder it removes it, also
   when dropped by hand in the placer's outskirts (never another player's wonder; destroying a wonder is confirmed first). A
   replaced Great Person waits in the player area in reserve, without effect, to be placed again by hand at a start of turn.
