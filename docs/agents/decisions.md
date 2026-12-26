@@ -1312,7 +1312,7 @@ Democracy and Printing Press were already automated.
 - **Horseback Riding** (Silk, Trade): +9 trade for the player and +6 for a player they name, each capped at the track.
 - **Mysticism** (Spy): an opponent loses one coin token from a counter the player names; printed and wonder coins are not
   tokens.
-- **Monarchy** (Silk, City Management): obsolete an ancient wonder a player owns, the player's own included (human), or
+- **Monarchy** (Silk, City Management): obsolete an ancient wonder another player owns, never the player's own (human, 2026-12-26), or
   discard a random unit card from another player's hand. The kill is refused while any battle is on (human); a battle End
   battle set aside is over. The discarded unit is open information and named in full.
 - **Metalworking** (Iron, Battle): +3 to the attack of one own living arena unit, once per turn; a unit not yet announced is

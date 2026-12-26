@@ -767,19 +767,20 @@ describe('the tech resource abilities in the tech dialog (issue #327, slice 2)',
       wonder('w3', 'wonders/bigben', 'Big Ben', 'p2'),
       wonder('w4', 'wonders/colossus', 'The Colossus', null),
       wonder('w5', 'wonders/oracle', 'The Oracle', 'p2', true),
+      wonder('w6', 'wonders/hanginggardens', 'The Hanging Gardens', 'p2'),
     ]
 
-    it('offers both choices when both can be done: obsolete lists the ancient wonders a player owns, not modern, unowned or disabled ones', async () => {
+    it('offers both choices when both can be done: obsolete lists the ancient wonders an opponent owns, not the own, modern, unowned or disabled ones', async () => {
       const send = await open('Monarchy', 'monarchy', { pieces: WONDERS })
       expect(screen.getAllByRole('radio').map((radio) => radio.closest('label')?.textContent?.trim())).toEqual(['Obsolete an ancient wonder', 'Kill a random unit'])
       expect((screen.getByLabelText(/Obsolete an ancient wonder/) as HTMLInputElement).checked).toBe(true)
       expect(screen.queryByLabelText('Player')).toBeNull()
-      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['The Pyramids (Karandras1)', 'Stonehenge (cash1981)'])
-      fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w2' } })
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['The Pyramids (Karandras1)', 'The Hanging Gardens (Karandras1)'])
+      fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w6' } })
       expect(send).not.toHaveBeenCalled()
-      expect(summary()).toBe('Obsolete Stonehenge')
+      expect(summary()).toBe('Obsolete The Hanging Gardens')
       ok()
-      expect(send.mock.calls[0]?.[4]).toEqual({ mode: 'obsolete', wonderPieceId: 'w2' })
+      expect(send.mock.calls[0]?.[4]).toEqual({ mode: 'obsolete', wonderPieceId: 'w6' })
     })
 
     it('does not offer to obsolete a wonder when no ancient wonder is owned: only the kill choice is shown', async () => {
@@ -809,7 +810,7 @@ describe('the tech resource abilities in the tech dialog (issue #327, slice 2)',
       const { rerender } = render(<TechPanel gameId="game-1" busy={false} run={run} view={first} reloadCount={0} />)
       fireEvent.click(await screen.findByText('Monarchy'))
       fireEvent.click(screen.getByRole('button', { name: /^Use Monarchy/ }))
-      fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w2' } })
+      fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w6' } })
       rerender(<TechPanel gameId="game-1" busy={false} run={run} view={abilityView('Monarchy', 'monarchy', { pieces: [WONDERS[0]!] })} reloadCount={0} />)
       expect((screen.getByLabelText('Wonder') as HTMLSelectElement).value).toBe('w1')
       expect(summary()).toBe('Obsolete The Pyramids')

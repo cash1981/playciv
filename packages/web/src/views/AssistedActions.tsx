@@ -272,11 +272,10 @@ function atomicModes(view: PlayerView, hasTarget: boolean): ModeOption<'extraAct
   return modes
 }
 
-/** The ancient wonders a player owns that Monarchy may obsolete, from the public board and the players' names. */
+/** The ancient wonders Monarchy may obsolete, from the public board and the players' names: never the viewer's own. */
 function obsoletableWondersInView(view: PlayerView) {
-  const me = view.you
-  if (me === null) return []
-  return obsoletableWondersOf(view.board, [me, ...(view.opponents ?? [])].map((player) => ({ playerId: player.playerId, username: player.username })))
+  if (view.you === null) return []
+  return obsoletableWondersOf(view.board, (view.opponents ?? []).map((player) => ({ playerId: player.playerId, username: player.username })))
 }
 
 /** What Gunpowder may be used on, from the public board and the players' names and colours: never the viewer's own. */
@@ -1127,7 +1126,7 @@ export function AssistedActionButton({
         if (wonder === undefined && target === undefined) {
           setHint(
             view.battle != null
-              ? 'No ancient wonder is owned by a player, and no unit is killed while a battle is on, so Monarchy has nothing to act on.'
+              ? 'No ancient wonder is owned by another player, and no unit is killed while a battle is on, so Monarchy has nothing to act on.'
               : 'No ancient wonder is owned by a player and no opponent holds a unit card, so Monarchy has nothing to act on.',
           )
           return
