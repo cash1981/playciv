@@ -476,8 +476,9 @@ returns.
   battle cannot be undone after End battle while the saved cards are in the hand.
 - **Sun Tzu:** an arena button, not a card play: spends 3 trade, turns the card faceup, flips the battle turn, once per
   battle and only on the player's own battle turn.
-- **Georgy Zhukov:** either combatant, once per battle; one wound is owed per own unit killed after he is played, dealt to
-  an enemy unit the player picks (human: manual activation). The play cannot be undone once a wound was dealt.
+- **Georgy Zhukov:** either combatant, once per battle; one wound is owed per own unit killed in that battle, also before
+  he is played (human 2026-12-26: he may be revealed after the unit died), dealt to an enemy unit the player picks (human:
+  manual activation). The play cannot be undone once a wound was dealt.
 - **Gustavus Adolphus** (human: he acts before the battle, with no link to Zhukov): discards units drawn for the battle and
   not in the arena, and draws as many from the unit decks the player chooses. The public line names each discard in full and
   each new unit by type and item number only (human); the player's own log names them in full. Undo works while the new
