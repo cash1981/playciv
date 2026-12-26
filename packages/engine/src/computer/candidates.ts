@@ -10,6 +10,7 @@ import { playableCardsOf } from '../assisted-cards.js'
 import { conquestOfferViewsOf } from '../assisted-conquest.js'
 import { startOfTurnViewOf } from '../assisted-sot.js'
 import { availableActionsFor } from '../assisted.js'
+import { GUNPOWDER_COST, gunpowderTargetsOf } from '../assisted-gunpowder.js'
 import type { AssistedPayload } from '../assisted-core.js'
 import { mapCellOf } from '../blockade.js'
 import { areaAt, playerAreas } from '../board.js'
@@ -27,6 +28,7 @@ import { itemName } from '../item.js'
 import type { Item, TechItem } from '../item.js'
 import { lootClaimViewsOf } from '../loot.js'
 import type { LootEffect, LootOption } from '../loot.js'
+import { marketKinds } from '../market-resources.js'
 import { figureBelongsTo, groupMovementOptions, planGroupRoute, planRoute, figureMovementOptions } from '../movement.js'
 import type { MovementPlayer } from '../movement.js'
 import { researchRefusalsOf } from '../actions/player.js'
@@ -36,6 +38,7 @@ import { setupViewOf } from '../setup.js'
 import { findPlayer } from '../state.js'
 import type { AssistedActionKind, FreeBuildingChoice, GameState, Playerhand, TechGrant } from '../state.js'
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
+import { resourceName } from '../tile-icons.js'
 import { turnHolder, turnStatus } from '../turn.js'
 import type { TurnPhase } from '../turn.js'
 import { applyComputerMove } from './moves.js'
@@ -167,6 +170,8 @@ export function openChoices(state: GameState, player: Playerhand): readonly Comp
   }
   const freeTech = freeTechMoves(state, player)
   if (freeTech.length > 0) return freeTech
+  const freeResource = freeResourceMoves(state, player)
+  if (freeResource.length > 0) return freeResource
   const conquest = conquestOfferViewsOf(state, player)[0]
   if (conquest !== undefined) return [true, false].map((accept) => action('claimConquest', { offerId: conquest.id, accept }))
   const barbarian = barbarianOfferViewsOf(state, player)[0]
@@ -236,6 +241,14 @@ function freeTechMoves(state: GameState, player: Playerhand): readonly ComputerM
   return moves.filter((move) => applyComputerMove(state, player.playerId, move).ok)
 }
 
+/** The Germans' free resource, one at a time and whichever the game still accepts: owed, so it is taken and not weighed up. */
+function freeResourceMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  if (!(state.techRevealEffects ?? []).some((effect) => effect.playerId === player.playerId && (effect.resourcesOwed ?? 0) > 0)) return []
+  return marketKinds(state)
+    .map((kind) => action('germanResource', { marketResource: resourceName(kind) }))
+    .filter((move) => applyComputerMove(state, player.playerId, move).ok)
+}
+
 const occupantsOf = (player: Playerhand): Parameters<typeof pyramidNoRoomReason>[0] =>
   [...player.techsChosen, ...player.pyramidPlacements] as Parameters<typeof pyramidNoRoomReason>[0]
 
@@ -243,6 +256,8 @@ const occupantsOf = (player: Playerhand): Parameters<typeof pyramidNoRoomReason>
 const LEFT_ALONE: ReadonlySet<string> = new Set([
   'writing', 'civilService', 'massMedia', 'communism', 'steamPower', 'mathematics', 'ballistics', 'animalHusbandryHeal', 'biologyHeal',
   'metalworking', 'combustion', 'bureaucracy', 'sot:ecology', 'cultureAdvanceSkip',
+  // Answered as an open choice (`freeResourceMoves`)
+  'germanResource',
 ])
 
 /** The production boosts: worth nothing alone, so they are tried together with a build (`choose.ts`). */
@@ -269,8 +284,14 @@ function buttonMoves(state: GameState, player: Playerhand): readonly ComputerMov
         case 'atomicTheory':
           return cities.length === 0 ? [] : [action(kind, { mode: 'extraActions' })]
         case 'gunpowder': {
-          const theirs = state.board.pieces.filter((piece) => piece.category === 'building' && piece.placedBy !== null && rivals.some((rival) => rival.playerId === piece.ownerId))
-          return theirs.slice(0, 8).map((piece) => action(kind, { mode: 'destroy', buildingPieceId: piece.id } as unknown as AssistedPayload))
+          // The targets the game accepts; a building in no one's outskirts costs nobody anything, so it is left alone
+          const { wonders, buildings } = gunpowderTargetsOf(state, state.players, player.playerId)
+          const [resources] = resourcePayments(player, GUNPOWDER_COST)
+          if (resources === undefined) return []
+          return [
+            ...wonders.map(({ pieceId }) => ({ mode: 'obsolete', wonderPieceId: pieceId })),
+            ...buildings.filter(({ ownerUsername }) => ownerUsername !== null).slice(0, 8).map(({ pieceId }) => ({ mode: 'destroy', buildingPieceId: pieceId })),
+          ].map((target) => action(kind, { ...target, resources } as unknown as AssistedPayload))
         }
         case 'sot:machuPicchu':
           return ['Wheat', 'Iron', 'Silk', 'Incense'].map((marketResource) => action(kind, { marketResource }))
@@ -286,7 +307,7 @@ function buttonMoves(state: GameState, player: Playerhand): readonly ComputerMov
 /** The resource tokens to pay with for "any 2" and "any 3": the first held, by name. */
 function resourcePayments(player: Playerhand, count: number): readonly (readonly string[])[] {
   const names = player.items
-    .filter((item) => item.kind === 'hut' || item.kind === 'village')
+    .filter((item) => (item.kind === 'hut' || item.kind === 'village') && !item.used)
     .map((item) => ('name' in item ? String(item.name) : ''))
     .filter((name) => ['Iron', 'Wheat', 'Silk', 'Incense', 'Spy', 'Uranium'].includes(name))
   return names.length < count ? [] : [names.slice(0, count)]

@@ -9,6 +9,7 @@ import type { ArenaUnit, Battle, BattleSideId } from '../battle.js'
 import { isUnit } from '../item.js'
 import type { UnitItem } from '../item.js'
 import { mapCellOf } from '../blockade.js'
+import type { Cell } from '../blockade.js'
 import { cityDefenceOf } from '../city-defence.js'
 import { civilizationAttackBonus } from '../civ-strength.js'
 import { coinSourcesOf, totalCoins } from '../coins.js'
@@ -93,22 +94,40 @@ export function battleHandSize(state: GameState, player: Playerhand, armies: num
   )
 }
 
+/**
+ * The armies of `player` that fight a village's barbarians: those on the village their last move went for, which the game keeps
+ * as their pending conquest. A battle started by hand has none, and the smallest stack of theirs on a village is counted then,
+ * so the hand is never larger than the fight allows.
+ */
+function armiesAtVillage(state: GameState, player: Playerhand, armiesOn: (square: Cell) => number): number {
+  const { board } = state
+  const moved = state.pendingConquests?.find((entry) => entry.playerId === player.playerId && entry.kind === 'village')
+  const there = moved === undefined ? 0 : armiesOn(moved)
+  if (there > 0) return there
+  const stacks = board.pieces
+    .filter((piece) => piece.assetId === 'resources/village')
+    .map((piece) => mapCellOf(board, piece))
+    .map((cell) => (cell === null ? 0 : armiesOn(cell)))
+    .filter((armies) => armies > 0)
+  return stacks.length === 0 ? 0 : Math.min(...stacks)
+}
+
 /** The hand size of `playerId` in the battle that is on: their armies are counted on the battle square. */
 export function battleHandSizeNow(state: GameState, battle: Battle, playerId: string): number {
   const player = findPlayer(state, playerId)
   if (player === undefined) return BASE_BATTLE_HAND
   const { board } = state
-  // A village has no side on the board: the armies that fight for it stand on it
-  const village = battle.defender.kind === 'barbarians'
-    ? board.pieces.filter((piece) => piece.assetId === 'resources/village').map((piece) => mapCellOf(board, piece))
-    : []
-  const squares = [battleSquareOf(state, battle)?.cell ?? null, ...village].filter((cell) => cell !== null)
-  const armiesOn = (square: { readonly column: number; readonly row: number }): number => board.pieces.filter((piece) => {
+  const armiesOn = (square: Cell): number => board.pieces.filter((piece) => {
     if (figureKindOf(piece) !== 'army' || !figureBelongsTo(player, piece)) return false
     const cell = mapCellOf(board, piece)
     return cell !== null && cell.column === square.column && cell.row === square.row
   }).length
-  const armies = Math.max(1, ...squares.map(armiesOn))
+  // A village has no side on the board, so the square is found from the move that started the fight
+  const square = battleSquareOf(state, battle)?.cell
+  const fighting = battle.attacker.playerId === playerId && battle.defender.kind === 'barbarians'
+    ? armiesAtVillage(state, player, armiesOn)
+    : square === undefined ? 0 : armiesOn(square)
+  const armies = Math.max(1, fighting)
   const defends = battle.defender.kind === 'player' && battle.defender.playerId === playerId && cityDefenceOf(state, battle) !== null
   return battleHandSize(state, player, armies, defends)
 }
