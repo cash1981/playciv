@@ -187,6 +187,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - One person against one computer. It does not trade, talk, or play the cards and techs that need the other player's answer or a
   judgement the evaluation cannot make (`LEFT_ALONE` in `candidates.ts`).
 - It looks one move ahead and guards little against the opponent's plan: a person racing for coins is not held back.
+- **The advice's strength is unmeasured:** no finished match shows that the computer with it beats the computer without it.
 - **Advice it cannot show to work:** games against itself end in a military victory, so what it was told about culture, coins and
   defence has not been measured. A third city needs Irrigation, a level 2 tech, so it is hardly ever founded in turn 3.
 
