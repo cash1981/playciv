@@ -196,8 +196,9 @@ function contactBattleOpponent(before: GameState, moved: GameState, input: Trave
 
 /**
  * Whether this move ends an army on a village it has to fight for (human, 2026-12-26): every army but the Zulu's, who
- * draw villages free (ruling 113). Not a disbanding move, nor a square with another player's figures. In a group only the
- * lead army answers for it (`noContactBattle` marks the others).
+ * draw villages free (ruling 113). Not a disbanding move, nor a square with another player's figures. A move marked
+ * `noContactBattle` starts no fight either: the other figures of a group, whose lead army answers for it, and a card that
+ * makes a figure walk only as far as a square, which leaves a village where it is (`pull-back.ts`).
  */
 function mustFightForVillage(state: GameState, input: TravelCollectingInput): boolean {
   if (input.disband === true || input.noContactBattle === true) return false
