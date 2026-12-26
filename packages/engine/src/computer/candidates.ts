@@ -12,15 +12,16 @@ import { startOfTurnViewOf } from '../assisted-sot.js'
 import { availableActionsFor } from '../assisted.js'
 import type { AssistedPayload } from '../assisted-core.js'
 import { mapCellOf } from '../blockade.js'
+import { areaAt, playerAreas } from '../board.js'
 import type { Cell } from '../blockade.js'
 import { brandenburgForbiddenFor } from '../brandenburg.js'
-import { buildOptionsOf } from '../build-options.js'
+import { buildOptionsOf, greatPersonSquaresOf } from '../build-options.js'
 import { repositionableFiguresOf } from '../build-reposition.js'
 import { cityActionsOf } from '../city-actions.js'
 import { foundCityCheck, foundingFiguresOf } from '../city-founding.js'
 import { communismLocksOf } from '../communism.js'
 import { isCultureHandOver } from '../culture-hand.js'
-import { stackingLimitOf } from '../great-person-effects.js'
+import { greatPersonMarkerAssetId, greatPersonMarkersLeft, stackingLimitOf } from '../great-person-effects.js'
 import { pendingKillsView } from '../great-person-kill.js'
 import { itemName } from '../item.js'
 import type { Item, TechItem } from '../item.js'
@@ -107,10 +108,39 @@ function lootEffects(option: LootOption): readonly LootEffect[] {
   }
 }
 
+const GENERAL_MARKER = 'great people/general'
+
+/** Of the cards offered, a General whenever one can be kept: the computer prefers them to every other Great Person. */
+function preferredOf(state: GameState, player: Playerhand, candidateIds: readonly string[]): readonly string[] {
+  if (greatPersonMarkersLeft(state, GENERAL_MARKER) === 0) return candidateIds
+  const generals = candidateIds.filter((id) => player.items.some((item) => item.id === id && greatPersonMarkerAssetId(item) === GENERAL_MARKER))
+  return generals.length > 0 ? generals : candidateIds
+}
+
+/**
+ * Putting a Great Person marker of its own area on the map: at once when it is new, and at the start of a turn when a building
+ * of its own has pushed it off again. Only empty squares are offered, so nothing is destroyed for it.
+ */
+function greatPersonMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const area = playerAreas(state.board, state.players).find((candidate) => candidate.playerId === player.playerId)
+  if (area === undefined) return []
+  const held = state.board.pieces.filter(
+    (piece) => piece.category === 'greatperson' && areaAt([area], piece.x + piece.width / 2, piece.y + piece.height / 2) !== undefined,
+  )
+  const hasMoved = (pieceId: string): boolean => state.board.history.some(({ change }) => change.kind === 'move' && change.pieceId === pieceId)
+  const marker = held.find((piece) => !hasMoved(piece.id) || phaseToPlay(state, player.playerId) === 'SOT')
+  if (marker === undefined) return []
+  return greatPersonSquaresOf(state, player)
+    .filter((square) => square.replaces === undefined)
+    .map(({ column, row }) => ({ kind: 'placeGreatPerson', pieceId: marker.id, column, row }))
+}
+
 /** Choices the computer has open, which come before anything else: each list holds the possible answers to the first one. */
 export function openChoices(state: GameState, player: Playerhand): readonly ComputerMove[] {
   const reward = livePendingRewards(player)[0]
-  if (reward !== undefined) return reward.candidateIds.map((itemId) => action('chooseReward', { rewardId: reward.id, itemId }))
+  if (reward !== undefined) return preferredOf(state, player, reward.candidateIds).map((itemId) => action('chooseReward', { rewardId: reward.id, itemId }))
+  const markers = greatPersonMoves(state, player)
+  if (markers.length > 0) return markers
   const claim = lootClaimViewsOf(state, player).find((candidate) => candidate.open)
   if (claim !== undefined) {
     const takings = claim.options.flatMap(lootEffects).map((effect): ComputerMove => ({ kind: 'takeLoot', claimId: claim.id, effect }))

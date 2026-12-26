@@ -2036,6 +2036,9 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   below staying, unlike the advice above. A value cannot say this, as it is about order. It too is off when `earlyCity` is 0.
 - **It goes on with a figure it has started**, while that still gains something, before it moves another, which would end
   the first one's move.
+- **A Great Person goes on the map at once** (human, 2026-12-26), on the empty square the evaluation likes best; nothing is
+  destroyed for it. One a building of its own has pushed off again goes back at its next Start of Turn, as the rule says. Where
+  it may choose between Great Persons it keeps a General.
 - **Incense counts for the advised techs only when a city has it beside it**, never a token in hand: the techs would lose value
   when the token was spent, and the computer would hoard it.
 - **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.

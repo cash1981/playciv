@@ -4,6 +4,7 @@
  */
 
 import { placeUnitInArena, endBattleAction, endBattleTurn } from '../actions/arena.js'
+import { movePiece } from '../actions/board.js'
 import { discardBarbarians, drawUnitsForBattle } from '../actions/draw.js'
 import { chooseSocialPolicy, chooseTech, discardItem, revealItem, revealSocialPolicy, revealTech } from '../actions/player.js'
 import { beginExploration } from '../actions/tile-choice.js'
@@ -16,10 +17,12 @@ import type { AssistedPayload } from '../assisted-core.js'
 import type { BattleSideId } from '../battle.js'
 import type { Cell } from '../blockade.js'
 import { repositionBuiltFigure } from '../build-reposition.js'
+import { squareCentre } from '../build-options.js'
 import type { EngineError } from '../errors.js'
 import { passKillCancel } from '../great-person-kill.js'
 import { dismissLoot, takeLoot } from '../loot.js'
 import type { LootEffect } from '../loot.js'
+import { err } from '../result.js'
 import type { Result } from '../result.js'
 import { countSetupTrade, placeSetupFigure, placeSetupWonder, setCapital } from '../setup.js'
 import type { SetCapitalInput } from '../setup.js'
@@ -40,6 +43,7 @@ export type ComputerMove =
   | { readonly kind: 'revealPolicy'; readonly name: string }
   | { readonly kind: 'action'; readonly action: AssistedActionKind; readonly payload?: AssistedPayload }
   | ({ readonly kind: 'reposition'; readonly pieceId: string } & Square)
+  | ({ readonly kind: 'placeGreatPerson'; readonly pieceId: string } & Square)
   | ({ readonly kind: 'explore'; readonly pieceIds: readonly string[] } & Square)
   | ({ readonly kind: 'travel'; readonly pieceIds: readonly string[]; readonly route: readonly Cell[] } & Square)
   | { readonly kind: 'research'; readonly techName: string }
@@ -56,6 +60,14 @@ export type ComputerMove =
   | { readonly kind: 'voteUndo'; readonly logId: string; readonly agree: boolean }
   | { readonly kind: 'declineTrade'; readonly offerId: string }
   | { readonly kind: 'passKill'; readonly recordId: string }
+
+/** A marker is put on a square as a building is: centred on it. */
+function placeGreatPerson(state: GameState, who: { readonly playerId: string; readonly at?: string }, pieceId: string, cell: Cell): Result<GameState, EngineError> {
+  const marker = state.board.pieces.find((piece) => piece.id === pieceId)
+  if (marker === undefined) return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId })
+  const centre = squareCentre(state.board, cell)
+  return movePiece(state, { ...who, pieceId, x: centre.x - marker.width / 2, y: centre.y - marker.height / 2 })
+}
 
 /** Runs `move` for `playerId`. The request id is made from the game itself, so the same move on the same game is the same request. */
 export function applyComputerMove(state: GameState, playerId: string, move: ComputerMove, at?: string): Result<GameState, EngineError> {
@@ -82,6 +94,8 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
         requestId: `computer-${state.log.length}-${state.assistedActions.length}`,
         ...(move.payload === undefined ? {} : { payload: move.payload }),
       })
+    case 'placeGreatPerson':
+      return placeGreatPerson(state, who, move.pieceId, move)
     case 'reposition':
       return repositionBuiltFigure(state, { ...who, pieceId: move.pieceId, column: move.column, row: move.row })
     case 'explore':

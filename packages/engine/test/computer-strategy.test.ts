@@ -2,13 +2,19 @@
 
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { chooseComputerMove, computerStep } from '../src/computer/choose.js'
+import { chooseComputerMove, computerStep, computerToMove } from '../src/computer/choose.js'
 import { applyComputerMove } from '../src/computer/moves.js'
 import { evaluate, readMap } from '../src/computer/evaluate.js'
 import { cultureCellCenter } from '../src/board.js'
 import { cultureMarkerOf } from '../src/culture-track.js'
 import type { Item } from '../src/item.js'
-import { turnStatus } from '../src/turn.js'
+import { movePiece } from '../src/actions/board.js'
+import { draw } from '../src/actions/draw.js'
+import { markPhasesDone } from '../src/actions/turn.js'
+import { mapCellOf } from '../src/blockade.js'
+import { greatPersonSquaresOf } from '../src/build-options.js'
+import { unwrap } from '../src/result.js'
+import { turnHolder, turnStatus } from '../src/turn.js'
 import { movementOf } from '../src/movement.js'
 import { selfPlay } from '../src/computer/self-play.js'
 import {
@@ -153,6 +159,62 @@ describe('the computer acting on the advice', () => {
     expect(added(far, early.playerId, { techFirst: 0 })).toBeLessThan(0)
     expect(added(far, early.playerId, { guard: 0 })).toBeLessThan(0)
   })
+
+  /** The computer draws a card of this type: its marker lands in its own area. */
+  const drawn = (type: string): { state: GameState; pieceId: string } => {
+    const { state, playerId } = early
+    const only = { ...state, items: state.items.filter((item) => item.kind !== 'greatperson' || item.type === type) }
+    const after = unwrap(draw(only, { playerId, sheetName: 'GREAT_PERSON', confirmedOutOfTurn: true }))
+    const known = new Set(state.board.pieces.map((piece) => piece.id))
+    return { state: after, pieceId: after.board.pieces.find((piece) => !known.has(piece.id))!.id }
+  }
+  const cellOf = (state: GameState, pieceId: string) => mapCellOf(state.board, state.board.pieces.find((piece) => piece.id === pieceId)!)
+
+  it('puts a new Great Person on an empty square of its city at once', () => {
+    const { state, pieceId } = drawn('General')
+    const { playerId } = early
+    expect(cellOf(state, pieceId)).toBeNull()
+    expect(computerToMove(state, playerId)).toBe(true)
+    const move = chooseComputerMove(state, playerId, weights)!
+    expect(move).toMatchObject({ kind: 'placeGreatPerson', pieceId })
+    const placed = unwrap(applyComputerMove(state, playerId, move))
+    const empty = greatPersonSquaresOf(state, findPlayer(state, playerId)!).filter((square) => square.replaces === undefined)
+    const cell = cellOf(placed, pieceId)!
+    expect(empty.map(({ column, row }) => `${column},${row}`)).toContain(`${cell.column},${cell.row}`)
+    expect(chooseComputerMove(placed, playerId, weights)?.kind).not.toBe('placeGreatPerson')
+  }, 120_000)
+
+  it('waits for the start of a turn to put back one that has been pushed off the map', () => {
+    const { state, pieceId } = drawn('General')
+    const { playerId } = early
+    const placed = unwrap(applyComputerMove(state, playerId, chooseComputerMove(state, playerId, weights)!))
+    const held = state.board.pieces.find((piece) => piece.id === pieceId)!
+    const back = unwrap(movePiece(placed, { playerId, pieceId, x: held.x, y: held.y }))
+    expect(phaseToPlay(back, playerId)).toBe('MOVEMENT')
+    expect(chooseComputerMove(back, playerId, weights)?.kind).not.toBe('placeGreatPerson')
+    const turnNumber = turnStatus(back).currentTurn
+    const nextTurn = back.players.reduce(
+      (game, player) => unwrap(markPhasesDone(game, { playerId: player.playerId, turnNumber, upToPhase: 'RESEARCH' })),
+      back,
+    )
+    // The other player may have the start of the turn first
+    const holder = turnHolder(nextTurn)!.playerId
+    const mine = holder === playerId ? nextTurn : unwrap(markPhasesDone(nextTurn, { playerId: holder, turnNumber: turnStatus(nextTurn).currentTurn, upToPhase: 'SOT' }))
+    expect(phaseToPlay(mine, playerId)).toBe('SOT')
+    expect(chooseComputerMove(mine, playerId, weights)).toMatchObject({ kind: 'placeGreatPerson', pieceId })
+  }, 120_000)
+
+  it('keeps the General when it may choose between Great Persons', () => {
+    const { state, playerId } = early
+    const cards = ['Scientist', 'General'].map(
+      (type) => ({ ...state.items.find((item) => item.kind === 'greatperson' && item.type === type)!, ownerId: playerId, hidden: true }) as Item,
+    )
+    const offered = changed(state, playerId, (player) => ({
+      items: [...player.items, ...cards],
+      pendingRewards: [{ id: 'village:test', kind: 'greatPerson', level: 1, step: 1, candidateIds: cards.map((card) => card.id), keep: 1 }],
+    }))
+    expect(chooseComputerMove(offered, playerId, weights)).toMatchObject({ kind: 'action', action: 'chooseReward', payload: { itemId: cards[1]!.id } })
+  }, 120_000)
 })
 
 describe('the order the figures move in while a city is missing', () => {
