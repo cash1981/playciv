@@ -310,6 +310,15 @@ export interface PieceMovement {
    * and moves that clear the field leave it absent.
    */
   readonly reason?: 'travel' | 'galileo' | 'steamPower'
+  /** Locked because another of the player's figures moved, with this one part way through its move. */
+  readonly endedByAnother?: true
+}
+
+/** What the figure itself did: the record without an end another figure's move put on it. */
+export function ownMovement(movement: PieceMovement | null): PieceMovement | null {
+  if (movement?.endedByAnother !== true) return movement
+  const { turn, used, reason } = movement
+  return { turn, used, locked: false, ...(reason === undefined ? {} : { reason }) }
 }
 
 /** A piece lying on the board. */

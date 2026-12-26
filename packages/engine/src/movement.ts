@@ -81,6 +81,12 @@ export interface FigureMovementOptions {
 export const movementOf = (piece: BoardPiece, turnNumber: number): PieceMovement | null =>
   piece.movement?.turn === turnNumber ? piece.movement : null
 
+/** Why a figure that is locked for the turn may not move. */
+export const lockedReason = (label: string, movement: PieceMovement): string =>
+  movement.endedByAnother === true
+    ? `${label} stopped when another of your figures moved. Undo that move to move it again.`
+    : `${label} has no movement left this turn. Undo a move on the board to move it again.`
+
 /** The total of a Movement expression such as `3+1`. */
 export function movementTotal(expression: string): number {
   return expression
@@ -531,9 +537,7 @@ function travelBlock(
   if (lockedCells.some((cell) => keyOf(cell) === keyOf(start))) {
     return `${piece.label} is locked on ${labelOf(start)} and may not leave its square this turn.`
   }
-  if (saved?.locked === true) {
-    return `${piece.label} has no movement left this turn. Undo a move on the board to move it again.`
-  }
+  if (saved?.locked === true) return lockedReason(piece.label, saved)
   const remaining = Math.max(0, travelSpeedOf(player, piece, turnNumber) - (saved?.used ?? 0))
   if (remaining === 0) return `${piece.label} has no movement left this turn.`
   return { start, remaining }

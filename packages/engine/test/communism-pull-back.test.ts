@@ -515,3 +515,19 @@ describe('what arriving on the square starts', () => {
     expect(battleOf(done)).toEqual({ attacker: B, defender: C })
   })
 })
+
+describe('a rewind and a figure stopped by another one moving', () => {
+  it('keeps it stopped when the walk that stopped it is made again', () => {
+    const first = army(movementGame(), B, at(3, 1))
+    const second = army(first.state, B, at(1, 1))
+    const baseline = walk(saved(second.state), B, first.id, at(3, 2))
+    const later = walk(baseline, B, second.id, at(1, 2), at(1, 3))
+    const movement = (state: GameState) => state.board.pieces.find((piece) => piece.id === first.id)?.movement
+    expect(movement(later)).toMatchObject({ used: 1, locked: true, endedByAnother: true })
+
+    const done = unwrap(lock(later, at(1, 2), baseline))
+
+    expect(squareOf(done, second.id)).toEqual(at(1, 2))
+    expect(movement(done)).toMatchObject({ used: 1, locked: true, endedByAnother: true })
+  })
+})

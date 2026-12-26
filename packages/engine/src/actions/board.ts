@@ -75,6 +75,7 @@ import { brandenburgForbiddenFor } from '../brandenburg.js'
 import { repositionableFiguresOf } from '../build-reposition.js'
 import { stackingLimitOf } from '../great-person-effects.js'
 import {
+  lockedReason,
   checkRoute,
   destinationTo,
   figureBelongsTo,
@@ -683,6 +684,8 @@ export interface TravelFigureInput {
   readonly at?: string
   /** A walk made again by a rewind (Communism): no game was saved before it, so it cannot be rewound to. */
   readonly replayed?: boolean
+  /** For a walk made again: which of the player's other part-way figures it ends the move of. */
+  readonly stills?: (pieceId: string) => boolean
 }
 
 export interface MoveFigureWithMovementInput {
@@ -697,10 +700,10 @@ export interface MoveFigureWithMovementInput {
   /** The squares entered, for an enforced route (issue #362). */
   readonly route?: readonly Cell[]
   /**
-   * Set when this spends movement by travel or exploring: the figures moving together, this one among them. The player's
-   * other figures that are part way through a move lose the rest of it.
+   * Set when this spends movement by travel or exploring: which of the player's other figures lose the rest of a move
+   * they are part way through. Those moving together with this one do not.
    */
-  readonly together?: readonly string[]
+  readonly stills?: (pieceId: string) => boolean
   /** What the history line says, after the actor's name and a space. */
   readonly description: string
   readonly at?: string
@@ -708,20 +711,21 @@ export interface MoveFigureWithMovementInput {
   readonly rev?: number
 }
 
-/** The player's figures, `moving` aside, that have spent movement this turn and have some left, each with that taken away. */
+/** The player's figures `stills` names that have spent movement this turn and are not locked yet, each with the lock. */
 function partWay(
   state: GameState,
   playerId: string,
-  moving: readonly string[],
+  moverId: string,
+  stills: (pieceId: string) => boolean,
 ): readonly { readonly pieceId: string; readonly from: PieceMovement | null; readonly to: PieceMovement }[] {
   const player = findPlayer(state, playerId)
   if (player === undefined) return []
   const turnNumber = turnStatus(state).currentTurn
   return state.board.pieces.flatMap((piece) => {
-    if (moving.includes(piece.id) || !figureBelongsTo(player, piece)) return []
+    if (piece.id === moverId || !figureBelongsTo(player, piece) || !stills(piece.id)) return []
     const spent = movementOf(piece, turnNumber)
     if (spent === null || spent.locked || spent.used === 0) return []
-    return [{ pieceId: piece.id, from: piece.movement ?? null, to: { turn: turnNumber, used: spent.used, locked: true, reason: 'travel' as const } }]
+    return [{ pieceId: piece.id, from: piece.movement ?? null, to: { ...spent, locked: true, endedByAnother: true as const } }]
   })
 }
 
@@ -747,7 +751,7 @@ export function moveFigureWithMovementUnchecked(
           return { ...rest, x, y }
         })()
       : { ...piece, x, y, movement: input.movementTo }
-  const stilled = input.together === undefined ? [] : partWay(state, input.playerId, input.together)
+  const stilled = input.stills === undefined ? [] : partWay(state, input.playerId, piece.id, input.stills)
   const others = state.board.pieces
     .filter((candidate) => candidate.id !== piece.id)
     .map((candidate) => {
@@ -780,7 +784,13 @@ export function moveFigureWithMovementUnchecked(
  */
 export function placeWalkedFigure(
   state: GameState,
-  input: { readonly playerId: string; readonly pieceId: string; readonly route: readonly Cell[]; readonly at?: string },
+  input: {
+    readonly playerId: string
+    readonly pieceId: string
+    readonly route: readonly Cell[]
+    readonly at?: string
+    readonly stills?: (pieceId: string) => boolean
+  },
 ): ActionResult {
   const piece = findPiece(state.board, input.pieceId)
   const square = input.route.at(-1)
@@ -795,6 +805,7 @@ export function placeWalkedFigure(
     movementFrom: piece.movement ?? null,
     movementTo: { turn: turnNumber, used: (movementOf(piece, turnNumber)?.used ?? 0) + input.route.length, locked: false, reason: 'travel' },
     route: input.route,
+    ...(input.stills === undefined ? {} : { stills: input.stills }),
     description: `moved ${piece.label} to ${squareName(square)}`,
     ...(input.at === undefined ? {} : { at: input.at }),
   })
@@ -824,10 +835,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
   }
   const saved = movementOf(piece, turnNumber)
   if (saved?.locked === true) {
-    return err({
-      kind: 'FIGURE_MOVE_ILLEGAL',
-      reason: `${piece.label} has no movement left this turn. Undo a move on the board to move it again.`,
-    })
+    return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: lockedReason(piece.label, saved) })
   }
   const movementPlayer = {
     ...player,
@@ -907,7 +915,8 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
     movementFrom: piece.movement ?? null,
     movementTo: movement,
     ...(route === undefined ? {} : { route }),
-    ...(input.replayed === true ? {} : { rev: state.rev, together: input.together ?? [piece.id] }),
+    ...(input.replayed === true ? {} : { rev: state.rev }),
+    stills: input.replayed === true ? (input.stills ?? (() => false)) : (id) => !(input.together ?? [piece.id]).includes(id),
     description: travelSentence(piece.label, locationOf(state.board, areas, piece), destination, route),
     ...(input.at === undefined ? {} : { at: input.at }),
   })

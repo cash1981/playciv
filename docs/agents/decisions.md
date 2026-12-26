@@ -1075,8 +1075,10 @@ its lead army is on the square. The board Undo of the move calls the battle off 
   a time.
 - **In one go** (human, 2026-12-26): once another of the player's figures travels or explores, a figure that had started
   moving loses the rest of its movement for the turn. Figures that move together as a stack count as one move; one of them
-  going on alone ends the others'. The lock is part of the later move's board entry (`stilled`), so one Undo gives it back.
-  Movement cards and placing by hand neither lose nor cause it.
+  going on alone ends the others'. The lock is part of the later move's board entry (`stilled`), so Undo gives it back
+  with that move (after an exploration that takes two: the tile, then the movement). A Communism or Defection rewind keeps
+  it, and a card can still be undone for a figure stopped this way. Movement cards and placing by hand neither lose nor
+  cause it.
 - **Routes (#362):** the preview sends the explicit squares to enter. The engine checks each square with the travel rules,
   allows no repeated square and charges the route's own length, so a detour costs more; the server re-checks against the
   current board. A move without a route is charged the shortest distance and records none. Waypoint planning is greedy: a

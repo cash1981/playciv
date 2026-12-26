@@ -105,7 +105,7 @@ export function exploreSquare(state: GameState, input: ExploreSquareInput): Resu
     y: piece.y,
     movementFrom: piece.movement ?? null,
     movementTo: movement,
-    together: input.together ?? [piece.id],
+    stills: (id) => !(input.together ?? [piece.id]).includes(id),
     description: `explored ${square} with ${piece.label} at ${locationOf(state.board, areasFor(state), piece)} (1 movement)`,
     ...(input.at === undefined ? {} : { at: input.at }),
   })
