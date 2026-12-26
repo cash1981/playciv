@@ -19,7 +19,7 @@ import type { MapKnowledge } from './evaluate.js'
 import { imagine } from './imagine.js'
 import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
-import { citiesFirst } from './strategy.js'
+import { citiesFirst, keptToOpening, openingMove, withoutLaterRationalism } from './strategy.js'
 import { shuffle } from '../random.js'
 import type { Result } from '../result.js'
 import { ok } from '../result.js'
@@ -119,7 +119,7 @@ function fewOf(moves: readonly ComputerMove[], seed: number, count: number): rea
 
 /** Every optional move of the phase with its score, the best first, and what leaving them all is worth. */
 function weigh(state: GameState, phase: TurnPhase, mind: Mind, few?: { readonly seed: number; readonly count: number }): { readonly stay: number; readonly ranked: readonly Tried[] } {
-  const all = phaseMoves(state, mind.playerId, phase)
+  const all = withoutLaterRationalism(phaseMoves(state, mind.playerId, phase), mind.weights.opening)
   const moves = rank(state, few === undefined ? all : fewOf(all, few.seed, few.count), mind)
   const boosts = phase === 'CM' && few === undefined ? rankBoosts(state, mind) : []
   return { stay: scoreOf(state, state, mind), ranked: [...moves, ...boosts].sort((a, b) => b.score - a.score) }
@@ -210,16 +210,19 @@ export function chooseComputerMove(
   }
   if (holdsOldBarbarians(imagined, player)) return { kind: 'discardBarbarians' }
 
-  const choices = openChoices(imagined, player)
+  const { opening } = mind.weights
+  const choices = keptToOpening(imagined, playerId, openChoices(imagined, player), opening)
   if (choices.length > 0) return (rank(imagined, choices, mind)[0]?.move ?? choices[0]) ?? null
 
-  const [setup] = rank(imagined, setupMoves(imagined, player), mind)
+  const [setup] = rank(imagined, keptToOpening(imagined, playerId, setupMoves(imagined, player), opening), mind)
   if (setup !== undefined) return setup.move
 
   const phase = phaseToPlay(imagined, playerId)
   if (phase === null) return null
   const win = winningMove(imagined, playerId, phase, options === undefined ? undefined : FEW_TRIES)
   if (win !== null) return win
+  const first = phase === 'SOT' ? openingMove(imagined, playerId, opening) : null
+  if (first !== null) return first
   const { stay, ranked } = weigh(imagined, phase, mind, options === undefined ? undefined : { seed, count: options })
   const cities = phase === 'MOVEMENT' ? citiesFirst(imagined, playerId, ranked, stay + WORTH_DOING, mind.weights) : { tried: ranked }
   const onwards = phase === 'MOVEMENT' ? goingOn(imagined, player, cities.tried, stay + WORTH_DOING) : undefined

@@ -12,6 +12,8 @@ import { draw } from '../src/actions/draw.js'
 import { discardItem, revealItem } from '../src/actions/player.js'
 import { initiateUndo } from '../src/actions/undo.js'
 import { drawResolvingVillage } from '../src/actions/village-reward.js'
+import { ownCityPieces } from '../src/city-founding.js'
+import { openChoices } from '../src/computer/candidates.js'
 import { travelFigureCollecting } from '../src/actions/token-collection.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
 import type { BoardPiece } from '../src/board.js'
@@ -279,6 +281,17 @@ describe('Friendly Barbarians (a hut)', () => {
     if (offer === undefined) throw new Error('no offer')
     return performAssistedAction(state, { playerId: CASH1981, action: 'claimBarbarian', requestId: `r-${choice}`, payload: { offerId: offer.id, choice } })
   }
+
+  it('is taken as an army by a computer that has its cities, and as either before that', () => {
+    const offered = (state: GameState): readonly unknown[] =>
+      openChoices(state, me(state)).map((move) => (move.kind === 'action' ? (move.payload as { readonly choice: string }).choice : move.kind))
+    const { moved } = found()
+    expect(offered(moved)).toContain('scout')
+    const settled = put(put(put(moved, 'cities/redcapital2', 1, 1), 'cities/redcity2', 1, 3), 'cities/redmetropolis2', 3, 3)
+    expect(ownCityPieces(settled, me(settled))).toHaveLength(3)
+    expect(offered(settled)).toContain('army')
+    expect(offered(settled)).not.toContain('scout')
+  })
 
   it('opens an offer, discards the hut card and removes the token, and says so publicly', () => {
     const { moved } = found()

@@ -19,7 +19,7 @@ import { brandenburgForbiddenFor } from '../brandenburg.js'
 import { buildOptionsOf, greatPersonSquaresOf } from '../build-options.js'
 import { repositionableFiguresOf } from '../build-reposition.js'
 import { cityActionsOf } from '../city-actions.js'
-import { foundCityCheck, foundingFiguresOf } from '../city-founding.js'
+import { foundCityCheck, foundingFiguresOf, ownCityPieces } from '../city-founding.js'
 import { communismLocksOf } from '../communism.js'
 import { isCultureHandOver } from '../culture-hand.js'
 import { greatPersonMarkerAssetId, greatPersonMarkersLeft, stackingLimitOf } from '../great-person-effects.js'
@@ -42,6 +42,7 @@ import { resourceName } from '../tile-icons.js'
 import { turnHolder, turnStatus } from '../turn.js'
 import type { TurnPhase } from '../turn.js'
 import { applyComputerMove } from './moves.js'
+import { WANTED_CITIES } from './strategy.js'
 import type { ComputerMove } from './moves.js'
 
 const action = (kind: AssistedActionKind, payload?: AssistedPayload): ComputerMove =>
@@ -176,7 +177,10 @@ export function openChoices(state: GameState, player: Playerhand): readonly Comp
   if (conquest !== undefined) return [true, false].map((accept) => action('claimConquest', { offerId: conquest.id, accept }))
   const barbarian = barbarianOfferViewsOf(state, player)[0]
   if (barbarian !== undefined) {
-    return barbarian.choices.filter(({ blocked }) => blocked === null).map(({ choice }) => action('claimBarbarian', { offerId: barbarian.id, choice }))
+    const open = barbarian.choices.filter(({ blocked }) => blocked === null).map(({ choice }) => choice)
+    // A free scout is passed over like a built one, unless it is all there is to take
+    const others = wantsNoScout(state, player) ? open.filter((choice) => choice !== 'scout') : open
+    return (others.length > 0 ? others : open).map((choice) => action('claimBarbarian', { offerId: barbarian.id, choice }))
   }
   const toPlace = repositionableFiguresOf(state, player).find((figure) => figure.required === true && figure.squares.length > 0)
   if (toPlace !== undefined) return toPlace.squares.map(({ column, row }) => ({ kind: 'reposition', pieceId: toPlace.pieceId, column, row }))
@@ -352,7 +356,9 @@ function startOfTurnMoves(state: GameState, player: Playerhand): readonly Comput
     ...freeBuildings('gianniniBuild', view.giannini?.choices ?? []),
     ...freeBuildings('tajMahalBuild', view.tajMahal?.choices ?? []),
     ...(view.greatWall?.cities ?? []).map(({ pieceId }) => action('greatWallWalls', { cityPieceId: pieceId })),
-    ...(view.hangingGardens?.figures ?? []).filter(({ available }) => available).map(({ kind }) => action('hangingGardensFigure', { figure: kind })),
+    ...(view.hangingGardens?.figures ?? [])
+      .filter(({ available, kind }) => available && !(kind === 'scout' && wantsNoScout(state, player)))
+      .map(({ kind }) => action('hangingGardensFigure', { figure: kind })),
   )
   const centres = view.cities
   for (const scout of view.scouts) {
@@ -370,10 +376,14 @@ function anyPhaseBuildings(state: GameState, player: Playerhand): readonly Compu
   ]
 }
 
+/** With its cities founded, a new scout would only be there to be looted (human, 2026-12-26). */
+const wantsNoScout = (state: GameState, player: Playerhand): boolean => ownCityPieces(state, player).length >= WANTED_CITIES
+
 export function buildMoves(state: GameState, player: Playerhand, onlyCity?: string): readonly ComputerMove[] {
+  const settled = wantsNoScout(state, player)
   return buildOptionsOf(state, player)
     .filter((city) => city.status === 'ready' && (onlyCity === undefined || city.cityPieceId === onlyCity))
-    .flatMap((city) => city.choices.flatMap((choice): readonly ComputerMove[] => {
+    .flatMap((city) => city.choices.filter((choice) => !(settled && choice.item.kind === 'scout')).flatMap((choice): readonly ComputerMove[] => {
       const base = {
         cityPieceId: city.cityPieceId,
         item: choice.item,

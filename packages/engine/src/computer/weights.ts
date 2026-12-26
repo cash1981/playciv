@@ -7,6 +7,16 @@
 import adjustments from '../../data/computer-civilizations.json' with { type: 'json' }
 import data from '../../data/computer-weights.json' with { type: 'json' }
 
+/** An opening with a policy that buys a free tech as the game starts. */
+export interface Opening {
+  /** The trade the capital is to give at setup; the most there is when no square gives that much. */
+  readonly capitalTrade: number
+  /** The social policy to take: only Rationalism buys a tech. */
+  readonly policy: string
+  /** What the free tech is to be, the most wanted first. */
+  readonly techs: readonly string[]
+}
+
 /** A weight that is a plain number, and one that is a table of names and points. */
 type NumberWeight = { [K in keyof Weights]-?: Weights[K] extends number ? K : never }[keyof Weights]
 
@@ -15,6 +25,8 @@ type NumberWeight = { [K in keyof Weights]-?: Weights[K] extends number ? K : ne
  * of a table. They live in `data/computer-civilizations.json`, which `pnpm train:computer --civilizations` rewrites.
  */
 export interface Adjustment {
+  /** Not a value: moves the computer makes as the game starts (`strategy.ts`). */
+  readonly opening?: Opening
   readonly scale?: Readonly<Partial<Record<NumberWeight, number>>>
   readonly techs?: Readonly<Record<string, number>>
   readonly policies?: Readonly<Record<string, number>>
@@ -77,6 +89,8 @@ export interface Weights {
   /** The social policies, the best first when a slot opens. */
   readonly policies: Readonly<Record<string, number>>
   readonly governments: Readonly<Record<string, number>>
+  /** The civilization's opening, where it has one: set by `weightsFor`, not part of the shared numbers. */
+  readonly opening?: Opening
   /** By civilization name. A profile without it gets the bundled adjustments; `{}` switches them all off. */
   readonly civilizations?: Readonly<Record<string, Adjustment>>
 }
@@ -99,5 +113,6 @@ export function weightsFor(weights: Weights, civilization: string | undefined): 
     techs: added(weights.techs, adjustment.techs),
     policies: added(weights.policies, adjustment.policies),
     governments: added(weights.governments, adjustment.governments),
+    ...(adjustment.opening === undefined ? {} : { opening: adjustment.opening }),
   }
 }

@@ -2089,6 +2089,19 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   civilization, a factor on some of the plain numbers and points added to the tables; `weightsFor` applies them for the
   civilization the computer plays. They started from what each card says, and `pnpm train:computer --civilizations`
   checks and trains them on pairs of the same game, so they are estimates, not rules.
+- **The Greeks open with Rationalism** (human, 2026-12-26): the capital goes where setup gives 4 trade, the policy is
+  Rationalism, and in the first Start of Turn, after Democracy's 2 trade, its free tech is Horseback Riding, for the movement of
+  3 that gets a second city out, or Agriculture when that cannot be had (`keptToOpening`, `openingMove`; the `opening` entry in
+  `data/computer-civilizations.json`). It buys nothing more with Rationalism (`withoutLaterRationalism`). On 200 deals it won as
+  often as without the opening (135 to 132), so it is the player's start, not a proven gain.
+- **Measured and left out** (human, 2026-12-26: a suggestion that is not good is not implemented). On the same 200 deals: the
+  opening for the Egyptians with 6 trade won 92 with Agriculture and 83 with Horseback Riding, against 108 without; saving for a
+  level I and a level II tech together at 17 trade, with level III and higher still researched, won 70 for the Greeks and 53
+  for the Egyptians (15 and 8 with nothing researched); buying with Rationalism whenever the values liked it won 109 and 68.
+- **With three cities it takes no more scouts** (human, 2026-12-26: a spare scout is there to be looted; `wantsNoScout`): it
+  builds none, nor takes a free one from the Hanging Gardens or, when something else is offered, from Friendly Barbarians. The
+  exception the human named, a scout for a resource or for production, is not made: it could not protect one. Not building one
+  won 213 to 187 on 400 deals, a margin luck could give; building as before built one in 315 of 350 such games.
 - **It learns only when it is trained**, never from games people play. `pnpm train:computer [minutes]` nudges all the numbers
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
   a separate match, with at least 100 seat-swapped pairs counted and no dispatched game stuck. The statistical threshold is
@@ -2107,7 +2120,7 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - A person who takes the name "Computer" makes the computer "The computer": the log tells the two apart by name.
 
 Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts`, `packages/web/src/lib/computerOpponent.ts`; tests
-`computer.test.ts`, `computer-strategy.test.ts`, `computer-civilizations.test.ts`, `computer-wins.test.ts`,
+`computer.test.ts`, `computer-strategy.test.ts`, `computer-civilizations.test.ts`, `computer-wins.test.ts`, `computer-openings.test.ts`,
 `computer-plan.test.ts`, `computer-level.test.ts`, server `computer-games.test.ts`, web `computerOpponent.test.ts`.
 
 ## Unrated games

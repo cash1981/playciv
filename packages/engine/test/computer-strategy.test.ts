@@ -22,8 +22,10 @@ import {
   citiesFirst, coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, openingWorth, techPathWorth,
 } from '../src/computer/strategy.js'
 import type { TriedMove } from '../src/computer/strategy.js'
-import { phaseMoves, phaseToPlay } from '../src/computer/candidates.js'
+import { buildMoves, phaseMoves, phaseToPlay } from '../src/computer/candidates.js'
 import { foundCityCheck, foundingFiguresOf } from '../src/city-founding.js'
+import { findBoardAsset } from '../src/board.js'
+import { ownCityPieces } from '../src/city-founding.js'
 import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
 import type { Weights } from '../src/computer/weights.js'
 import { findPlayer } from '../src/state.js'
@@ -363,5 +365,46 @@ describe('the order the figures move in while a city is missing', () => {
     }
     const armyMove: TriedMove = { move: { kind: 'travel', pieceIds: [army.id], column: 0, row: 0, route: [] }, score: 1, next: republic }
     expect(citiesFirst(republic, playerId, [armyMove], 0, weights).tried).toEqual([armyMove])
+  }, 120_000)
+})
+
+describe('scouts once the cities are founded', () => {
+  const buildsScout = (state: GameState, playerId: string): boolean =>
+    buildMoves(state, findPlayer(state, playerId)!).some((move) =>
+      move.kind === 'action' && (move.payload as { readonly item?: { readonly kind: string } }).item?.kind === 'scout')
+
+  /** The player with one city more: on the first square of the map where the piece counts as one. */
+  const withCity = (state: GameState, playerId: string, piece: 'city2' | 'metropolis2'): GameState => {
+    const count = (each: GameState): number => ownCityPieces(each, findPlayer(each, playerId)!).length
+    const assetId = `cities/${findPlayer(state, playerId)!.color!.toLowerCase()}${piece}`
+    const asset = findBoardAsset(assetId)!
+    for (let row = 0; row < 20; row++) {
+      for (let column = 0; column < 20; column++) {
+        const centre = squareCentre(state.board, { column, row })
+        const placed = placePiece(state, { playerId, assetId, x: centre.x - asset.width / 2, y: centre.y - asset.height / 2 })
+        if (placed.ok && count(placed.value) > count(state)) return placed.value
+      }
+    }
+    throw new Error(`no square for ${assetId}`)
+  }
+
+  it('may be built with two cities, and not with three', () => {
+    let moment: { readonly state: GameState; readonly playerId: string } | undefined
+    selfPlay({
+      seed: 'spare-scout',
+      weights: [DEFAULT_WEIGHTS, DEFAULT_WEIGHTS],
+      maxTurns: 3,
+      step: (state, _seat, playerId) => {
+        if (moment === undefined && phaseToPlay(state, playerId) === 'CM' && buildsScout(state, playerId)) moment = { state, playerId }
+        return computerStep(state, playerId)
+      },
+    })
+    const { state, playerId } = moment!
+    const two = withCity(state, playerId, 'city2')
+    expect(buildsScout(two, playerId)).toBe(true)
+    const three = withCity(two, playerId, 'metropolis2')
+    expect(ownCityPieces(three, findPlayer(three, playerId)!)).toHaveLength(3)
+    expect(buildsScout(three, playerId)).toBe(false)
+    expect(buildMoves(three, findPlayer(three, playerId)!).length).toBeGreaterThan(0)
   }, 120_000)
 })

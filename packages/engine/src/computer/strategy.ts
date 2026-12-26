@@ -8,19 +8,24 @@
  * 4. Coins can be looted, so an economic victory is the hardest.
  * 5. A level 3 tech before culture, which costs trade from level 2; then defend until the culture victory.
  *
- * Only the computer's own standing is judged by it, never the opponent's. All but one piece are values; the exception is the order
- * the figures move in while a city is missing (`citiesFirst`), which no value can see.
+ * A civilization may also have an opening (`keptToOpening`, `openingMove`), named in `data/computer-civilizations.json`.
+ *
+ * Only the computer's own standing is judged by it, never the opponent's. All but the openings and one other piece are values;
+ * that one is the order the figures move in while a city is missing (`citiesFirst`), which no value can see.
  */
 
+import { availableActionsFor } from '../assisted.js'
 import { mapCellOf } from '../blockade.js'
 import type { Cell } from '../blockade.js'
 import { cityLimitOf, foundCityCheck, foundingFiguresOf, ownCityPieces } from '../city-founding.js'
 import { CULTURE_LADDER } from '../culture-track.js'
 import { findPlayer } from '../state.js'
 import type { GameState } from '../state.js'
+import { tradeAroundCitiesOf } from '../trade-collection.js'
 import { turnStatus } from '../turn.js'
+import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
-import type { Weights } from './weights.js'
+import type { Opening, Weights } from './weights.js'
 
 /** The cities the advice aims for. */
 export const WANTED_CITIES = 3
@@ -75,6 +80,58 @@ export function cultureStepsWorth(step: number, hasLevelThree: boolean, w: Weigh
 
 /** How much more an attack is to be feared, the further the computer is on the way to a victory it has to sit out. */
 export const guardedFear = (cultureStep: number, w: Weights): number => w.fear * (1 + w.guard * (cultureStep / CULTURE_LADDER.length))
+
+/** The turns an opening is kept to. */
+const OPENING_TURNS = 3
+
+/** The opening still being played by `playerId`: over once they hold one of its techs, or the first turns are past. */
+function underWay(state: GameState, playerId: string, opening: Opening | undefined): Opening | undefined {
+  const player = findPlayer(state, playerId)
+  if (opening === undefined || player === undefined || turnStatus(state).currentTurn > OPENING_TURNS) return undefined
+  return player.techsChosen.some((tech) => opening.techs.includes(tech.name)) ? undefined : opening
+}
+
+/**
+ * The choices an opening leaves, of those on offer: a capital with its trade, its policy, and its tech as the free one. All of
+ * them where it has nothing to say.
+ */
+export function keptToOpening(state: GameState, playerId: string, moves: readonly ComputerMove[], opening: Opening | undefined): readonly ComputerMove[] {
+  const kept = underWay(state, playerId, opening)
+  if (kept === undefined || moves.length === 0) return moves
+  const policy = moves.filter((move) => move.kind === 'choosePolicy' && move.name === kept.policy)
+  if (policy.length > 0) return policy
+  if (moves.every((move) => move.kind === 'setCapital')) {
+    const trade = moves.map((move) => {
+      const placed = applyComputerMove(state, playerId, move)
+      const player = placed.ok ? findPlayer(placed.value, playerId) : undefined
+      return placed.ok && player !== undefined ? tradeAroundCitiesOf(placed.value, player) : 0
+    })
+    const enough = Math.min(kept.capitalTrade, Math.max(...trade))
+    return moves.filter((_, index) => (trade[index] ?? 0) >= enough)
+  }
+  for (const name of kept.techs) {
+    const wanted = moves.filter((move) => move.kind === 'research' && move.techName === name)
+    if (wanted.length > 0) return wanted
+  }
+  return moves
+}
+
+/** What an opening does at once in Start of Turn: the trade the government adds, and then the tech Rationalism buys. */
+export function openingMove(state: GameState, playerId: string, opening: Opening | undefined): ComputerMove | null {
+  if (underWay(state, playerId, opening) === undefined) return null
+  const ready = new Set(availableActionsFor(state, playerId).filter((each) => each.status === 'ready').map((each) => each.action))
+  const kind = (['democracyTrade', 'rationalismI'] as const).find((each) => ready.has(each))
+  return kind === undefined ? null : { kind: 'action', action: kind }
+}
+
+/**
+ * A civilization with an opening buys only the opening's tech with Rationalism: buying more with it, whenever the values liked
+ * it or by saving up for a level I and a level II tech together, made the computer weaker.
+ */
+export function withoutLaterRationalism(moves: readonly ComputerMove[], opening: Opening | undefined): readonly ComputerMove[] {
+  if (opening === undefined) return moves
+  return moves.filter((move) => !(move.kind === 'action' && (move.action === 'rationalismI' || move.action === 'rationalismII')))
+}
 
 /** A move the computer has tried: what it leads to and what that is worth. */
 export interface TriedMove {

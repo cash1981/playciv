@@ -28,6 +28,14 @@
     "scale": {
       "greatPerson": 1.5,
       "tech": 1.2
+    },
+    "opening": {
+      "capitalTrade": 4,
+      "policy": "Rationalism",
+      "techs": [
+        "Horseback Riding",
+        "Agriculture"
+      ]
     }
   },
   "Aztecs": {
