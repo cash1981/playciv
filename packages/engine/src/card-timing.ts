@@ -237,7 +237,7 @@ export const AUTOMATIC_EFFECTS: ReadonlyMap<string, string> = new Map([
   ['Leonidas', 'adds 8 to your combat bonus until the battle ends; only the defender, with fewer units played than the opponent'],
   ['Joan of Arc', 'adds your unspent culture to your combat bonus until the battle ends; only the defender'],
   ['Florence Nightingale', 'saves your killed units, so they stay in your hand'],
-  ['Georgy Zhukov', 'is revealed and stays faceup: each time one of your units is killed after this, you deal 1 wound to an enemy unit of your choice'],
+  ['Georgy Zhukov', 'is revealed and stays faceup: for each of your units killed in this battle, also before this, you deal 1 wound to an enemy unit of your choice'],
   ['Gustavus Adolphus', 'discards the units you have drawn for a battle and not placed, and draws the same number of new units of the types you choose'],
   ['Nikola Tesla', 'places a tech you have just added to your pyramid one level lower, as you choose; it still costs the trade of its own level'],
   ['Counterfeiters', 'makes the player you choose discard a coin token, from the counter you choose'],

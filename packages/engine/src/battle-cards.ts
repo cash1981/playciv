@@ -61,12 +61,12 @@ const killedOf = (battle: Battle, side: BattleSideId): readonly ArenaUnit[] =>
 const killedIdsOf = (battle: Battle, side: BattleSideId): readonly string[] =>
   [...battle.arena, ...battle.departedUnits].filter((unit) => unit.side === side && unit.killed).map((unit) => unit.id)
 
-/** Zhukov's wounds the player has earned and not yet dealt: their units killed since the card was played. */
+/** Zhukov's wounds the player has earned and not yet dealt: one for each of their units killed in this battle. */
 export function zhukovOwed(battle: Battle, playerId: string): number {
   const entry = (battle.zhukov ?? []).find((candidate) => candidate.playerId === playerId)
   const side = playerSideOf(battle, playerId)
   if (entry === undefined || side === null) return 0
-  return Math.max(0, killedIdsOf(battle, side).filter((id) => !entry.deadIds.includes(id)).length - entry.dealt)
+  return Math.max(0, killedIdsOf(battle, side).length - entry.dealt)
 }
 
 /** The wounds Zhukov has dealt for the card play `actionId`, in the battle on now or the one set aside. */
@@ -278,11 +278,11 @@ export function applyBattleCard(
   const side = playerSideOf(battle, player.playerId)
   if (side === null) return undefined
   if (name === ZHUKOV) {
-    const entry = { playerId: player.playerId, deadIds: killedIdsOf(battle, side), dealt: 0, actionId }
+    const entry = { playerId: player.playerId, dealt: 0, actionId }
     return {
       state: { ...state, battle: { ...battle, zhukov: [...(battle.zhukov ?? []), entry] } },
       effect: { battleId: battle.id, zhukov: true },
-      said: ', dealing 1 wound to an enemy unit each time one of their units is killed from now on',
+      said: ', dealing 1 wound to an enemy unit for each of their units killed in this battle',
     }
   }
   const amount = name === LEONIDAS ? LEONIDAS_BONUS : name === JOAN_OF_ARC ? player.stats.culture : undefined

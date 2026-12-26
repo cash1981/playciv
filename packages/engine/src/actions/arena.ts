@@ -1357,7 +1357,7 @@ export function zhukovWound(state: GameState, input: ZhukovWoundInput): ActionRe
   if (card !== undefined && card.kind === 'greatperson' && isGreatPersonBlockaded(state, player, card)) {
     return refuse(greatPersonBlockadeReason(card, ZHUKOV))
   }
-  if (zhukovOwed(battle, input.playerId) <= 0) return refuse(`${ZHUKOV} has no wound to deal: none of your units has been killed since you played him.`)
+  if (zhukovOwed(battle, input.playerId) <= 0) return refuse(`${ZHUKOV} has no wound to deal: one is owed for each of your units killed in this battle, and none is left.`)
   const target = battle.arena.find((unit) => unit.id === input.arenaUnitId)
   if (target === undefined) return err({ kind: 'ARENA_UNIT_NOT_FOUND', arenaUnitId: input.arenaUnitId })
   if (target.side === side) return refuse('Choose an enemy unit.')
