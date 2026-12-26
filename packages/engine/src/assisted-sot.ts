@@ -11,6 +11,8 @@
  * table entry and not a copy of the code.
  */
 
+import { marketCount } from './market-resources.js'
+import { iconLeftFor } from './harvest-squares.js'
 import { placeUnchecked, removePiece } from './actions/board.js'
 import {
   REPEAT_NOTE,
@@ -604,9 +606,16 @@ const patronage: AssistedActionDefinition = {
 function outskirtsChoices(state: GameState, player: Playerhand, cityPieceId: string) {
   const options = cityActionsOf(state, player).find((candidate) => candidate.cityPieceId === cityPieceId)
   if (options === undefined) return undefined
-  const choices = options.harvest.choices.filter(
-    (choice, index, all) => all.findIndex((other) => other.resource === choice.resource) === index,
-  )
+  // No card helps here: Feudalism is no city action, so it needs an icon nothing has harvested this turn
+  const choices = options.harvest.choices
+    .filter((choice, index, all) => all.findIndex((other) => other.resource === choice.resource) === index)
+    .map((choice) => {
+      const squares = [...new Set(options.harvest.choices.filter((other) => other.resource === choice.resource).flatMap((other) => other.squares))]
+      const reason = marketCount(state, choice.resource) <= 0
+        ? `The market has no ${choice.resource} token left.`
+        : iconLeftFor(state, player, { resource: choice.resource, squares }) ? null : 'Already harvested this turn.'
+      return { ...choice, squares, available: reason === null, unavailableReason: reason }
+    })
   return { label: options.label, choices }
 }
 
@@ -635,7 +644,7 @@ const feudalismHarvest: AssistedActionDefinition = {
     if ('blocked' in open) return open.blocked
     if (cityPiecesOf(state, player).length === 0) return blocked('unavailable', 'You have no city on the map.')
     const offered = cityActionsOf(state, player).some((city) =>
-      city.harvest.choices.some((choice) => choice.available),
+      outskirtsChoices(state, player, city.cityPieceId)?.choices.some((choice) => choice.available) === true,
     )
     if (!offered) {
       return blocked(
@@ -721,6 +730,7 @@ const feudalismHarvest: AssistedActionDefinition = {
         pieceId: piece.id,
         position: { x: piece.x, y: piece.y },
         historyId: entry.id,
+        squares: choice.squares,
       },
       logId: lastLogId(logged),
     })

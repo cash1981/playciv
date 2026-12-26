@@ -899,8 +899,7 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
   (see "Wonder effects"). A wonder made obsolete is disabled and loses its effects (see "Wonder effects").
 - **Judgements not settled with the human:** a card over the hand size can still be played (base p. 18 says discard first);
   a passive Great Person with a timing word is listed and only turned faceup by "use"; a tech grant is spent by the first
-  matching-level hidden tech revealed in Start of Turn; "a scout placed this turn gathers next turn" is told, not enforced;
-  the same resource icon harvested twice in a turn is warned about, not tracked.
+  matching-level hidden tech revealed in Start of Turn; "a scout placed this turn gathers next turn" is told, not enforced.
 - **Not built:** Great Person abilities needing a map marker, killing markers, map tile 16a, effects of played cards on
   other players, metropolis growth, and a guard for the owner's board Undo against changes a vote undo made itself.
 
@@ -1709,6 +1708,11 @@ City actions on the assisted contract, reading only the board.
   under a building, wonder, Great Person or disaster token is covered (human, also for scouts), and a disaster token also
   covers culture (human). Market supply is as many as players, at most five. Angkor Wat's second harvest is a button
   (see "Wonder effects").
+- **Each resource icon once a turn** (human, 2026-12-26), by Feudalism or by a city, also not by two cities
+  (`harvest-squares.ts`). Exceptions: the extra action of Ada Lovelace or Supply Drop, taken after the city's first
+  action, may take again what any earlier harvest took, and Angkor Wat's second harvest what its own city's took. Atomic Theory's and Monarchy's extra actions are no
+  exception. A record keeps every square its choice covered and the player never picks one: a harvest fits while all of
+  the turn's harvests can still have an icon each. Tokens placed by hand are not counted.
 - **Undo:** Devote is refused when the culture was spent, Harvest when the token left the player's area.
 
 Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-person-data.ts`,
