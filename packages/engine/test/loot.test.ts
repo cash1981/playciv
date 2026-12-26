@@ -673,6 +673,25 @@ describe('what other players see', () => {
     }
   })
 
+  it('drops finished loot from the winner’s view once the turn it was taken in is over', () => {
+    const state = take(claimOne(), { kind: 'trade', amount: 1 })
+    // Turns before this number count as finished for everybody
+    const later: GameState = { ...state, chatOrdersStartTurn: 2 }
+    expect(toPlayerView(later, CASH1981).you?.lootClaims).toEqual([])
+    // It stays in the game, so the end of the battle still cannot be undone over its taking, and the refusals say why
+    expect(claimsOf(later)).toHaveLength(1)
+    expect(describeError(unwrapErr(undoEndBattle(later, { playerId: CASH1981 })))).toContain('in an earlier turn')
+    expect(describeError(unwrapErr(undoLootTaking(later, { playerId: CASH1981, claimId: onlyClaim(later).id })))).toContain('earlier turn')
+  })
+
+  it('keeps loot not yet taken in the winner’s view in a later turn, and then until that turn is over', () => {
+    const later: GameState = { ...claimOne(), chatOrdersStartTurn: 2 }
+    expect(toPlayerView(later, CASH1981).you?.lootClaims).toHaveLength(1)
+    const taken = take(later, { kind: 'trade', amount: 1 })
+    expect(toPlayerView(taken, CASH1981).you?.lootClaims[0]?.taken).toHaveLength(1)
+    expect(toPlayerView({ ...taken, chatOrdersStartTurn: 3 }, CASH1981).you?.lootClaims).toEqual([])
+  })
+
   it('shows a closed or used up claim as nothing left to take', () => {
     const state = take(claimOne(), { kind: 'trade', amount: 1 })
     expect(toPlayerView(state, ITCHI).lootClaims[0]?.remaining).toBe(0)
