@@ -28,6 +28,7 @@ import { itemName } from '../item.js'
 import type { Item, TechItem } from '../item.js'
 import { lootClaimViewsOf } from '../loot.js'
 import type { LootEffect, LootOption } from '../loot.js'
+import { resourcePaymentOptions } from '../assisted-resources.js'
 import { marketKinds } from '../market-resources.js'
 import { figureBelongsTo, groupMovementOptions, planGroupRoute, planRoute, figureMovementOptions } from '../movement.js'
 import type { MovementPlayer } from '../movement.js'
@@ -290,7 +291,7 @@ function buttonMoves(state: GameState, player: Playerhand): readonly ComputerMov
         case 'gunpowder': {
           // The targets the game accepts; a building in no one's outskirts costs nobody anything, so it is left alone
           const { wonders, buildings } = gunpowderTargetsOf(state, state.players, player.playerId)
-          const [resources] = resourcePayments(player, GUNPOWDER_COST)
+          const [resources] = resourcePayments(state, player, GUNPOWDER_COST)
           if (resources === undefined) return []
           return [
             ...wonders.map(({ pieceId }) => ({ mode: 'obsolete', wonderPieceId: pieceId })),
@@ -301,19 +302,18 @@ function buttonMoves(state: GameState, player: Playerhand): readonly ComputerMov
           return ['Wheat', 'Iron', 'Silk', 'Incense'].map((marketResource) => action(kind, { marketResource }))
         case 'pottery':
         case 'philosophy':
-          return resourcePayments(player, kind === 'pottery' ? 2 : 3).map((resources) => action(kind, { resources }))
+          return resourcePayments(state, player, kind === 'pottery' ? 2 : 3).map((resources) => action(kind, { resources }))
         default:
           return [payment === undefined ? action(kind) : action(kind, { payments: [payment] } as AssistedPayload)]
       }
     })
 }
 
-/** The resource tokens to pay with for "any 2" and "any 3": the first held, by name. */
-function resourcePayments(player: Playerhand, count: number): readonly (readonly string[])[] {
-  const names = player.items
-    .filter((item) => (item.kind === 'hut' || item.kind === 'village') && !item.used)
-    .map((item) => ('name' in item ? String(item.name) : ''))
-    .filter((name) => ['Iron', 'Wheat', 'Silk', 'Incense', 'Spy', 'Uranium'].includes(name))
+/** The resource tokens to pay with for "any 2" and "any 3", from the hand and the player's area; cards are kept. */
+function resourcePayments(state: GameState, player: Playerhand, count: number): readonly (readonly string[])[] {
+  const names = resourcePaymentOptions(state, player.playerId, [null])
+    .filter(({ choice, usesCurie }) => choice.kind !== 'card' && choice.kind !== 'kremlin' && usesCurie !== true)
+    .map(({ choice }) => choice.resource)
   return names.length < count ? [] : [names.slice(0, count)]
 }
 

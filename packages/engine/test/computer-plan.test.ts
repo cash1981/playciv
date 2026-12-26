@@ -163,7 +163,7 @@ describe('what the opponent may do in reply', () => {
     const scout = figure(me.color!, 'scout')
     const at = mapCellOf(state.board, scout)!
     // Only the scouts count here
-    const scoutsOnly = { ...weights, army: 0, unit: 0 }
+    const scoutsOnly = { ...weights, army: 0, unit: 0, fear: 0 }
     const lone = put(state, figure(rival.color!, 'army').id, at.column + 1, at.row)
     const risk = replyRisk(lone, playerId, scoutsOnly)
     expect(risk).toBeCloseTo(weights.scout)

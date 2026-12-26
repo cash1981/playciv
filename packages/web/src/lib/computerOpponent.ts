@@ -17,7 +17,7 @@ export const computerGameLabel = (level: ComputerLevel | undefined): string =>
 /** Time to see what the computer did before it does the next thing. */
 export const COMPUTER_PAUSE_MS = 500
 /** Failures in a row before the player is asked to try again: a single one is often just the network. */
-const MOST_FAILURES = 3
+const MOST_FAILURES = 4
 
 export type ComputerView = Pick<PlayerView, 'rev' | 'active' | 'vsComputer'> & { readonly you: unknown; readonly computerToMove?: boolean }
 

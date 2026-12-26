@@ -99,7 +99,7 @@ describe('a game against the computer', () => {
     const easy = await create({ computerLevel: 'easy' })
     expect(await effortOf(easy, 1)).toBe('little')
     expect(await effortOf(easy, 0)).toBe('easy')
-    expect(await effortOf(await create(), 0)).toBe('full')
+    expect(await effortOf(await create(), 0)).toBe('deep')
   }, 30_000)
 
   it('moves the computer one step for each request, in its own name, until it waits for the person', async () => {

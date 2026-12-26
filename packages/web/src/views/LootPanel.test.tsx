@@ -242,10 +242,26 @@ describe('the loot panel of the winner', () => {
     expect(dismiss).toHaveBeenCalledWith('game-1', 'claim-1')
   })
 
-  it('is gone once the loot is used up, also when something was taken', () => {
-    renderPanel(viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'culture', cost: 1, final: false }] })]))
-    expect(screen.queryByRole('region', { name: 'Loot' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Undo last' })).toBeNull()
+  it('keeps used-up loot with its Undo last until Movement is over, and drops it from Research on', () => {
+    const used = viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'culture', cost: 1, final: false }] })])
+    const inPhase = (phase: string | null): PlayerView =>
+      ({ ...used, activeTurn: { waitingFor: phase === null ? [] : [{ username: 'Alice', phase }] } }) as unknown as PlayerView
+    for (const phase of ['SOT', 'CM', 'MOVEMENT']) {
+      renderPanel(inPhase(phase))
+      expect(screen.getByRole('button', { name: 'Undo last' })).toBeTruthy()
+      cleanup()
+    }
+    for (const phase of ['RESEARCH', null]) {
+      renderPanel(inPhase(phase))
+      expect(screen.queryByRole('region', { name: 'Loot' })).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('keeps the Undo of loot taken after the viewer had finished Movement', () => {
+    const late = viewWith([claim({ remaining: 0, open: false, options: [], taken: [{ effect: 'culture', cost: 1, final: false, afterMovement: true }] })])
+    renderPanel({ ...late, activeTurn: { waitingFor: [{ username: 'Alice', phase: 'RESEARCH' }] } } as unknown as PlayerView)
+    expect(screen.getByRole('button', { name: 'Undo last' })).toBeTruthy()
   })
 
   it('disables every button while busy or read-only', () => {

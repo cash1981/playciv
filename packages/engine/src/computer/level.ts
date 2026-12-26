@@ -10,7 +10,7 @@ export const isComputerLevel = (value: unknown): value is ComputerLevel => COMPU
 /** What each level thinks, and then what it falls back on each time a move has failed. */
 const EFFORTS: Readonly<Record<ComputerLevel, readonly [Effort, ...Effort[]]>> = {
   easy: ['easy', 'little', 'least'],
-  normal: ['full', 'little', 'least'],
+  normal: ['deep', 'full', 'little', 'least'],
 }
 
 /** The thought that goes into a move that has failed `failures` times before. A game without a level is normal. */

@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest'
 import { endBattleAction, initiateBattle, killArenaUnit, placeUnitInArena, undoEndBattle } from '../src/actions/arena.js'
 import { undoLastBoardChange } from '../src/actions/board.js'
 import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
+import { markPhasesDone } from '../src/actions/turn.js'
+import { turnStatus } from '../src/turn.js'
 import { chooseTech, revealTech } from '../src/actions/player.js'
 import { areaAt, playerAreas } from '../src/board.js'
 import { EMPTY_COIN_SOURCES } from '../src/coins.js'
@@ -617,6 +619,20 @@ function cardAway(state: GameState): GameState {
   const kept = winner.items.filter((item) => item.kind !== 'cultureI')
   return { ...state, players: state.players.map((player) => (player.playerId === CASH1981 ? { ...winner, items: kept } : player)) }
 }
+
+describe('the Undo of loot taken after Movement', () => {
+  const taken = (state: GameState) => toPlayerView(state, CASH1981).you?.lootClaims[0]?.taken[0]
+
+  it('marks a taking made after the winner finished Movement, so it stays in view', () => {
+    const state = claimOne()
+    const moved = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: turnStatus(state).currentTurn, upToPhase: 'MOVEMENT' }))
+    expect(taken(take(moved, { kind: 'trade', amount: 1 }))?.afterMovement).toBe(true)
+  })
+
+  it('leaves a taking made during Movement unmarked', () => {
+    expect(taken(take(claimOne(), { kind: 'trade', amount: 1 }))).not.toHaveProperty('afterMovement')
+  })
+})
 
 describe('what other players see', () => {
   const taken = (): GameState => take(take(claimTwo(), { kind: 'resource', item: 'village' }), { kind: 'resource', item: 'hut' })

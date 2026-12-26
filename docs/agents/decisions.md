@@ -584,8 +584,10 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
 - **Where the winner takes it** (human 2026-12-15): in "Your actions", above the tabs (not in "Your hand"), and an open claim
   counts as a choice waiting in its title. A trade or culture amount starts at the most that may be taken, as nearly always all
   of it is taken, and follows that maximum until the winner types another number. Loot that is used up or given up
-  leaves the panel at once, Undo last with it (human 2026-12-26), so the last taking can no longer be taken back there. The
-  claim itself stays in the winner's view until the turn it was last taken in is over. Those takings are then final, so
+  stays in the panel with Undo last until the winner's Movement is over, and leaves it from Research on (human
+  2026-12-26). Loot taken after the winner had already finished Movement, as a defender's can be, keeps its Undo until
+  the next turn. The claim itself stays in the winner's view until the turn it was last taken in is over. Those takings are
+  then final, so
   the end of the battle or the scout move that gave them can no longer be undone, and the refusal says so. A page without "Your actions" reads only the
   public line.
 - **Privacy.** The public view of a claim names who has how much from whom and how much is left (`lootClaims`); the options and
@@ -661,6 +663,8 @@ rule.
 - **Your actions** is shown to every player in a running game, never to a spectator. City Management holds "Your cities"
   (human: the old Cities panel was hard to find); the opponents' cities panel was removed (human), though the projection
   still carries their cities.
+- **A city card says what it has used** (human, 2026-12-26): next to the name, "Action used" with the actions of this
+  turn, or in green "used · extra action left" while the engine still offers an extra action. Nothing before it acts.
 - **End turn** in Your actions ends the viewer's earliest open phase; ending Research for everyone starts the next turn.
 - **Panel focus** (human): tabs show only ready and used actions; reasons live in the button title and a `?` dialog, never
   as paragraphs. A blocked Advance culture stays visible and disabled with its reason (human: players could not find it with
@@ -2059,17 +2063,22 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - **It holds back an opponent who is about to win:** `nearnessToVictory` rises steeply as their coins, culture marker or level 4
   techs near the end. The `threat` weight counts it against the computer, and their capital is worth more to reach.
 - **Levels** (human, 2026-12-26; `level.ts`): easy and normal, chosen when the game is created and kept in
-  `GameState.computerLevel`, absent for normal. Easy looks at 24 of its options and searches a battle only briefly, normal
-  looks at all of them. Neither sees anything the other does not. Easy beats normal in about one game in three (38 of 120,
-  self-play); looking at only 8 options, as a server's fallback does, lost 119 of 120.
-- **There is no hard level** (human, 2026-12-26): planning ahead (`plan.ts`, effort `deep`) was not measurably stronger than
-  normal (98 of 200; 100 without the reply risk, 101 following six moves instead of three). The code stays for measuring
-  (`pnpm benchmark:computer --a deep`). It follows up to three of its best moves up to two moves further, and makes one only
-  when its line, compared with ending the phase at once on each of three guesses of what is hidden (those where the line can
-  be played), ends better on average, counting what the opponent's next move could take (`replyRisk`: a figure their army can
-  reach). A move that gains nothing by itself is followed only when it spends something of the turn (movement, a city's
-  action, the research), so no free move can be repeated for ever. A figure already on its way, and the city-first rule, are
-  decided without planning.
+  `GameState.computerLevel`, absent for normal. Normal is the strongest the computer can play: it looks at all its options,
+  looks further ahead and counts what the opponent can do in reply. Easy looks at 24 of its options, searches a battle only
+  briefly and does neither. Neither sees anything the other does not. A move that fails on the server is made again with less
+  thought: full (no look-ahead), then little, then least.
+- **It counts the reply to a figure's move** (human, 2026-12-26): a move or exploration is scored less what it newly puts in
+  reach of an enemy army (`replyRisk`), so it does not give away a scout for a small gain, and still takes a risk that is
+  worth more than it costs. It counts who moves when (the human, 2026-12-26: the other player may move now and again first
+  in the next turn): with two moves in a row their armies gather, up to the stacking limit, and then attack, on figures and on
+  cities. Against the computer without it, this wins less (90 and 98 of 216 looking ahead, 102 of 224 without, against 106
+  and 110 counting one move), which is near the margin of chance; its copy does not attack that way, a person does.
+- **It looks further ahead** (`plan.ts`, effort `deep`): it follows up to three of its best moves up to two moves further, and
+  makes one only when its line, compared with ending the phase at once on each of three guesses of what is hidden (those
+  where the line can be played), ends better on average, counting `replyRisk`. A move that gains nothing by itself is followed
+  only when it spends something of the turn (movement, a city's action, the research), so no free move can be repeated for
+  ever. A figure already on its way, and the city-first rule, are decided without planning. Against itself this has not been
+  measurably stronger than without: the human asked for it because a person punishes what the computer's copy does not.
 - **It follows a player's advice** (human, 2026-12-26; `strategy.ts`): trade early (a capital with 3, then Agriculture and its
   metropolis, else Expansionism or Organized Religion), a second city in turn 2 and a third in turn 3, Irrigation as the first
   level 2 tech, Metalworking, then Chivalry and Metal Casting (more with incense), less faith in coins that can be looted, a level 3

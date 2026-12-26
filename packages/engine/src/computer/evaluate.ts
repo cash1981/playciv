@@ -25,9 +25,10 @@ import { pyramidNoRoomReason } from '../tech-pyramid.js'
 import { terrainAt } from '../terrain.js'
 import type { Terrain } from '../terrain.js'
 import { findResourceToken } from '../assisted-resources.js'
+import { stackingLimitOf } from '../great-person-effects.js'
 import { RESOURCE_KINDS, resourceName, squareIconsOfCell } from '../tile-icons.js'
 import { tradeCeilingOf } from '../limits.js'
-import { turnStatus } from '../turn.js'
+import { bySeat, seatAfter, turnOrderOf, turnStatus } from '../turn.js'
 import { cultureMarkerOf } from '../culture-track.js'
 import { COINS_FOR_ECONOMIC_VICTORY } from '../victory.js'
 import { grantedTechs, openGrants } from './candidates.js'
@@ -453,7 +454,8 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   points += techs * (w.tech + (w.techRace * techs) / 2)
   for (const tech of player.techsChosen) points += techWorth(tech, w)
   points += w.culture * player.stats.culture
-  points += w.resource * RESOURCE_KINDS.filter((kind) => findResourceToken(state, player.playerId, resourceName(kind))?.kind === 'piece').length
+  // A weights file saved before this number existed valued no resource
+  points += (w.resource ?? 0) * RESOURCE_KINDS.filter((kind) => findResourceToken(state, player.playerId, resourceName(kind))?.kind === 'piece').length
 
   // Income: trade past what the dearest tech costs is worth little, and so is production past the dearest thing to build
   const tradeIncome = economy.trade
@@ -523,38 +525,72 @@ export function nearnessToVictory(state: GameState, player: Playerhand): number 
 }
 
 /**
- * What the opponent's next move may cost: a figure of the player's that an enemy army can reach is at risk of it, and a scout
- * alone is simply lost. Cities are left to the evaluation, which counts their danger already.
+ * How many times `rival` moves its figures before `playerId` can move theirs again: once if it has not finished Movement this
+ * turn, and once if it goes before them in the next one (the start player passes clockwise).
+ */
+export function movesBeforeReply(state: GameState, playerId: string, rival: Playerhand): number {
+  const { currentTurn, players } = turnStatus(state)
+  const phase = players.find((status) => status.playerId === rival.playerId)?.phase
+  const thisTurn = phase !== null && phase !== 'RESEARCH' ? 1 : 0
+  const seats = bySeat(state.players)
+  const starter = turnOrderOf(state)[0]
+  const next = starter === undefined ? undefined : seatAfter(seats, starter.playernumber)
+  const order = turnOrderOf(state, next?.playernumber).map((player) => player.playerId)
+  return currentTurn > 0 && order.indexOf(rival.playerId) < order.indexOf(playerId) ? thisTurn + 1 : thisTurn
+}
+
+/** A threat the computer still has a move to get out of counts this much of one it has none against. */
+const AVOIDABLE = 0.5
+
+/**
+ * What the opponent may cost before the computer can move again (`movesBeforeReply`): a figure of the player's that an enemy
+ * army can reach is at risk of it, a scout alone is simply lost, and so may a city be. With two moves their armies first
+ * gather and then attack together, up to their stacking limit; with one, only those already on a square do.
  */
 export function replyRisk(state: GameState, playerId: string, w: Weights): number {
   const player = findPlayer(state, playerId)
   if (player === undefined) return 0
   const turnNumber = turnStatus(state).currentTurn
   const force = forceOf(state, player)
-  const safe = new Set(citiesOf(state, player).map((city) => cellKey(city.cell)))
+  const cities = citiesOf(state, player)
+  const safe = new Set(cities.map((city) => cellKey(city.cell)))
   const armies = figuresOf(state, player, 'army', turnNumber)
+  const armiesOn = (cell: Cell): number => armies.filter((army) => cellKey(army.cell) === cellKey(cell)).length
   const mine = [
     // Who fights for a figure: the armies on its square. A scout without one has nobody, however many scouts stand there
     ...armies.map((figure) => ({ figure, army: true, fighting: figure.stack })),
-    ...figuresOf(state, player, 'scout', turnNumber).map((figure) => ({
-      figure,
-      army: false,
-      fighting: armies.filter((other) => cellKey(other.cell) === cellKey(figure.cell)).length,
-    })),
+    ...figuresOf(state, player, 'scout', turnNumber).map((figure) => ({ figure, army: false, fighting: armiesOn(figure.cell) })),
   ].filter(({ figure }) => !safe.has(cellKey(figure.cell)))
-  if (mine.length === 0) return 0
 
   let risk = 0
   for (const rival of state.players) {
     if (rival.playerId === playerId) continue
     const theirs = forceOf(state, rival)
     const attackers = figuresOf(state, rival, 'army', turnNumber + 1)
-    for (const { figure, army, fighting } of mine) {
-      const chance = Math.max(0, ...attackers
-        .filter((attacker) => steps(attacker.cell, figure.cell) <= attacker.speed)
-        .map((attacker) => (fighting > 0 ? winChance(broughtBy(state, theirs, attacker.stack), broughtBy(state, force, fighting)) : 1)))
-      risk += chance * (army ? w.army + 2 * w.unit * force.mean : w.scout)
+    const moves = movesBeforeReply(state, playerId, rival)
+    const weight = moves === 0 ? AVOIDABLE : 1
+    const limit = stackingLimitOf(state, rival)
+    /** What they can bring to `cell`, or `null` when none of their armies gets there in time. */
+    const attackOn = (cell: Cell): Brought | null => {
+      const there = attackers.filter((attacker) => steps(attacker.cell, cell) <= attacker.speed * Math.max(1, moves))
+      if (there.length === 0) return null
+      const together = moves >= 2 ? Math.min(limit, there.length) : Math.max(...there.map((attacker) => attacker.stack))
+      return broughtBy(state, theirs, together)
     }
+    for (const { figure, army, fighting } of mine) {
+      const attack = attackOn(figure.cell)
+      if (attack === null) continue
+      const chance = fighting > 0 ? winChance(attack, broughtBy(state, force, fighting)) : 1
+      risk += weight * chance * (army ? w.army + 2 * w.unit * force.mean : w.scout)
+    }
+    let worst = 0
+    for (const city of cities) {
+      const attack = attackOn(city.cell)
+      if (attack === null) continue
+      const handSize = battleHandSize(state, player, armiesOn(city.cell), true)
+      worst = Math.max(worst, (city.capital ? 1 : 0.3) * winChance(attack, defendedBy(state, force, city, handSize)))
+    }
+    risk += weight * w.fear * worst
   }
   return risk
 }

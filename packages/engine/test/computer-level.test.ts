@@ -8,8 +8,8 @@ describe('the levels of the computer', () => {
   it('think less each time the same move has failed, and end at no thought', () => {
     const after = (level: (typeof COMPUTER_LEVELS)[number]): readonly string[] => [0, 1, 2, 3, 9].map((failures) => effortFor(level, failures))
     expect(after('easy')).toEqual(['easy', 'little', 'least', 'least', 'least'])
-    expect(after('normal')).toEqual(['full', 'little', 'least', 'least', 'least'])
-    expect(effortFor(undefined, 0)).toBe('full')
+    expect(after('normal')).toEqual(['deep', 'full', 'little', 'least', 'least'])
+    expect(effortFor(undefined, 0)).toBe('deep')
     expect(effortFor('easy', -1)).toBe('easy')
   })
 

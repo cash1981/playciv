@@ -58,6 +58,8 @@ function publicSeed(state: GameState, playerId: string): number {
 interface Mind {
   readonly playerId: string
   readonly weights: Weights
+  /** Whether it counts what the opponent's next move could take from a figure it moves. */
+  readonly wary: boolean
   map: MapKnowledge
 }
 
@@ -73,12 +75,19 @@ function scoreOf(before: GameState, after: GameState, mind: Mind): number {
 
 function rank(state: GameState, moves: readonly ComputerMove[], mind: Mind): readonly Tried[] {
   const seen = mind.map
+  let standing: number | undefined
+  /** How much more the opponent could take after a figure's move than before it (`replyRisk`). */
+  const danger = (move: ComputerMove, next: GameState): number => {
+    if (!mind.wary || (move.kind !== 'travel' && move.kind !== 'explore')) return 0
+    standing ??= replyRisk(state, mind.playerId, mind.weights)
+    return replyRisk(next, mind.playerId, mind.weights) - standing
+  }
   return moves
     .flatMap((move): readonly Tried[] => {
       const applied = applyComputerMove(state, mind.playerId, move)
       if (!applied.ok || applied.value === state) return []
       mind.map = seen
-      const score = scoreOf(state, applied.value, mind)
+      const score = scoreOf(state, applied.value, mind) - danger(move, applied.value)
       mind.map = seen
       return [{ move, score, next: applied.value }]
     })
@@ -197,7 +206,7 @@ export function chooseComputerMove(
   const imagined = imagine(state, playerId, seed)
   const player = findPlayer(imagined, playerId)
   if (player === undefined) return null
-  const mind: Mind = { playerId, weights: weightsFor(weights, player.civilization?.name), map: readMap(imagined.board) }
+  const mind: Mind = { playerId, weights: weightsFor(weights, player.civilization?.name), wary: effort === 'full' || effort === 'deep', map: readMap(imagined.board) }
 
   const answer = answersOf(imagined, player)
   if (answer !== null) return answer

@@ -81,6 +81,9 @@ export function CityCard({
   const hasControls = own !== undefined && !own.readOnly
   // An extra city action (Ada Lovelace, Supply Drop, Atomic Theory, Monarchy's capital) is taken with no question, so the city is not asked about
   const acted = own?.cityActions?.extraAction === true ? [] : (own?.cityActions?.actedThisTurn ?? [])
+  // What the title says about the city's action this turn, so a used city is seen without pressing anything
+  const taken = own?.cityActions?.actedThisTurn ?? []
+  const extraLeft = own?.cityActions?.extraAction === true
   /** Opens a panel, after asking when the city has already acted this turn. A "no" opens nothing. */
   function toggleGather(panel: GatherPanel): void {
     if (gather === panel) {
@@ -116,7 +119,14 @@ export function CityCard({
   )
   return (
     <li className="city-card">
-      <h4 className="city-label">{city.label}</h4>
+      <div className="city-title">
+        <h4 className="city-label">{city.label}</h4>
+        {taken.length > 0 && (
+          <span className={extraLeft ? 'city-acted city-acted-extra' : 'city-acted'}>
+            {extraLeft ? `${taken.join(', ')} used · extra action left` : `✓ Action used: ${taken.join(', ')}`}
+          </span>
+        )}
+      </div>
 
       <p className="city-figure">
         {city.communism !== undefined ? (
