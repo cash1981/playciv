@@ -2034,7 +2034,8 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - **While a city is missing in turns 1 to 3, its armies move before its scout** (`citiesFirst`): a scout that can reach a place
   for a city goes there and stays; otherwise the armies explore, and then move, first. An exploration is made even when it scores
   below staying, unlike the advice above. A value cannot say this, as it is about order. It too is off when `earlyCity` is 0.
-- **It finishes the figure it has started** before it moves another, since that ends the first one's move.
+- **It goes on with a figure it has started**, while that still gains something, before it moves another, which would end
+  the first one's move.
 - **Incense counts for the advised techs only when a city has it beside it**, never a token in hand: the techs would lose value
   when the token was spent, and the computer would hoard it.
 - **Its chance in a battle** (`winChance`) is fitted to 178,000 battles it played out against itself, not a rule of the game.
