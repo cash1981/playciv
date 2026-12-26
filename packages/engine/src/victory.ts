@@ -55,6 +55,31 @@ export function victoriesReached(before: GameState, after: GameState, playerId: 
   return militaryWinnerOf(before, after) === playerId ? ['military', ...standing] : standing
 }
 
+/** A player as the closing line names them: with the civilization they play, when they have one. */
+const namedWithCivilization = (player: Playerhand): string =>
+  player.civilization === null ? player.username : `${player.username} (${player.civilization.name})`
+
+/** Whose capital the military winner took: the other side of the battle that was just ended. */
+function beatenBy(after: GameState, winnerId: string): string {
+  const sides = after.endedBattle === null ? [] : [after.endedBattle.battle.attacker, after.endedBattle.battle.defender]
+  const loser = findPlayer(after, sides.find((side) => side.playerId !== winnerId)?.playerId ?? '')
+  return loser === undefined ? 'the enemy' : namedWithCivilization(loser)
+}
+
+/** What the winner did, and which victory it is, as the line that ends the game says it. */
+function howWon(after: GameState, winner: Playerhand, kind: VictoryKind): string {
+  switch (kind) {
+    case 'military':
+      return `${winner.username} destroyed the capital of ${beatenBy(after, winner.playerId)}: the military victory`
+    case 'tech':
+      return `${winner.username} researched ${SPACE_FLIGHT}: the tech victory`
+    case 'culture':
+      return `${winner.username} reached the Culture Victory space: the culture victory`
+    case 'economic':
+      return `${winner.username} has ${coinsOf(after, winner)} coins: the economic victory`
+  }
+}
+
 /**
  * A System line, so it never reads as the player playing on, with the time of the action that caused it, so a cancellation
  * counts it as that action's own line and not as later play (as `pyramids-blockade.ts` does).
@@ -82,12 +107,14 @@ export function settleVictory(before: GameState, after: GameState): GameState {
     next = announce(next, before, `${player.username} has ${coinsOf(after, player)} coins: an Economic victory`)
   }
   const military = reached.find(({ kinds }) => kinds.includes('military'))
-  const winner = (military ?? (after.vsComputer === true ? reached[0] : undefined))?.player
-  if (winner === undefined) return next
+  const won = military ?? (after.vsComputer === true ? reached[0] : undefined)
+  const [kind] = won?.kinds ?? []
+  if (won === undefined || kind === undefined) return next
+  const winner = won.player
 
   next = appendInfoLog(next, `${winner.username} won the game! Congratulations!`)
   // The line that ends every finished game: the finish time is read from it
-  next = appendInfoLog(next, 'The victory Ended this game')
+  next = appendInfoLog(next, `${howWon(after, winner, kind)} Ended this game`)
   // What was open in a live game ends with it, as when the players agree to end it
   return {
     ...next,

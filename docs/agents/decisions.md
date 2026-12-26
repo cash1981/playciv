@@ -329,6 +329,9 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
   do that.
 - **Against the computer the first victory of any kind wins and ends the game** (human, 2026-12-25; `GameState.vsComputer`, see
   "Computer opponent"). It is the base rules' own timing ("immediately wins", p. 22-23 and 26; F&F p. 6).
+- **The line that ends the game says who won and how** (human, 2026-12-26), a military victory with the loser and their
+  civilization: "testspiller destroyed the capital of Computer (Romans): the military victory Ended this game". It keeps
+  ending in "Ended this game", which the finish time is read from.
 - When a victory ends a game, the players get the usual "Game ended" mail (a live game or one against the computer sends none) and nobody is
   mailed that it is their turn.
 - **Checked once, after every action**, by comparing the state before and after (`settleVictory`, called last in
