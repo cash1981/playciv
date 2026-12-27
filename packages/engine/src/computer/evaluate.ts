@@ -182,7 +182,7 @@ interface Force {
   readonly bonus: number
 }
 
-function forceOf(state: GameState, player: Playerhand): Force {
+export function forceOf(state: GameState, player: Playerhand): Force {
   const units = player.items.filter(isUnit)
   // What an opponent holds is imagined unit by unit; their level is public
   const total = fightersOf(state, player, units).reduce((sum, unit) => sum + strengthOf(unit), 0)
@@ -191,7 +191,7 @@ function forceOf(state: GameState, player: Playerhand): Force {
 
 const brought = (force: Force, handSize: number): Brought => ({ units: Math.min(force.units, handSize) * force.mean, bonus: force.bonus })
 
-const broughtBy = (state: GameState, force: Force, armies: number): Brought => brought(force, battleHandSize(state, force.player, armies, false))
+export const broughtBy = (state: GameState, force: Force, armies: number): Brought => brought(force, battleHandSize(state, force.player, armies, false))
 
 interface Figure {
   readonly piece: BoardPiece
@@ -215,7 +215,7 @@ interface City {
   readonly walled: boolean
 }
 
-function citiesOf(state: GameState, player: Playerhand): readonly City[] {
+export function citiesOf(state: GameState, player: Playerhand): readonly City[] {
   const colour = player.color?.toLowerCase()
   return state.board.pieces.flatMap((piece) => {
     if (piece.category !== 'city' || colour === undefined || !piece.assetId.toLowerCase().includes(colour)) return []
@@ -227,7 +227,7 @@ function citiesOf(state: GameState, player: Playerhand): readonly City[] {
 const defenceOf = (city: City): number => (city.capital ? 12 : 6) + (city.walled ? 4 : 0)
 
 /** What the owner is expected to defend the city with. */
-function defendedBy(state: GameState, force: Force, city: City, handSize = battleHandSize(state, force.player, 1, true)): Brought {
+export function defendedBy(state: GameState, force: Force, city: City, handSize = battleHandSize(state, force.player, 1, true)): Brought {
   const { units, bonus } = brought(force, handSize)
   return { units, bonus: bonus + defenceOf(city) }
 }

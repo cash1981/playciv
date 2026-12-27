@@ -2098,7 +2098,9 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   worth more than it costs. It counts who moves when (the human, 2026-12-26: the other player may move now and again first
   in the next turn): with two moves in a row their armies gather, up to the stacking limit, and then attack, on figures and on
   cities. Against the computer without it, this wins less (90 and 98 of 216 looking ahead, 102 of 224 without, against 106
-  and 110 counting one move), which is near the margin of chance; its copy does not attack that way, a person does.
+  and 110 counting one move), which is near the margin of chance; its copy does not attack that way, a person does. Against the raider (`scripts/sparring.ts`,
+  2026-12-26) it did not help either: of 280 games the computer without it won 133, with it 123, and counting one move and no
+  cities 131.
 - **It looks further ahead** (`plan.ts`, effort `deep`): it follows up to three of its best moves up to two moves further, and
   makes one only when its line, compared with ending the phase at once on each of three guesses of what is hidden (those
   where the line can be played), ends better on average, counting `replyRisk`. A move that gains nothing by itself is followed
