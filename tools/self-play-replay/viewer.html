@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game replay</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      background: #10191c;
+      color: #e8ece8;
+      line-height: 1.5;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1500px; margin: auto; padding: 1rem 1rem 4rem; }
+    header, #seats { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+    header { margin-bottom: 1rem; justify-content: space-between; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 1.35rem; letter-spacing: -.04em; }
+    h2 { font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: #adbbb6; }
+    #seats span { border-left: .4rem solid; padding-left: .5rem; font-weight: 600; }
+    .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 25%); gap: 1rem; }
+    .map { min-width: 0; }
+    #board { width: 100%; display: block; background: #172527; border-radius: 10px; }
+    #board text { font: 600 26px system-ui; fill: #d1ded9; text-anchor: middle; dominant-baseline: central; }
+    #board .figure { filter: drop-shadow(0 1px 3px white); }
+    #board .target { fill: none; stroke: #ffe175; stroke-width: 7; filter: drop-shadow(0 0 3px black); }
+    .panel { background: #1a282b; border: 1px solid #354749; border-radius: 12px; padding: 1.25rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: .75rem; padding: .8rem; align-items: center; }
+    .buttons, .options { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
+    button, select {
+      min-height: 44px;
+      border: 1px solid #58706d;
+      border-radius: 7px;
+      background: #263a3c;
+      color: inherit;
+      font: inherit;
+      padding: .5rem .85rem;
+    }
+    button { cursor: pointer; }
+    button:hover:not(:disabled), select:hover { border-color: #dfc481; }
+    button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #dfc481; outline-offset: 3px; }
+    button:disabled { opacity: .45; cursor: default; }
+    #play { background: #dfc481; border-color: #dfc481; color: #192321; font-weight: 700; min-width: 6rem; }
+    label { display: grid; gap: .25rem; color: #c4cfca; font-size: .85rem; }
+    .options { width: 100%; }
+    .options label { flex: 1 1 auto; }
+    .timeline { display: grid; flex: 1 1 14rem; }
+    .timeline-heading { display: flex; justify-content: space-between; gap: 1rem; color: #c4cfca; font-size: .85rem; }
+    input[type="range"] { width: 100%; min-height: 32px; margin: 0; accent-color: #dfc481; cursor: pointer; }
+    .event { border-left: 3px solid #dfc481; min-height: 0; overflow: auto; max-height: 65vh; }
+    .meta { display: flex; flex-wrap: wrap; gap: .4rem; margin: .7rem 0 1rem; }
+    .meta span { background: #2b4141; border-radius: 5px; padding: .2rem .55rem; font-size: .85rem; overflow-wrap: anywhere; }
+    .lines { display: grid; gap: .45rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .outcome { margin-top: 1.25rem; border-top: 1px solid #425653; padding-top: 1rem; }
+    .outcome p { margin-top: .4rem; color: #f0d998; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .history { margin-top: 1.5rem; }
+    .history-list { display: grid; gap: .7rem; margin-top: .75rem; }
+    .history-item { padding: .85rem 1rem; background: #172326; border: 1px solid #30403f; border-radius: 8px; }
+    .history-meta { color: #adbbb6; font-size: .8rem; margin-bottom: .35rem; overflow-wrap: anywhere; }
+    .empty { color: #adbbb6; font-size: .9rem; }
+    [hidden] { display: none; }
+    @media (max-width: 960px) {
+      .review { grid-template-columns: minmax(0, 1fr); }
+      .event { max-height: none; }
+    }
+    @media (max-width: 480px) {
+      main { padding: .75rem .5rem; }
+      .panel { padding: .7rem; }
+      .buttons { width: 100%; }
+      .buttons button { flex: 1 1 28%; padding-inline: .5rem; }
+      .options { display: grid; grid-template-columns: 1fr 1fr; }
+      .options label { grid-row: 1; min-width: 0; }
+      .options select { width: 100%; padding-inline: .35rem; }
+      .options button { padding-inline: .25rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Playciv · Map replay</h1>
+      <div id="seats"></div>
+    </header>
+
+    <div class="review">
+    <div class="map">
+    <svg id="board" role="img" aria-label="Map after the selected action"></svg>
+    <section class="panel controls" aria-label="Playback controls">
+      <div class="buttons">
+        <button id="previous" type="button">Previous</button>
+        <button id="play" type="button">Play</button>
+        <button id="next" type="button">Next</button>
+      </div>
+      <div class="timeline">
+        <div class="timeline-heading">
+          <label for="scrubber">Timeline</label>
+          <span id="position"></span>
+        </div>
+        <input id="scrubber" type="range" min="0" value="0" step="1">
+      </div>
+      <div class="options">
+        <label for="turn">Jump to turn
+          <select id="turn"></select>
+        </label>
+        <button id="turn-start" type="button">Start of turn</button>
+        <button id="next-map" type="button">Next map change</button>
+        <label for="speed">Playback speed
+          <select id="speed">
+            <option value="read">1 second per event</option>
+            <option value="0.5">Slower · 0.5×</option>
+            <option value="1" selected>Overview · ~40 seconds</option>
+            <option value="2">Faster · 2×</option>
+            <option value="4">Fastest · 4×</option>
+          </select>
+        </label>
+      </div>
+    </section>
+    </div>
+
+    <section class="panel event" aria-labelledby="current-heading">
+      <h2 id="current-heading">Current event</h2>
+      <div id="meta" class="meta"></div>
+      <div id="lines" class="lines"></div>
+      <div id="outcome" class="outcome" hidden>
+        <h2>Outcome</h2>
+        <p id="outcome-text"></p>
+      </div>
+    </section>
+    </div>
+
+    <section class="history" aria-labelledby="history-heading">
+      <h2 id="history-heading">Just before this</h2>
+      <div id="history" class="history-list"></div>
+    </section>
+  </main>
+
+  <script id="replay-data" type="application/json">__REPLAY_DATA__</script>
+  <script>
+    const { events, outcome, board, seats, assets } = JSON.parse(document.getElementById("replay-data").textContent);
+    const previous = document.getElementById("previous");
+    const play = document.getElementById("play");
+    const next = document.getElementById("next");
+    const scrubber = document.getElementById("scrubber");
+    const position = document.getElementById("position");
+    const turn = document.getElementById("turn");
+    const speed = document.getElementById("speed");
+    const meta = document.getElementById("meta");
+    const lines = document.getElementById("lines");
+    const outcomePanel = document.getElementById("outcome");
+    const history = document.getElementById("history");
+    const nextMap = document.getElementById("next-map");
+    let index = 0;
+    let timer = null;
+    let playing = false;
+
+    scrubber.max = events.length - 1;
+    document.getElementById("outcome-text").textContent = outcome;
+    const turnStarts = new Map();
+    events.forEach((event, i) => {
+      if (!turnStarts.has(event.turn)) {
+        turnStarts.set(event.turn, i);
+        const option = document.createElement("option");
+        option.value = String(i);
+        option.textContent = `Turn ${event.turn}`;
+        turn.append(option);
+      }
+    });
+
+    for (const seat of seats) {
+      const name = document.createElement("span");
+      name.textContent = `${seat.name} · ${seat.color}`;
+      name.style.borderColor = seat.color === "Red" ? "#ff746e" : "#77bfff";
+      document.getElementById("seats").append(name);
+    }
+
+    const svg = document.getElementById("board");
+    const { columns, rows, squareSize: size } = board;
+    const width = columns.length * size;
+    const height = rows * size;
+    svg.setAttribute("viewBox", `-42 -42 ${width + 54} ${height + 54}`);
+    function draw(parent, tag, attributes = {}) {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+      parent.append(node);
+      return node;
+    }
+    const defs = draw(svg, "defs");
+    Object.values(assets).forEach((asset, i) => {
+      asset.id = `sprite-${i}`;
+      draw(defs, "image", { id: asset.id, href: asset.src, width: 100, height: 100, preserveAspectRatio: "none" });
+    });
+    const mapLayer = draw(svg, "g");
+    const grid = draw(svg, "g", { stroke: "#d1ded9", "stroke-opacity": .23, "stroke-width": 1.5 });
+    const marks = draw(svg, "g", { "pointer-events": "none" });
+    const center = n => (n + .5) * size;
+    columns.forEach((column, i) => {
+      draw(svg, "text", { x: center(i), y: -22 }).textContent = column;
+      draw(grid, "line", { x1: i * size, x2: i * size, y1: 0, y2: height });
+    });
+    for (let i = 0; i < rows; i++) {
+      draw(svg, "text", { x: -22, y: center(i) }).textContent = i + 1;
+      draw(grid, "line", { x1: 0, x2: width, y1: i * size, y2: i * size });
+    }
+
+    // Index snapshots once so a seek and sequential playback render the same position.
+    const frames = [];
+    for (const event of events) frames.push(event.map ?? frames.at(-1) ?? []);
+    const changes = events.flatMap((event, i) => event.map ? [i] : []);
+    let displayed;
+    function renderMap() {
+      const frame = frames[index];
+      if (frame !== displayed) {
+        mapLayer.replaceChildren();
+        for (const { assetId, x, y, width: w, height: h, rotation } of frame) {
+          const asset = assets[assetId];
+          const piece = draw(mapLayer, "use", {
+            href: `#${asset.id}`, class: asset.category,
+            transform: `rotate(${rotation} ${x + w / 2} ${y + h / 2}) translate(${x} ${y}) scale(${w / 100} ${h / 100})`,
+          });
+          draw(piece, "title").textContent = asset.label;
+        }
+        displayed = frame;
+      }
+      marks.replaceChildren();
+      const route = events[index].route;
+      if (route) {
+        const points = route.map(({ column, row }) => `${center(column)},${center(row)}`).join(" ");
+        draw(marks, "polyline", { points, class: "target", "stroke-dasharray": "12 9", "stroke-linejoin": "round" });
+        const end = route.at(-1);
+        draw(marks, "circle", { cx: center(end.column), cy: center(end.row), r: size * .47, class: "target" });
+      }
+      nextMap.disabled = !changes.length || index >= changes.at(-1);
+    }
+
+    function addLines(container, event) {
+      const messages = event.lines.length ? event.lines : ["Map updated."];
+      messages.forEach(line => {
+        const p = document.createElement("p");
+        p.textContent = line;
+        container.append(p);
+      });
+    }
+
+    function render() {
+      const event = events[index];
+      renderMap();
+      meta.replaceChildren();
+      [`Turn ${event.turn}`, event.phase, event.actor, `Action ${event.action}`].forEach(value => {
+        const span = document.createElement("span");
+        span.textContent = value;
+        meta.append(span);
+      });
+      lines.replaceChildren();
+      addLines(lines, event);
+      lines.parentElement.scrollTop = 0;
+      outcomePanel.hidden = index !== events.length - 1;
+      previous.disabled = index === 0;
+      next.disabled = index === events.length - 1;
+      play.textContent = playing ? "Pause" : index === events.length - 1 ? "Replay" : "Play";
+      scrubber.value = String(index);
+      scrubber.setAttribute("aria-valuetext", `Event ${index + 1} of ${events.length}`);
+      position.textContent = `${index + 1} / ${events.length}`;
+      turn.value = String(turnStarts.get(event.turn));
+      history.replaceChildren();
+      if (index === 0) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "The transcript starts here.";
+        history.append(empty);
+      } else {
+        events.slice(Math.max(0, index - 4), index).forEach(item => {
+          const entry = document.createElement("article");
+          entry.className = "history-item";
+          const heading = document.createElement("p");
+          heading.className = "history-meta";
+          heading.textContent = `Turn ${item.turn} · ${item.phase} · ${item.actor} · Action ${item.action}`;
+          entry.append(heading);
+          const transcript = document.createElement("div");
+          transcript.className = "lines";
+          addLines(transcript, item);
+          entry.append(transcript);
+          history.append(entry);
+        });
+      }
+    }
+
+    function pause() {
+      clearTimeout(timer);
+      timer = null;
+      playing = false;
+    }
+
+    function schedule() {
+      const delay = speed.value === "read" ? 1000 : 40000 / Math.max(1, events.length - 1) / Number(speed.value);
+      timer = setTimeout(() => {
+        index++;
+        if (index === events.length - 1) pause();
+        render();
+        if (playing) schedule();
+      }, delay);
+    }
+
+    function jump(to) {
+      pause();
+      index = to;
+      render();
+    }
+
+    previous.addEventListener("click", () => jump(index - 1));
+    next.addEventListener("click", () => jump(index + 1));
+    nextMap.addEventListener("click", () => jump(changes.find(i => i > index)));
+    scrubber.addEventListener("input", () => jump(Number(scrubber.value)));
+    turn.addEventListener("change", () => jump(Number(turn.value)));
+    document.getElementById("turn-start").addEventListener("click", () => jump(Number(turn.value)));
+    speed.addEventListener("change", () => {
+      if (playing) {
+        clearTimeout(timer);
+        schedule();
+      }
+    });
+    play.addEventListener("click", () => {
+      if (playing) {
+        pause();
+      } else if (events.length > 1) {
+        if (index === events.length - 1) index = 0;
+        playing = true;
+        schedule();
+      }
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>

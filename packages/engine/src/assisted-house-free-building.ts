@@ -81,7 +81,9 @@ function definitionFor(techName: string): AssistedActionDefinition {
     reverse(state, player, record, at) {
       return reverseFreeBuilding(state, player, record, at ?? null, {
         source: `${techName} (house rule)`,
-        again: 'the free building was given back',
+        again: FREE_BUILDING_TECHS.includes(techName)
+          ? 'the free building was given back'
+          : 'no credit was returned because the building is starred',
       })
     },
   }
@@ -100,4 +102,7 @@ export function houseFreeBuildingViews(state: GameState, player: Playerhand) {
   })
 }
 
-export const HOUSE_FREE_BUILDING_ACTIONS: readonly AssistedActionDefinition[] = FREE_BUILDING_TECHS.map(definitionFor)
+// Keep undo available for saved games from before the naval buildings were counted as starred.
+export const HOUSE_FREE_BUILDING_ACTIONS: readonly AssistedActionDefinition[] = [
+  ...FREE_BUILDING_TECHS, 'Navy', 'Military Science',
+].map(definitionFor)

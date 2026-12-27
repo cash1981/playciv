@@ -56,6 +56,19 @@ from the last checkpoint. `--processes 4` leaves more of the machine for other w
 `pnpm train:computer 160 --civilizations all` instead trains what the computer does differently with each civilization,
 160 minutes in all (or name some: `--civilizations Germans,Zulu`), in `packages/engine/data/computer-civilizations.json`.
 
+### Review a computer game offline
+
+```bash
+pnpm --silent review:computer --seed review507-6 > replay.html
+```
+
+Open `replay.html` in a browser. The default overview shows a Normal vs Normal game in about 40 seconds.
+The map shows the position after each event. Recorded routes appear in yellow, ending at the circled square.
+Pause, step through events, drag the timeline, jump to a turn or use **Next map change**. Action numbers
+include moves without public text or a visible map change, so numbers can skip.
+The file needs no server and contains no seed. Keep the seed, revision and weights to regenerate the game.
+The default limit is 30 turns; use `--max-turns 5` for a shorter run. A stalled game fails the command.
+
 ### Benchmarking decision strategies
 
 ```bash
@@ -65,8 +78,8 @@ pnpm --silent benchmark:computer --seed baseline-2 --seats ba --a full --b littl
 
 The benchmark uses the headless engine without training or writing weights. It plays each indexed seed (`baseline-0`,
 `baseline-1`, …) with the strategies in both seat orders. Repeat `--seed` to supply specific seeds. The default is four pairs
-with a 30-turn limit; set `--max-turns` to change it. Strategies use the decision efforts `full` (normal),
-`easy` (easy), `deep` (plans ahead; no level uses it), or the two a server falls back on, `little` and `least`. Both use the bundled weights unless you pass `--a-weights` or `--b-weights` with a JSON profile.
+with a 30-turn limit; set `--max-turns` to change it. Strategies use the decision efforts `deep` (Normal),
+`easy` (Easy), or the fallback efforts `full`, `little` and `least`. Both use the bundled weights unless you pass `--a-weights` or `--b-weights` with a JSON profile.
 
 The JSON records the Git revision and dirty flag, Node version, decision presets, exact weights, and per-game seed, seat
 order, civilizations, turn, move count and outcome, including victory kinds. A turn-limit draw is not a stall. Decisions

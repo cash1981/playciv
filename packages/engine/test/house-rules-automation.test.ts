@@ -306,9 +306,29 @@ describe('Free building', () => {
     expect(me(removed).techsChosen.some((tech) => tech.name === 'Pottery')).toBe(false)
   })
 
-  it('gives nothing for a starred building, and only the unstarred one of Military Science', () => {
-    expect(owed(scene({ techs: ['Currency', 'Metalworking', 'Philosophy'] }))).toEqual([])
-    expect(offered(scene({ techs: ['Military Science'] }))).toEqual(['Military Science: Military Dock'])
+  it('gives nothing for starred buildings, including Shipyards and Military Docks', () => {
+    expect(owed(scene({ techs: ['Currency', 'Metalworking', 'Philosophy', 'Navy', 'Military Science'] }))).toEqual([])
+  })
+
+  it('can still undo a saved free Shipyard without granting another one', () => {
+    // Use the Harbor's water placement and log linkage to reconstruct a pre-correction Navy build.
+    const after = unwrap(build(scene({ techs: ['Navigation', 'Navy'] }), 'Navigation'))
+    const saved: GameState = {
+      ...after,
+      board: {
+        ...after.board,
+        pieces: after.board.pieces.map((piece) =>
+          piece.assetId === 'buildings/harbor' ? { ...piece, assetId: 'buildings/shipyard', label: 'Shipyard' } : piece),
+      },
+      assistedActions: after.assistedActions.map((record) =>
+        record.kind === 'houseFreeBuild:Navigation' && record.effect.kind === 'gianniniBuild'
+          ? { ...record, kind: 'houseFreeBuild:Navy', effect: { ...record.effect, assetId: 'buildings/shipyard', label: 'Shipyard' } }
+          : record),
+    }
+    const undone = undoByVote(saved, lineOf(saved, 'free-1'))
+    expect(undone.board.pieces.some((piece) => piece.assetId === 'buildings/shipyard')).toBe(false)
+    expect(offered(undone)).toEqual(['Navigation: Harbor'])
+    expect(undone.log.some((entry) => entry.publicLog.includes('no credit was returned'))).toBe(true)
   })
 
   it('gives the upgraded building once its upgrade is known', () => {

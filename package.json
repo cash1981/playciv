@@ -11,6 +11,7 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "train:computer": "pnpm --filter @civ/engine build && node packages/engine/scripts/train-computer.mjs",
+    "review:computer": "pnpm --filter @civ/engine build >&2 && node tools/self-play-replay/render.mjs",
     "benchmark:computer": "pnpm --filter @civ/engine build >&2 && node packages/engine/dist/scripts/benchmark-computer.js"
   },
   "devDependencies": {

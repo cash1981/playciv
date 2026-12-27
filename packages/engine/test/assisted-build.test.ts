@@ -445,6 +445,49 @@ describe('one limited building per city', () => {
     expect(choiceFor(optionsOf(state), MARKET)).toBeDefined()
   })
 
+  it('refuses a Military Dock beside an Academy and an Academy beside a Military Dock', () => {
+    const academy = 'buildings/academy'
+    const dock = 'buildings/militarydock'
+    const land = { column: 0, row: 1 }
+    const water = { column: 2, row: 0 }
+    const empty = ready(['Military Science'], 99)
+    expect(cellsOf(choiceFor(optionsOf(empty), academy)?.squares)).toContainEqual([land.column, land.row])
+    expect(cellsOf(choiceFor(optionsOf(empty), dock)?.squares)).toContainEqual([water.column, water.row])
+
+    for (const [existing, position, requested, target] of [
+      [academy, land, dock, water],
+      [dock, water, academy, land],
+    ] as const) {
+      const state = put(empty, CASH1981, existing, position.column, position.row)
+      expect(choiceFor(optionsOf(state), requested)).toBeUndefined()
+      expect(reasonFor(optionsOf(state), requested)).toContain('limited building')
+      expect(tryBuild(state, requested, target, 'req-star', true).ok).toBe(false)
+    }
+  })
+
+  it('allows another Military Dock in a separate city', () => {
+    const dock = 'buildings/militarydock'
+    let state = put(ready(['Military Science'], 99), CASH1981, dock, 2, 0)
+    state = unwrap(placePiece(state, {
+      playerId: CASH1981,
+      assetId: 'tiles/tile04',
+      x: 4 * SQUARE_SIZE,
+      y: mapTop(state.board),
+    }))
+    state = put(state, CASH1981, 'cities/redcity2', 5, 1)
+    const target = { column: 6, row: 0 }
+    const second = optionsOf(state, 1)
+    expect(cellsOf(choiceFor(second, dock)?.squares)).toContainEqual([target.column, target.row])
+    const built = unwrap(performAssistedAction(state, {
+      playerId: CASH1981,
+      action: 'build',
+      requestId: 'req-second-city',
+      at: AT,
+      payload: { cityPieceId: second.cityPieceId, item: { kind: 'building', assetId: dock }, target, rush: true },
+    }))
+    expect(piecesOf(built, dock)).toHaveLength(2)
+  })
+
   it('the limit is per city: the other city of the same player may still build one', () => {
     // A second city far from the first has an empty outskirts
     const state = put(put(ready(['Currency'], 99), KARANDRAS1, 'buildings/temple', 0, 1), CASH1981, 'cities/redcity2', 9, 9)

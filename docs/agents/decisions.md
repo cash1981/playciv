@@ -1603,8 +1603,9 @@ the vote undo reverses it. It covers buildings, wonders, figures and unit cards.
 - A building needs a revealed tech (the human's sheet); once its upgrade is unlocked only the upgrade is built, and its tech
   alone suffices (p. 22).
 - Squares: own outskirts, never a centre or city-state, allowed terrain, nothing built (see Replacing), no enemy figure
-  (p. 27). One limited building per city (Market/Bank, Temple/Cathedral, Barracks/Academy; p. 16-17), whoever built it, from
-  the shared supply. A shared square of two own cities may allow a second; no ruling was found, so it is not handled.
+  (p. 27). One starred building per city across Market/Bank, Temple/Cathedral, Barracks/Academy and Shipyard/Military Dock
+  (base pp. 16-17 and the stars on both naval markers), whoever built it, paid or free. A shared square of two own cities
+  may allow a second; no ruling was found, so it is not handled.
 - Production used: hand-set, then doubled, then the estimate (under Communism the shared figure, see City production). A Building Program marker is used up by any build and restored
   by undo. A caravan (F&F p. 7, human) adds 2, never doubled, and every Build in the city uses it up, needed or not (except
   the Egyptians' free build); Devote and Harvest keep it.
@@ -1875,7 +1876,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   - Free building: each revealed tech that unlocks a building without a star gives that building once, unpaid, on a
     square the player picks with Build's placement rules (or its upgrade once that is unlocked). The starting tech gives
     none (implementation's reading of "learns"), and neither does a hidden tech. The credit waits until used. A tech whose free building stands cannot be
-    removed until the build is undone, or a player could swap techs and collect a second building.
+    removed until the build is undone, or a player could swap techs and collect a second building. Navy and Military Science
+    give no credit. Earlier free naval builds remain undoable without granting a new credit.
 - Joining is the acceptance (human; the BoardGameArena model): the Join dialog shows the rules with "By joining you
   accept these rules.", there is no checkbox and nothing about acceptance is stored. A View button beside Join, also for
   signed-out visitors, shows them without joining. The games table lost its Type column (every game is Wisdom and
@@ -2121,6 +2123,11 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
   a separate match, with at least 100 seat-swapped pairs counted and no dispatched game stuck. The statistical threshold is
   40 to 1 against luck per exam. The file is reviewed and committed like code.
+- **Local game review** (#515): `pnpm --silent review:computer --seed <name> > replay.html` records Normal vs Normal
+  using the playable level's initial effort. Record public lines and map changes, including placements without a log line.
+  Index the latest ordered on-map snapshot for each event so seeking restores the position after the action. Embed
+  only artwork seen on the map and draw recorded travel routes, never guessed paths. Omit player areas, unchosen
+  tiles, raw moves and the seed (which could reproduce hidden draws). Test: `self-play-review.test.ts`.
 - **Strategy comparisons are read-only.** `pnpm benchmark:computer` uses the self-play step hook, swaps the complete
   strategies across seats on each seed, and reports turn-limit draws separately from stalls. Unlike the trainer, it
   reports the observed results without a statistical promotion gate and never changes profiles.

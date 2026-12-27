@@ -37,7 +37,7 @@ function put(state: GameState, assetId: string, column: number, row: number): Ga
   )
 }
 
-function scene(civ = 'Spanish'): GameState {
+function scene(civ = 'Spanish', tile = 'tiles/tile05'): GameState {
   const base = withCivilization(firstCivGame(), civ)
   const colours = ['Red', 'Blue', 'Green', 'Purple']
   let state: GameState = {
@@ -48,7 +48,7 @@ function scene(civ = 'Spanish'): GameState {
       stats: { ...player.stats, mvmt: '3', stacking: 2 },
     })),
   }
-  state = unwrap(placePiece(state, { playerId: CASH1981, assetId: 'tiles/tile05', x: 0, y: mapTop(state.board) }))
+  state = unwrap(placePiece(state, { playerId: CASH1981, assetId: tile, x: 0, y: mapTop(state.board) }))
   state = put(state, 'cities/redcapital2', 1, 1)
   state = put(state, 'figures/redarmy', 3, 1)
   return put(state, 'figures/redscout', 3, 3)
@@ -200,6 +200,18 @@ describe('the choices', () => {
     // A building that is not limited is not held to that square
     const library = basicBuildingChoicesOf(again, me(again)).find((choice) => choice.assetId === 'buildings/library')
     expect((library?.squares.length ?? 0) > 1).toBe(true)
+  })
+
+  it('refuses a second free Shipyard on another water square of the same city', () => {
+    const state = unwrap(explore(scene('Spanish', 'tiles/tile01')))
+    const shipyard = 'buildings/shipyard'
+    const first = squareOf(state, shipyard)
+    const second = squareOf(state, shipyard, 1)
+    const again = unwrap(explore(unwrap(build(state, first)), 'figures/redscout'))
+    expect(basicBuildingChoicesOf(again, me(again)).some((choice) => choice.assetId === shipyard)).toBe(false)
+    expect(unwrapErr(build(again, second, 'sp-2')).kind).toBe('ASSISTED_ACTION_REJECTED')
+    expect(buildingsOf(again, shipyard)).toHaveLength(1)
+    expect(credits(again)).toBe(1)
   })
 })
 

@@ -136,7 +136,7 @@ export const BUILDING_UPGRADES: Readonly<Record<string, string>> = {
   'buildings/shipyard': 'buildings/militarydock',
 }
 
-/** Market, Bank, Temple, Cathedral, Barracks and Academy: a city may hold only one of them in total (base rules p. 16 to 17). */
+/** One starred marker per city in total (base rules pp. 16-17), including the starred naval buildings. */
 export const LIMITED_BUILDINGS: ReadonlySet<string> = new Set([
   'buildings/market',
   'buildings/bank',
@@ -144,4 +144,6 @@ export const LIMITED_BUILDINGS: ReadonlySet<string> = new Set([
   'buildings/cathedral',
   'buildings/barracks',
   'buildings/academy',
+  'buildings/shipyard',
+  'buildings/militarydock',
 ])
