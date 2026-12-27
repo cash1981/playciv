@@ -1569,8 +1569,9 @@ the vote undo reverses it. It covers buildings, wonders, figures and unit cards.
 - A building needs a revealed tech (the human's sheet); once its upgrade is unlocked only the upgrade is built, and its tech
   alone suffices (p. 22).
 - Squares: own outskirts, never a centre or city-state, allowed terrain, nothing built (see Replacing), no enemy figure
-  (p. 27). One limited building per city (Market/Bank, Temple/Cathedral, Barracks/Academy; p. 16-17), whoever built it, from
-  the shared supply. A shared square of two own cities may allow a second; no ruling was found, so it is not handled.
+  (p. 27). One starred building per city, whoever built it (pp. 16-17). The stars on the markers put Shipyard/Military Dock
+  in the same limit as Market/Bank, Temple/Cathedral and Barracks/Academy. Harbor has no star.
+  A shared square of two own cities may allow a second; no ruling was found, so it is not handled.
 - Production used: hand-set, then doubled, then the estimate (under Communism the shared figure, see City production). A Building Program marker is used up by any build and restored
   by undo. A caravan (F&F p. 7, human) adds 2, never doubled, and every Build in the city uses it up, needed or not (except
   the Egyptians' free build); Devote and Harvest keep it.
@@ -1836,6 +1837,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
     square the player picks with Build's placement rules (or its upgrade once that is unlocked). The starting tech gives
     none (implementation's reading of "learns"), and neither does a hidden tech. The credit waits until used. A tech whose free building stands cannot be
     removed until the build is undone, or a player could swap techs and collect a second building.
+    Navy and Military Science unlock only starred buildings. Old free builds from either tech can still be undone
+    by vote, without granting a new credit.
 - Joining is the acceptance (human; the BoardGameArena model): the Join dialog shows the rules with "By joining you
   accept these rules.", there is no checkbox and nothing about acceptance is stored. A View button beside Join, also for
   signed-out visitors, shows them without joining. The games table lost its Type column (every game is Wisdom and

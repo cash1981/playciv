@@ -406,6 +406,21 @@ describe('the supply', () => {
 describe('one limited building per city', () => {
   const limitedTechs = ['Currency', 'Philosophy', 'Metalworking', 'Banking', 'Theology', 'Military Science']
 
+  it.each([
+    [['Metalworking', 'Navy'], 'buildings/barracks', 'buildings/shipyard'],
+    [['Military Science'], 'buildings/academy', 'buildings/militarydock'],
+  ] as const)('shares the star limit on land and water with %s', (techs, land, water) => {
+    const base = ready([...techs, 'Navigation'], 99)
+    const onLand = put(base, CASH1981, land, 0, 1)
+    const onWater = put(base, CASH1981, water, 2, 0)
+
+    expect(reasonFor(optionsOf(onLand), water)).toContain('one limited building')
+    expect(refusal(tryBuild(onLand, water, { column: 2, row: 0 }, 'req-1', true))).toContain('limited building')
+    expect(reasonFor(optionsOf(onWater), land)).toContain('one limited building')
+    expect(refusal(tryBuild(onWater, land, { column: 0, row: 1 }, 'req-1', true))).toContain('limited building')
+    expect(cellsOf(choiceFor(optionsOf(onLand), HARBOR)?.squares)).toEqual([[2, 0]])
+  })
+
   it('a Temple in the outskirts, whoever put it there, leaves the limited buildings one square: the Temple, which they replace', () => {
     // Karandras put it on A2, a square of Cash's outskirts
     const state = put(ready([...limitedTechs, 'Writing'], 99), KARANDRAS1, 'buildings/temple', 0, 1)
