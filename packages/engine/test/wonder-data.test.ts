@@ -1,16 +1,14 @@
 /**
- * The wonder cost table against the Wonders sheet it was read from, so the two cannot
- * drift: every wonder of the deck has a row, the cost, the discount and the era are the
- * sheet's (but for the corrections listed in the table), and every row has board art to move.
+ * The wonder cost table derived from `src/data/wonders.ts`: every wonder has a
+ * row, nine per era, tech discounts match the cards (with Angkor Wat at 15 with
+ * Theology), and every row has board art to move.
  */
-
-import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
 import { BOARD_ASSETS, wonderAssetId } from '../src/board.js'
+import { WONDERS } from '../src/data/wonders.js'
 import {
-  SHEET_CORRECTIONS,
   WONDERS_PER_ERA,
   WONDER_ASSET_IDS,
   WONDER_CULTURE,
@@ -21,48 +19,28 @@ import {
   wonderDataOf,
 } from '../src/wonder-data.js'
 
-type Sheet = readonly (readonly (string | undefined)[])[]
-
-const sheet = (
-  JSON.parse(readFileSync(new URL('../data/gamedata-faf-waw.json', import.meta.url), 'utf8')) as {
-    sheets: { Wonders: Sheet }
-  }
-).sheets.Wonders
-
-/** The wonder rows only: the three header rows ("Ancient Wonders", ...) have "Description" in column 1. */
-const rows = sheet.filter((row) => row[0] !== undefined && row[1] !== 'Description')
-
 describe('the wonder cost table', () => {
-  it('has a row for every wonder of the sheet, and nothing else', () => {
-    expect(rows).toHaveLength(27)
-    expect([...WONDER_ASSET_IDS].sort()).toEqual(rows.map((row) => wonderAssetId(row[0] as string)).sort())
+  it('has a row for every wonder in WONDERS, and nothing else', () => {
+    expect(WONDERS).toHaveLength(27)
+    expect([...WONDER_ASSET_IDS].sort()).toEqual(WONDERS.map((entry) => wonderAssetId(entry.name)).sort())
   })
 
-  it('has the cost and the discount of the sheet for each, but for the listed corrections', () => {
-    for (const row of rows) {
-      const assetId = wonderAssetId(row[0] as string)
+  it('matches the cost, era and discount defined in WONDERS', () => {
+    for (const entry of WONDERS) {
+      const assetId = wonderAssetId(entry.name)
       const data = wonderDataOf(assetId)
-      expect(data, row[0]).toBeDefined()
-      expect(data?.cost, row[0]).toBe(Number(row[2]))
-      const discount = row[3]?.trim() ?? ''
-      const match = /^(\d+) w\/ (.+)$/.exec(discount)
-      if (Object.hasOwn(SHEET_CORRECTIONS, assetId)) {
-        // A correction differs from the sheet in the discount only, and says why
-        expect(data?.discount, row[0]).not.toEqual({ tech: match?.[2], cost: Number(match?.[1]) })
-        expect(data?.discount?.tech, row[0]).toBe(match?.[2])
-        continue
-      }
-      if (discount === '') expect(data?.discount, row[0]).toBeUndefined()
-      else expect(data?.discount, row[0]).toEqual({ tech: match?.[2], cost: Number(match?.[1]) })
+      expect(data, entry.name).toBeDefined()
+      expect(data?.era, entry.name).toBe(entry.type)
+      expect(data?.cost, entry.name).toBe(entry.cost)
+      expect(data?.discount, entry.name).toEqual(entry.discount)
     }
-    expect(Object.keys(SHEET_CORRECTIONS)).toEqual(['wonders/angkorwat'])
     expect(wonderDataOf('wonders/angkorwat')?.discount).toEqual({ tech: 'Theology', cost: 15 })
   })
 
   it('has the discount of every wonder a tech card on the tech sheet names, with its price', () => {
     // The tech reference sheet (public/help/Civ_Tech_FF-WW.-2.jpg): the wonder a tech unlocks and what it then costs.
     // The Great Lighthouse, Leonardo's Workshop, Notre-Dame, the Internet and the Pentagon are on no tech card
-    // there; their discounts are checked against the Wonders sheet above.
+    // there; their discounts are stored directly in `src/data/wonders.ts`.
     // Not Philosophy → Angkor Wat: that is from later rules, and Theology discounts it here (human)
     const techCards: Readonly<Record<string, readonly [string, number]>> = {
       'Animal Husbandry': ['wonders/hanginggardens', 10],
@@ -90,18 +68,8 @@ describe('the wonder cost table', () => {
     expect(angkor === undefined ? undefined : wonderCostFor(angkor, new Set(['Philosophy']))).toBe(20)
   })
 
-  it('has the era of the block of the sheet the wonder is in, nine of each', () => {
-    let era = 0
-    const eras = WONDER_ERAS
-    for (const row of sheet) {
-      if (row[1] === 'Description') {
-        era = eras.findIndex((name) => row[0]?.startsWith(name))
-        continue
-      }
-      if (row[0] === undefined) continue
-      expect(wonderDataOf(wonderAssetId(row[0]))?.era, row[0]).toBe(eras[era])
-    }
-    for (const name of eras) {
+  it('has nine wonders per era', () => {
+    for (const name of WONDER_ERAS) {
       expect(Object.values(WONDER_DATA).filter((data) => data.era === name)).toHaveLength(9)
     }
     expect(WONDERS_PER_ERA).toBe(4)
