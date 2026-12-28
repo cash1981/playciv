@@ -1868,13 +1868,19 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 ## Site menu and Docs references (#428)
 
-- The hamburger menu's **Docs** submenu (alongside **Rules**) holds **Great persons**, **Culture cards**, and **Wonders**
-  as text-only reference dialogs (`GreatPersonsDialog`, `CultureCardsDialog`, `WondersDialog`).
-- All three dialogs read only static deck catalogues (`GREAT_PERSON_REFERENCE`, `CULTURE_EVENT_REFERENCE`, `WONDER_REFERENCE`)
-  from `packages/engine/src/data/` and the engine's `WONDER_DATA` table (so Angkor Wat displays its corrected 15-hammer
-  Theology discount); they take no game state or player props.
-- Source: `packages/engine/src/data/`, `packages/engine/src/gamedata.ts`, `packages/engine/src/create-game.ts`, `packages/web/src/views/Navigation.tsx`,
-  `CultureCardsDialog.tsx`, `WondersDialog.tsx`.
+- The hamburger menu's **Docs** submenu (alongside **Rules**) holds **Great persons**, **Culture cards**, **Wonders**,
+  and **Huts & villages** (`GreatPersonsDialog`, `CultureCardsDialog`, `WondersDialog`, `HutsVillagesDialog`).
+- Great persons, Culture cards, and Wonders are text-only reference dialogs; **Huts & villages** tabs across Huts,
+  Villages, and City-states with token artwork from `/items/` (`ReferenceCard` `imageSize="token"`) and rulebook text
+  from Base p. 20, *Fame and Fortune* p. 7, and *Wisdom and Warfare* pp. 9–10, 12.
+- All four dialogs read only static deck catalogues (`GREAT_PERSON_REFERENCE`, `CULTURE_EVENT_REFERENCE`,
+  `WONDER_REFERENCE`, `HUT_REFERENCE`, `VILLAGE_REFERENCE`, `CITY_STATE_REFERENCE`) exported from
+  `packages/engine/src/create-game.ts` (backed by `packages/engine/src/data/`) and the engine's `WONDER_DATA` table
+  (so Angkor Wat displays its corrected 15-hammer Theology discount); they take no game state or player props. Live
+  `HutItem.description` and `VillageItem.description` remain `null`.
+- Source: `packages/engine/src/data/`, `packages/engine/src/gamedata.ts`, `packages/engine/src/create-game.ts`,
+  `packages/web/src/views/Navigation.tsx`, `CultureCardsDialog.tsx`, `WondersDialog.tsx`, `HutsVillagesDialog.tsx`,
+  `ReferenceCard.tsx`.
 
 ## Expected game pace (#448)
 

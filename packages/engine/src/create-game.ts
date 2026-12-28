@@ -11,14 +11,17 @@ import { DEFAULT_TIME_CONTROL, newClock } from './clock.js'
 import type { TimeControl } from './clock.js'
 
 import { createBoardForPlayers, tileAssetIdForNumber } from './board.js'
+import { CITY_STATES } from './data/city-states.js'
 import { CULTURE_CARDS } from './data/culture-cards.js'
 import type { CultureEventReference } from './data/culture-cards.js'
 import { GREAT_PERSONS } from './data/great-persons.js'
 import type { GreatPersonReference } from './data/great-persons.js'
+import { HUTS } from './data/huts.js'
 import { WAW_GAME_DATA } from './data/index.js'
 import type { GameData } from './data/index.js'
+import { VILLAGES } from './data/villages.js'
 import { WONDERS } from './data/wonders.js'
-import type { WonderReference } from './gamedata.js'
+import type { CityStateReference, HutVillageReference, WonderReference } from './gamedata.js'
 import { readDeck } from './gamedata.js'
 import type { CivItem, Item, SocialPolicyItem, TechItem } from './item.js'
 import type { Rng } from './random.js'
@@ -36,6 +39,30 @@ export const GREAT_PERSON_REFERENCE: readonly GreatPersonReference[] = GREAT_PER
 
 /** Every unique culture event card across stages I–III in print order with deck counts. */
 export const CULTURE_EVENT_REFERENCE: readonly CultureEventReference[] = CULTURE_CARDS
+
+const tokenImage = (name: string): string => `${name.replace(/ /g, '')}.png`
+
+/** Every unique hut token in print order with deck counts, rule text and image filename. */
+export const HUT_REFERENCE: readonly HutVillageReference[] = HUTS.map((entry) => ({
+  name: entry.name,
+  count: entry.count,
+  description: entry.description,
+  image: tokenImage(entry.name),
+}))
+
+/** Every unique village token in print order with deck counts, rule text and image filename. */
+export const VILLAGE_REFERENCE: readonly HutVillageReference[] = VILLAGES.map((entry) => ({
+  name: entry.name,
+  count: entry.count,
+  description: entry.description,
+  image: tokenImage(entry.name),
+}))
+
+/** Every city-state tile in print order with its printed bonus and image filename. */
+export const CITY_STATE_REFERENCE: readonly CityStateReference[] = CITY_STATES.map((entry) => ({
+  name: entry.name,
+  image: `${entry.image}.png`,
+}))
 
 const GAMEDATA: Readonly<Record<GameType, GameData>> = {
   WAW: WAW_GAME_DATA,

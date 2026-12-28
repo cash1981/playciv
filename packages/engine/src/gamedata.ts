@@ -40,6 +40,20 @@ export interface WonderReference {
   readonly type: WonderItem['type']
 }
 
+/** One unique hut or village token's name, copy count, rule text and image filename. */
+export interface HutVillageReference {
+  readonly name: string
+  readonly count: number
+  readonly description: string
+  readonly image: string
+}
+
+/** One city-state tile's printed bonus and image filename. */
+export interface CityStateReference {
+  readonly name: string
+  readonly image: string
+}
+
 /**
  * Builds items and hands out ids and itemNumbers. `itemNumber` is a running
  * number with a random start offset per game, as in Java
