@@ -81,7 +81,7 @@ function definitionFor(techName: string): AssistedActionDefinition {
     reverse(state, player, record, at) {
       return reverseFreeBuilding(state, player, record, at ?? null, {
         source: `${techName} (house rule)`,
-        again: 'the free building was given back',
+        again: FREE_BUILDING_TECHS.includes(techName) ? 'the free building was given back' : 'no new free building is due',
       })
     },
   }
@@ -100,4 +100,9 @@ export function houseFreeBuildingViews(state: GameState, player: Playerhand) {
   })
 }
 
-export const HOUSE_FREE_BUILDING_ACTIONS: readonly AssistedActionDefinition[] = FREE_BUILDING_TECHS.map(definitionFor)
+export const HOUSE_FREE_BUILDING_ACTIONS: readonly AssistedActionDefinition[] = [
+  ...FREE_BUILDING_TECHS.map(definitionFor),
+  // Keep the labels and vote undo for old saves. Neither tech can pass the credit check for a new build.
+  definitionFor('Navy'),
+  definitionFor('Military Science'),
+]
