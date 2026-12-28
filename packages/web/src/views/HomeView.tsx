@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { errorMessage, isUnauthorized } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { ChatMessageDto, PlayerDto, PublicGameSummary, SiteStatusDto } from '../lib/api.js'
 import { LatestNews } from './LatestNews.js'
@@ -24,6 +25,7 @@ interface Props {
 const count = (value: number, one: string, many: string): string => `${value} ${value === 1 ? one : many}`
 
 export function HomeView({ player, onOpenGame, onNavigate, onSignIn }: Props): React.JSX.Element {
+  const t = useT()
   const [status, setStatus] = useState<SiteStatusDto | null>(null)
   const [chat, setChat] = useState<readonly ChatMessageDto[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -119,7 +121,7 @@ export function HomeView({ player, onOpenGame, onNavigate, onSignIn }: Props): R
         <h2>Live games right now</h2>
         {liveGames.length === 0 ? (
           <p className="muted">
-            {status === null ? 'Loading …' : 'No live games at the moment. Open a table in the live lobby.'}
+            {status === null ? t('General.Status.Loading') : 'No live games at the moment. Open a table in the live lobby.'}
           </p>
         ) : (
           <ul className="home-live-list">

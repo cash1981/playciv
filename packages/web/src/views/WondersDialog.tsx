@@ -16,6 +16,7 @@ import {
 } from '@civ/engine'
 import type { WonderEra } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import { ReferenceCard } from './ReferenceCard.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 import { Tabs } from './Tabs.js'
@@ -26,13 +27,14 @@ interface Props {
 }
 
 export function WondersDialog({ onClose, returnFocusTo }: Props): React.JSX.Element {
+  const t = useT()
   const [active, setActive] = useState<WonderEra>(WONDER_ERAS[0] ?? 'Ancient')
   const wonders = WONDER_REFERENCE.filter((wonder) => wonder.type === active)
 
   return (
     <ReferenceDialog
       titleId="wonders-title"
-      title="Wonders"
+      title={t('Game.Panel.Wonders')}
       onClose={onClose}
       {...(returnFocusTo === undefined ? {} : { returnFocusTo })}
     >

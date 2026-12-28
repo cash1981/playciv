@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { errorMessage, isUnauthorized } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { PlayerDto } from '../lib/api.js'
 import {
@@ -71,6 +72,7 @@ export function ProfileView({
   onBack,
   prepareAvatar = prepareAvatarFile,
 }: Props): React.JSX.Element {
+  const t = useT()
   const savedName = player.name ?? player.username
   const savedBio = player.bio ?? ''
   const savedEmail = player.email ?? ''
@@ -349,7 +351,7 @@ export function ProfileView({
               aria-current={section === item.id ? 'page' : undefined}
               onClick={() => setSection(item.id)}
             >
-              {item.label}
+              {item.id === 'notifications' ? t('General.Term.Notifications') : item.label}
             </button>
           ))}
         </nav>
@@ -457,7 +459,7 @@ export function ProfileView({
 
                 <div className="profile-actions">
                   <button type="submit" disabled={publicBusy || preparingAvatar || !publicDirty}>
-                    {publicBusy ? 'Saving …' : 'Save'}
+                    {publicBusy ? t('General.Status.Saving') : t('General.Button.Save')}
                   </button>
                 </div>
               </form>
@@ -510,7 +512,7 @@ export function ProfileView({
           {section === 'notifications' && (
             <section className="panel" aria-labelledby="profile-notifications-heading">
               <h2 id="profile-notifications-heading" className="profile-section-title">
-                Notifications
+                {t('General.Term.Notifications')}
               </h2>
               <form className="profile-form" onSubmit={submitNotifications}>
                 <div className="profile-notifications">
@@ -565,7 +567,7 @@ export function ProfileView({
 
                 <div className="profile-actions">
                   <button type="submit" disabled={notifBusy || !notifDirty}>
-                    {notifBusy ? 'Saving …' : 'Save'}
+                    {notifBusy ? t('General.Status.Saving') : t('General.Button.Save')}
                   </button>
                 </div>
               </form>

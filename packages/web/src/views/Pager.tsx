@@ -4,6 +4,8 @@
  * Renders nothing for a single page, as before.
  */
 
+import { useT } from '../i18n/index.js'
+
 interface Props {
   readonly page: number
   readonly pageCount: number
@@ -11,6 +13,7 @@ interface Props {
 }
 
 export function Pager({ page, pageCount, onPage }: Props): React.JSX.Element | null {
+  const t = useT()
   if (pageCount <= 1) return null
 
   return (
@@ -21,7 +24,7 @@ export function Pager({ page, pageCount, onPage }: Props): React.JSX.Element | n
         disabled={page <= 1}
         onClick={() => onPage(page - 1)}
       >
-        Prev
+        {t('General.Button.Prev')}
       </button>
       <span className="muted">
         Page {page} of {pageCount}
@@ -32,7 +35,7 @@ export function Pager({ page, pageCount, onPage }: Props): React.JSX.Element | n
         disabled={page >= pageCount}
         onClick={() => onPage(page + 1)}
       >
-        Next
+        {t('General.Button.Next')}
       </button>
     </div>
   )

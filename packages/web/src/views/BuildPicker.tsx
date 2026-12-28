@@ -19,6 +19,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
 import { errorMessage, isUnauthorized } from '../App.js'
+import { useT } from '../i18n/index.js'
+import type { PlainMessageKey, TranslateFn } from '../i18n/index.js'
 import type { ResourcePaymentChoice } from '@civ/engine'
 
 import type { BuildChoice, BuildPayOption, BuildPayload, CityBuildOptions, PlayerView } from '../lib/api.js'
@@ -57,6 +59,17 @@ const GROUPS = [
 ] as const
 
 type GroupId = (typeof GROUPS)[number]['id']
+
+const GROUP_LABEL_KEY: Partial<Readonly<Record<GroupId, PlainMessageKey>>> = {
+  building: 'Game.Term.Buildings',
+  wonder: 'Game.Panel.Wonders',
+  unit: 'Game.Term.Units',
+}
+
+const groupLabel = (id: GroupId, fallback: string, t: TranslateFn): string => {
+  const key = GROUP_LABEL_KEY[id]
+  return key === undefined ? fallback : t(key)
+}
 
 function groupOf(choice: BuildChoice): GroupId {
   // City Walls are a building (base rules p. 17, FAQ), listed with the others
@@ -133,6 +146,7 @@ interface PickerProps {
  * confirm bar.
  */
 export function BuildPicker({ city, note, message, busy, onChoose, onClose }: PickerProps): React.JSX.Element {
+  const t = useT()
   const ref = useRef<HTMLElement>(null)
   // Opening the picker is a press on Build right above it: put keyboard focus in it. Not when it comes back
   // with its tab (the picker survives a switch of tab) while the viewer is moving along the tab list.
@@ -226,7 +240,7 @@ export function BuildPicker({ city, note, message, busy, onChoose, onClose }: Pi
               data-group={group.id}
               onClick={() => setPicked(group.id)}
             >
-              {group.noun}
+              {groupLabel(group.id, group.noun, t)}
             </button>
           ))}
         </div>
@@ -238,18 +252,18 @@ export function BuildPicker({ city, note, message, busy, onChoose, onClose }: Pi
           ref={groupRef}
           className="build-group"
           tabIndex={-1}
-          aria-label={open.noun}
+          aria-label={groupLabel(open.id, open.noun, t)}
         >
           <div className="build-group-head">
-            <h6 className="build-group-heading">{open.heading}</h6>
+            <h6 className="build-group-heading">{groupLabel(open.id, open.heading, t)}</h6>
             {filled.length > 1 && (
               <button type="button" className="small" onClick={() => setPicked(null)}>
-                Back
+                {t('General.Button.Back')}
               </button>
             )}
           </div>
           {'note' in open && <p className="build-group-note muted">{open.note}</p>}
-          <ul className="build-choices" aria-label={`${open.noun} ${city.label} can build`}>
+          <ul className="build-choices" aria-label={`${groupLabel(open.id, open.noun, t)} ${city.label} can build`}>
             {city.choices
               .filter((choice) => groupOf(choice) === open.id)
               .map((choice) => (
@@ -275,7 +289,7 @@ export function BuildPicker({ city, note, message, busy, onChoose, onClose }: Pi
                       disabled={busy}
                       onClick={() => onChoose(choice)}
                     >
-                      Choose
+                      {t('General.Button.Choose')}
                     </button>
                   )}
                   {choice.freeBuild === true && (
@@ -286,7 +300,7 @@ export function BuildPicker({ city, note, message, busy, onChoose, onClose }: Pi
                       disabled={busy}
                       onClick={() => onChoose(choice, true)}
                     >
-                      Build for free
+                      {t('Game.Action.BuildForFree')}
                     </button>
                   )}
                 </li>
@@ -298,7 +312,7 @@ export function BuildPicker({ city, note, message, busy, onChoose, onClose }: Pi
       {ready && city.unavailable.length > 0 && <WhyNot city={city} />}
 
       <button type="button" className="small" onClick={onClose}>
-        Close
+        {t('General.Button.Close')}
       </button>
     </section>
   )
@@ -365,6 +379,7 @@ interface BarProps {
  * at the picker. Otherwise nothing.
  */
 export function BuildBar({ gameId, view, flow, busy, run }: BarProps): React.JSX.Element | null {
+  const t = useT()
   if (view.you === null) return null
   if (flow.plan !== null) {
     return (
@@ -400,7 +415,7 @@ export function BuildBar({ gameId, view, flow, busy, run }: BarProps): React.JSX
           </button>
         )}
         <button type="button" className="small" onClick={flow.clear}>
-          Dismiss
+          {t('General.Button.Dismiss')}
         </button>
       </div>
     </div>
@@ -418,6 +433,7 @@ interface PlanBarProps {
 }
 
 function PlanBar({ gameId, playerId, view, plan, flow, busy, run }: PlanBarProps): React.JSX.Element {
+  const t = useT()
   const ref = useRef<HTMLDivElement>(null)
   const [sending, setSending] = useState(false)
   // The square a build was sent on by the tap, so Confirm can come back for it if that did not go through
@@ -625,11 +641,11 @@ function PlanBar({ gameId, playerId, view, plan, flow, busy, run }: PlanBarProps
             disabled={busy || sending || !ready || wheatIncomplete}
             onClick={confirm}
           >
-            {rush ? `Confirm and pay ${plan.tradeToPay} trade` : 'Confirm'}
+            {rush ? `Confirm and pay ${plan.tradeToPay} trade` : t('General.Button.Confirm')}
           </button>
         )}
         <button type="button" className="small" onClick={flow.clear}>
-          Cancel
+          {t('General.Button.Cancel')}
         </button>
       </div>
     </div>

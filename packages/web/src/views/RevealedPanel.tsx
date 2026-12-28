@@ -30,6 +30,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { revealAll } from '@civ/engine'
 import { errorMessage } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { trackActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
 import type { GameRevisionView, RevealedEntry, RevealedPage } from '../lib/api.js'
@@ -46,6 +47,7 @@ interface Props {
 }
 
 export function RevealedPanel({ gameId, reloadCount, historical = null }: Props): React.JSX.Element {
+  const t = useT()
   const [visibleSize, setVisibleSize] = useState(INITIAL_SIZE)
   const [data, setData] = useState<RevealedPage | null>(null)
   // The size actually asked for in the request `data` answers — paired with
@@ -128,11 +130,11 @@ export function RevealedPanel({ gameId, reloadCount, historical = null }: Props)
           disabled={!hasMore}
           onClick={() => setVisibleSize((current) => current + LOAD_MORE_SIZE)}
         >
-          Load more
+          {t('General.Button.LoadMore')}
         </button>
         <span style={{ flex: 1 }} />
         <button className="small" onClick={() => void trackActivity(load(visibleSize))}>
-          Refresh
+          {t('General.Button.Refresh')}
         </button>
       </div>
     </CollapsiblePanel>

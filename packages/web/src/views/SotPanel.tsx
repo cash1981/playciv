@@ -11,6 +11,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import type { Government } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
 import { AssistedActionButton, pressOnce } from './AssistedActions.js'
@@ -213,6 +214,7 @@ export function PyramidsGovernmentChoice({ gameId, view, busy, readOnly, run }: 
 }
 
 function GovernmentChange({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Element | null {
+  const t = useT()
   const { government } = sot
   const ready = government.status === 'ready'
   const direct = government.options.filter((option) => option.route === 'direct')
@@ -262,7 +264,7 @@ function GovernmentChange({ gameId, view, busy, run, sot }: ChoiceProps): React.
             Change to Anarchy
           </button>
         )}
-        {!ready && <span className="tag">Used</span>}
+        {!ready && <span className="tag">{t('General.Status.Used')}</span>}
         <button
           type="button"
           className="help-button"
@@ -284,6 +286,7 @@ function FeudalismHarvest({
   run,
   feudalism,
 }: ChoiceProps & { readonly feudalism: NonNullable<StartOfTurn['feudalism']> }): React.JSX.Element | null {
+  const t = useT()
   // One list of every resource the map shows around the player's cities; the label already names the square
   const [picked, setPicked] = useState('')
   const ready = feudalism.status === 'ready'
@@ -353,7 +356,7 @@ function FeudalismHarvest({
           <button type="submit" className="small" title={ready ? undefined : feudalism.reason} disabled={busy || !ready || !valid}>
             Harvest
           </button>
-          {!ready && <span className="tag">Used</span>}
+          {!ready && <span className="tag">{t('General.Status.Used')}</span>}
           <HelpHint label="Feudalism: harvest a resource">
             <p>
               Take one resource token from the market, from a square with its icon in the outskirts of one of your
@@ -392,6 +395,7 @@ function InvestmentHelp({ cards }: { readonly cards: StartOfTurn['invest']['card
 }
 
 function Invest({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Element | null {
+  const t = useT()
   const { invest } = sot
   const [source, setSource] = useState('')
   const [card, setCard] = useState('')
@@ -467,7 +471,7 @@ function Invest({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Elemen
           <button type="button" className="small" disabled title={invest.reason}>
             Invest
           </button>
-          <span className="tag">Used</span>
+          <span className="tag">{t('General.Status.Used')}</span>
           <HelpHint label="Invest a coin">{invest.reason}</HelpHint>
         </div>
       )}
@@ -500,6 +504,7 @@ interface FreeBuildPickerProps extends ChoiceProps {
  * share it. A choice that a refresh takes away is dropped, not sent.
  */
 function FreeBuildPicker({ gameId, view, busy, run, answer, action, title, className, showUnavailable }: FreeBuildPickerProps): React.JSX.Element | null {
+  const t = useT()
   const [assetId, setAssetId] = useState('')
   // The key of a square with a note (it replaces a building), picked on the map and read here before the button builds.
   const [pickedKey, setPickedKey] = useState<string | null>(null)
@@ -620,7 +625,7 @@ function FreeBuildPicker({ gameId, view, busy, run, answer, action, title, class
           {chosen !== undefined && picked !== null && (
             <>
               <button ref={buildButton} type="button" className="small" disabled={busy || sending} onClick={() => build(chosen, picked)}>
-                Build for free
+                {t('Game.Action.BuildForFree')}
               </button>
               <button
                 type="button"
@@ -650,16 +655,16 @@ function FreeBuildPicker({ gameId, view, busy, run, answer, action, title, class
                 setPickedKey(null)
               }}
             >
-              Cancel
+              {t('General.Button.Cancel')}
             </button>
           )}
         </div>
       ) : (
         <div className="assisted-action">
           <button type="button" className="small" disabled title={answer.reason}>
-            Build for free
+            {t('Game.Action.BuildForFree')}
           </button>
-          {answer.status === 'used' && <span className="tag">Used</span>}
+          {answer.status === 'used' && <span className="tag">{t('General.Status.Used')}</span>}
           {answer.status === 'unavailable' && showUnavailable ? (
             <p className="muted">{answer.reason}</p>
           ) : (
@@ -673,6 +678,7 @@ function FreeBuildPicker({ gameId, view, busy, run, answer, action, title, class
 
 /** The Great Wall: City Walls for free in one of the player's cities, picked from the list the engine gives. */
 function GreatWallWalls({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Element | null {
+  const t = useT()
   const wall = sot.greatWall
   const [sending, setSending] = useState(false)
   if (wall === null || (wall.status !== 'ready' && wall.status !== 'used')) return null
@@ -699,7 +705,7 @@ function GreatWallWalls({ gameId, view, busy, run, sot }: ChoiceProps): React.JS
         </div>
       ) : (
         <div className="assisted-action">
-          <span className="tag">Used</span>
+          <span className="tag">{t('General.Status.Used')}</span>
           <HelpHint label="The Great Wall">{wall.reason}</HelpHint>
         </div>
       )}
@@ -709,6 +715,7 @@ function GreatWallWalls({ gameId, view, busy, run, sot }: ChoiceProps): React.JS
 
 /** The Hanging Gardens: a free army or scout on the square of the wonder. Not pressing is declining (ruling 220). */
 function HangingGardensFigure({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Element | null {
+  const t = useT()
   const gardens = sot.hangingGardens
   const [sending, setSending] = useState(false)
   if (gardens === null || (gardens.status !== 'ready' && gardens.status !== 'used')) return null
@@ -736,13 +743,13 @@ function HangingGardensFigure({ gameId, view, busy, run, sot }: ChoiceProps): Re
               disabled={busy || sending || !figure.available}
               onClick={() => build(figure.kind)}
             >
-              {figure.kind === 'army' ? 'Army' : 'Scout'} on {gardens.square ?? 'the wonder'}
+              {figure.kind === 'army' ? t('Game.Term.Army') : t('Game.Term.Scout')} on {gardens.square ?? 'the wonder'}
             </button>
           ))}
         </div>
       ) : (
         <div className="assisted-action">
-          <span className="tag">Used</span>
+          <span className="tag">{t('General.Status.Used')}</span>
           <HelpHint label="The Hanging Gardens">{gardens.reason}</HelpHint>
         </div>
       )}
@@ -758,6 +765,7 @@ const terrainWords = (terrain: string | null): string => (terrain === null ? 'un
  * of them, so the player sees what to fix.
  */
 function ScoutsAndCities({ gameId, view, busy, run, sot }: ChoiceProps): React.JSX.Element | null {
+  const t = useT()
   const playerId = view.you?.playerId ?? ''
   const { scouts, cities, cityLimit, scoutsNow } = sot
   // An army is listed only for what it can do here: the Republic lets it found a city, and the English send its square
@@ -817,7 +825,7 @@ function ScoutsAndCities({ gameId, view, busy, run, sot }: ChoiceProps): React.J
         {cards.map((scout) => (
           <li key={scout.pieceId} className="sot-scout">
             <strong>
-              {scout.figure === 'army' ? 'Army' : 'Scout'} on {scout.square}
+              {scout.figure === 'army' ? t('Game.Term.Army') : t('Game.Term.Scout')} on {scout.square}
             </strong>{' '}
             <span className="muted">({terrainWords(scout.terrain)})</span>
             {!scout.canSend && scout.figure === 'scout' && <span className="muted"> sends no square: it stands on a city centre</span>}

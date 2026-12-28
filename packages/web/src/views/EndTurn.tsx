@@ -22,6 +22,7 @@ import { useEffect, useRef } from 'react'
 import { TURN_PHASES, TURN_PHASE_LABEL } from '@civ/engine'
 import type { TurnPhase } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
 import { pressOnce } from './AssistedActions.js'
@@ -91,6 +92,7 @@ const setupGateId = 'end-turn-setup-gate'
 
 /** Renders nothing when there is no turn to end (see {@link endTurnState}). */
 export function EndTurn({ gameId, view, busy, readOnly, run, onSetupTab = false }: Props): React.JSX.Element | null {
+  const t = useT()
   const state = endTurnState(view)
   const kind = state?.kind
   const doneRef = useRef<HTMLParagraphElement>(null)
@@ -194,7 +196,7 @@ export function EndTurn({ gameId, view, busy, readOnly, run, onSetupTab = false 
             )
           }
         >
-          End turn
+          {t('General.Button.EndTurn')}
         </button>
         {passed ? (
           <p ref={passedRef} role="status" className="assisted-endturn-text" tabIndex={-1}>
@@ -227,7 +229,7 @@ export function EndTurn({ gameId, view, busy, readOnly, run, onSetupTab = false 
         aria-describedby={setupGate === null ? undefined : setupGateId}
         onClick={() => void run(() => api.markDone(gameId, state.phase, state.turnNumber))}
       >
-        End turn
+        {t('General.Button.EndTurn')}
       </button>
       {setupGate !== null && (
         <p id={setupGateId} role="status" className="assisted-endturn-text assisted-warning">

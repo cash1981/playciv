@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { errorMessage } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { HighscoreResult, WinnerEntry } from '../lib/api.js'
 import { SortableTable } from './SortableTable.js'
@@ -55,6 +56,7 @@ function percentValue(entry: WinnerEntry): number {
 }
 
 export function HighscoreView(): React.JSX.Element {
+  const t = useT()
   const [data, setData] = useState<HighscoreResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [top, setTop] = useState<TopTab>('players')
@@ -125,7 +127,7 @@ export function HighscoreView(): React.JSX.Element {
   )
 
   if (error !== null) return <div className="error">{error}</div>
-  if (data === null) return <p className="muted">Loading …</p>
+  if (data === null) return <p className="muted">{t('General.Status.Loading')}</p>
 
   const config = CONFIG[count]
   const table = top === 'players' ? data.players : data.civs

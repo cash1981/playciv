@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { errorMessage, isUnauthorized } from '../App.js'
+import { useT, useTPlural } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { AdminHouseRuleDto, HouseRuleUsageDto } from '../lib/api.js'
 import { MAX_HOUSE_RULE_DESCRIPTION, MAX_HOUSE_RULE_TITLE } from '../lib/houseRules.js'
@@ -50,6 +51,8 @@ interface FormProps {
 }
 
 function RuleForm({ heading, idPrefix, initial, submitLabel, busy, onSubmit, onCancel }: FormProps): React.JSX.Element {
+  const t = useT()
+  const tPlural = useTPlural()
   const [draft, setDraft] = useState<Draft>(initial)
   const [showProblem, setShowProblem] = useState(false)
   const problem = showProblem ? draftProblem(draft) : null
@@ -75,7 +78,7 @@ function RuleForm({ heading, idPrefix, initial, submitLabel, busy, onSubmit, onC
           maxLength={MAX_HOUSE_RULE_TITLE}
           onChange={(event) => setDraft({ ...draft, title: event.target.value })}
         />
-        <span className="house-rule-count">{MAX_HOUSE_RULE_TITLE - draft.title.length} characters left</span>
+        <span className="house-rule-count">{tPlural('General.Field.CharactersLeft', MAX_HOUSE_RULE_TITLE - draft.title.length)}</span>
       </div>
       <div className="own-field">
         <label htmlFor={`${idPrefix}-description`}>Description</label>
@@ -86,7 +89,7 @@ function RuleForm({ heading, idPrefix, initial, submitLabel, busy, onSubmit, onC
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
         />
         <span className="house-rule-count">
-          {MAX_HOUSE_RULE_DESCRIPTION - draft.description.length} characters left
+          {tPlural('General.Field.CharactersLeft', MAX_HOUSE_RULE_DESCRIPTION - draft.description.length)}
         </span>
       </div>
       {problem !== null && (
@@ -99,7 +102,7 @@ function RuleForm({ heading, idPrefix, initial, submitLabel, busy, onSubmit, onC
           {submitLabel}
         </button>
         <button type="button" disabled={busy} onClick={onCancel}>
-          Cancel
+          {t('General.Button.Cancel')}
         </button>
       </div>
     </form>
@@ -107,6 +110,7 @@ function RuleForm({ heading, idPrefix, initial, submitLabel, busy, onSubmit, onC
 }
 
 export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthorized: () => void }): React.JSX.Element {
+  const t = useT()
   const [rules, setRules] = useState<readonly AdminHouseRuleDto[] | null>(null)
   const [usage, setUsage] = useState<readonly HouseRuleUsageDto[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -215,7 +219,7 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
 
   return (
     <section className="panel" aria-labelledby="house-rules-admin-title">
-      <h2 id="house-rules-admin-title">House rules</h2>
+      <h2 id="house-rules-admin-title">{t('General.Term.HouseRules')}</h2>
       <p className="muted">
         The rules creators can pick when they start a game. A change applies to games created from now on; a game
         keeps the text it was created with.
@@ -266,7 +270,7 @@ export function HouseRulesAdminPanel({ onUnauthorized }: { readonly onUnauthoriz
                     </label>
                     {rule.automation === undefined && (
                       <button type="button" disabled={busy} aria-label={`Edit ${rule.title}`} onClick={() => setEditingId(rule.id)}>
-                        Edit
+                        {t('General.Button.Edit')}
                       </button>
                     )}
                     <button

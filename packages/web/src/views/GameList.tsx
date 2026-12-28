@@ -50,6 +50,8 @@ import { REPUTATION_START } from '@civ/engine'
 import type { Reputation } from '@civ/engine'
 
 import { useReputations } from '../lib/reputation.js'
+import { useT } from '../i18n/index.js'
+import type { TranslateFn } from '../i18n/index.js'
 import { ReputationBadge } from './ReputationBadge.js'
 import { timeControlLabel } from './timeControl.js'
 
@@ -178,6 +180,7 @@ function actionCell(
   onOpenGame: (gameId: string) => void,
   onRequestJoin: (game: PublicGameSummary, button: HTMLButtonElement) => void,
   onViewRules: (game: PublicGameSummary, button: HTMLButtonElement) => void,
+  t: TranslateFn,
 ): React.ReactNode {
   // BGA style: with rules, a View button beside Join shows them before the player commits to a colour
   const viewButton =
@@ -206,7 +209,7 @@ function actionCell(
     if (game.youAreIn) {
       return (
         <button type="button" className="small info" onClick={() => onOpenGame(game.id)}>
-          Open
+          {t('General.Button.Open')}
         </button>
       )
     }
@@ -221,7 +224,7 @@ function actionCell(
             (game.minReputation !== undefined && myScore !== null && myScore < game.minReputation)}
           onClick={(event) => onRequestJoin(game, event.currentTarget)}
         >
-          Join
+          {t('General.Button.Join')}
         </button>,
       )
     }
@@ -256,6 +259,7 @@ interface ColumnOptions {
   readonly reputations: Readonly<Record<string, Reputation>>
   /** The viewer's score where a table asks for one; `null` while it is not known. */
   readonly myScore: number | null
+  readonly t: TranslateFn
 }
 
 /**
@@ -279,6 +283,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
         options.onOpenGame,
         options.onRequestJoin,
         options.onViewRules,
+        options.t,
       ),
     })
   }
@@ -449,6 +454,7 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
 }
 
 export function GameList({ games, player, busy, onOpenGame, onJoin, live = false }: Props): React.JSX.Element {
+  const t = useT()
   const [tab, setTab] = useState<Tab>('active')
   const [query, setQuery] = useState('')
   const [onlyMine, setOnlyMine] = useState(false)
@@ -544,8 +550,9 @@ export function GameList({ games, player, busy, onOpenGame, onJoin, live = false
       narrow,
       reputations,
       myScore,
+      t,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow, reputations, myScore],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow, reputations, myScore, t],
   )
   const finishedColumns = useMemo(
     () => columnsFor({
@@ -559,8 +566,9 @@ export function GameList({ games, player, busy, onOpenGame, onJoin, live = false
       narrow,
       reputations,
       myScore,
+      t,
     }),
-    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow, reputations, myScore],
+    [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow, reputations, myScore, t],
   )
 
   return (

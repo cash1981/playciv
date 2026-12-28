@@ -1,38 +1,42 @@
 import type { OpaqueHandCard, OpaquePlayerhand, PublicHandCounts } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
+import type { PlainMessageKey, TranslateFn } from '../i18n/index.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 
 interface Props {
   readonly opponents: readonly OpaquePlayerhand[]
 }
 
-const UNIT_TYPE_LABELS: readonly { readonly key: 'infantry' | 'artillery' | 'mounted' | 'aircraft'; readonly label: string }[] = [
-  { key: 'infantry', label: 'Infantry' },
-  { key: 'artillery', label: 'Artillery' },
-  { key: 'mounted', label: 'Mounted' },
-  { key: 'aircraft', label: 'Aircraft' },
+const UNIT_TYPE_LABELS: readonly { readonly key: 'infantry' | 'artillery' | 'mounted' | 'aircraft'; readonly labelKey: PlainMessageKey }[] = [
+  { key: 'infantry', labelKey: 'Game.Term.Infantry' },
+  { key: 'artillery', labelKey: 'Game.Term.Artillery' },
+  { key: 'mounted', labelKey: 'Game.Term.Mounted' },
+  { key: 'aircraft', labelKey: 'Game.Term.Aircraft' },
 ]
 
-const CATEGORIES: readonly { readonly key: keyof PublicHandCounts; readonly label: string }[] = [
-  { key: 'cultureCards', label: 'Culture cards' },
-  { key: 'huts', label: 'Huts' },
-  { key: 'villages', label: 'Villages' },
-  { key: 'greatPersons', label: 'Great people' },
-  { key: 'units', label: 'Units' },
+const CATEGORIES: readonly { readonly key: keyof PublicHandCounts; readonly labelKey: PlainMessageKey }[] = [
+  { key: 'cultureCards', labelKey: 'Game.Term.CultureCards' },
+  { key: 'huts', labelKey: 'Game.Term.Huts' },
+  { key: 'villages', labelKey: 'Game.Term.Villages' },
+  { key: 'greatPersons', labelKey: 'Game.Term.GreatPeople' },
+  { key: 'units', labelKey: 'Game.Term.Units' },
 ]
 
 export function OpponentHandPanel({ opponents }: Props): React.JSX.Element {
+  const t = useT()
   return (
-    <CollapsiblePanel id="opponent-hands" title="Other players' hands">
+    <CollapsiblePanel id="opponent-hands" title={t('Game.Panel.OtherPlayersHands')}>
       {opponents.map((opponent) => (
         <section className="opponent-hand" key={opponent.playerId} aria-label={`${opponent.username}'s hand`}>
           <h3>{opponent.username}</h3>
-          {CATEGORIES.map(({ key, label }) => {
+          {CATEGORIES.map(({ key, labelKey }) => {
             const count = opponent.publicHand[key]
             if (count === 0) return null
+            const label = t(labelKey)
             return (
               <div className="opponent-hand-category" key={key}>
-                <h4>{label} ({count}){key === 'units' && unitTypeSummary(opponent)}</h4>
+                <h4>{label} ({count}){key === 'units' && unitTypeSummary(opponent, t)}</h4>
                 <ul className="opponent-hand-cards" aria-label={label}>
                   {/* A server older than this page sends the counts only: the cards are then drawn blank */}
                   {opponent.handCards === undefined
@@ -59,10 +63,10 @@ export function OpponentHandPanel({ opponents }: Props): React.JSX.Element {
 const cardName = (card: OpaqueHandCard): string =>
   `Face-down card${card.cultureLevel === undefined ? '' : `, level ${card.cultureLevel}`}${card.itemNumber === undefined ? '' : `, item number ${card.itemNumber}`}`
 
-function unitTypeSummary(opponent: OpaquePlayerhand): string {
-  const parts = UNIT_TYPE_LABELS.flatMap(({ key, label }) => {
+function unitTypeSummary(opponent: OpaquePlayerhand, t: TranslateFn): string {
+  const parts = UNIT_TYPE_LABELS.flatMap(({ key, labelKey }) => {
     const count = opponent.unitTypes?.[key] ?? 0
-    return count > 0 ? [`${count} ${label.toLowerCase()}`] : []
+    return count > 0 ? [`${count} ${t(labelKey).toLowerCase()}`] : []
   })
   return parts.length > 0 ? `: ${parts.join(', ')}` : ''
 }

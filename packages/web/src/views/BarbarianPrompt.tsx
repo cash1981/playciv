@@ -6,6 +6,7 @@
  * `view.you.barbarianOffers`; one press sends one `claimBarbarian` and the engine checks it again.
  */
 
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
 import { pressOnce } from './AssistedActions.js'
@@ -22,6 +23,7 @@ interface Props {
 
 /** The open Friendly Barbarian offers of the viewer, each with every answer. Nothing when there is none. */
 export function BarbarianPrompt({ gameId, view, busy, readOnly, run }: Props): React.JSX.Element | null {
+  const t = useT()
   const offers = view.you?.barbarianOffers ?? []
   if (view.you === null || offers.length === 0) return null
   const playerId = view.you.playerId
@@ -56,7 +58,7 @@ export function BarbarianPrompt({ gameId, view, busy, readOnly, run }: Props): R
             .filter((choice) => choice.blocked !== null && (choice.choice === 'army' || choice.choice === 'scout'))
             .map((choice) => (
               <p key={choice.choice} className="assisted-conquest-stopped muted">
-                {choice.choice === 'army' ? 'Army' : 'Scout'}: {choice.blocked}
+                {choice.choice === 'army' ? t('Game.Term.Army') : t('Game.Term.Scout')}: {choice.blocked}
               </p>
             ))}
         </div>

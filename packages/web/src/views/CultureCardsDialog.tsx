@@ -11,6 +11,8 @@ import type { RefObject } from 'react'
 import { CULTURE_EVENT_REFERENCE } from '@civ/engine'
 import type { CultureEventReference, CultureEventStage } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
+import type { PlainMessageKey } from '../i18n/index.js'
 import { ReferenceCard } from './ReferenceCard.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 import { Tabs } from './Tabs.js'
@@ -22,10 +24,10 @@ interface Props {
 
 type StageKey = '1' | '2' | '3'
 
-const STAGES: readonly { readonly key: StageKey; readonly stage: CultureEventStage; readonly label: string }[] = [
-  { key: '1', stage: 1, label: 'Culture I' },
-  { key: '2', stage: 2, label: 'Culture II' },
-  { key: '3', stage: 3, label: 'Culture III' },
+const STAGES: readonly { readonly key: StageKey; readonly stage: CultureEventStage; readonly labelKey: PlainMessageKey }[] = [
+  { key: '1', stage: 1, labelKey: 'Game.Term.CultureI' },
+  { key: '2', stage: 2, labelKey: 'Game.Term.CultureII' },
+  { key: '3', stage: 3, labelKey: 'Game.Term.CultureIII' },
 ]
 
 function cardsForStage(stage: CultureEventStage): readonly CultureEventReference[] {
@@ -33,6 +35,7 @@ function cardsForStage(stage: CultureEventStage): readonly CultureEventReference
 }
 
 export function CultureCardsDialog({ onClose, returnFocusTo }: Props): React.JSX.Element {
+  const t = useT()
   const [active, setActive] = useState<StageKey>('1')
   const stage = STAGES.find((candidate) => candidate.key === active)?.stage ?? 1
   const cards = cardsForStage(stage)
@@ -41,12 +44,12 @@ export function CultureCardsDialog({ onClose, returnFocusTo }: Props): React.JSX
   return (
     <ReferenceDialog
       titleId="culture-cards-title"
-      title="Culture cards"
+      title={t('Game.Term.CultureCards')}
       onClose={onClose}
       {...(returnFocusTo === undefined ? {} : { returnFocusTo })}
     >
       <Tabs
-        tabs={STAGES.map(({ key, label }) => ({ key, label }))}
+        tabs={STAGES.map(({ key, labelKey }) => ({ key, label: t(labelKey) }))}
         active={active}
         onSelect={setActive}
       />
