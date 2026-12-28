@@ -2014,3 +2014,30 @@ Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/
 - The lobby list, the front page, the Join dialog and the game header say "Unrated". House rule, not FFG.
 
 Source: `packages/engine/src/create-game.ts`, `packages/server/src/store/{json-file,d1}.ts`; tests named `unrated-games`.
+
+## UI strings (#467)
+
+- **Zero-dependency typed helper:** `packages/web/src/i18n/` provides `createTranslator`, `formatMessage`, `t`, `tPlural`,
+  and React bindings (`I18nProvider`, `useI18n`, `useT`, `useTPlural`) with no external runtime library, so a different
+  backend can be swapped behind the same API later if #468 needs one.
+- **Flat catalog and strict types:** `en.ts` stores flat dot-namespaced `<Section>.<Kind>.<Name>` strings (`as const`).
+  Template literal types check keys and `{param}` placeholders at compile time; module-level label tables translated at
+  render time use `PlainMessageKey` (parameterless keys only). Lookup helpers use `Object.hasOwn` to block prototype
+  property leaks.
+- **Plurals and fallback:** `tPlural()` selects categories with `Intl.PluralRules` (bounded cache, supporting all
+  `Intl.LDMLPluralRule` suffixes for future locales). When a partial locale falls back to the default catalog for a plural
+  key, category selection uses `defaultLocale`'s rules (e.g. Russian `21` falling back to English picks `other`, not
+  `one`). `I18nContext` defaults to the English `defaultTranslator`, so standalone component tests need no provider wrapper.
+- **Semantic boundaries and scope:** share `General.*` only for semantically identical labels; never merge homonyms that
+  translate differently in other languages (e.g. UI `General.Button.Cancel` vs game-event `Log.Button.CancelAction`).
+  Scope is static web UI strings only: engine assisted reasons/summaries, `describeError()`, `gamedata-faf-waw.json` card
+  descriptions (`card-timing.ts` parses English prefixes from them), persisted game logs, and server emails remain
+  canonical English.
+- **Intentional copy normalizations:** `'Working …'` (spaced ellipsis matching `'Loading …'` and `'Saving …'`, replacing
+  `'Working…'` in `GlobalSpinner.tsx`) and `'1 character left'` via `tPlural` (replacing `'1 characters left'` in
+  `HouseRulesAdmin.tsx` and `HouseRulesDialog.tsx`).
+
+Source: `packages/web/src/i18n/en.ts`, `packages/web/src/i18n/translator.ts`, `packages/web/src/i18n/context.tsx`,
+`packages/web/src/i18n/index.ts`, `packages/web/src/main.tsx`, and 51 migrated web views/tests; tests in
+`packages/web/src/i18n/i18n.test.tsx`, `packages/web/src/views/ChoiceDialog.test.tsx`, and
+`packages/web/src/views/HouseRulesDialog.test.tsx`.
