@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 
+import { api } from '../lib/api.js'
 import type { PlayerDto } from '../lib/api.js'
 import { DEFAULT_AVATAR_URL, fallbackToDefaultAvatar } from '../lib/avatar.js'
 import type { Theme } from '../theme.js'
@@ -79,7 +80,7 @@ export interface GameMenuActions {
 
 interface NavigationProps {
   readonly player: PlayerDto | null
-  readonly screen: 'lobby' | 'live' | 'turn' | 'admin' | 'profile' | 'highscore' | 'faq' | 'about' | 'news' | 'game'
+  readonly screen: 'lobby' | 'live' | 'turn' | 'admin' | 'messages' | 'profile' | 'highscore' | 'faq' | 'about' | 'news' | 'game'
   readonly theme: Theme
   readonly onNavigate: (path: string) => void
   readonly onSignIn: () => void
@@ -99,6 +100,31 @@ export function Navigation({
   onToggleTheme,
   game = null,
 }: NavigationProps): React.JSX.Element {
+  const [count, setCount] = useState(0)
+  const playerId = player?.id
+  useEffect(() => {
+    setCount(0)
+    if (!playerId || screen === 'messages') return
+    let stale = false
+    const refresh = async (): Promise<void> => {
+      if (document.hidden) return
+      try {
+        const unread = await api.unreadMessages()
+        if (!stale) setCount(unread)
+      } catch {
+        // A background badge must never interrupt a game.
+      }
+    }
+    void refresh()
+    const timer = setInterval(refresh, 60_000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      stale = true
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [playerId, screen === 'messages'])
+  const messageLabel = count > 0 ? 'Messages (' + count + ')' : 'Messages'
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const [open, setOpen] = useState(false)
   // One submenu open at a time keeps the sheet short on a phone.
@@ -348,6 +374,7 @@ export function Navigation({
           {dropdown('help', 'Help', helpRows)}
           {game !== null && dropdown('actions', 'Actions', actionRows, actionsRef)}
           <span className="brand-spacer" />
+          {player && link('topnav-link', '/messages', 'messages', messageLabel)}
           <button type="button" className="nav-pill" onClick={onToggleTheme} aria-label={themeLabel} title={themeLabel}>
             {theme === 'dark' ? '\u2600\uFE0E' : '\u263E\uFE0E'}
           </button>
@@ -389,6 +416,7 @@ export function Navigation({
       ) : (
       <>
       <span className="brand-spacer" />
+      {player && count > 0 && link('nav-pill', '/messages', 'messages', messageLabel)}
       <div className="main-menu" ref={menuRef}>
         <button
           type="button"
@@ -430,6 +458,7 @@ export function Navigation({
                 {link('nav-row', '/turn-based', 'turn', 'Turn-based games')}
                 {link('nav-row', '/highscore', 'highscore', 'Highscore')}
                 <div className="nav-section" aria-hidden="true">Read</div>
+                {player && link('nav-row', '/messages', 'messages', messageLabel)}
                 {link('nav-row', '/news', 'news', 'News')}
                 {(['docs', 'help'] as const).map((name) => {
                   const label = name === 'docs' ? 'Docs' : 'Help'

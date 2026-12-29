@@ -22,6 +22,7 @@ deployment reports do not establish present health.
   Battle panel and Social policy panel.
 - Revisions use keyframes and deltas; only the supported cleanup/compaction may
   remove rows.
+- Private messages are separate from game and lobby chat. They require migration 0013 and use the existing mail providers.
 - Email notifications, broadcast queues and idle-turn reminders exist. Mail goes through
   Resend or Mailjet with a daily limit and failover set in the admin panel (#384). Check the
   target environment's configuration and migrations before deploying.

@@ -19,6 +19,8 @@
 import type { FinishedGame, GameState, HighscoreResult, RatedGame } from '@civ/engine'
 import { migrateGameState } from '@civ/engine'
 
+import { newId } from '../auth.js'
+import { MESSAGE_ALERTS_PER_HOUR, MESSAGE_PAGE, MESSAGES_PER_MINUTE } from './types.js'
 import type { RevisionCodec } from '../revision-delta.js'
 import { defaultRevisionCodec, sameJson } from '../revision-delta.js'
 import { ratedHighscore, resultFromGame } from './rating.js'
@@ -41,6 +43,8 @@ import type {
   BroadcastRecipientStatus,
   BroadcastStatus,
   ChatMessage,
+  Conversation,
+  DirectMessage,
   FinishedGameCleanup,
   FinishedGameRevisionUsage,
   GameRevision,
@@ -1343,6 +1347,56 @@ export class D1Repository implements Repository {
   // ---------------------------------------------------------------------
   // Chat
   // ---------------------------------------------------------------------
+
+  async conversations(viewer: string): Promise<readonly Conversation[]> {
+    const rows = await this.db.prepare(`
+      SELECT t.thread, p.username, t.unread, t.latest, m.sent_at AS sentAt
+      FROM (SELECT thread, MAX(id) AS latest, SUM(CASE WHEN recipient = ? THEN unread ELSE 0 END) AS unread
+            FROM direct_message WHERE sender = ? OR recipient = ? GROUP BY thread) t
+      JOIN direct_message m ON m.id = t.latest
+      JOIN player p ON p.id = CASE WHEN m.sender = ? THEN m.recipient ELSE m.sender END
+      ORDER BY t.latest DESC`).bind(viewer, viewer, viewer, viewer).all<Conversation>()
+    return rows.results
+  }
+
+  async unreadMessages(viewer: string): Promise<number> {
+    return await this.db.prepare('SELECT COUNT(*) AS n FROM direct_message WHERE recipient = ? AND unread = 1')
+      .bind(viewer).first<number>('n') ?? 0
+  }
+
+  async directMessages(viewer: string, thread: string, before: number): Promise<readonly DirectMessage[]> {
+    const rows = await this.db.prepare(`
+      SELECT id, thread, sender, recipient, body, sent_at AS sentAt, unread, notify
+      FROM direct_message WHERE thread = ? AND (sender = ? OR recipient = ?) AND id < ?
+      ORDER BY id DESC LIMIT ?`).bind(thread, viewer, viewer, before, MESSAGE_PAGE + 1).all<DirectMessage>()
+    return rows.results
+  }
+
+  async markMessagesRead(viewer: string, thread: string, through: number): Promise<void> {
+    await this.db.prepare('UPDATE direct_message SET unread = 0 WHERE recipient = ? AND thread = ? AND id <= ? AND unread = 1')
+      .bind(viewer, thread, through).run()
+  }
+
+  async sendMessage(sender: string, recipient: string, body: string, now: Date): Promise<DirectMessage | undefined> {
+    // Decide the thread and notification in the insert itself, including simultaneous first messages.
+    const row = await this.db.prepare(`
+      INSERT INTO direct_message (thread, sender, recipient, body, sent_at, notify)
+      SELECT COALESCE(existing, ?), ?, ?, ?, ?, can_notify AND NOT pending
+      FROM (SELECT
+        (SELECT thread FROM direct_message WHERE
+          (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?) LIMIT 1) AS existing,
+        EXISTS (SELECT 1 FROM direct_message WHERE sender = ? AND recipient = ? AND unread = 1) AS pending,
+        (SELECT COUNT(*) FROM direct_message WHERE sender = ? AND sent_at > ? AND notify = 1) < ? AS can_notify)
+      WHERE (existing IS NOT NULL OR can_notify)
+        AND (SELECT COUNT(*) FROM direct_message WHERE sender = ? AND sent_at > ?) < ?
+      RETURNING id, thread, sender, recipient, body, sent_at AS sentAt, unread, notify`)
+      .bind(newId(), sender, recipient, body, now.toISOString(),
+        sender, recipient, recipient, sender, sender, recipient,
+        sender, new Date(now.getTime() - 3_600_000).toISOString(), MESSAGE_ALERTS_PER_HOUR,
+        sender, new Date(now.getTime() - 60_000).toISOString(), MESSAGES_PER_MINUTE)
+      .first<DirectMessage>()
+    return row ?? undefined
+  }
 
   async appendChat(row: StoredChatRow): Promise<void> {
     const message = normalizeChatMessage(row)

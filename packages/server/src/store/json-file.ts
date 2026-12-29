@@ -15,6 +15,8 @@ import { dirname } from 'node:path'
 import type { GameState, HighscoreResult } from '@civ/engine'
 import { gameHasStarted, migrateGameState } from '@civ/engine'
 
+import { newId } from '../auth.js'
+import { MESSAGE_ALERTS_PER_HOUR, MESSAGE_PAGE, MESSAGES_PER_MINUTE } from './types.js'
 import type { RevisionCodec } from '../revision-delta.js'
 import { defaultRevisionCodec } from '../revision-delta.js'
 import type { HouseRuleUseRow } from './house-rules.js'
@@ -50,6 +52,8 @@ import type {
   BroadcastCounts,
   BroadcastRecipientStatus,
   ChatMessage,
+  Conversation,
+  DirectMessage,
   FinishedGame,
   FinishedGameCleanup,
   FinishedGameRevisionUsage,
@@ -94,6 +98,7 @@ interface Snapshot {
   readonly players: readonly SnapshotPlayer[]
   readonly games: readonly GameState[]
   /** Old files hold rows without `kind` and the tags; `load` fills them in. */
+  readonly messages?: readonly DirectMessage[]
   readonly chat: readonly StoredChatRow[]
   readonly revisions?: readonly StoredRevisionFile[]
   /** Per player and game: when they were last emailed and last opened it. */
@@ -182,6 +187,7 @@ export class JsonFileRepository implements Repository {
   )
   private houseRuleUse: HouseRuleUseRow[] = []
   private readonly reputation = new Map<string, StoredReputationEvent>()
+  private messages: DirectMessage[] = []
   private chat: ChatMessage[] = []
   private highscoreCache: HighscoreResult | undefined
   private readonly formerUsernames = new Map<string, string>()
@@ -252,6 +258,7 @@ export class JsonFileRepository implements Repository {
     for (const gameId of fromOldFile) this.sealNewest(gameId)
     // Rows saved before chat orders (issue #215) have no kind or tags
     this.chat = snapshot.chat.map(normalizeChatMessage)
+    this.messages = [...(snapshot.messages ?? [])]
     this.highscoreCache = snapshot.highscore
     for (const [name, playerId] of snapshot.formerUsernames ?? []) this.formerUsernames.set(name, playerId)
     for (const [key, stamps] of Object.entries(snapshot.gameMail ?? {})) {
@@ -408,6 +415,7 @@ export class JsonFileRepository implements Repository {
   async deletePlayer(id: string): Promise<boolean> {
     for (const event of this.reputation.values()) if (event.playerId === id) this.reputation.delete(event.id)
     const deleted = this.players.delete(id)
+    this.messages = this.messages.filter((row) => row.sender !== id && row.recipient !== id)
     this.avatars.delete(id)
     for (const [name, owner] of this.formerUsernames) if (owner === id) this.formerUsernames.delete(name)
     if (deleted) { this.invalidateHighscore(); this.scheduleWrite() }
@@ -907,6 +915,51 @@ export class JsonFileRepository implements Repository {
     }
   }
 
+  async conversations(viewer: string): Promise<readonly Conversation[]> {
+    const threads = new Map<string, Conversation>()
+    for (const row of this.messages) {
+      if (row.sender !== viewer && row.recipient !== viewer) continue
+      const peer = this.players.get(row.sender === viewer ? row.recipient : row.sender)
+      if (!peer) continue
+      const unread = (threads.get(row.thread)?.unread ?? 0) + (row.recipient === viewer ? row.unread : 0)
+      threads.set(row.thread, { thread: row.thread, username: peer.username, unread, latest: row.id, sentAt: row.sentAt })
+    }
+    return [...threads.values()].sort((a, b) => b.latest - a.latest)
+  }
+
+  async unreadMessages(viewer: string): Promise<number> {
+    return this.messages.filter((row) => row.recipient === viewer && row.unread).length
+  }
+
+  async directMessages(viewer: string, thread: string, before: number): Promise<readonly DirectMessage[]> {
+    return this.messages.filter((row) => row.thread === thread && row.id < before &&
+      (row.sender === viewer || row.recipient === viewer)).slice(-MESSAGE_PAGE - 1).reverse()
+  }
+
+  async markMessagesRead(viewer: string, thread: string, through: number): Promise<void> {
+    this.messages = this.messages.map((row) => row.recipient === viewer && row.thread === thread && row.id <= through
+      ? { ...row, unread: 0 } : row)
+    this.scheduleWrite()
+  }
+
+  async sendMessage(sender: string, recipient: string, body: string, now: Date): Promise<DirectMessage | undefined> {
+    const outgoing = this.messages.filter((row) => row.sender === sender)
+    const recent = outgoing.filter((row) => Date.parse(row.sentAt) > now.getTime() - 3_600_000)
+    if (recent.filter((row) => Date.parse(row.sentAt) > now.getTime() - 60_000).length >= MESSAGES_PER_MINUTE) return
+    const pair = this.messages.find((row) => (row.sender === sender && row.recipient === recipient) ||
+      (row.sender === recipient && row.recipient === sender))
+    const capped = recent.filter((row) => row.notify).length >= MESSAGE_ALERTS_PER_HOUR
+    if (capped && !pair) return
+    const notify = capped || outgoing.some((row) => row.recipient === recipient && row.unread) ? 0 : 1
+    const message = {
+      id: (this.messages.at(-1)?.id ?? 0) + 1, thread: pair?.thread ?? newId(), sender, recipient,
+      body, sentAt: now.toISOString(), unread: 1, notify,
+    }
+    this.messages.push(message)
+    this.scheduleWrite()
+    return message
+  }
+
   async appendChat(message: StoredChatRow): Promise<void> {
     this.chat.push(normalizeChatMessage(message))
     this.scheduleWrite()
@@ -1242,6 +1295,7 @@ export class JsonFileRepository implements Repository {
       players: [...this.players.values()],
       games: [...this.games.values()],
       activity: Object.fromEntries(this.activity),
+      messages: this.messages,
       chat: this.chat,
       revisions: [...this.revisions.values()],
       gameMail: Object.fromEntries(this.gameMail),

@@ -1709,13 +1709,22 @@ Source: `engine/src/city-gather.ts`, `tile-icons.ts`, `wonder-data.ts`, `great-p
 
 ## Accounts, mail and ratings
 
+- **Private messages:** Signed-in players can find each other by username under Messages before a table exists.
+  Each pair shares one thread keyed to accounts across renames. Only the two participants have access through the API.
+  History lives outside games, chat, logs and replays. Deleting either account removes the thread.
+  The first unread message from a sender triggers a best-effort email with a sanitized name and a sign-in link
+  to the conversation. Message text stays on site. Opening the latest page clears incoming unread markers through
+  that page's newest id. The global email opt-out applies. Each sender gets 20 sends per minute and 10 alert
+  slots per hour. Exhausting the alert budget pauses new conversations but allows replies without mail.
+  Apply D1 migration `0013_direct_messages.sql` before deploying. Coverage lives in `messages.test.ts` and `MessagesView.test.tsx`.
+
 - Password reset uses a separate derived signing key and an expiring token; unknown-email responses must not enumerate
   accounts.
 - Registration's fixed Writing answer is a spam speed bump, not a security boundary.
 - **Sign in in a dialog:** Sign in (top menu or lobby) opens sign-in, register and forgot password in a modal over the
   current page; it does not navigate. After a successful sign-in or registration the dialog closes and the visitor stays
   on the same page and URL, which fetches its data again as the signed-in player. Signing out (or a 401 session
-  expiry) likewise keeps the visitor on the current page and URL, except `/admin` and `/profile`, which a signed-out visitor cannot
+  expiry) likewise keeps the visitor on the current page and URL, except `/admin`, `/messages` and `/profile`, which a signed-out visitor cannot
   see: it goes to the lobby at `/`. `GameView` remounts and scopes its in-flight requests and toast cleanup to `(gameId, viewerId)` (and `LogPanel` invalidates its
   request epoch on unmount) so no private hand, historical revision, draft, or toast leaks across viewer changes. Source:
   `packages/web/src/App.tsx`, `views/LoginView.tsx`, `views/GameView.tsx`, `views/LogPanel.tsx`; tests in `App.test.tsx`,

@@ -19,6 +19,7 @@ import { registerAdminRoutes } from './routes/admin.js'
 import { registerArenaRoutes } from './routes/arena.js'
 import { registerBoardRoutes } from './routes/board.js'
 import { registerGameRoutes } from './routes/games.js'
+import { registerMessageRoutes } from './routes/messages.js'
 import { registerNotificationRoutes } from './routes/notifications.js'
 import { registerPlayRoutes } from './routes/play.js'
 import { registerPublicRoutes } from './routes/public.js'
@@ -125,6 +126,7 @@ export function createApp(options: CreateAppOptions): App {
   registerLiveRoutes(app, context)
   registerReputationRoutes(app, context)
   registerNotificationRoutes(app, context)
+  registerMessageRoutes(app, context)
 
   return app
 }
