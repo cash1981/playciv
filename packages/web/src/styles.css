@@ -1465,6 +1465,7 @@ ul.list.vote-needed {
 .opponent-hand-cards {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 0.35rem;
   margin: 0;
   padding: 0;
@@ -1495,6 +1496,54 @@ ul.list.vote-needed {
   background: var(--panel-2);
   line-height: 1.2;
   white-space: nowrap;
+}
+
+.opponent-hand-card--image {
+  min-width: 3.5rem;
+  height: auto;
+  padding: 0.25rem;
+  gap: 0.2rem;
+  background: var(--panel-2);
+  box-shadow: none;
+}
+
+.opponent-hand-card--image .opponent-hand-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  padding: 0;
+  background: transparent;
+  border-radius: 0.2rem;
+  overflow: hidden;
+}
+
+.opponent-hand-card--image .opponent-hand-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.opponent-hand-card--cover .opponent-hand-art img {
+  object-fit: cover;
+}
+
+.opponent-hand-card--image .opponent-hand-label {
+  padding: 0;
+  background: transparent;
+  line-height: 1.15;
+}
+
+.opponent-hand-card--revealed {
+  max-width: 5.5rem;
+}
+
+.opponent-hand-card--image .opponent-hand-name {
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: break-word;
 }
 
 .battle-oracle {

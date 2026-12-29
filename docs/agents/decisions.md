@@ -25,15 +25,31 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
 - **Log paging** (#410): live game responses carry only the newest 30 log lines (`log`, which the page does not read), replays keep their full logs; `/log/public` and `/log/private` return one page (`?page=&size=`, default 30, newest first, with the total) when `page` is given, otherwise the whole list. The Log panel pages on the server.
 - Only owners receive private hands, notes and logs; opponents see counts, card numbers and revealed information.
 - Great Person placement exposes an anonymous slot, not the card name.
-- **Numbers and levels on face-down cards** (human, 2026-12-24): "Other players' hands" writes each card's item number on
-  it, and a culture card's level (1 to 3). The view carries only those (`OpaquePlayerhand.handCards`), ordered by number:
-  no id and nothing about the card. A number is random per game, and a culture card's back shows its level. A few public
-  lines name no number (a built unit), so the hand is where others learn it. A card that has been shown (a unit that
-  fought, a revealed card) and is face down in a hand again can be recognised by its number, as the log already allows.
-  Which units are in a battlehand stays hidden: the list is the whole hand either way. Own culture cards say their level
-  too. A game created before the numbers were shuffled (November 2026) numbered its cards in catalogue order, so there the
-  view sends no number and sorts by category and level (told by the technologies' numbers still rising in order). Tests:
-  `engine/test/hidden-info.test.ts`, `draw-action.test.ts`, `assisted-units.test.ts`.
+- **Numbers, levels and images on face-down cards** (human, 2026-12-24; #520): "Other players' hands" writes each card's
+  item number under it (or on the striped card where no artwork is set), and a culture card's level (1 to 3). For hidden
+  cards, the view carries only public card-back / marker metadata (`OpaquePlayerhand.handCards`: `category`, `itemNumber`,
+  `cultureLevel`, `unitType`, and `greatPersonType`), ordered by number, with no id and nothing about the card's face. A
+  number is random per game, a culture card's back shows its level, a unit card's back shows its type (`infantry`,
+  `artillery`, `mounted`, `aircraft`), and a Great Person's marker type (`artist`, `builder`, `general`, `humanitarian`,
+  `merchant`, `scientist`) is public from the draw log and matching marker on the board. While a multi-draw Great Person
+  choice (`pendingRewards`, `kind: 'greatPerson'`) is unresolved, `greatPersonType` and all revealed fields are omitted
+  because the public log withholds the marker type until one card is kept. A few public lines name no number (a built
+  unit), so the hand is where others learn it. A card that has been shown (a unit that fought, a revealed card) and is
+  face down in a hand again can be recognised by its number, as the log already allows. Which units are in a battlehand
+  stays hidden: the list is the whole hand either way. Own culture cards say their level too. A game created before the
+  numbers were shuffled (November 2026) numbered its cards in catalogue order, so there the view sends no number and
+  sorts by category, level, unit type, Great Person marker type and revealed name (told by the technologies' numbers
+  still rising in order). In `OpponentHandPanel`, culture cards use `/items/culture{1,2,3}_back.png` (cropped from
+  `board/culture-track.png` and reproducible via `tools/item-assets.ps1`, sorted by level then item number, keeping the
+  `Level N` caption underneath), huts and villages share one `Huts & villages` row using
+  `/board/resources/{hut,village}.png` (huts first, then villages, each sorted by item number), units use
+  `/status-icons/{infantry,artillery,mounted,aircraft}.png` (sorted by type then item number), and Great Persons use
+  `/board/great%20people/<type>.png` (sorted by type then item number, falling back to `/items/greatperson_back.jpg`
+  when `greatPersonType` is absent). Once a Great Person card in hand is revealed (`!item.hidden`, not in an unresolved
+  choice), `OpaqueHandCard` also carries `revealedName`, `revealedImage` and `revealedDescription` (never `id` or
+  `blockaded`), and `OpponentHandPanel` shows it face-up with its card art, name, `#itemNumber` and tooltip (card label
+  plus printed effect), sorted before hidden cards of the same marker type. Tests:
+  `engine/test/hidden-info.test.ts`, `draw-action.test.ts`, `assisted-units.test.ts`, `web/src/views/OpponentHandPanel.test.tsx`.
 - Public totals (coins, combat, culture limits) are derived from revealed information only, even for the owner, so a total
   cannot leak private research.
 - Undo descriptions must not reveal more than the original public action.
