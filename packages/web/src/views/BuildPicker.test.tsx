@@ -1755,6 +1755,9 @@ describe('paying with cards and boosts', () => {
     fireEvent.click(within(bar()).getByRole('radio', { name: /Play We Love the Despot Day!/ }))
     expect(bar().textContent).toContain('Plays together with the build: We Love the Despot Day! (+4 hammers)')
     expect(bar().textContent).not.toContain('Pays')
+    // Confirm is there from the start, greyed out until a square is picked
+    expect(bar().textContent).toContain('Tap a highlighted square on the board, then Confirm.')
+    expect(confirm().disabled).toBe(true)
     fireEvent.click(overlays()[0] as HTMLElement)
     // The tap picked the square, and the card is only played by Confirm
     expect(send).not.toHaveBeenCalled()

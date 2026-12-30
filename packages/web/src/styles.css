@@ -263,6 +263,12 @@ textarea {
   width: 100%;
 }
 
+/* A radio or checkbox keeps its own size, next to its text. */
+input[type='radio'],
+input[type='checkbox'] {
+  width: auto;
+}
+
 textarea {
   min-height: 5rem;
   resize: vertical;
