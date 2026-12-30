@@ -1,44 +1,14 @@
-.computer-speed,
-.move-list-sort {
+.computer-speed {
   display: inline-flex;
   gap: 0.4rem;
   align-items: center;
   white-space: nowrap;
 }
 
-.move-list {
-  flex-basis: 100%;
-}
-
-/* A panel of one size, whatever the page holds */
-.move-list ul {
-  height: 15rem;
+/* The log above the board keeps one height */
+.log-top ul.log {
+  max-height: 14rem;
   overflow-y: auto;
-  margin: 0.5rem 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-
-.move-list li {
-  padding: 0.3rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.move-list li button {
-  display: -webkit-box;
-  width: 100%;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.move-list-pages {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  justify-content: space-between;
 }
 
 /* A piece the computer moved or put down */

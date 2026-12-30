@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 import { download, downloaded, downloading, installOffer, offlineList, offlineSupported, onInstallOffer, removeDownload } from '../lib/offline.js'
+import { CollapsiblePanel } from './CollapsiblePanel.js'
 
 type State =
   | { readonly name: 'hidden' }
@@ -50,8 +51,7 @@ export function OfflinePanel(): React.JSX.Element | null {
 
   if (state.name === 'hidden') return null
   return (
-    <section className="panel">
-      <h2>Offline play</h2>
+    <CollapsiblePanel id="offline" title="Offline play" defaultOpen>
       {state.name === 'none' && (
         <>
           {state.error !== undefined && <div className="error">{state.error}</div>}
@@ -79,6 +79,6 @@ export function OfflinePanel(): React.JSX.Element | null {
         {install !== null && <button type="button" className="info" onClick={() => void install.prompt()}>Install app</button>}
         <span className="muted">On iPhone and iPad: press Share, then Add to Home Screen.</span>
       </div>
-    </section>
+    </CollapsiblePanel>
   )
 }

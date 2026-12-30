@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import type { GameSummary } from '../lib/api.js'
 import { computerGameLabel } from '../lib/computerOpponent.js'
+import { CollapsiblePanel } from './CollapsiblePanel.js'
 
 interface Props {
   readonly playerId: string
@@ -33,8 +34,7 @@ export function DeviceGames({ playerId, onOpenGame }: Props): React.JSX.Element 
 
   if (games.length === 0 && error === null) return null
   return (
-    <section className="panel">
-      <h2>On this device</h2>
+    <CollapsiblePanel id="device-games" title="On this device" defaultOpen>
       {error !== null && <div className="error">{error}</div>}
       <ul className="device-games">
         {games.map((game) => (
@@ -58,6 +58,6 @@ export function DeviceGames({ playerId, onOpenGame }: Props): React.JSX.Element 
           </li>
         ))}
       </ul>
-    </section>
+    </CollapsiblePanel>
   )
 }

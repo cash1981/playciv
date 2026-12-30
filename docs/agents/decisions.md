@@ -2089,7 +2089,8 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   in the browser, with Normal (1.5 s before each move) the default and Instant the old behaviour. Below Instant the map
   comes into view, follows the piece last touched and rings the pieces the computer moved or placed, and each of its lines
   from the public history is a popup that stays longer the slower the speed (10, 7, 5 or 3 s). In a game against the
-  computer the history bar lists every move, eight to a page, newest or oldest first, in place of the one line.
+  computer the log stands above the board, with Back, Forward and Live inside it and its lines in a box of one height, in
+  place of the history bar. It can be minimized, as every panel can.
 - **It cannot cheat.** Before each decision `imagine` replaces everything the computer's seat cannot see (the opponent's hidden
   cards, techs and policies, which units they drew for a battle, the order of the decks, private notes, orders and log lines, the
   seed) with a guess shuffled from the same pool, seeded by public facts only. Everything after that sees the guess and never the

@@ -24,7 +24,6 @@ import { computerGameLabel, useComputerOpponent } from '../lib/computerOpponent.
 import { useComputerSpeed } from '../lib/computerSpeed.js'
 import { useComputerTurn } from '../lib/computerTurn.js'
 import { ComputerSpeedSelect } from './ComputerSpeedSelect.js'
-import { MoveList } from './MoveList.js'
 import { isLocalGame } from '../lib/localGames.js'
 import { useLiveAlerts } from '../lib/liveAlerts.js'
 import { LivePanel } from './LivePanel.js'
@@ -1047,8 +1046,11 @@ export function GameView({
         />
       )}
 
+      {/* A game against the computer has its log here, with the replay buttons in it (issue #512) */}
+      {(() => {
+        const bar = (
       <GlobalReplayBar
-        moveList={displayedView.vsComputer === true}
+        inLog={displayedView.vsComputer === true}
         revisions={revisions}
         selectedRevision={selectedRevision}
         busy={busy}
@@ -1063,7 +1065,20 @@ export function GameView({
             setBusy(false)
           })()
         }}
-      />
+      />)
+        return displayedView.vsComputer !== true ? bar : (
+          <LogPanel
+            gameId={gameId}
+            busy={busy || locked}
+            readOnly={replaying || locked}
+            run={run}
+            reloadCount={reloadCount}
+            historical={historical}
+            view={displayedView}
+            controls={bar}
+          />
+        )
+      })()}
 
       {/* The page runs: header and summary, the board, Your actions (End turn, the card
           buttons, a waiting choice and the viewer's own cities), Your cards, then the
@@ -1202,15 +1217,17 @@ export function GameView({
           readOnly={displayedView.you === null || replaying || locked}
           run={run}
         />
-        <LogPanel
-          gameId={gameId}
-          busy={busy || locked}
-          readOnly={replaying || locked}
-          run={run}
-          reloadCount={reloadCount}
-          historical={historical}
-          view={displayedView}
-        />
+        {displayedView.vsComputer !== true && (
+          <LogPanel
+            gameId={gameId}
+            busy={busy || locked}
+            readOnly={replaying || locked}
+            run={run}
+            reloadCount={reloadCount}
+            historical={historical}
+            view={displayedView}
+          />
+        )}
         <RevealedPanel gameId={gameId} reloadCount={reloadCount} historical={historical} />
       </PanelStack>
       </>
@@ -1246,10 +1263,10 @@ export function GlobalReplayBar({
   busy,
   onRevision,
   onLive,
-  moveList = false,
+  inLog = false,
 }: {
-  /** Every move a page at a time, in place of the line for the one shown: a game against the computer (issue #512). */
-  readonly moveList?: boolean
+  /** Inside the log, which shows the lines itself: only the buttons. */
+  readonly inLog?: boolean
   readonly revisions: readonly GameRevisionSummary[]
   readonly selectedRevision: number | null
   readonly busy: boolean
@@ -1267,7 +1284,7 @@ export function GlobalReplayBar({
   const canGoForward = selectedRevision !== null && selectedIndex >= 0 && selectedIndex < revisions.length - 1
 
   return (
-    <div className="panel replay-bar global-replay-bar" aria-label="Game revision history">
+    <div className={inLog ? 'replay-bar' : 'panel replay-bar global-replay-bar'} aria-label="Game revision history">
       <button
         className="small"
         disabled={busy || !canGoBack}
@@ -1300,14 +1317,12 @@ export function GlobalReplayBar({
           </>
         )}
       {hasNewer && <span className="tag revealed">Newer revisions available</span>}
-      {moveList
-        ? <MoveList revisions={revisions} selectedRevision={selectedRevision} busy={busy} onRevision={onRevision} />
-        : (
-          <span className="muted replay-what">
-            {winnerLine ?? current?.publicDescription ?? ''}
-            {current !== undefined && winnerLine === null && ` — ${current.actor.username}`}
-          </span>
-        )}
+      {!inLog && (
+        <span className="muted replay-what">
+          {winnerLine ?? current?.publicDescription ?? ''}
+          {current !== undefined && winnerLine === null && ` — ${current.actor.username}`}
+        </span>
+      )}
     </div>
   )
 }
