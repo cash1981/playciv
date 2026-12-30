@@ -34,6 +34,20 @@ export interface ReadyInput {
   readonly at: string
 }
 
+/** The assignment belongs to this ready check only. A departure invalidates it along with the check. */
+export function assignStartingBonus(state: GameState, input: ReadyInput & { readonly username: string | null }): LiveResult {
+  const host = liveMember(state, input.playerId)
+  if (!host.ok) return host
+  const check = state.readyCheck
+  if (!host.value.gameCreator || check == null || gameHasStarted(state) || expired(check.deadline, input.at) ||
+      check.readyPlayerIds.includes(input.playerId)) return refuse('Only the host can assign a starting bonus before confirming readiness.')
+  const target = input.username === null ? undefined : findPlayerByUsername(state, input.username)
+  if (input.username !== null && (target === undefined || target.playerId === input.playerId)) return refuse('Choose another seated player.')
+  if (check.bonusPlayerId === target?.playerId) return ok(state)
+  const readyCheck = { deadline: check.deadline, readyPlayerIds: check.readyPlayerIds, ...(target ? { bonusPlayerId: target.playerId } : {}) }
+  return ok(appendInfoLog({ ...state, readyCheck }, target ? `${target.username} may choose one starting bonus after revealing their civilization` : 'Starting bonus turned off'))
+}
+
 /** Confirms the viewer is here. The last confirmation starts the game. Confirming twice changes nothing. */
 export function markReady(state: GameState, input: ReadyInput): LiveResult {
   const member = liveMember(state, input.playerId)
@@ -48,7 +62,15 @@ export function markReady(state: GameState, input: ReadyInput): LiveResult {
   if (!confirmed.players.every((player) => readyPlayerIds.includes(player.playerId))) {
     return ok({ ...confirmed, readyCheck: { ...check, readyPlayerIds } })
   }
-  return ok(startIfAllPlayers({ ...confirmed, readyCheck: null }))
+  // A player who completed setup before the ready check must still be able to make their choice.
+  const players = confirmed.players.map((player): Playerhand => {
+    if (player.playerId !== check.bonusPlayerId) return player
+    const setup = player.civilization === null ? {} : {
+      setup: { ...(player.setup ?? { placed: [], historyIds: [] }), required: true, finished: false },
+    }
+    return { ...player, ...setup, startingBonus: 'pending' }
+  })
+  return ok(startIfAllPlayers({ ...confirmed, players, readyCheck: null }))
 }
 
 /** Nothing has been done with this hand, so it can go away with its player instead of waiting for a successor. */

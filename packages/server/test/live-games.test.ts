@@ -604,3 +604,36 @@ describe('Live tile choice', () => {
     expect((await load()).pendingTileOffer).toBeUndefined()
   })
 })
+
+describe('Live starting bonus', () => {
+  it('lets the host assign a seat and only that player commit one bonus after revealing', async () => {
+    const { id, anna, bo } = await fullTable()
+    const root = `/api/games/${id}`
+    const assign = (token: string, username: string | null) => post(token, root + '/starting-bonus', { username })
+    const pick = (token: string) => post(token, root + '/setup', { step: 'bonus', bonus: 'boost' })
+    expect((await assign(bo, 'anna')).status).toBe(409)
+    expect((await assign(anna, 'anna')).status).toBe(409)
+    expect((await assign(anna, 'bo')).status).toBe(200)
+    expect(await viewOf(bo, id)).toMatchObject({ startingBonus: { username: 'bo', choice: 'pending' } })
+    expect((await assign(anna, null)).status).toBe(200)
+    expect(await viewOf(bo, id)).not.toHaveProperty('startingBonus')
+    await assign(anna, 'bo')
+    await post(anna, root + '/ready')
+    expect((await assign(anna, null)).status).toBe(409)
+    await post(bo, root + '/ready')
+    expect((await pick(bo)).status).toBe(400)
+    for (const [token, username] of [[anna, 'anna'], [bo, 'bo']] as const) {
+      const player = (await repo.findGame(id))?.players.find((p) => p.username === username)
+      const card = player?.items.find((item) => item.kind === 'civ')
+      expect(card).toBeDefined()
+      expect((await post(token, root + '/items/reveal', { sheetName: 'CIV', itemNumber: card?.itemNumber })).status).toBe(200)
+    }
+    expect((await pick(anna)).status).toBe(400)
+    expect((await post(bo, root + '/setup', { step: 'bonus', bonus: 'boost', tech: 'Navigation' })).status).toBe(400)
+    expect((await pick(bo)).status).toBe(200)
+    expect((await pick(bo)).status).toBe(400)
+    expect(await viewOf(anna, id)).toMatchObject({ startingBonus: { username: 'bo', choice: 'boost' } })
+    expect(JSON.stringify(await viewOf(anna, id))).not.toContain('bonusTechnologies')
+    expect((await assign(anna, null)).status).toBe(409)
+  })
+})

@@ -5,6 +5,8 @@
 
 import { useEffect, useState } from 'react'
 
+import { STARTING_BONUS_LABELS } from '@civ/engine'
+import { api } from '../lib/api.js'
 import type { PlayerView } from '@civ/engine'
 
 import { useReputations } from '../lib/reputation.js'
@@ -66,6 +68,21 @@ const secondsTo = (deadline: string, now: number): number =>
 export function LivePanel({
   view, skewMs, signedIn, busy, onReady, onRefuse, onExpired, onAnswer, onKick, onKickExpired,
 }: Props): React.JSX.Element | null {
+  const [saving, setSaving] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [saved, setSaved] = useState<{ rev: number; name: string }>()
+  const assign = async (name: string) => {
+    setSaving(true)
+    setProblem('')
+    try {
+      const updated = await api.assignStartingBonus(view.id, name || null)
+      setSaved({ rev: updated.rev, name: updated.startingBonus?.username ?? '' })
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Could not change the starting bonus.')
+    } finally {
+      setSaving(false)
+    }
+  }
   const check = view.readyCheck ?? null
   const kick = view.kick ?? null
   const clock = view.clock ?? null
@@ -120,7 +137,10 @@ export function LivePanel({
     ? <p className="live-kick" role="alert">The host refused you a seat at this table.</p>
     : null
 
+  const bonus = view.startingBonus
+  const round = view.activeTurn?.turnNumber ?? 1
   if (check !== null) {
+    const name = saved && saved.rev > view.rev ? saved.name : bonus?.username ?? ''
     return (
       <section className="panel live-panel" aria-label="Ready check">
         <h2>Everybody is here. Ready?</h2>
@@ -135,6 +155,17 @@ export function LivePanel({
             </li>
           ))}
         </ul>
+        {hosting && me && !check.ready.includes(me) && readyLeft !== 0 ? (
+          <label className="live-bonus">
+            Starting bonus
+            <select disabled={busy || saving} value={name} onChange={(event) => void assign(event.target.value)}>
+              <option value="">None</option>
+              {view.opponents.map((other) => <option key={other.username}>{other.username}</option>)}
+            </select>
+            <small>One player can choose a bonus after revealing their civilization.</small>
+          </label>
+        ) : name && <p>{name} can choose one starting bonus in Setup.</p>}
+        {problem && <p role="alert">{problem}</p>}
         {readyLeft !== null && (
           <p className="muted" role="timer">
             {readyLeft === 0 ? 'Time is up.' : `${readyLeft} seconds left. A player who does not answer loses the seat.`}
@@ -142,7 +173,7 @@ export function LivePanel({
         )}
         {clock !== null && <p className="muted">Time per player: {timeControlLabel(clock)}.</p>}
         {me !== null && !check.ready.includes(me) && readyLeft !== 0 && (
-          <button type="button" className="primary live-big-button" disabled={busy} onClick={onReady}>
+          <button type="button" className="primary live-big-button" disabled={busy || saving} onClick={onReady}>
             I am ready
           </button>
         )}
@@ -187,6 +218,14 @@ export function LivePanel({
 
   return (
     <>
+      {bonus && (
+        <p className="live-bonus">
+          <strong>{bonus.username} · Starting bonus</strong>
+          {bonus.choice === 'pending' ? (bonus.username === me ? 'Choose in Setup after revealing your civilization.' : 'Waiting for selection in Setup') :
+            bonus.choice === 'boost' ? (round <= 3 ? `Golden age · Round ${round}/3 · +2 trade, +1 capital production, +1 culture` : 'Golden age ended after round 3') :
+            STARTING_BONUS_LABELS[bonus.choice]}
+        </p>
+      )}
       {clock !== null && (
         <section className="panel live-panel" aria-label="Clocks">
           <ul className="live-clocks">

@@ -14,6 +14,7 @@
  * is only ever projected to the player it is about.
  */
 
+import { goldenAge } from './starting-bonus.js'
 import { tradeCeilingOf } from './limits.js'
 import { tradeAroundCitiesOf } from './trade-collection.js'
 import type { GameState, Playerhand } from './state.js'
@@ -24,6 +25,7 @@ export interface TradeEstimate {
   readonly current: number
   /** The trade icons and buildings around the player's cities. */
   readonly cities: number
+  readonly goldenAge?: number
   /** Whether the city trade has already been added to the player's stored trade this turn. */
   readonly collected: boolean
   /** The most trade the player may hold. */
@@ -40,15 +42,17 @@ export function tradeEstimateOf(state: GameState, player: Playerhand): TradeEsti
   const collectedAmount = turn?.tradeCollected
   const collected = collectedAmount !== undefined
   const cities = tradeAroundCitiesOf(state, player)
+  const extra = goldenAge(state, player, turnNumber) ? 2 : 0
   const ceiling = tradeCeilingOf(player.civilization?.name)
   const set = collected || (turn?.usedActions.includes(TRADE_SET_KEY) ?? false)
   const current = collected ? Math.max(0, player.stats.trade - collectedAmount) : player.stats.trade
   return {
     current,
     cities,
+    ...(extra ? { goldenAge: extra } : {}),
     collected,
     ceiling,
-    total: set ? player.stats.trade : Math.min(ceiling, current + cities),
+    total: set ? player.stats.trade : Math.min(ceiling, current + cities + extra),
     set,
   }
 }

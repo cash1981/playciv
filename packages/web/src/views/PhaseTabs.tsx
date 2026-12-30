@@ -38,7 +38,7 @@ import { LootPanel } from './LootPanel.js'
 import { turnTitle } from './ChatOrdersPanel.js'
 import { goToPanel } from './PhaseSummary.js'
 import { PlayableCardList } from './PlayableCards.js'
-import { SetupPanel } from './SetupPanel.js'
+import { ReservedWonder, SetupPanel } from './SetupPanel.js'
 import { HouseFreeBuilds, PyramidsGovernmentChoice, SpanishFreeBuild, StartOfTurnChoices } from './SotPanel.js'
 import { focusPlayer, notYourTurnQuestion } from './turnFocus.js'
 import { NoResearch } from './NoResearch.js'
@@ -283,6 +283,7 @@ export function PhaseActionsPanel({
         <ChineseSavePrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
         <FreeUnitPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
         <SpanishFreeBuild gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
+        {view.you?.reserve && <ReservedWonder gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />}
         <HouseFreeBuilds gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={askOutOfTurn} />
         {(() => {
           const arrived = grants?.find((grant) => grant.id === waitingGrants[0])

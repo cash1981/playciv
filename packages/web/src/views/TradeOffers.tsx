@@ -132,6 +132,7 @@ export function TradeCollected({ gameId, view, busy, readOnly, run }: Props): Re
           <ul aria-label={estimate.collected ? 'Trade count' : estimate.set ? 'Trade set' : 'Trade guess'}>
             {(!estimate.set || estimate.collected) && <li>{`Trade so far: ${estimate.current}`}</li>}
             <li>{`Trade around your cities: ${estimate.cities}`}</li>
+            {estimate.goldenAge && (!estimate.set || estimate.collected) && <li>Golden age: +{estimate.goldenAge}</li>}
             <li>{estimate.collected
               ? `Collected: ${estimate.total}, at most ${estimate.ceiling}`
               : estimate.set

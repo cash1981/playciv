@@ -32,6 +32,9 @@ import {
   UNIT_TYPES,
   SETUP_DIRECTIONS,
   SETUP_FIGURES,
+  STARTING_BONUSES,
+  chooseStartingBonus,
+  placeReservedWonder,
   WONDER_ASSET_IDS,
   chooseSocialPolicy,
   countSetupTrade,
@@ -250,11 +253,13 @@ function parseStartBuildingProgramPayload(body: Record<string, unknown>): StartB
   return { cityPieceId }
 }
 
-const SETUP_FIELDS = ['step', 'undo', 'figure', 'column', 'row', 'direction', 'requestId', 'rev'] as const
-const SETUP_STEPS = ['capital', 'figure', 'trade', 'wonder', 'finish', 'pass'] as const
+const SETUP_FIELDS = ['step', 'bonus', 'tech', 'undo', 'figure', 'column', 'row', 'direction', 'requestId', 'rev'] as const
+const SETUP_STEPS = ['bonus', 'reserve', 'capital', 'figure', 'trade', 'wonder', 'finish', 'pass'] as const
 
 /** One setup request, checked for its shape only: whether the square, the figure and the step are legal is the engine's decision. */
 type SetupRequest =
+  | { readonly step: 'bonus'; readonly bonus: (typeof STARTING_BONUSES)[number]; readonly tech?: string }
+  | { readonly step: 'reserve'; readonly column: number; readonly row: number }
   | { readonly step: 'capital'; readonly column: number; readonly row: number; readonly direction?: GrowDirection }
   | { readonly step: 'figure'; readonly figure: SetupFigure; readonly column: number; readonly row: number }
   | { readonly step: 'trade' }
@@ -286,7 +291,16 @@ function parseSetupBody(body: Record<string, unknown>): SetupRequest | string {
   if (body['direction'] !== undefined && direction === undefined) return `direction must be one of ${SETUP_DIRECTIONS.join(', ')}`
   const square = ['column', 'row'].filter((field) => body[field] !== undefined)
 
+  if (step === 'bonus') {
+    const bonus = STARTING_BONUSES.find((kind) => kind === body['bonus'])
+    const tech = body['tech']
+    if (!bonus || undo !== undefined || square.length || direction || figure) return 'Choose one starting bonus.'
+    if (bonus === 'technology') return typeof tech === 'string' && tech ? { step, bonus, tech } : 'Choose a technology.'
+    return tech === undefined ? { step, bonus } : 'Only the technology bonus takes a technology.'
+  }
+  if (body['bonus'] !== undefined || body['tech'] !== undefined) return 'These fields belong to the bonus step.'
   if (undo === true) {
+    if (step === 'reserve') return 'Reserve placement cannot be undone.'
     if (square.length > 0 || direction !== undefined) return 'undo takes no square or direction'
     if (step === 'figure') {
       if (figure === undefined) return `undoing a figure needs figure: one of ${SETUP_FIGURES.join(', ')}`
@@ -309,9 +323,9 @@ function parseSetupBody(body: Record<string, unknown>): SetupRequest | string {
     return { step, figure, column, row }
   }
   if (figure !== undefined) return 'figure only belongs to the figure step'
-  if (step === 'wonder') {
+  if (step === 'wonder' || step === 'reserve') {
     if (direction !== undefined) return 'direction only belongs to the capital'
-    return { step, column, row }
+    return step === 'reserve' ? { step: 'reserve', column, row } : { step: 'wonder', column, row }
   }
   return { step, column, row, ...(direction === undefined ? {} : { direction }) }
 }
@@ -1325,6 +1339,10 @@ export function registerPlayRoutes(app: App, context: AppContext): void {
           return undoSetupStep(state, { playerId, at, step: parsed.step, ...(parsed.step === 'figure' ? { figure: parsed.figure } : {}) })
         }
         switch (parsed.step) {
+          case 'bonus':
+            return chooseStartingBonus(state, { playerId, at, ...parsed })
+          case 'reserve':
+            return placeReservedWonder(state, { playerId, at, ...parsed })
           case 'capital':
             return setCapital(state, { playerId, at, column: parsed.column, row: parsed.row, ...(parsed.direction === undefined ? {} : { direction: parsed.direction }) })
           case 'figure':
