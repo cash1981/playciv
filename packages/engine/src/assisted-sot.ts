@@ -141,7 +141,7 @@ export function startOfTurnGate(
   return { turn }
 }
 
-const EXPANSIONISM = ['Expansionsim', 'Expansionism'] as const
+const EXPANSIONISM = ['Expansionism'] as const
 
 /** The policy must be adopted, revealed and not switched off by Anarchy. */
 export function policyBlock(player: Playerhand, names: readonly string[], label: string): BlockedAvailability | undefined {

@@ -44,7 +44,7 @@ describe('the advice, piece by piece', () => {
   })
 
   it('makes up for a weak start with a policy that brings trade or coins', () => {
-    for (const name of ['Expansionsim', 'Organized Religion']) {
+    for (const name of ['Expansionism', 'Organized Religion']) {
       expect(openingWorth(1, 2, [name], weights)).toBeGreaterThan(openingWorth(1, 2, [], weights))
       expect(openingWorth(1, 3, [name], weights)).toBe(openingWorth(1, 3, [], weights))
     }
@@ -86,7 +86,7 @@ describe('the advice, piece by piece', () => {
 
   it('switches off completely with its numbers at 0', () => {
     const off = { ...weights, openingTrade: 0, earlyCity: 0, techPath: 0, lootRisk: 0, techFirst: 0, guard: 0 }
-    expect(openingWorth(1, 6, ['Expansionsim'], off)).toBe(0)
+    expect(openingWorth(1, 6, ['Expansionism'], off)).toBe(0)
     expect(earlyCityWorth(1, 3, off)).toBe(0)
     expect(techPathWorth([tech('Irrigation', 2)], true, off)).toBe(0)
     expect(coinSafety(1, off)).toBe(1)

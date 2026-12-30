@@ -2174,7 +2174,7 @@ describe('Migrants, Colonists and Immigrants in City Management (the policy swit
   const held = [
     { name: 'Rationalism', hidden: true, replacements: ['Patronage', 'Pacifism', 'Military Tradition'] },
     { name: 'Natural Religion', hidden: false, replacements: ['Organized Religion', 'Pacifism', 'Military Tradition'] },
-    { name: 'Expansionsim', hidden: true, replacements: ['Urban Development'] },
+    { name: 'Expansionism', hidden: true, replacements: ['Urban Development'] },
   ]
   const switchCard = (max: number, extra: Partial<PlayableCard> = {}) =>
     card({

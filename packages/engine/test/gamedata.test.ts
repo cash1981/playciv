@@ -303,13 +303,10 @@ describe('image filenames', () => {
   })
 
   it('every social policy maps onto artwork under packages/web/public/items', () => {
-    // The WaW files are lower case, unlike the tech/hut/village case this used
-    // to share. "Expansionsim" is a typo kept from the original spreadsheet —
-    // itemImage() asks for expansionsim.png, and tools/item-assets.ps1 copies
-    // expansionism.png under that name too.
+    // The WaW files are lower case, unlike the tech/hut/village case this used to share.
     expect(game.socialPolicies).toHaveLength(8)
     const names = game.socialPolicies.map((policy) => policy.name)
-    expect(names).toContain('Expansionsim')
+    expect(names).toContain('Expansionism')
 
     for (const policy of game.socialPolicies) {
       const image = itemImage(policy)
@@ -321,9 +318,9 @@ describe('image filenames', () => {
       ).toBe(true)
     }
 
-    const expansionsim = game.socialPolicies.find((policy) => policy.name === 'Expansionsim')
-    if (expansionsim === undefined) throw new Error('no Expansionsim policy')
-    expect(itemImage(expansionsim)).toBe('expansionsim.png')
+    const expansionism = game.socialPolicies.find((policy) => policy.name === 'Expansionism')
+    if (expansionism === undefined) throw new Error('no Expansionism policy')
+    expect(itemImage(expansionism)).toBe('expansionism.png')
   })
 })
 

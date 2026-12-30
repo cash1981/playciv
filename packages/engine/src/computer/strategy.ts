@@ -49,7 +49,7 @@ const opening = (turn: number): number => (turn <= 2 ? 1 : turn === 3 ? 0.5 : 0)
  */
 export function openingWorth(turn: number, trade: number, policies: readonly string[], w: Weights): number {
   const counted = Math.min(trade, SETUP_TRADE) + Math.min(trade, OPENING_TRADE)
-  const helps = trade < SETUP_TRADE && policies.some((name) => name === 'Expansionsim' || name === 'Organized Religion')
+  const helps = trade < SETUP_TRADE && policies.some((name) => name === 'Expansionism' || name === 'Organized Religion')
   return opening(turn) * w.openingTrade * (counted + (helps ? SETUP_TRADE - 1 : 0))
 }
 

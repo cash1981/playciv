@@ -38,6 +38,16 @@ const correctSocialPolicyFlipsides = (
       : policy,
   )
 
+/** A game dealt while the card data misspelt Expansionism keeps the misspelling in its own copy, on either side of the card. */
+const spellExpansionism = (policy: SocialPolicyItem): SocialPolicyItem => ({
+  ...policy,
+  name: policy.name === 'Expansionsim' ? 'Expansionism' : policy.name,
+  flipside: policy.flipside === 'Expansionsim' ? 'Expansionism' : policy.flipside,
+})
+
+const correctSocialPolicies = (policies: readonly SocialPolicyItem[]): readonly SocialPolicyItem[] =>
+  correctSocialPolicyFlipsides(policies).map(spellExpansionism)
+
 /** Everything that did not exist in some earlier version of `GameState`. */
 type MaybeOlder = Omit<
   GameState,
@@ -128,7 +138,7 @@ const withPlayerDefaults = (player: MaybeOlderPlayerhand): Playerhand => ({
   stats: normalizeStats(player.stats),
   government: player.government ?? DEFAULT_GOVERNMENT,
   pyramidPlacements: player.pyramidPlacements ?? [],
-  socialPolicies: correctSocialPolicyFlipsides(player.socialPolicies ?? []),
+  socialPolicies: correctSocialPolicies(player.socialPolicies ?? []),
   pendingRewards: player.pendingRewards ?? [],
   techGrants: player.techGrants ?? [],
   techRevealTurns: player.techRevealTurns ?? {},
@@ -423,7 +433,7 @@ export function migrateGameState(state: GameState): GameState {
             history: board.history ?? historyForImportedPieces(board.pieces),
             redo: board.redo ?? [],
           },
-    socialPolicies: correctSocialPolicyFlipsides(older.socialPolicies),
+    socialPolicies: correctSocialPolicies(older.socialPolicies),
     withdrawnPlayers: spanishWithdrawn.players,
     publicTurns: Object.fromEntries(
       Object.entries(older.publicTurns ?? {}).map(([key, turn]) => [key, migratePlayerTurn(turn)]),
