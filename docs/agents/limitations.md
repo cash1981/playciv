@@ -179,10 +179,10 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 ## Computer opponent
 
 - **It plays only while the person has the game open:** there is no job behind it.
-- **CPU time on Cloudflare:** on a laptop an easy decision takes about 2 ms, and 95% under 20 ms. Normal looks ahead and
-  averaged 44 ms, with the slowest at 3 seconds (self-play with 12 games at once, 2026-12-26). The Workers Free plan allows
-  10 ms for each request, so there many moves fail and are made with less thought, and the computer plays worse. The Paid
-  plan has room enough.
+- **CPU time on Cloudflare:** on a laptop an easy decision takes about 2 ms, and 95% under 20 ms (2026-12-26). Normal looks
+  ahead and averaged 73 ms, with the slowest at 1.5 seconds (six games, one at a time, 2026-12-30). The Workers Free plan
+  allows 10 ms for each request, so there many moves fail and are made with less thought, and the computer plays worse. The
+  Paid plan has room enough.
 - **At the same moment:** when the person acts while the computer moves (only possible while both have something to do), one of the
   two is refused. The page asks the person to do it again.
 - One person against one computer. It does not trade, talk, or play the cards and techs that need the other player's answer or a

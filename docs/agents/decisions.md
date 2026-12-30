@@ -2092,7 +2092,8 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   can reach them counts several times over (2026-12-30).
 - **It defends with what it builds** (2026-12-30): where something is at risk already, a build is scored with the change in
   `replyRisk`, like a figure's move, so units, walls and armies in a threatened city count for what they stop. A capital more
-  likely than not to fall counts up to four times a capital that is merely in reach.
+  likely than not to fall counts up to four times a capital that is merely in reach. With this and the planning below, normal
+  won 124 of 280 games against the raider, up from 104 without them on the same maps (109 with the defence alone).
 - **Levels** (human, 2026-12-26; `level.ts`): easy and normal, chosen when the game is created and kept in
   `GameState.computerLevel`, absent for normal. Normal is the strongest the computer can play: it looks at all its options,
   looks further ahead and counts what the opponent can do in reply. Easy looks at 24 of its options, searches a battle only
@@ -2116,7 +2117,8 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   measurably stronger than without: the human asked for it because a person punishes what the computer's copy does not.
 - **A tree search exists but no level uses it** (2026-12-30; `search.ts`): each round guesses the hidden part anew and walks
   one tree of moves, the opponent's included, judged by the evaluation. It is deterministic (a number of rounds, no clock) and
-  is run by `benchmark:computer --a search`. It gets into a level only when it is shown to play better.
+  is run by `benchmark:computer --a search`. It gets into a level only when it is shown to play better: on 42 games it won
+  20 against the raider and normal 21, at many times the thinking time.
 - **Training per civilization** adjusts a factor on the plain numbers and points on each tech and social policy, within a
   factor of 0.5 to 2 and 12 points (2026-12-30).
 - **Expansionism** was spelled `Expansionsim` in the card data until 2026-12-30. `migrate.ts` corrects a saved game's copy.
