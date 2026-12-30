@@ -16,7 +16,8 @@ import { figureKindOf } from '../disband.js'
 import { explorationSlotFor } from '../explore.js'
 import { isCapital, isWalled } from '../city-defence.js'
 import { isUnit } from '../item.js'
-import { figureBelongsTo, travelSpeedOf } from '../movement.js'
+import { figureBelongsTo, travelSpeedOf, cardWaterRulesOf } from '../movement.js'
+import type { WaterAllowed } from '../movement.js'
 import { researchTradeCostOf } from '../research-cost.js'
 import { gathersForCity, scoutDestinationsOf } from '../sot.js'
 import { findPlayer } from '../state.js'
@@ -249,18 +250,15 @@ function menaceOf(state: GameState, attacker: Force, defender: Force, w: Weights
   return most
 }
 
-/** The techs that let figures cross water. */
-const WATER_TECHS: ReadonlySet<string> = new Set(['Navigation', 'Sailing', 'Steam Power', 'Flight'])
-
 /**
  * How many squares it is from `from` to every square a figure can walk to: over land that is explored, not through the squares in
  * `closed`, which it can still walk up to and onto.
  */
-function walk(map: MapKnowledge, from: Cell, sails: boolean, closed: ReadonlySet<string>): ReadonlyMap<string, number> {
+function walk(map: MapKnowledge, from: Cell, water: WaterAllowed, closed: ReadonlySet<string>): ReadonlyMap<string, number> {
   const known = WALKS.get(map) ?? new Map<string, ReadonlyMap<string, number>>()
   WALKS.set(map, known)
-  const question = `${cellKey(from)} ${sails} ${[...closed].join()}`
-  const answer = known.get(question) ?? walkOut(map, from, sails, closed)
+  const question = `${cellKey(from)} ${water.cross} ${[...closed].join()}`
+  const answer = known.get(question) ?? walkOut(map, from, water, closed)
   known.set(question, answer)
   return answer
 }
@@ -268,7 +266,7 @@ function walk(map: MapKnowledge, from: Cell, sails: boolean, closed: ReadonlySet
 /** The walks that were worked out already: most moves leave most figures where they were. */
 const WALKS = new WeakMap<MapKnowledge, Map<string, ReadonlyMap<string, number>>>()
 
-function walkOut(map: MapKnowledge, from: Cell, sails: boolean, closed: ReadonlySet<string>): ReadonlyMap<string, number> {
+function walkOut(map: MapKnowledge, from: Cell, water: WaterAllowed, closed: ReadonlySet<string>): ReadonlyMap<string, number> {
   const reached = new Map<string, number>([[cellKey(from), 0]])
   const queue: Cell[] = [from]
   for (let index = 0; index < queue.length; index++) {
@@ -279,7 +277,7 @@ function walkOut(map: MapKnowledge, from: Cell, sails: boolean, closed: Readonly
       const next = { column: cell.column + dc, row: cell.row + dr }
       const key = cellKey(next)
       const square = map.squares.get(key)
-      if (square === undefined || reached.has(key) || (square.terrain === 'water' && !sails)) continue
+      if (square === undefined || reached.has(key) || (square.terrain === 'water' && !water.cross)) continue
       reached.set(key, distance + 1)
       queue.push(next)
     }
@@ -305,7 +303,7 @@ const squareIncome = (square: MapSquare | undefined, w: Weights): number => (squ
 function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge, turnNumber: number, turnsLeft: number): number {
   const { board } = state
   const { player } = force
-  const sails = player.techsChosen.some((tech) => !tech.hidden && WATER_TECHS.has(tech.name))
+  const water = cardWaterRulesOf(player)
   const fresh = freshness(turnsLeft)
   const frontier: readonly Goal[] = map.frontier.map((cell) => ({ cell, worth: w.explore * fresh }))
   const huts: Goal[] = []
@@ -323,10 +321,11 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
 
   const plans: { readonly figure: string; readonly goal: string; readonly site: boolean; readonly gain: number }[] = []
   const consider = (figure: Figure, goals: readonly Goal[], has: number): void => {
-    const distances = walk(map, figure.cell, sails, tokens)
+    const distances = walk(map, figure.cell, water, tokens)
     for (const goal of goals) {
       const distance = distances.get(cellKey(goal.cell))
-      if (distance === undefined) continue
+      // Water a figure may only cross, such as with Navigation, is a way somewhere and never the goal
+      if (distance === undefined || (!water.end && map.squares.get(cellKey(goal.cell))?.terrain === 'water')) continue
       const gain = PROMISED * goal.worth * w.patience ** (distance / figure.speed) - has
       if (gain > 0) plans.push({ figure: figure.piece.id, goal: cellKey(goal.cell), site: goal.site === true, gain })
     }
