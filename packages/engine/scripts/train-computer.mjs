@@ -10,7 +10,8 @@
  *                                    or name them: --civilizations Germans,Zulu
  *
  * Every game is between two civilizations of the same strength tier (`data/computer-civilization-tiers.json`): a pair in
- * which the civilization decides the winner says nothing about the numbers.
+ * which the civilization decides the winner says nothing about the numbers. A civilization alone in its tier is in a league
+ * of its own: the general training leaves it out, and its own training meets the tier below.
  *
  * What the computer wants is a list of numbers, `data/computer-weights.json`. Each round has two parts:
  *
@@ -146,15 +147,17 @@ async function playPair(players, seed, a, b) {
 /** A number below `count` that the seed and the use settle. */
 const drawn = (seed, use, count) => createHash('sha256').update(`${use}:${seed}`).digest().readUInt32BE(0) % count
 
-/** Another civilization of the same tier as `civilization`. */
+/** Another civilization of the same tier as `civilization`; one of the tier below for one that is alone in its own. */
 export function rivalOf(civilization, seed) {
-  const others = (TIERS.find((tier) => tier.includes(civilization)) ?? TIERS.flat()).filter((name) => name !== civilization)
+  const at = TIERS.findIndex((tier) => tier.includes(civilization))
+  const own = TIERS[at].filter((name) => name !== civilization)
+  const others = own.length > 0 ? own : TIERS[at + 1]
   return others[drawn(seed, 'rival', others.length)]
 }
 
-/** The two civilizations of the game with this seed: any one of them, and another of its tier. */
+/** The two civilizations of the game with this seed: any one that shares its tier, and another of that tier. */
 export function matchup(seed) {
-  const all = TIERS.flat()
+  const all = TIERS.filter((tier) => tier.length > 1).flat()
   const first = all[drawn(seed, 'civilization', all.length)]
   return [first, rivalOf(first, seed)]
 }

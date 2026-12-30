@@ -113,12 +113,14 @@ test('civilizations only meet others of their tier', async () => {
     const [first, second] = matchup(`seed-${n}`)
     expect(first).not.toBe(second)
     expect(tierOf(second)).toBe(tierOf(first))
-    expect(tierOf(rivalOf(first, `seed-${n}`))).toBe(tierOf(first))
+    expect([first, second]).not.toContain('Spanish')
+    // Alone in its tier, it meets the one below
+    expect(tierOf(rivalOf('Spanish', `seed-${n}`))).toBe(tierOf('Spanish') + 1)
   }
   // The dealt game really holds the two that were asked for, in their seats
   for (const tier of TIERS) {
     for (const first of tier) {
-      for (const second of tier.filter((name) => name !== first)) {
+      for (const second of tier.length > 1 ? tier.filter((name) => name !== first) : TIERS[1]) {
         const { state } = selfPlay({ seed: `${first}-${second}`, weights: [], maxTurns: 0, civilizations: [first, second] })
         const held = state.players.map((player) => player.items.filter((item) => item.kind === 'civ').map((item) => item.name))
         expect(held).toEqual([[first], [second]])
