@@ -2210,6 +2210,9 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts`, `packages/web/src/lib/computerOpponent.ts`; tests
 `computer.test.ts`, `computer-strategy.test.ts`, `computer-civilizations.test.ts`, `computer-wins.test.ts`, `computer-openings.test.ts`,
 `computer-plan.test.ts`, `computer-level.test.ts`, server `computer-games.test.ts`, web `computerOpponent.test.ts`.
+- **Training plays like against like** (human 2026-12-31): civilizations differ greatly in strength, so each training
+  game is between two of the same tier, from the two-player win rates on the highscore
+  (`packages/engine/data/computer-civilization-tiers.json`). The tiers are updated by hand.
 - **The computer and Incense** (human 2026-12-30): with Incense beside a city it values Chivalry and Metal Casting for
   the culture they give turn after turn, and Feudalism for feeding them for free. Currency is not aimed for.
 - **The computer's battles** (human 2026-12-30): when its opponent has played every unit and has no card, Great

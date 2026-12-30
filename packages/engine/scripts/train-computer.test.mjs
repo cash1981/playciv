@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, vi } from 'vitest'
 
-import { CIVILIZATION_LIMITS, adjusted, civilizationParameters, exam, main } from './train-computer.mjs'
+import { CIVILIZATION_LIMITS, TIERS, adjusted, civilizationParameters, exam, main, matchup, rivalOf } from './train-computer.mjs'
 
 const candidate = Symbol('candidate')
 const saved = Symbol('saved')
@@ -102,3 +102,27 @@ test('a civilization adjustment covers techs and policies, stays within limits a
   // Too small to matter
   assert.deepEqual(adjusted({}, parameters, parameters.map(([table]) => (table === 'scale' ? 0 : 0.5))), {})
 })
+
+test('civilizations only meet others of their tier', async () => {
+  const { createGame } = await import('../dist/src/index.js')
+  const { selfPlay } = await import('../dist/src/computer/self-play.js')
+  const names = createGame({ name: 'n', numOfPlayers: 2, seed: 'n', players: [] }).items.filter((item) => item.kind === 'civ').map((item) => item.name)
+  expect([...TIERS.flat()].sort()).toEqual([...names].sort())
+  const tierOf = (name) => TIERS.findIndex((tier) => tier.includes(name))
+  for (let n = 0; n < 200; n++) {
+    const [first, second] = matchup(`seed-${n}`)
+    expect(first).not.toBe(second)
+    expect(tierOf(second)).toBe(tierOf(first))
+    expect(tierOf(rivalOf(first, `seed-${n}`))).toBe(tierOf(first))
+  }
+  // The dealt game really holds the two that were asked for, in their seats
+  for (const tier of TIERS) {
+    for (const first of tier) {
+      for (const second of tier.filter((name) => name !== first)) {
+        const { state } = selfPlay({ seed: `${first}-${second}`, weights: [], maxTurns: 0, civilizations: [first, second] })
+        const held = state.players.map((player) => player.items.filter((item) => item.kind === 'civ').map((item) => item.name))
+        expect(held).toEqual([[first], [second]])
+      }
+    }
+  }
+}, 60_000)

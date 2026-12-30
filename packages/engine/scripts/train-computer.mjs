@@ -9,6 +9,9 @@
  *                                    trains what the computer does differently with each civilization, 160 minutes in all;
  *                                    or name them: --civilizations Germans,Zulu
  *
+ * Every game is between two civilizations of the same strength tier (`data/computer-civilization-tiers.json`): a pair in
+ * which the civilization decides the winner says nothing about the numbers.
+ *
  * What the computer wants is a list of numbers, `data/computer-weights.json`. Each round has two parts:
  *
  * 1. Trying. Every pair of games plays one random set of small changes against the opposite changes, on the same map with the
@@ -27,7 +30,7 @@
  * better; then the same trying and exam as above.
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
@@ -37,6 +40,8 @@ import { Worker, isMainThread, parentPort } from 'node:worker_threads'
 
 const WEIGHTS_FILE = fileURLToPath(new URL('../data/computer-weights.json', import.meta.url))
 const CIVILIZATIONS_FILE = fileURLToPath(new URL('../data/computer-civilizations.json', import.meta.url))
+const TIERS_FILE = fileURLToPath(new URL('../data/computer-civilization-tiers.json', import.meta.url))
+export const TIERS = JSON.parse(readFileSync(TIERS_FILE, 'utf8')).tiers
 const PROGRESS_FILE = fileURLToPath(new URL('../.computer-training.json', import.meta.url))
 const isEntry = process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])
 
@@ -131,10 +136,27 @@ const stuckIn = (seed, games) => games.flatMap((game) => game.stuck === null ? [
 
 /** One map played twice with the seats swapped. Stalls invalidate the pair; turn-limit draws score zero. */
 async function playPair(players, seed, a, b) {
-  const [first, second] = await Promise.all([players.play(seed, [a, b]), players.play(seed, [b, a])])
+  const civilizations = matchup(seed)
+  const [first, second] = await Promise.all([players.play(seed, [a, b], civilizations), players.play(seed, [b, a], civilizations)])
   const stuck = stuckIn(seed, [first, second])
   if (stuck.length > 0) return { stuck }
   return { score: (points(first.winner, 0) + points(second.winner, 1)) / 2 }
+}
+
+/** A number below `count` that the seed and the use settle. */
+const drawn = (seed, use, count) => createHash('sha256').update(`${use}:${seed}`).digest().readUInt32BE(0) % count
+
+/** Another civilization of the same tier as `civilization`. */
+export function rivalOf(civilization, seed) {
+  const others = (TIERS.find((tier) => tier.includes(civilization)) ?? TIERS.flat()).filter((name) => name !== civilization)
+  return others[drawn(seed, 'rival', others.length)]
+}
+
+/** The two civilizations of the game with this seed: any one of them, and another of its tier. */
+export function matchup(seed) {
+  const all = TIERS.flat()
+  const first = all[drawn(seed, 'civilization', all.length)]
+  return [first, rivalOf(first, seed)]
 }
 
 /**
@@ -143,7 +165,8 @@ async function playPair(players, seed, a, b) {
  */
 const civilizationPair = (civilization, opponent) => async (players, seed, a, b) => {
   const seat = Number(seed.slice(seed.lastIndexOf('-') + 1)) % 2
-  const civilizations = seat === 0 ? [civilization, null] : [null, civilization]
+  const rival = rivalOf(civilization, seed)
+  const civilizations = seat === 0 ? [civilization, rival] : [rival, civilization]
   const [first, second] = await Promise.all([a, b].map((own) => players.play(seed, seat === 0 ? [own, opponent] : [opponent, own], civilizations)))
   const stuck = stuckIn(seed, [first, second])
   if (stuck.length > 0) return { stuck }
