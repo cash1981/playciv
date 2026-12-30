@@ -21,7 +21,7 @@ vi.mock('./CoinsPanel.js', () => ({ CoinsPanel: () => <section /> }))
 vi.mock('./WondersPanel.js', () => ({ WondersPanel: () => <section /> }))
 // The Reveal button of the tech panel, as it calls the page's `run`
 vi.mock('./TechPanel.js', () => ({
-  TechPanel: ({ gameId, run }: { gameId: string; run: (action: () => Promise<unknown>) => Promise<void> }) => (
+  TechPanel: ({ gameId, run, copy }: { gameId: string; run: (action: () => Promise<unknown>) => Promise<void>; copy?: boolean }) => copy === true ? null : (
     <section aria-label="Techs">
       <button type="button" onClick={() => void run(() => api.revealTech(gameId, 'Agriculture'))}>
         Reveal Agriculture

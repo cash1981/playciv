@@ -1161,6 +1161,10 @@ export function GameView({
         {/* Your cards sit directly under Your actions; the log and the revealed feed are last. */}
         <HandPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} />
         <DrawPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} />
+        {/* The pyramids to read, without going to Research; research itself stays there */}
+        {hasActionsPanel(displayedView) && (
+          <TechPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} reloadCount={reloadCount} historical={historical} copy />
+        )}
         {/* The tech content lives in the Research tab of Your actions. A viewer without
             that panel (a spectator, or a player with nothing to act on) still gets the
             public tech pyramids here, as a panel with its own heading. */}

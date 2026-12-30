@@ -86,7 +86,9 @@ vi.mock('./SocialPolicyPanel.js', () => ({ SocialPolicyPanel: ({ readOnly }: { r
   <section data-readonly={String(readOnly)}><h2>Social policy</h2></section>
 ) }))
 vi.mock('./CoinsPanel.js', () => ({ CoinsPanel: () => <section><h2>Coins</h2></section> }))
-vi.mock('./TechPanel.js', () => ({ TechPanel: ({ standalone }: { standalone?: boolean }) => (
+vi.mock('./TechPanel.js', () => ({ TechPanel: ({ standalone, copy }: { standalone?: boolean; copy?: boolean }) => copy === true ? (
+    <section aria-label="Tech tree copy" />
+  ) : (
     <section aria-label="Techs">{standalone === true && <h2>Techs</h2>}</section>
   ) }))
 vi.mock('./WondersPanel.js', () => ({ WondersPanel: () => <section><h2>Wonders</h2></section> }))
@@ -895,7 +897,9 @@ describe('primary game panel order', () => {
         availableActions: [{ action: 'cultureAdvance', label: 'Culture', status: 'ready', reason: 'Ready' }],
       },
     }))
-    // Only the Research tab holds it, and that tab is not open by default.
+    // A player reads the pyramids in a copy of their own, without opening Research
+    expect(screen.getByRole('region', { name: 'Tech tree copy' })).toBeTruthy()
+    // Only the Research tab holds the one to research in, and that tab is not open by default.
     expect(screen.queryByRole('region', { name: 'Techs' })).toBeNull()
     fireEvent.click(screen.getByRole('tab', { name: /^Research/ }))
     expect(screen.getAllByRole('region', { name: 'Techs' })).toHaveLength(1)

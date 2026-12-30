@@ -487,6 +487,8 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
   with card and battle ids scrubbed because the cards are back in hidden hands.
 - **Placement log** (human): placing a unit is not logged until its player ends their battle turn or the battle ends, so a
   unit taken back first is never revealed. Units saved before this rule count as announced.
+- **A read-only Tech tree panel** (the human, 2026-12-30): a player with Your actions reads every pyramid there without
+  going to the Research tab, and the Tech tree shortcut opens it. Researching and changing the pyramid stay in Research.
 - **Barbarians with every unit played take no more battle turns** (the human, 2026-12-30): ending a turn leaves it with the
   side that still plays. The computer otherwise waited, with cards in hand, for the person to pass the barbarians' turn. A
   player without units still gets turns, as they may use abilities (FAQ).
@@ -2094,6 +2096,9 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   longer the slower the speed (10, 7, 5 or 3 s). In a game against the computer the log stands above the board, with
   Back, Forward and Live inside it and its lines in a box of one height, in place of the history bar. It can be
   minimized, as every panel can. Nothing scrolls the page or the map by itself (the human, 2026-12-30).
+- **Water it may only cross is never its goal** (the human, 2026-12-30): the computer plans its routes by the movement
+  rules' water rule. It had treated Navigation as Sailing, and researched it for Atlantis on a water square. It still does
+  not check that the water is narrow enough to cross in one move.
 - **It cannot cheat.** Before each decision `imagine` replaces everything the computer's seat cannot see (the opponent's hidden
   cards, techs and policies, which units they drew for a battle, the order of the decks, private notes, orders and log lines, the
   seed) with a guess shuffled from the same pool, seeded by public facts only. Everything after that sees the guess and never the

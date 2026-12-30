@@ -293,7 +293,8 @@ export function PageShortcuts({ actions }: { readonly actions: boolean }): React
           key={shortcut.key}
           type="button"
           className="small"
-          onClick={() => goToPanel(shortcut.key)}
+          // With Your actions on the page the pyramids are read in their own panel, not in its Research tab
+          onClick={() => (shortcut.key === 'techs' && document.getElementById('tech-copy-content') !== null ? goToPanel('tech-copy', true) : goToPanel(shortcut.key))}
         >
           {shortcut.label}
         </button>
