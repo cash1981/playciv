@@ -1,6 +1,6 @@
 /**
- * Lets the person follow the computer's turn (issue #512): a message for each of its moves, the map brought into view, and
- * the pieces it moved or put there picked out.
+ * Lets the person follow the computer's turn (issue #512): a message for each of its moves, and the pieces it moved or put
+ * there picked out.
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -23,7 +23,6 @@ interface Options {
 }
 
 const NONE: ReadonlySet<string> = new Set()
-const SCROLL_AFTER_MS = 300
 
 /** A line of the history as a person reads it: the number of each card says nothing to them. */
 export const plainLine = (line: string): string => line.replace(/\.? Item number #\d+/g, '')
@@ -78,28 +77,8 @@ export function useComputerTurn({ gameId, rev, pieces, revisions, playing, toast
     setTurn((current) => (current === null ? null : { ...current, told: last.revision }))
   }, [turn, revisions, gameId, follow, toastMs])
 
-  // The map comes into view as the computer's turn starts, once: the person may scroll on from there
-  useEffect(() => {
-    if (!playing || !follow) return
-    // A moment later, when a page that was just opened has settled
-    const timer = setTimeout(() => {
-      // At once: a smooth scroll is easily dropped while the page is still filling in
-      document.querySelector('#game-board .board-scroll')?.scrollIntoView?.({ block: 'start' })
-    }, SCROLL_AFTER_MS)
-    return () => clearTimeout(timer)
-  }, [playing, follow])
-
+  // Nothing here scrolls: the page stays where the person left it
   const shown = follow && turn !== null && turn.gameId === gameId ? turn.pieceIds : NONE
-
-  // A map wider than the screen follows the piece the computer touched last
-  const newest = [...shown].at(-1)
-  useEffect(() => {
-    if (newest === undefined || !playing) return
-    const timer = setTimeout(() => {
-      document.querySelector(`[data-piece-id="${newest}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
-    }, SCROLL_AFTER_MS * 2)
-    return () => clearTimeout(timer)
-  }, [newest, playing])
 
   return shown
 }

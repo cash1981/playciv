@@ -2085,12 +2085,12 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - **A game on this device can be handed over** (the human, 2026-12-30): "Save game for feedback" saves the data to a file,
   in the form of the server's data file, so it opens with `DATA_FILE`. It holds the computer's hidden cards: the game is
   the player's own, unrated, and already in their browser.
-- **The person can follow what it does** (issue #512, the human, 2026-12-30): five speeds from very slow to instant, kept
-  in the browser, with Normal (1.5 s before each move) the default and Instant the old behaviour. Below Instant the map
-  comes into view, follows the piece last touched and rings the pieces the computer moved or placed, and each of its lines
-  from the public history is a popup that stays longer the slower the speed (10, 7, 5 or 3 s). In a game against the
-  computer the log stands above the board, with Back, Forward and Live inside it and its lines in a box of one height, in
-  place of the history bar. It can be minimized, as every panel can.
+- **The person can follow what it does** (issue #512, the human, 2026-12-30): five speeds from very slow to instant,
+  kept in the browser, with Normal (1.5 s before each move) the default and Instant the old behaviour. Below Instant the
+  pieces the computer moved or placed are ringed, and each of its lines from the public history is a popup that stays
+  longer the slower the speed (10, 7, 5 or 3 s). In a game against the computer the log stands above the board, with
+  Back, Forward and Live inside it and its lines in a box of one height, in place of the history bar. It can be
+  minimized, as every panel can. Nothing scrolls the page or the map by itself (the human, 2026-12-30).
 - **It cannot cheat.** Before each decision `imagine` replaces everything the computer's seat cannot see (the opponent's hidden
   cards, techs and policies, which units they drew for a battle, the order of the decks, private notes, orders and log lines, the
   seed) with a guess shuffled from the same pool, seeded by public facts only. Everything after that sees the guess and never the

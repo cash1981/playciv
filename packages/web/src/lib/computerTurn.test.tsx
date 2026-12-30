@@ -37,6 +37,21 @@ describe('following the computer', () => {
     expect(result.current.size).toBe(0)
   })
 
+  it('never scrolls the page', () => {
+    vi.useFakeTimers()
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    document.body.innerHTML = '<div id="game-board"><div class="board-scroll"><i data-piece-id="scout"></i></div></div>'
+    const { rerender } = renderHook(useComputerTurn, { initialProps: still })
+    rerender({ ...still, playing: true })
+    rerender({ ...after, playing: true, rev: 7 })
+    vi.runAllTimers()
+    expect(scrolled).not.toHaveBeenCalled()
+    delete (Element.prototype as Partial<Element>).scrollIntoView
+    document.body.innerHTML = ''
+    vi.useRealTimers()
+  })
+
   it('shows nothing at the instant speed', () => {
     const said = vi.spyOn(toasts, 'showToast')
     const { result, rerender } = renderHook(useComputerTurn, { initialProps: { ...still, toastMs: 0 } })
