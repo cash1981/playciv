@@ -235,6 +235,8 @@ export function chooseComputerMove(
   const { stay, ranked } = weigh(imagined, phase, mind, options === undefined ? undefined : { seed, count: options })
   const cities = phase === 'MOVEMENT' ? citiesFirst(imagined, playerId, ranked, stay + WORTH_DOING, mind.weights) : { tried: ranked }
   const onwards = phase === 'MOVEMENT' ? goingOn(imagined, player, cities.tried, stay + WORTH_DOING) : undefined
+  // Before a figure walks on: the army that stepped up to a tile opens it
+  if (cities.urged?.move.kind === 'explore') return cities.urged.move
   if (onwards !== undefined) return onwards.move
   if (cities.urged !== undefined) return cities.urged.move
   if (effort === 'deep' && cities.tried.length > 0) {

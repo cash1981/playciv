@@ -339,12 +339,29 @@ describe('the order the figures move in while a city is missing', () => {
     expect(ofThose(chooseComputerMove(state, playerId, weights), started(state))).toBe(true)
   }, 120_000)
 
-  it('takes the scout to a place for a city as soon as one is within reach, and leaves it there', () => {
+  it('steps one army up to unexplored land and opens it, before the scout takes the city square it has', () => {
+    const canExplore = (state: GameState, playerId: string) => phaseMoves(state, playerId, 'MOVEMENT').some((move) => byArmy(state, move))
+    const stepsUp = ({ move, next }: TriedMove, state: GameState, playerId: string): boolean =>
+      move.kind === 'travel' && move.pieceIds.length === 1 && movedBy(state, move)[0]!.endsWith('army') && canExplore(next, playerId)
+    // No army can open anything from where it stands, one can after a step, and a scout has a place for a city in reach
     const { state, playerId, tried } = momentWhere((state, playerId, tried) =>
-      !canFound(state, playerId) && tried.some((option) => reaches(option, playerId) && couldWalkOn(option, playerId)))
-    // An exploration with the army is on offer too, and listed first: the place for a city still comes before it
+      !canFound(state, playerId) && !canExplore(state, playerId)
+      && tried.some((option) => stepsUp(option, state, playerId)) && tried.some((option) => reaches(option, playerId)))
+    const { urged } = citiesFirst(state, playerId, tried.map((option) => ({ ...option, score: reaches(option, playerId) ? 100 : -1 })), 0, weights)
+    expect(urged !== undefined && stepsUp(urged, state, playerId)).toBe(true)
+    expect(canExplore(urged!.next, playerId)).toBe(true)
+  }, 120_000)
+
+  it('takes the scout to a place for a city once there is nothing for an army to open, and leaves it there', () => {
+    // A scout, as an army that may found cities itself is another matter
+    const scoutReaches = (option: TriedMove, state: GameState, playerId: string): boolean =>
+      reaches(option, playerId) && movedBy(state, option.move).every((asset) => asset.endsWith('scout')) && couldWalkOn(option, playerId)
+    const { state, playerId, tried } = momentWhere((state, playerId, tried) =>
+      !canFound(state, playerId) && tried.some((option) => scoutReaches(option, state, playerId)))
+    const open = tried.filter((option) => scoutReaches(option, state, playerId))
+    // An exploration with the army comes before even that: there may be a better place under it
     const exploring = tried.filter(({ move }) => byArmy(state, move))
-    const open = [...exploring, ...tried.filter((option) => reaches(option, playerId) && couldWalkOn(option, playerId))]
+    if (exploring.length > 0) expect(byArmy(state, citiesFirst(state, playerId, [...open, ...exploring], 0, weights).urged?.move)).toBe(true)
     const { urged } = citiesFirst(state, playerId, open, 0, weights)
     expect(urged && reaches(urged, playerId)).toBe(true)
 

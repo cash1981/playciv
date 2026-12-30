@@ -10,7 +10,7 @@ import { chooseSocialPolicy, chooseTech, discardItem, removeSocialPolicy, reveal
 import { beginExploration } from '../actions/tile-choice.js'
 import { travelGroup } from '../actions/travel-group.js'
 import { travelFigureCollecting } from '../actions/token-collection.js'
-import { markPhasesDone } from '../actions/turn.js'
+import { markNoResearch, markPhasesDone } from '../actions/turn.js'
 import { vote } from '../actions/undo.js'
 import { performAssistedAction } from '../assisted.js'
 import type { AssistedPayload } from '../assisted-core.js'
@@ -115,6 +115,11 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
     case 'revealTech':
       return revealTech(state, { ...who, techName: move.techName })
     case 'endPhase':
+      if (move.phase === 'RESEARCH') {
+        // Says so in the log as a person's "No research" does; refused where a tech was chosen
+        const none = markNoResearch(state, { ...who, turnNumber: move.turnNumber })
+        if (none.ok) return none
+      }
       return markPhasesDone(state, { ...who, turnNumber: move.turnNumber, upToPhase: move.phase })
     case 'drawBattlehand':
       return drawUnitsForBattle(state, { playerId, numberOfDraws: move.units })

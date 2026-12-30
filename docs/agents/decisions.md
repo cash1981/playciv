@@ -2111,9 +2111,13 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   tech before the culture steps that cost trade, and more care for defence on the way to a culture victory. Each is something
   `evaluate` values, with its own number in the weights: 0 switches it off, and training tunes it. It is advice, not a rule, so
   a better move elsewhere can outweigh it.
-- **While a city is missing in turns 1 to 3, its armies move before its scout** (`citiesFirst`): a scout that can reach a place
-  for a city goes there and stays; otherwise the armies explore, and then move, first. An exploration is made even when it scores
-  below staying, unlike the advice above. A value cannot say this, as it is about order. It too is off when `earlyCity` is 0.
+- **While a city is missing in turns 1 to 3, its armies move before its scout** (`citiesFirst`): first what an army can
+  uncover (human, 2026-12-30: there may be a better place under it, and a second city early matters much). An army that can
+  open a tile does, else one army steps to where it can and opens it. Only then does a scout that can reach a place for a
+  city go there and stay; otherwise the armies move first. Exploring and the step to it are made even when they score below
+  staying, unlike the advice above. A value cannot say this, as it is about order. It too is off when `earlyCity` is 0.
+- **The computer says when it learns nothing**: ending Research without a tech logs "chose no research", as for a person
+  (human, 2026-12-30: the empty log looked like a tech that was never revealed).
 - **It goes on with a figure it has started**, while that still gains something, before it moves another, which would end
   the first one's move.
 - **It gives back a policy when a lost city leaves it one too many** (W&W p. 10), the one it values least.

@@ -15,10 +15,15 @@
  */
 
 import { availableActionsFor } from '../assisted.js'
+import { brandenburgForbiddenFor } from '../brandenburg.js'
 import { mapCellOf } from '../blockade.js'
 import type { Cell } from '../blockade.js'
+import { communismLocksOf } from '../communism.js'
 import { cityLimitOf, foundCityCheck, foundingFiguresOf, ownCityPieces } from '../city-founding.js'
 import { CULTURE_LADDER } from '../culture-track.js'
+import { stackingLimitOf } from '../great-person-effects.js'
+import { figureMovementOptions } from '../movement.js'
+import type { MovementPlayer } from '../movement.js'
 import { findPlayer } from '../state.js'
 import type { GameState } from '../state.js'
 import { tradeAroundCitiesOf } from '../trade-collection.js'
@@ -140,14 +145,25 @@ export interface TriedMove {
   readonly next: GameState
 }
 
+/** Whether this figure can still explore from where it stands. */
+function canExplore(state: GameState, playerId: string, pieceId: string): boolean {
+  const player = findPlayer(state, playerId)
+  const figure = state.board.pieces.find((piece) => piece.id === pieceId)
+  if (player === undefined || figure === undefined) return false
+  const mover = { ...player, stackingLimit: stackingLimitOf(state, player) } as unknown as MovementPlayer
+  const options = figureMovementOptions(state.board, mover, figure, turnStatus(state).currentTurn, communismLocksOf(state), brandenburgForbiddenFor(state, playerId))
+  return (options?.explore.length ?? 0) > 0
+}
+
 /** Cities may not share their outskirts: three squares or more apart, diagonals included (base rulebook p. 13). */
 const apart = (a: Cell, b: Cell): boolean => Math.max(Math.abs(a.column - b.column), Math.abs(a.row - b.row)) >= 3
 
 /**
- * "Explore with the army, so that the scout can build a new city." While a city is missing in the opening, a scout that can get to
- * a place for one goes there (`urged`) and stays. Otherwise the armies explore, and then move, before any scout does: what they
- * uncover may be such a place, and a scout that has walked can no longer reach it. A move is urged without its own worth only for
- * an exploration; the others have to be worth more than `bar`.
+ * "Explore with the army, so that the scout can build a new city." While a city is missing in the opening, what an army can uncover
+ * comes first (the human, 2026-12-30): there may be a better place under it, and opening it costs no scout anything. An army that
+ * can open a tile does, and else one steps to where it can (`urged`). Then a scout that can get to a place for a city goes there
+ * and stays, and otherwise the armies move before any scout does: a scout that has walked can no longer reach what they find. A
+ * move is urged without its own worth only for an exploration and the step to one; the others have to be worth more than `bar`.
  */
 export function citiesFirst<T extends TriedMove>(
   state: GameState,
@@ -186,15 +202,21 @@ export function citiesFirst<T extends TriedMove>(
   const free = tried.filter(({ move }) => !moved(move).some((id) => waiting.has(id)))
   if (waiting.size >= missing) return { tried: free }
 
+  const armies = new Set(state.board.pieces.filter((piece) => isArmy(piece.assetId)).map((piece) => piece.id))
+  const byArmies = free.filter(({ move }) => moved(move).length > 0 && moved(move).every((id) => armies.has(id)))
+  // Exploring is worth doing for what it shows, whatever the guess of the tile under it was worth
+  const open = byArmies.find(({ move }) => move.kind === 'explore')
+  if (open !== undefined) return { urged: open, tried: free }
+  // One army is enough to open a tile, so the others stay where they are
+  const stepping = byArmies.find(({ move, next }) => move.kind === 'travel' && move.pieceIds.length === 1 && canExplore(next, playerId, move.pieceIds[0]!))
+  if (stepping !== undefined) return { urged: stepping, tried: free }
+
   const reaches = (after: GameState, id: string): boolean => {
     const site = ids.has(id) ? siteOf(after, id) : null
     return site !== null && taken.every((other) => apart(site, other))
   }
   const there = free.find(({ move, next, score }) => score > bar && move.kind === 'travel' && move.pieceIds.some((id) => reaches(next, id)))
   if (there !== undefined) return { urged: there, tried: free }
-  const armies = new Set(state.board.pieces.filter((piece) => isArmy(piece.assetId)).map((piece) => piece.id))
-  const byArmies = free.filter(({ move }) => moved(move).length > 0 && moved(move).every((id) => armies.has(id)))
-  // Exploring is worth doing for what it shows, whatever the guess of the tile under it was worth
-  const urged = byArmies.find(({ move }) => move.kind === 'explore') ?? byArmies.find(({ score }) => score > bar)
+  const urged = byArmies.find(({ score }) => score > bar)
   return { ...(urged === undefined ? {} : { urged }), tried: free }
 }
