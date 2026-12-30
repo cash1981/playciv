@@ -5,6 +5,7 @@
  */
 
 import { livePendingRewards } from '../assisted-culture.js'
+import { obsoletableWondersOf } from '../obsolete-wonders.js'
 import { barbarianOfferViewsOf } from '../assisted-barbarian.js'
 import { playableCardsOf } from '../assisted-cards.js'
 import { conquestOfferViewsOf } from '../assisted-conquest.js'
@@ -285,7 +286,10 @@ function buttonMoves(state: GameState, player: Playerhand): readonly ComputerMov
         case 'agriculture':
           return (['north', 'west', 'east', 'south'] as const).map((direction) => action(kind, { direction }))
         case 'monarchy':
-          return rivals.map(({ playerId }) => action(kind, { mode: 'kill', targetId: playerId }))
+          return [
+            ...obsoletableWondersOf(state.board, rivals).map(({ pieceId }) => action(kind, { mode: 'obsolete', wonderPieceId: pieceId })),
+            ...rivals.map(({ playerId }) => action(kind, { mode: 'kill', targetId: playerId })),
+          ]
         case 'atomicTheory':
           return cities.length === 0 ? [] : [action(kind, { mode: 'extraActions' })]
         case 'gunpowder': {

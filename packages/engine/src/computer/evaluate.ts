@@ -11,7 +11,9 @@ import { cityLimitOf } from '../city-founding.js'
 import { cityGatheringOf } from '../city-gather.js'
 import { cityProductionsOf } from '../city-production.js'
 import { coinSourcesOf, totalCoins } from '../coins.js'
+import { upgradeBuildingsOnReveal } from '../assisted.js'
 import { combatBonusOf } from '../combat-bonus.js'
+import { obsoletableWondersOf } from '../obsolete-wonders.js'
 import { figureKindOf } from '../disband.js'
 import { explorationSlotFor } from '../explore.js'
 import { isCapital, isWalled } from '../city-defence.js'
@@ -147,12 +149,22 @@ function incenseSquares(state: GameState, player: Playerhand, map: MapKnowledge)
   return new Set(outskirts.filter((key) => map.squares.get(key)?.incense === true)).size
 }
 
+/** The combat bonus Military Science adds the moment it is revealed, by turning Barracks and Shipyards into their upgrades. */
+function upgradeBonus(state: GameState, player: Playerhand, techName: string): number {
+  const tech = state.techs.find((candidate) => candidate.name === techName)
+  if (techName !== 'Military Science' || tech === undefined) return 0
+  const revealed = { ...player, techsChosen: [...player.techsChosen, { ...tech, hidden: false }] }
+  const holding = { ...state, players: state.players.map((candidate) => (candidate.playerId === player.playerId ? revealed : candidate)) }
+  return combatBonusOf(upgradeBuildingsOnReveal(holding, player.playerId, techName), revealed) - combatBonusOf(state, player)
+}
+
 /** What learning `tech` adds: the tech itself, its place on the advised path and the culture it makes of Incense. */
-function gainOfTech(player: Playerhand, tech: { readonly name: string; readonly level: number }, incense: Incense, w: Weights): number {
+function gainOfTech(state: GameState, player: Playerhand, tech: { readonly name: string; readonly level: number }, incense: Incense, w: Weights): number {
   const after = [...player.techsChosen, tech]
   return w.tech + w.techRace * player.techsChosen.length + techWorth(tech, w) +
     techPathWorth(after, incense.sources > 0, w) - techPathWorth(player.techsChosen, incense.sources > 0, w) +
-    incenseCultureWorth(after, incense, w) - incenseCultureWorth(player.techsChosen, incense, w)
+    incenseCultureWorth(after, incense, w) - incenseCultureWorth(player.techsChosen, incense, w) +
+    w.combat * upgradeBonus(state, player, tech.name)
 }
 
 /** The best tech `trade` would buy now, in points. */
@@ -165,7 +177,7 @@ function researchPromise(state: GameState, player: Playerhand, trade: number, in
     if (known.has(tech.name) || room[tech.level - 1] !== true) continue
     const cost = researchTradeCostOf(tech.level, player.civilization?.name)
     if (cost === null || cost > trade) continue
-    best = Math.max(best, gainOfTech(player, tech, incense, w))
+    best = Math.max(best, gainOfTech(state, player, tech, incense, w))
   }
   return PROMISED * best
 }
@@ -174,7 +186,7 @@ function researchPromise(state: GameState, player: Playerhand, trade: number, in
 function grantsWorth(state: GameState, player: Playerhand, incense: Incense, w: Weights): number {
   if (!player.techGrants.some((grant) => grant.usedFor === undefined)) return 0
   return openGrants(state, player).reduce((sum, grant) => {
-    const worths = grantedTechs(state, player, [grant]).map((tech) => gainOfTech(player, tech, incense, w))
+    const worths = grantedTechs(state, player, [grant]).map((tech) => gainOfTech(state, player, tech, incense, w))
     return sum + GRANTED * Math.max(0, ...worths)
   }, 0)
 }
@@ -637,6 +649,8 @@ export function evaluate(state: GameState, playerId: string, w: Weights, map: Ma
     const nearness = nearnessToVictory(state, rival)
     points -= w.rival * standingOf(state, rival, w, map, false)
     points -= w.threat * nearness
+    // A wonder they hold works for them: taking it out of the game is worth something in itself
+    points -= w.wonder * obsoletableWondersOf(state.board, [rival], ['Ancient', 'Medieval', 'Modern']).length
     // Where the next turn may be the last one, whatever can reach them is what there is left to do
     const urgency = victoryInReach(state, rival) ? LAST_CHANCE : 0
     points += w.conquest * (1 + nearness + urgency) * menaceOf(state, force, theirs, w, turnNumber)

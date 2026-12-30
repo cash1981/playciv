@@ -2214,6 +2214,9 @@ Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts
   game is between two of the same tier, from the two-player win rates on the highscore
   (`packages/engine/data/computer-civilization-tiers.json`). The tiers are updated by hand. The Spanish are in a league of
   their own: the general training leaves them out, and their own training meets the tier below.
+- **The computer, Monarchy and Military Science** (human 2026-12-31): it obsoletes a rival's ancient wonder with
+  Monarchy, not only kills units, and counts a rival's wonder against itself. It values Military Science higher the more
+  Barracks and Shipyards it would upgrade. Incense and Silk are the resources the human rates highest.
 - **The computer and Incense** (human 2026-12-30): with Incense beside a city it values Chivalry and Metal Casting for
   the culture they give turn after turn, and Feudalism for feeding them for free. Currency is not aimed for.
 - **The computer's battles** (human 2026-12-30): when its opponent has played every unit and has no card, Great
