@@ -24,6 +24,7 @@ import { PaceIcon } from './PaceBadge.js'
 import { TIME_PRESETS, timeControlLabel } from './timeControl.js'
 import './LandingView.css'
 import { DeviceGames } from './DeviceGames.js'
+import { OfflinePanel } from './OfflinePanel.js'
 
 interface Props {
   readonly player: PlayerDto | null
@@ -91,7 +92,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
       setError(null)
     } catch (caught) {
       if (viewerRef.current !== askedAs) return
-      setError(errorMessage(caught))
+      // `fetch` answers a lost connection with a TypeError and a message of the browser's own
+      setError(caught instanceof TypeError ? 'No connection. Games on this device can still be played.' : errorMessage(caught))
     }
   }, [])
 
@@ -204,6 +206,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
       </section>
 
       {player !== null && !live && <DeviceGames playerId={player.id} onOpenGame={onOpenGame} />}
+      {player !== null && !live && <OfflinePanel />}
 
       {player !== null && (
         <section className="panel">

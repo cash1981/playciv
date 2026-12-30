@@ -64,6 +64,20 @@ function open(data?: string): { readonly app: App; readonly repo: JsonFileReposi
   return { repo, app: createApp({ repo, tokenSecret: 'on-this-device', tokens }) }
 }
 
+/** The server's app answers nobody it does not know. */
+async function addPlayer(repo: JsonFileRepository, player: LocalPlayer): Promise<void> {
+  await repo.createPlayer({
+    id: player.id,
+    username: player.username,
+    email: null,
+    passwordHash: '',
+    disableEmail: true,
+    role: 'user',
+    disabled: false,
+    createdAt: new Date().toISOString(),
+  } as Parameters<JsonFileRepository['createPlayer']>[0])
+}
+
 async function send(app: App, { method, path, body, player }: LocalRequest): Promise<LocalResponse> {
   const response = await app.request(path, {
     method,
@@ -98,6 +112,12 @@ export class LocalServer {
       return ok(200, games.filter((game) => game.playerId === player.id).map((game) => game.summary))
     }
     if (route === '/api/games' && method === 'POST') return this.create(request)
+    // The pieces of the board are the same for every game, and asked for when there is no server to say
+    if (route === '/api/board/assets' && method === 'GET') {
+      const { app, repo } = open()
+      await addPlayer(repo, player)
+      return send(app, request)
+    }
 
     const id = decodeURIComponent(/^\/api\/games\/([^/]+)/.exec(route)?.[1] ?? '')
     const saved = await this.storage.get(id)
@@ -136,16 +156,7 @@ export class LocalServer {
   private async create(request: LocalRequest): Promise<LocalResponse> {
     const { player } = request
     const { app, repo } = open()
-    await repo.createPlayer({
-      id: player.id,
-      username: player.username,
-      email: null,
-      passwordHash: '',
-      disableEmail: true,
-      role: 'user',
-      disabled: false,
-      createdAt: new Date().toISOString(),
-    } as Parameters<JsonFileRepository['createPlayer']>[0])
+    await addPlayer(repo, player)
     // Only a game against the computer can be played with nobody else
     const body = { ...(request.body as Record<string, unknown>), vsComputer: true }
     const response = await send(app, { ...request, body })

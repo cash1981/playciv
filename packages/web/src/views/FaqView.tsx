@@ -56,7 +56,8 @@ export function FaqView(): React.JSX.Element {
           <p className="faq-answer">
             Yes. Open Turn-based games, choose Easy or Normal, and press <strong>Play against the computer</strong>. Easy looks at only some of what it could do, Normal at all of it. The game starts at once, for you alone against the computer. The first victory of any kind ends it, and it counts neither in the highscore nor in the rating.{' '}
             Press <strong>Play on this device</strong> instead to have the computer think in your own browser and keep the game
-            there; clearing the site data removes it.
+            there; clearing the site data removes it. Under <strong>Offline play</strong> you can download the site, so those games work without a
+            connection, and install it as an app.
           </p>
           <p className="faq-answer">
             The computer follows the same rules as you and sees only what a player in its seat would see: never your hidden cards, techs or notes. It plays while you have the game open, accepts every undo that is still possible, and turns down every trade.

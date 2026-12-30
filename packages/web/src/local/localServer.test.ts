@@ -44,6 +44,12 @@ describe('a game on this device', () => {
     expect(list.body).toMatchObject([{ id, vsComputer: true, unrated: true }])
   })
 
+  it('gives the pieces of the board without a game, for a page that has no server to ask', async () => {
+    const assets = await ask(new LocalServer(memory()), 'GET', '/api/board/assets')
+    expect(assets.status).toBe(200)
+    expect(assets.body.length).toBeGreaterThan(0)
+  })
+
   it('shows the player their own side only', async () => {
     const { server, id } = await start()
     const view = (await ask(server, 'GET', `/api/games/${id}`)).body

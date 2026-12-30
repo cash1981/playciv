@@ -1295,7 +1295,12 @@ export const api = {
   passKillCancel: (gameId: string, recordId: string, rev: number) =>
     post<PlayerView>(`/api/games/${gameId}/kills/${encodeURIComponent(recordId)}/pass`, { rev }),
 
-  boardAssets: () => get<BoardAsset[]>('/api/board/assets'),
+  /** Without a connection the pieces come from the engine on this device: the list is the same. */
+  boardAssets: () =>
+    get<BoardAsset[]>('/api/board/assets').catch(async (caught: unknown) => {
+      if (caught instanceof ApiError) throw caught
+      return readLocal<BoardAsset[]>(await localSend('GET', '/api/board/assets'))
+    }),
   placePiece: (gameId: string, assetId: string, x: number, y: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/pieces`, { assetId, x, y }),
   movePiece: (gameId: string, pieceId: string, x: number, y: number, snap?: boolean) =>
