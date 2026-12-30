@@ -10,7 +10,8 @@
 
 import { useSyncExternalStore } from 'react'
 
-export type ToastKind = 'ok' | 'error' | 'notice'
+/** `computer` is a move of the computer opponent. */
+export type ToastKind = 'ok' | 'error' | 'notice' | 'computer'
 
 /** A link-like button in a toast, for a reminder that points at somewhere on the page. */
 export interface ToastAction {
@@ -23,10 +24,12 @@ export interface Toast {
   readonly kind: ToastKind
   readonly text: string
   readonly action?: ToastAction | undefined
+  /** How long this one stays, in place of its kind's time. */
+  readonly ms?: number
 }
 
 /** How long a toast stays, when nothing is holding it. */
-export const TOAST_MS: Readonly<Record<ToastKind, number>> = { ok: 7000, error: 8000, notice: 20000 }
+export const TOAST_MS: Readonly<Record<ToastKind, number>> = { ok: 7000, error: 8000, notice: 20000, computer: 5000 }
 
 /** At most this many at once; the oldest goes first, so a burst cannot cover the page. */
 export const MAX_TOASTS = 4
@@ -43,7 +46,7 @@ function emit(): void {
  * Shows a toast and returns its id. The same text again refreshes the one on screen
  * instead of stacking a second copy.
  */
-export function showToast(kind: ToastKind, text: string, action?: ToastAction): number {
+export function showToast(kind: ToastKind, text: string, action?: ToastAction, ms?: number): number {
   const message = text.trim()
   if (message === '') return -1
   const same = toasts.find((toast) => toast.kind === kind && toast.text === message)
@@ -53,7 +56,7 @@ export function showToast(kind: ToastKind, text: string, action?: ToastAction): 
     emit()
     return same.id
   }
-  const toast: Toast = { id: nextId++, kind, text: message, ...(action === undefined ? {} : { action }) }
+  const toast: Toast = { id: nextId++, kind, text: message, ...(action === undefined ? {} : { action }), ...(ms === undefined ? {} : { ms }) }
   toasts = [...toasts, toast].slice(-MAX_TOASTS)
   emit()
   return toast.id

@@ -18,7 +18,7 @@ function ToastItem({ toast }: { readonly toast: Toast }): React.JSX.Element {
   // The store hands out a fresh object for a repeated message, which restarts the clock.
   useEffect(() => {
     if (held) return undefined
-    const timer = setTimeout(() => dismissToast(toast.id), TOAST_MS[toast.kind])
+    const timer = setTimeout(() => dismissToast(toast.id), toast.ms ?? TOAST_MS[toast.kind])
     return () => clearTimeout(timer)
   }, [toast, held])
 

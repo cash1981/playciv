@@ -3,12 +3,12 @@
 import { useSyncExternalStore } from 'react'
 
 export const COMPUTER_SPEEDS = [
-  { id: 'very-slow', label: 'Very slow', pauseMs: 4000 },
-  { id: 'slow', label: 'Slow', pauseMs: 2500 },
-  { id: 'normal', label: 'Normal', pauseMs: 1500 },
-  { id: 'fast', label: 'Fast', pauseMs: 900 },
+  { id: 'very-slow', label: 'Very slow', pauseMs: 4000, toastMs: 10000 },
+  { id: 'slow', label: 'Slow', pauseMs: 2500, toastMs: 7000 },
+  { id: 'normal', label: 'Normal', pauseMs: 1500, toastMs: 5000 },
+  { id: 'fast', label: 'Fast', pauseMs: 900, toastMs: 3000 },
   // Only the short pause there always was, and nothing is shown
-  { id: 'instant', label: 'Instant', pauseMs: 500 },
+  { id: 'instant', label: 'Instant', pauseMs: 500, toastMs: 0 },
 ] as const
 
 export type ComputerSpeed = (typeof COMPUTER_SPEEDS)[number]

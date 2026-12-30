@@ -23,7 +23,8 @@ import { followLiveGame, isUrgent, LIVE_CONNECTED_MS, whenVisible } from '../lib
 import { computerGameLabel, useComputerOpponent } from '../lib/computerOpponent.js'
 import { useComputerSpeed } from '../lib/computerSpeed.js'
 import { useComputerTurn } from '../lib/computerTurn.js'
-import { ComputerSpeedSelect, ComputerTurnPanel } from './ComputerTurnPanel.js'
+import { ComputerSpeedSelect } from './ComputerSpeedSelect.js'
+import { MoveList } from './MoveList.js'
 import { isLocalGame } from '../lib/localGames.js'
 import { useLiveAlerts } from '../lib/liveAlerts.js'
 import { LivePanel } from './LivePanel.js'
@@ -640,13 +641,13 @@ export function GameView({
   const reloadQuietly = useCallback(() => reload(true), [reload])
   const speed = useComputerSpeed()
   const computer = useComputerOpponent(view, { paused: busy, move: moveComputer, reload: reloadQuietly, pauseMs: speed.pauseMs })
-  const computerTurn = useComputerTurn({
+  const computerPieceIds = useComputerTurn({
     gameId,
     rev: view?.rev ?? -1,
     pieces: view?.board.pieces ?? NO_PIECES,
     revisions,
     playing: computer.playing,
-    follow: speed.id !== 'instant',
+    toastMs: speed.toastMs,
   })
 
   const onLiveReady = useCallback(() => {
@@ -1047,6 +1048,7 @@ export function GameView({
       )}
 
       <GlobalReplayBar
+        moveList={displayedView.vsComputer === true}
         revisions={revisions}
         selectedRevision={selectedRevision}
         busy={busy}
@@ -1116,7 +1118,7 @@ export function GameView({
         outOfTurnQuestion={notYourTurnQuestion(displayedView)}
         {...(usesTileChoice({ ...displayedView, houseRules: displayedView.houseRules ?? [] }) ? { tileChoice: { mayExplore: isOwnMovement(displayedView) } } : {})}
         {...(pickSquares === undefined ? {} : { pickSquares })}
-        {...(replaying ? {} : { computerPieceIds: computerTurn.pieceIds })}
+        {...(replaying ? {} : { computerPieceIds })}
         statusSidebar={
           <PlayerStatusSidebar
             gameId={gameId}
@@ -1128,8 +1130,6 @@ export function GameView({
         }
         run={run}
       />
-
-      <ComputerTurnPanel turn={computerTurn} playing={computer.playing} />
 
       <PhaseActionsPanel
         gameId={gameId}
@@ -1246,7 +1246,10 @@ export function GlobalReplayBar({
   busy,
   onRevision,
   onLive,
+  moveList = false,
 }: {
+  /** Every move a page at a time, in place of the line for the one shown: a game against the computer (issue #512). */
+  readonly moveList?: boolean
   readonly revisions: readonly GameRevisionSummary[]
   readonly selectedRevision: number | null
   readonly busy: boolean
@@ -1297,10 +1300,14 @@ export function GlobalReplayBar({
           </>
         )}
       {hasNewer && <span className="tag revealed">Newer revisions available</span>}
-      <span className="muted replay-what">
-        {winnerLine ?? current?.publicDescription ?? ''}
-        {current !== undefined && winnerLine === null && ` — ${current.actor.username}`}
-      </span>
+      {moveList
+        ? <MoveList revisions={revisions} selectedRevision={selectedRevision} busy={busy} onRevision={onRevision} />
+        : (
+          <span className="muted replay-what">
+            {winnerLine ?? current?.publicDescription ?? ''}
+            {current !== undefined && winnerLine === null && ` — ${current.actor.username}`}
+          </span>
+        )}
     </div>
   )
 }

@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, renderHook } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { COMPUTER_PLAYER_ID } from '@civ/engine'
 import type { BoardPiece } from '@civ/engine'
 
 import type { GameRevisionSummary } from './api.js'
-import { computerSpeed, setComputerSpeed } from './computerSpeed.js'
+import { COMPUTER_SPEEDS, computerSpeed, setComputerSpeed } from './computerSpeed.js'
 import { useComputerTurn } from './computerTurn.js'
+import * as toasts from './toasts.js'
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   window.localStorage.clear()
 })
 
@@ -18,32 +20,37 @@ const piece = (id: string, x: number): BoardPiece => ({ id, x, y: 0 }) as BoardP
 const line = (revision: number, playerId: string, text: string): GameRevisionSummary =>
   ({ revision, actor: { playerId, username: '' }, publicDescription: text }) as GameRevisionSummary
 
-const still = { gameId: 'g', rev: 4, pieces: [piece('scout', 0), piece('mine', 9)], revisions: [line(3, COMPUTER_PLAYER_ID, 'last turn')], playing: false, follow: true }
+const still = { gameId: 'g', rev: 4, pieces: [piece('scout', 0), piece('mine', 9)], revisions: [line(3, COMPUTER_PLAYER_ID, 'last turn')], playing: false, toastMs: 5000 }
+const after = { ...still, pieces: [piece('scout', 1), piece('mine', 9), piece('city', 2)], revisions: [...still.revisions, line(5, COMPUTER_PLAYER_ID, 'moved a scout. Item number #12'), line(6, 'me', 'mine'), line(7, COMPUTER_PLAYER_ID, 'built a city')] }
 
 describe('following the computer', () => {
-  it('lists its public lines and marks what it moved, also with the move that ends its turn', () => {
+  it('says each of its moves once, and marks what it moved until the person plays', () => {
+    const said = vi.spyOn(toasts, 'showToast')
     const { result, rerender } = renderHook(useComputerTurn, { initialProps: still })
-    expect(result.current.open).toBe(false)
     rerender({ ...still, playing: true })
-    rerender({ ...still, playing: true, rev: 5, pieces: [piece('scout', 1), piece('mine', 9)], revisions: [line(5, COMPUTER_PLAYER_ID, 'moved a scout'), ...still.revisions] })
-    rerender({ ...still, playing: false, rev: 7, pieces: [piece('scout', 1), piece('mine', 9), piece('city', 2)], revisions: [line(7, COMPUTER_PLAYER_ID, 'built a city'), line(6, 'me', 'mine'), line(5, COMPUTER_PLAYER_ID, 'moved a scout')] })
-    expect(result.current.lines.map((entry) => entry.text)).toEqual(['moved a scout', 'built a city'])
-    expect([...result.current.pieceIds].sort()).toEqual(['city', 'scout'])
-    expect(result.current.open).toBe(true)
-    act(() => result.current.close())
-    expect(result.current.open).toBe(false)
-    expect(result.current.pieceIds.size).toBe(0)
+    rerender({ ...after, playing: true, rev: 5, revisions: after.revisions.slice(0, 2) })
+    // The last move arrives together with the turn being over
+    rerender({ ...after, rev: 7 })
+    expect(said.mock.calls.map((call) => [call[1], call[3]])).toEqual([['moved a scout', 5000], ['built a city', 5000]])
+    expect([...result.current].sort()).toEqual(['city', 'scout'])
+    rerender({ ...after, rev: 8 })
+    expect(result.current.size).toBe(0)
   })
 
   it('shows nothing at the instant speed', () => {
-    const { result, rerender } = renderHook(useComputerTurn, { initialProps: { ...still, follow: false } })
-    rerender({ ...still, follow: false, playing: true })
-    expect(result.current.open).toBe(false)
+    const said = vi.spyOn(toasts, 'showToast')
+    const { result, rerender } = renderHook(useComputerTurn, { initialProps: { ...still, toastMs: 0 } })
+    rerender({ ...still, toastMs: 0, playing: true })
+    rerender({ ...after, toastMs: 0, playing: true, rev: 7 })
+    expect(said).not.toHaveBeenCalled()
+    expect(result.current.size).toBe(0)
   })
 
-  it('keeps the chosen speed, and starts at normal', () => {
+  it('keeps the chosen speed, starts at normal, and shows a message longer the slower it plays', () => {
     expect(computerSpeed().id).toBe('normal')
     setComputerSpeed('very-slow')
     expect(computerSpeed().pauseMs).toBe(4000)
+    const times = COMPUTER_SPEEDS.map((speed) => speed.toastMs)
+    expect([...times].sort((a, b) => b - a)).toEqual(times)
   })
 })
