@@ -188,3 +188,26 @@ describe('the computer that plans ahead', () => {
     expect(chooseComputerMove(state, playerId, weights, 'deep')).toEqual(chooseComputerMove(state, playerId, weights, 'deep'))
   }, 120_000)
 })
+
+describe('a plan past the end of the phase', () => {
+  it('takes a move for what it gives there', () => {
+    const root = moment.state
+    const moves = phaseMoves(root, moment.playerId, 'CM')
+    const devote = moves.find((move) => move.kind === 'action' && move.action === 'devoteToTheArts')!
+    const next = unwrap(applyComputerMove(root, moment.playerId, devote))
+    const tried: Tried = { move: devote, score: 0, next }
+    const culture = (state: GameState): number => findPlayer(state, moment.playerId)!.stats.culture
+    const planner: Planner = {
+      playerId: moment.playerId,
+      phase: 'CM',
+      stay: 0,
+      margin: 0.001,
+      next: () => undefined,
+      worth: () => 0,
+    }
+    // Worth nothing in itself, and taken for what only comes of it after the phase is over
+    const later: Planner = { ...planner, worth: (end) => (culture(end) > culture(root) && phaseToPlay(end, moment.playerId) !== 'CM' ? 1 : 0), follow: () => [] }
+    expect(planAhead(root, [tried], [root], later)).toEqual(devote)
+    expect(planAhead(root, [tried], [], planner)).toBeNull()
+  })
+})

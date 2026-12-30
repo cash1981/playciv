@@ -524,6 +524,24 @@ export function nearnessToVictory(state: GameState, player: Playerhand): number 
   )
 }
 
+/** A player this few coins or culture steps short of winning can do it before anyone moves again. */
+const COINS_IN_REACH = 2
+const STEPS_IN_REACH = 2
+const SPACE_FLIGHT_LEVEL = 5
+
+/**
+ * Whether `player` can be expected to win within their next turn: by the coins or the culture track, or by having room in
+ * the pyramid and the trade for Space Flight.
+ */
+export function victoryInReach(state: GameState, player: Playerhand): boolean {
+  const economy = economyOf(state, player)
+  if (economy.coins >= COINS_FOR_ECONOMIC_VICTORY - COINS_IN_REACH) return true
+  if ((cultureMarkerOf(state, player)?.step ?? 0) >= CULTURE_VICTORY_STEP - STEPS_IN_REACH) return true
+  const cost = researchTradeCostOf(SPACE_FLIGHT_LEVEL, player.civilization?.name)
+  const occupants = player.techsChosen as Parameters<typeof pyramidNoRoomReason>[0]
+  return cost !== null && pyramidNoRoomReason(occupants, SPACE_FLIGHT_LEVEL) === undefined && player.stats.trade + economy.trade >= cost
+}
+
 /**
  * How many times `rival` moves its figures before `playerId` can move theirs again: once if it has not finished Movement this
  * turn, and once if it goes before them in the next one (the start player passes clockwise).
@@ -538,6 +556,9 @@ export function movesBeforeReply(state: GameState, playerId: string, rival: Play
   const order = turnOrderOf(state, next?.playernumber).map((player) => player.playerId)
   return currentTurn > 0 && order.indexOf(rival.playerId) < order.indexOf(playerId) ? thisTurn + 1 : thisTurn
 }
+
+/** A capital likelier than not to fall is the game, not a city: its fear counts up to this many times more. */
+const DOOMED = 3
 
 /** A threat the computer still has a move to get out of counts this much of one it has none against. */
 const AVOIDABLE = 0.5
@@ -588,12 +609,15 @@ export function replyRisk(state: GameState, playerId: string, w: Weights): numbe
       const attack = attackOn(city.cell)
       if (attack === null) continue
       const handSize = battleHandSize(state, player, armiesOn(city.cell), true)
-      worst = Math.max(worst, (city.capital ? 1 : 0.3) * winChance(attack, defendedBy(state, force, city, handSize)))
+      const chance = winChance(attack, defendedBy(state, force, city, handSize))
+      worst = Math.max(worst, city.capital ? chance * (1 + DOOMED * Math.max(0, 2 * chance - 1)) : 0.3 * chance)
     }
     risk += weight * w.fear * worst
   }
   return risk
 }
+
+const LAST_CHANCE = 3
 
 /** The position as `playerId` sees it: their standing, the dangers between the two, and part of the opponent's standing against it. */
 export function evaluate(state: GameState, playerId: string, w: Weights, map: MapKnowledge): number {
@@ -609,7 +633,9 @@ export function evaluate(state: GameState, playerId: string, w: Weights, map: Ma
     const nearness = nearnessToVictory(state, rival)
     points -= w.rival * standingOf(state, rival, w, map, false)
     points -= w.threat * nearness
-    points += w.conquest * (1 + nearness) * menaceOf(state, force, theirs, w, turnNumber)
+    // Where the next turn may be the last one, whatever can reach them is what there is left to do
+    const urgency = victoryInReach(state, rival) ? LAST_CHANCE : 0
+    points += w.conquest * (1 + nearness + urgency) * menaceOf(state, force, theirs, w, turnNumber)
     points -= guardedFear(cultureMarkerOf(state, player)?.step ?? 0, w) * menaceOf(state, theirs, force, w, turnNumber)
   }
   points += battleWorth(state, playerId, w)

@@ -1,7 +1,8 @@
 /**
  * Looking further ahead (issue #195, step 4). Instead of the move that looks best by itself, the computer follows each of a
- * few of them to the end of the phase and takes the first move of the line that ends best. A line is also played on other
- * guesses of what is hidden, and judged by how much better than ending the phase at once it is on each of them, on average.
+ * few of them to the end of the phase, and on into its own next phase as if the opponent passed in between, and takes the
+ * first move of the line that ends best. A line is also played on other guesses of what is hidden, and judged by how much better than
+ * ending the phase at once it is on each of them, on average.
  */
 
 import type { GameState } from '../state.js'
@@ -27,6 +28,12 @@ export interface Tried {
   readonly next: GameState
 }
 
+/** A move of a follow-up, and who makes it: the opponent only ever ends a phase there. */
+export interface Follow {
+  readonly by: string
+  readonly move: ComputerMove
+}
+
 export interface Planner {
   readonly playerId: string
   readonly phase: TurnPhase
@@ -35,8 +42,15 @@ export interface Planner {
   readonly margin: number
   /** The best move from a position, when it is worth making. */
   readonly next: (state: GameState) => Tried | undefined
-  /** What a position at the end of the phase is worth. */
+  /** What would come after the phase is ended, up to what it would do in its own next one: what a move now may pay off in. */
+  readonly follow?: (ended: GameState) => readonly Follow[]
+  /** What a position at the end of the phase, or of the follow-up, is worth. */
   readonly worth: (end: GameState) => number
+  /**
+   * What the opponent may take from the position the phase ends in. Judged there and not after the follow-up, which assumes
+   * they take nothing: a figure left in reach is at risk however far it could walk on afterwards.
+   */
+  readonly risk?: (ended: GameState) => number
 }
 
 /**
@@ -46,19 +60,33 @@ export interface Planner {
  */
 export function planAhead(root: GameState, candidates: readonly Tried[], others: readonly GameState[], planner: Planner): ComputerMove | null {
   const { playerId, phase, stay, margin } = planner
-  const ended = (state: GameState): GameState => {
-    const after = applyComputerMove(state, playerId, { kind: 'endPhase', phase, turnNumber: turnStatus(state).currentTurn })
-    return after.ok ? after.value : state
+  const applied = (state: GameState, move: ComputerMove, by: string = playerId): GameState | null => {
+    const after = applyComputerMove(state, by, move)
+    return after.ok ? after.value : null
   }
-  /** The end of the same moves on another guess, or `null` when one of them cannot be made there. */
+  /** The same moves on another state, or `null` when one of them cannot be made there. */
   const replayed = (guess: GameState, moves: readonly ComputerMove[]): GameState | null =>
-    moves.reduce<GameState | null>((at, move) => {
-      const after = at === null ? null : applyComputerMove(at, playerId, move)
-      return after === null || !after.ok ? null : after.value
-    }, guess)
+    moves.reduce<GameState | null>((at, move) => (at === null ? null : applied(at, move)), guess)
+  const endOf = (state: GameState): ComputerMove => ({ kind: 'endPhase', phase, turnNumber: turnStatus(state).currentTurn })
+  /** What comes after the moves of this phase: ending it, and what would then be done in the next. */
+  const after = (state: GameState): readonly Follow[] => {
+    const end = endOf(state)
+    const ended = applied(state, end)
+    return ended === null ? [] : [{ by: playerId, move: end }, ...(planner.follow?.(ended) ?? [])]
+  }
+  /** The worth of `moves` played out on `guess` and followed up; a follow-up that cannot be made there counts as not made. */
+  const valueOf = (guess: GameState, moves: readonly ComputerMove[], following: readonly Follow[]): number | null => {
+    const at = replayed(guess, moves)
+    if (at === null) return null
+    const [end, ...rest] = following
+    const ended = end === undefined ? at : applied(at, end.move, end.by) ?? at
+    const followed = rest.reduce((state, { by, move }) => applied(state, move, by) ?? state, ended)
+    return planner.worth(followed) - (planner.risk?.(ended) ?? 0)
+  }
 
   const guesses = [root, ...others]
-  const atOnce = guesses.map((guess) => planner.worth(ended(guess)))
+  const following = after(root)
+  const atOnce = guesses.map((guess) => valueOf(guess, [], following)!)
 
   /** How much better than ending at once the line that starts with `first` is, on the guesses where it can be played. */
   const gainOf = (first: Tried): number => {
@@ -70,9 +98,10 @@ export function planAhead(root: GameState, candidates: readonly Tried[], others:
       moves.push(step.move, ...(step.rest ?? []))
       at = step.next
     }
+    const then = after(at)
     const gains = guesses.flatMap((guess, index) => {
-      const end = index === 0 ? at : replayed(guess, moves)
-      return end === null ? [] : [planner.worth(ended(end)) - atOnce[index]!]
+      const value = valueOf(index === 0 ? at : guess, index === 0 ? [] : moves, then)
+      return value === null ? [] : [value - atOnce[index]!]
     })
     return gains.reduce((sum, gain) => sum + gain, 0) / gains.length
   }

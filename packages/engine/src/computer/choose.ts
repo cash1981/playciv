@@ -14,7 +14,7 @@ import { answersOf, boostMoves, buildMoves, openChoices, phaseMoves, phaseToPlay
 import { evaluate, readMap, replyRisk } from './evaluate.js'
 import { winningMove } from './finish.js'
 import { planAhead } from './plan.js'
-import type { Tried } from './plan.js'
+import type { Follow, Tried } from './plan.js'
 import type { MapKnowledge } from './evaluate.js'
 import { imagine } from './imagine.js'
 import { applyComputerMove } from './moves.js'
@@ -76,10 +76,15 @@ function scoreOf(before: GameState, after: GameState, mind: Mind): number {
 function rank(state: GameState, moves: readonly ComputerMove[], mind: Mind): readonly Tried[] {
   const seen = mind.map
   let standing: number | undefined
-  /** How much more the opponent could take after a figure's move than before it (`replyRisk`). */
+  /**
+   * How much more the opponent could take after a move than before it (`replyRisk`): for a figure's move, and for what is
+   * built where something is at risk already, so that walls, units and an army in a threatened city count for what they stop.
+   */
   const danger = (move: ComputerMove, next: GameState): number => {
-    if (!mind.wary || (move.kind !== 'travel' && move.kind !== 'explore')) return 0
+    const builds = move.kind === 'action' && move.action === 'build'
+    if (!mind.wary || (!builds && move.kind !== 'travel' && move.kind !== 'explore')) return 0
     standing ??= replyRisk(state, mind.playerId, mind.weights)
+    if (builds && standing <= 0) return 0
     return replyRisk(next, mind.playerId, mind.weights) - standing
   }
   return moves
@@ -132,6 +137,40 @@ function weigh(state: GameState, phase: TurnPhase, mind: Mind, few?: { readonly 
   const moves = rank(state, few === undefined ? all : fewOf(all, few.seed, few.count), mind)
   const boosts = phase === 'CM' && few === undefined ? rankBoosts(state, mind) : []
   return { stay: scoreOf(state, state, mind), ranked: [...moves, ...boosts].sort((a, b) => b.score - a.score) }
+}
+
+/** The most moves of its following phase a plan looks at, and the most phases of the opponent it passes over to get there. */
+const FOLLOWING = 2
+const PASSED = 2
+
+/**
+ * What it would do in its next phase if the opponent did nothing before it, so that what is set up now is seen to pay off: an
+ * army built to be moved, trade gathered to research with. What the opponent may do is judged by `replyRisk`.
+ */
+function followUp(ended: GameState, phase: TurnPhase, mind: Mind): readonly Follow[] {
+  const steps: Follow[] = []
+  let at = ended
+  const take = (by: string, move: ComputerMove): boolean => {
+    const applied = applyComputerMove(at, by, move)
+    if (!applied.ok) return false
+    at = applied.value
+    steps.push({ by, move })
+    return true
+  }
+  for (let passed = 0; passed < PASSED && at.active && phaseToPlay(at, mind.playerId) === null; passed++) {
+    const other = at.players.find(({ playerId }) => playerId !== mind.playerId && phaseToPlay(at, playerId) !== null)?.playerId
+    const theirs = other === undefined ? null : phaseToPlay(at, other)
+    if (other === undefined || theirs === null || !take(other, { kind: 'endPhase', phase: theirs, turnNumber: turnStatus(at).currentTurn })) return steps
+  }
+  const next = phaseToPlay(at, mind.playerId)
+  if (next === null || next === phase) return steps
+  for (let further = 0; further < FOLLOWING && at.active; further++) {
+    const { stay, ranked } = weigh(at, next, mind)
+    const [step] = ranked
+    if (step === undefined || step.score <= stay + WORTH_DOING) break
+    if (![step.move, ...(step.rest ?? [])].every((move) => take(mind.playerId, move))) break
+  }
+  return steps
 }
 
 /** A figure moves in one go: what it has left is lost once another moves, so its worthwhile moves come before any other's. */
@@ -250,9 +289,11 @@ export function chooseComputerMove(
         const [step] = further.ranked
         return step !== undefined && step.score > further.stay + WORTH_DOING ? step : undefined
       },
+      follow: (ended) => followUp(ended, phase, mind),
+      risk: (ended) => replyRisk(ended, playerId, mind.weights),
       worth: (end) => {
         const seen = mind.map
-        const worth = scoreOf(imagined, end, mind) - replyRisk(end, playerId, mind.weights)
+        const worth = scoreOf(imagined, end, mind)
         mind.map = seen
         return worth
       },

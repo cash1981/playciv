@@ -28,7 +28,8 @@ describe('the social policies the computer may take', () => {
   /** Setup at its policy step: the civilization known, the capital and figures already there. */
   const choosing = (civ: string, policies: readonly string[] = []): GameState => {
     const state = sotTurn({ civ, policies })
-    return { ...state, players: state.players.map((p) => (p.playerId === CASH1981 ? { ...p, setup: undefined } : p)) }
+    const unfinished = ({ setup: _setup, ...rest }: GameState['players'][number]) => rest
+    return { ...state, players: state.players.map((p) => (p.playerId === CASH1981 ? unfinished(p) : p)) }
   }
 
   it('gives the French one more than their cities', () => {
