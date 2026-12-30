@@ -5,6 +5,10 @@
  */
 
 import { TRUMPS, barbarianLevelBonus, unitTechBonus } from '../actions/arena.js'
+import { availableActionsFor } from '../assisted.js'
+import { playableCardsOf } from '../assisted-cards.js'
+import { BATTLE_CARDS, battleCardBlock, healOwed, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
+import { FREE_UNIT_CARDS } from '../culture-unit-cards.js'
 import type { ArenaUnit, Battle, BattleSideId } from '../battle.js'
 import { isUnit } from '../item.js'
 import type { UnitItem } from '../item.js'
@@ -280,6 +284,40 @@ function fightOf(state: GameState, battle: Battle, side: BattleSideId, seed: num
   }
 }
 
+/**
+ * Whether `playerId` has no more to do in the battle: every unit they drew is played, and they hold no card, Great Person or
+ * tech ability that does something in it now. The computer then plays on without waiting for their End turn.
+ */
+export function nothingLeftInBattle(state: GameState, playerId: string): boolean {
+  const { battle } = state
+  const player = findPlayer(state, playerId)
+  if (battle === null || player === undefined) return false
+  const side = (['attacker', 'defender'] as const).find((id) => battle[id].kind === 'player' && battle[id].playerId === playerId)
+  if (side === undefined) return false
+  if (handOf(state, battle, side).length > 0 || (!hasDrawn(state, battle, side) && player.items.some(isUnit))) return false
+  const owed = zhukovOwed(battle, playerId) + ['Mathematics', 'Ballistics'].reduce((sum, tech) => sum + techWoundsOwed(battle, playerId, tech), 0) +
+    ['Animal Husbandry', 'Biology'].reduce((sum, tech) => sum + healOwed(battle, playerId, tech), 0)
+  if (owed > 0) return false
+  if (player.items.some((item) => item.kind === 'greatperson' && BATTLE_CARDS.has(item.name) && battleCardBlock(state, player, item.name) === undefined)) return false
+  // A card that builds units is of no use once the units are drawn
+  if (playableCardsOf(state, player).some((card) => card.status === 'ready' && card.timings.includes('BATTLE') && !FREE_UNIT_CARDS.has(card.name))) return false
+  // An ability of the battle is one that is ready now and would not be with no battle on
+  const without = new Set(availableActionsFor({ ...state, battle: null }, playerId).filter((entry) => entry.status === 'ready').map((entry) => entry.action))
+  return availableActionsFor(state, playerId).every((entry) => entry.status !== 'ready' || without.has(entry.action))
+}
+
+/** The card that builds free units, if the computer holds one: played before it draws, so the new units may be drawn. */
+function freeUnitsMove(state: GameState, player: Playerhand): ComputerMove | null {
+  const card = playableCardsOf(state, player).find((candidate) => candidate.status === 'ready' && candidate.freeUnits != null)
+  const free = card?.freeUnits
+  if (card === undefined || free == null || free.sheets.length === 0) return null
+  const level = (sheet: string): number => unitTechBonus(player, { kind: sheet.toLowerCase() as UnitItem['kind'] })
+  // The types its techs have raised first, and one of each in turn when the card builds more than one
+  const sheets = [...free.sheets].sort((a, b) => level(b) - level(a))
+  const units = Array.from({ length: free.max }, (_, index) => sheets[index % sheets.length] as string)
+  return { kind: 'action', action: 'playCard', payload: { itemId: card.itemId, targets: [], units } }
+}
+
 /** Whether the battle waits for `playerId` to draw or to take their turn. */
 export function battleWaitsFor(state: GameState, playerId: string): boolean {
   const { battle } = state
@@ -303,6 +341,10 @@ export function chooseBattleMove(imagined: readonly GameState[], playerId: strin
   const player = findPlayer(state, playerId)
   if (player === undefined) return null
 
+  if (!hasDrawn(state, battle, side)) {
+    const free = freeUnitsMove(state, player)
+    if (free !== null) return free
+  }
   if (!hasDrawn(state, battle, side) && player.items.some(isUnit)) {
     return { kind: 'drawBattlehand', units: battleHandSizeNow(state, battle, playerId) }
   }

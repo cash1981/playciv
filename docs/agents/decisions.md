@@ -2210,6 +2210,10 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts`, `packages/web/src/lib/computerOpponent.ts`; tests
 `computer.test.ts`, `computer-strategy.test.ts`, `computer-civilizations.test.ts`, `computer-wins.test.ts`, `computer-openings.test.ts`,
 `computer-plan.test.ts`, `computer-level.test.ts`, server `computer-games.test.ts`, web `computerOpponent.test.ts`.
+- **The computer's battles** (human 2026-12-30): when its opponent has played every unit and has no card, Great
+  Person or tech ability to use in the battle, the computer keeps the battle turn and plays on, without waiting for
+  their End turn (players without units still get turns otherwise, per the FAQ). It plays Duty and Honor, Nationalism
+  and Patriotism before it draws.
 
 ## Unrated games
 

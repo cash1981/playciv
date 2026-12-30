@@ -6,6 +6,7 @@
 import { placeUnitInArena, endBattleAction, endBattleTurn } from '../actions/arena.js'
 import { movePiece } from '../actions/board.js'
 import { discardBarbarians, drawUnitsForBattle } from '../actions/draw.js'
+import { nothingLeftInBattle } from './battle.js'
 import { chooseSocialPolicy, chooseTech, discardItem, removeSocialPolicy, revealItem, revealSocialPolicy, revealTech } from '../actions/player.js'
 import { beginExploration } from '../actions/tile-choice.js'
 import { travelGroup } from '../actions/travel-group.js'
@@ -125,8 +126,15 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
       return drawUnitsForBattle(state, { playerId, numberOfDraws: move.units })
     case 'placeUnit':
       return placeUnitInArena(state, { playerId, unitId: move.unitId, side: move.side, position: move.position, attack: move.attack, health: move.health })
-    case 'endBattleTurn':
-      return endBattleTurn(state, { playerId })
+    case 'endBattleTurn': {
+      const ended = endBattleTurn(state, { playerId })
+      const battle = state.battle
+      if (!ended.ok || battle === null || ended.value.battle === null) return ended
+      // An opponent with nothing left to do is not waited for: the turn stays with the computer
+      const rival = battle.attacker.playerId === playerId ? battle.defender : battle.attacker
+      if (rival.kind !== 'player' || !nothingLeftInBattle(ended.value, rival.playerId)) return ended
+      return { ...ended, value: { ...ended.value, battle: { ...ended.value.battle, turn: battle.turn } } }
+    }
     case 'endBattle':
       return endBattleAction(state, who)
     case 'discardBarbarians':
