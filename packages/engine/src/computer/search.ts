@@ -17,6 +17,7 @@ import { winningMove } from './finish.js'
 import { imagine } from './imagine.js'
 import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
+import { spends } from './plan.js'
 import { publicSeed } from './seed.js'
 import { DEFAULT_WEIGHTS, weightsFor } from './weights.js'
 import type { Weights } from './weights.js'
@@ -73,16 +74,21 @@ const applied = (state: GameState, playerId: string, move: ComputerMove): GameSt
   return result.ok && result.value !== state ? settleVictory(state, result.value) : null
 }
 
-/** The moves of a position, the one that looks best to its mover first. */
+/**
+ * The moves of a position, the one that looks best to its mover first. One that uses nothing of the turn is only among them
+ * when it gains something: a free move that changes nothing that is valued, as a scout moved between cities, goes on for ever.
+ */
 function ordered(state: GameState, playerId: string, phase: TurnPhase, weights: Weights): readonly ComputerMove[] {
   const own = weightsFor(weights, findPlayer(state, playerId)!.civilization?.name)
   let map = readMap(state.board)
+  const stay = evaluate(state, playerId, own, map)
   return movesOf(state, playerId, phase)
     .flatMap((move) => {
       const next = applied(state, playerId, move)
       if (next === null) return []
       map = readMap(next.board, map)
-      return [{ move, score: evaluate(next, playerId, own, map) }]
+      const score = evaluate(next, playerId, own, map)
+      return move.kind === 'endPhase' || spends(move) || score > stay + 0.001 ? [{ move, score }] : []
     })
     .sort((a, b) => b.score - a.score)
     .map(({ move }) => move)

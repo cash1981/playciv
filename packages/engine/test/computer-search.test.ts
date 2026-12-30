@@ -8,6 +8,7 @@ import { phaseToPlay } from '../src/computer/candidates.js'
 import { computerStep } from '../src/computer/choose.js'
 import { applyComputerMove } from '../src/computer/moves.js'
 import { searchMove } from '../src/computer/search.js'
+import type { ComputerMove } from '../src/computer/moves.js'
 import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
 import type { GameState } from '../src/state.js'
 
@@ -47,5 +48,27 @@ describe('tree search', () => {
       expect(searchMove(state, playerId, weights, budget)).toEqual(move)
       expect(searchMove(withOtherSecrets(state, playerId), playerId, weights, budget)).toEqual(move)
     }
+  }, 240_000)
+})
+
+describe('a game played by tree search', () => {
+  it('gets through its turns, and does not repeat a free move for ever', () => {
+    const made: ComputerMove[] = []
+    const { stuck, turns } = selfPlay({
+      seed: 'timing',
+      weights: [weights, weights],
+      maxTurns: 2,
+      step: (state, _seat, playerId) => {
+        const move = searchMove(state, playerId, weights, { iterations: 15, depth: 3 })
+        const applied = move === undefined ? undefined : applyComputerMove(state, playerId, move)
+        return move !== undefined && applied?.ok === true ? { ok: true, value: { state: applied.value, move } } : computerStep(state, playerId, undefined, weights)
+      },
+      onMove: (_state, _playerId, move) => {
+        made.push(move)
+        if (made.length > 200) throw new Error('it repeats itself')
+      },
+    })
+    expect(stuck).toBeNull()
+    expect(turns).toBeGreaterThan(2)
   }, 240_000)
 })

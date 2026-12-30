@@ -17,7 +17,7 @@ const FURTHER = 2
 
 /** Moves that use up something there is only so much of in a turn, so they cannot be made round and round. */
 const SPENDING: ReadonlySet<string> = new Set(['travel', 'explore', 'research', 'build', 'devoteToTheArts', 'harvest', 'startBuildingProgram'])
-const spends = (move: ComputerMove): boolean => SPENDING.has(move.kind === 'action' ? move.action : move.kind)
+export const spends = (move: ComputerMove): boolean => SPENDING.has(move.kind === 'action' ? move.action : move.kind)
 
 /** A move that has been tried: what it leads to and what that is worth. */
 export interface Tried {
