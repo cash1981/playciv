@@ -21,6 +21,7 @@ import {
 } from '@civ/engine'
 import type { CoinSourceKey, Government } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { PlayerStats, PlayerView } from '../lib/api.js'
 import { AssistedActionButton } from './AssistedActions.js'
@@ -74,6 +75,7 @@ function blockadedWonderOwners(view: PlayerView, assetId: string): ReadonlySet<s
 }
 
 export function CoinsPanel({ gameId, view, busy, readOnly, run }: Props): React.JSX.Element {
+  const t = useT()
   const rows: Row[] = []
 
   if (view.you !== null) {
@@ -107,7 +109,7 @@ export function CoinsPanel({ gameId, view, busy, readOnly, run }: Props): React.
   }
 
   return (
-    <CollapsiblePanel id="coins" title="Coins">
+    <CollapsiblePanel id="coins" title={t('Game.Panel.Coins')}>
       <p className="muted" style={{ margin: '0 0 0.5rem' }}>
         These counters are shared bookkeeping — anyone in the game can edit them.
         Bank, Adam Smith and Great People are calculated automatically.

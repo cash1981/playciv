@@ -1,5 +1,7 @@
 import type { GreatPersonMarkerType, OpaqueHandCard, OpaquePlayerhand, PublicHandCounts, UnitType } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
+import type { PlainMessageKey, TranslateFn } from '../i18n/index.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 
 interface Props {
@@ -8,20 +10,19 @@ interface Props {
 
 interface TypeMeta<T extends string> {
   readonly key: T
-  readonly label: string
   readonly image: string
 }
 
-const UNIT_TYPES: readonly TypeMeta<UnitType>[] = [
-  { key: 'infantry', label: 'Infantry', image: '/status-icons/infantry.png' },
-  { key: 'artillery', label: 'Artillery', image: '/status-icons/artillery.png' },
-  { key: 'mounted', label: 'Mounted', image: '/status-icons/mounted.png' },
-  { key: 'aircraft', label: 'Aircraft', image: '/status-icons/aircraft.png' },
+const UNIT_TYPES: readonly (TypeMeta<UnitType> & { readonly labelKey: PlainMessageKey })[] = [
+  { key: 'infantry', labelKey: 'Game.Term.Infantry', image: '/status-icons/infantry.png' },
+  { key: 'artillery', labelKey: 'Game.Term.Artillery', image: '/status-icons/artillery.png' },
+  { key: 'mounted', labelKey: 'Game.Term.Mounted', image: '/status-icons/mounted.png' },
+  { key: 'aircraft', labelKey: 'Game.Term.Aircraft', image: '/status-icons/aircraft.png' },
 ]
 
 const UNIT_TYPE_INFO = new Map(UNIT_TYPES.map((entry, index) => [entry.key, { ...entry, order: index }]))
 
-const GREAT_PERSON_TYPES: readonly TypeMeta<GreatPersonMarkerType>[] = [
+const GREAT_PERSON_TYPES: readonly (TypeMeta<GreatPersonMarkerType> & { readonly label: string })[] = [
   { key: 'artist', label: 'Artist or Thinker', image: '/board/great%20people/artist.png' },
   { key: 'builder', label: 'Builder or Inventor', image: '/board/great%20people/builder.png' },
   { key: 'general', label: 'General', image: '/board/great%20people/general.png' },
@@ -46,13 +47,13 @@ type SectionKey = 'cultureCards' | 'hutsAndVillages' | 'greatPersons' | 'units'
 
 const SECTIONS: readonly {
   readonly key: SectionKey
-  readonly label: string
+  readonly labelKey: PlainMessageKey
   readonly categories: readonly (keyof PublicHandCounts)[]
 }[] = [
-  { key: 'cultureCards', label: 'Culture cards', categories: ['cultureCards'] },
-  { key: 'hutsAndVillages', label: 'Huts & villages', categories: ['huts', 'villages'] },
-  { key: 'greatPersons', label: 'Great people', categories: ['greatPersons'] },
-  { key: 'units', label: 'Units', categories: ['units'] },
+  { key: 'cultureCards', labelKey: 'Game.Term.CultureCards', categories: ['cultureCards'] },
+  { key: 'hutsAndVillages', labelKey: 'Game.Term.HutsAndVillages', categories: ['huts', 'villages'] },
+  { key: 'greatPersons', labelKey: 'Game.Term.GreatPeople', categories: ['greatPersons'] },
+  { key: 'units', labelKey: 'Game.Term.Units', categories: ['units'] },
 ]
 
 function isRevealedGreatPerson(
@@ -72,12 +73,13 @@ function compareOptionalNumber(a: number | undefined, b: number | undefined): nu
 }
 
 export function OpponentHandPanel({ opponents }: Props): React.JSX.Element {
+  const t = useT()
   return (
-    <CollapsiblePanel id="opponent-hands" title="Other players' hands">
+    <CollapsiblePanel id="opponent-hands" title={t('Game.Panel.OtherPlayersHands')}>
       {opponents.map((opponent) => (
         <section className="opponent-hand" key={opponent.playerId} aria-label={`${opponent.username}'s hand`}>
           <h3>{opponent.username}</h3>
-          {SECTIONS.map(({ key, label, categories }) => {
+          {SECTIONS.map(({ key, labelKey, categories }) => {
             const count = categories.reduce((sum, category) => sum + opponent.publicHand[category], 0)
             if (count === 0) return null
             // A server older than this page sends counts only: show generic artwork where the category alone determines it
@@ -87,13 +89,14 @@ export function OpponentHandPanel({ opponents }: Props): React.JSX.Element {
                 )
               : opponent.handCards.filter((card) => categories.includes(card.category))
             const cards = displayCardsFor(key, rawCards)
+            const label = t(labelKey)
             return (
               <div className="opponent-hand-category" key={key}>
-                <h4>{label} ({count}){key === 'units' && unitTypeSummary(opponent)}</h4>
+                <h4>{label} ({count}){key === 'units' && unitTypeSummary(opponent, t)}</h4>
                 <ul className="opponent-hand-cards" aria-label={label}>
                   {cards.map((card, index) => {
                     const art = cardImage(card)
-                    const name = cardName(card)
+                    const name = cardName(card, t)
                     const title = cardTitle(card, name)
                     const revealed = isRevealedGreatPerson(card)
                     if (art !== null) {
@@ -200,7 +203,7 @@ function displayCardsFor(section: SectionKey, cards: readonly OpaqueHandCard[]):
   }
 }
 
-function cardName(card: OpaqueHandCard): string {
+function cardName(card: OpaqueHandCard, t: TranslateFn): string {
   const numberSuffix = card.itemNumber === undefined ? '' : `, item number ${card.itemNumber}`
   switch (card.category) {
     case 'huts':
@@ -211,7 +214,7 @@ function cardName(card: OpaqueHandCard): string {
       const info = card.unitType === undefined ? undefined : UNIT_TYPE_INFO.get(card.unitType)
       return info === undefined
         ? `Face-down card${numberSuffix}`
-        : `Face-down ${info.label.toLowerCase()} card${numberSuffix}`
+        : `Face-down ${t(info.labelKey).toLowerCase()} card${numberSuffix}`
     }
     case 'greatPersons': {
       const info = card.greatPersonType === undefined ? undefined : GREAT_PERSON_TYPE_INFO.get(card.greatPersonType)
@@ -232,10 +235,10 @@ const cardTitle = (card: OpaqueHandCard, name: string): string =>
     ? `${name} — ${card.revealedDescription}`
     : name
 
-function unitTypeSummary(opponent: OpaquePlayerhand): string {
-  const parts = UNIT_TYPES.flatMap(({ key, label }) => {
+function unitTypeSummary(opponent: OpaquePlayerhand, t: TranslateFn): string {
+  const parts = UNIT_TYPES.flatMap(({ key, labelKey }) => {
     const count = opponent.unitTypes?.[key] ?? 0
-    return count > 0 ? [`${count} ${label.toLowerCase()}`] : []
+    return count > 0 ? [`${count} ${t(labelKey).toLowerCase()}`] : []
   })
   return parts.length > 0 ? `: ${parts.join(', ')}` : ''
 }

@@ -41,6 +41,7 @@ import {
   serialiseDisplaySettings,
 } from '../lib/displaySettings.js'
 import type { DisplaySettings as Settings, SettingRange } from '../lib/displaySettings.js'
+import { useT } from '../i18n/index.js'
 import './DisplaySettings.css'
 
 /** The settings of this browser, saved whenever they change. */
@@ -275,6 +276,7 @@ interface Props {
 }
 
 export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFocusChange, onChange, onReset }: Props): React.JSX.Element {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const gearRef = useRef<HTMLButtonElement>(null)
   const sheetRef = useRef<HTMLElement>(null)
@@ -353,10 +355,10 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
         ref={gearRef}
         type="button"
         className="small ds-gear"
-        aria-label="Display settings"
+        aria-label={t('General.Term.DisplaySettings')}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Display settings"
+        title={t('General.Term.DisplaySettings')}
         onClick={() => setOpen(true)}
       >
         <GearIcon />
@@ -388,9 +390,9 @@ export function DisplaySettings({ settings, autoZoom, focus, focusBlocked, onFoc
             onKeyDown={onSheetKeyDown}
           >
             <div className="ds-heading">
-              <h2 id={titleId}>Display settings</h2>
+              <h2 id={titleId}>{t('General.Term.DisplaySettings')}</h2>
               <button ref={closeRef} type="button" onClick={close}>
-                Close
+                {t('General.Button.Close')}
               </button>
             </div>
             <p className="ds-note">Saved in this browser only.</p>

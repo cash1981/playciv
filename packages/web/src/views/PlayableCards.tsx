@@ -34,6 +34,7 @@ import {
 } from '@civ/engine'
 import type { CardTiming, Cell, DefectionSquare, HordeSquare, PlayableCard, SabotageSquare, TurnPhase } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import { isCancellationCard } from '@civ/engine'
 import { CancellationCardControl } from './CancellationCardControl.js'
@@ -151,6 +152,7 @@ export function PlayCardControl({
   readOnly = false,
   run,
 }: ControlProps): React.JSX.Element | null {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [chosen, setChosen] = useState<readonly string[]>([])
   // The United Nations owners the player has asked and who agreed to a culture event against them
@@ -1016,7 +1018,7 @@ export function PlayCardControl({
         return (
           <ChoiceDialog
             title={`Play ${card.name} on ${square.label}?`}
-            okLabel="Confirm"
+            okLabel={t('General.Button.Confirm')}
             okDisabled={disabled || !ready || live === undefined || chosenFigures.length === 0 || (needsConsent && owner !== undefined && !agreed.includes(owner.ownerId))}
             onOk={() => {
               setDefectionAsk(null)
@@ -1075,7 +1077,7 @@ export function PlayCardControl({
         return (
           <ChoiceDialog
             title={`Play ${card.name} on ${square.label}?`}
-            okLabel="Confirm"
+            okLabel={t('General.Button.Confirm')}
             okDisabled={disabled || !ready || live === undefined || chosen === undefined || (needsConsent && chosen !== undefined && !agreed.includes(chosen.ownerId))}
             onOk={() => {
               setHordeAsk(null)
@@ -1142,7 +1144,7 @@ export function PlayCardControl({
         return (
           <ChoiceDialog
             title={`Play ${card.name} on ${chosen.length === 0 ? (sabotageAsk.squares[0]?.label ?? 'a building') : [...new Set(chosen.map((entry) => entry.square.label))].join(' and ')}?`}
-            okLabel="Confirm"
+            okLabel={t('General.Button.Confirm')}
             okDisabled={disabled || !ready || gone || chosen.length === 0 || consent.some(([id]) => !agreed.includes(id))}
             onOk={() => {
               setSabotageAsk(null)
@@ -1196,7 +1198,7 @@ export function PlayCardControl({
       {disasterAsk !== null && (
         <ChoiceDialog
           title={`Place the ${card.name} token on ${disasterAsk.label}?`}
-          okLabel="Confirm"
+          okLabel={t('General.Button.Confirm')}
           okDisabled={disabled || !valid}
           onOk={() => {
             setDisasterAsk(null)
@@ -1389,12 +1391,12 @@ export function PlayCardControl({
                         <button
                           type="button"
                           className="small"
-                          aria-label="Remove last stop"
+                          aria-label={t('Game.Action.RemoveLastStop')}
                           disabled={disabled || !canStepBack}
                           title={lastStop !== undefined && !canStepBack ? 'The stop before cannot be a destination' : undefined}
                           onClick={() => removeLastStop(routeDraft)}
                         >
-                          Remove last stop
+                          {t('Game.Action.RemoveLastStop')}
                         </button>
                       )
                     })()}
@@ -1408,7 +1410,7 @@ export function PlayCardControl({
                         setRouteDraft({ ...routeDraft, via: [] })
                       }}
                     >
-                      Reset
+                      {t('General.Button.Reset')}
                     </button>
                     <button
                       type="button"
@@ -1420,7 +1422,7 @@ export function PlayCardControl({
                         setMoveTo(null)
                       }}
                     >
-                      Cancel
+                      {t('General.Button.Cancel')}
                     </button>
                   </div>
                 </div>
@@ -1456,7 +1458,7 @@ export function PlayCardControl({
               )}
               <div className="play-card-buttons">
                 <button type="button" className="small" onClick={closeForm}>
-                  Cancel
+                  {t('General.Button.Cancel')}
                 </button>
               </div>
             </fieldset>
@@ -1753,7 +1755,7 @@ export function PlayCardControl({
                 {card.kind === 'greatPerson' && !card.discards ? 'Confirm use' : 'Confirm play'}
               </button>
               <button type="button" className="small" onClick={closeForm}>
-                Cancel
+                {t('General.Button.Cancel')}
               </button>
             </div>
           )}

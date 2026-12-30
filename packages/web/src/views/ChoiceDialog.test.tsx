@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { I18nProvider } from '../i18n/index.js'
 import { ChoiceDialog } from './ChoiceDialog.js'
 
 afterEach(cleanup)
@@ -47,5 +48,28 @@ describe('the Tab trap of a choice dialog', () => {
     dialog.focus()
     fireEvent.keyDown(dialog, { key: 'Tab' })
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+  })
+
+  it('uses the translated default OK and Cancel labels when okLabel is omitted', () => {
+    const { rerender } = render(
+      <ChoiceDialog title="Pick" onOk={() => undefined} onCancel={() => undefined}>
+        <p>Body</p>
+      </ChoiceDialog>,
+    )
+    expect(screen.getByRole('button', { name: 'OK' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
+
+    rerender(
+      <I18nProvider
+        locale="ru"
+        messages={{ 'General.Button.Ok': 'Хорошо', 'General.Button.Cancel': 'Отмена' }}
+      >
+        <ChoiceDialog title="Pick" onOk={() => undefined} onCancel={() => undefined}>
+          <p>Body</p>
+        </ChoiceDialog>
+      </I18nProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'Хорошо' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Отмена' })).toBeTruthy()
   })
 })

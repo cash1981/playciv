@@ -7,6 +7,7 @@
 
 import type { ReactNode, RefObject } from 'react'
 
+import { useT } from '../i18n/index.js'
 import type { HouseRule } from '../lib/api.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
@@ -78,9 +79,10 @@ interface ViewProps {
 
 /** Title and description of each rule, in the order the creator listed them. */
 export function HouseRulesView({ rules, headingLevel = 3, scrollable = false }: ViewProps): React.JSX.Element {
+  const t = useT()
   const Heading = headingLevel === 4 ? 'h4' : 'h3'
   return (
-    <ul className="house-rules-view" aria-label="House rules" {...(scrollable ? { tabIndex: 0 } : {})}>
+    <ul className="house-rules-view" aria-label={t('General.Term.HouseRules')} {...(scrollable ? { tabIndex: 0 } : {})}>
       {rules.map((rule, index) => (
         <li key={rule.id ?? index} className="house-rule-item">
           <Heading>{stripBidiControls(rule.title)}</Heading>
@@ -105,10 +107,11 @@ interface DialogProps {
 
 /** The rules of one game in a dialog: opened from the games table, with nothing to accept or send. */
 export function HouseRulesReadDialog({ gameName, rules, onClose, returnFocusTo }: DialogProps): React.JSX.Element {
+  const t = useT()
   return (
     <ReferenceDialog
       titleId="house-rules-read-title"
-      title="House rules"
+      title={t('General.Term.HouseRules')}
       className="house-rules-read-dialog"
       onClose={onClose}
       {...(returnFocusTo === undefined ? {} : { returnFocusTo })}
@@ -121,9 +124,10 @@ export function HouseRulesReadDialog({ gameName, rules, onClose, returnFocusTo }
 
 /** The panel inside a game: public to every viewer, spectators included, and absent when the game is standard. */
 export function HouseRulesPanel({ rules }: { readonly rules: readonly HouseRule[] }): React.JSX.Element | null {
+  const t = useT()
   if (rules.length === 0) return null
   return (
-    <CollapsiblePanel id="house-rules" title={`House rules (${rules.length})`} tabTitle="House rules" defaultOpen>
+    <CollapsiblePanel id="house-rules" title={`${t('General.Term.HouseRules')} (${rules.length})`} tabTitle={t('General.Term.HouseRules')} defaultOpen>
       <HouseRulesView rules={rules} />
     </CollapsiblePanel>
   )

@@ -43,6 +43,7 @@ import {
 } from '@civ/engine'
 import type { AssistedActionKind, Item, CombustionTarget, PendingRewardView, ResourcePaymentChoice, TechPicker, TurnPhase } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import { ApiError, api } from '../lib/api.js'
 import { startCancelPick } from '../lib/cancelPick.js'
 import { showToast } from '../lib/toasts.js'
@@ -329,6 +330,7 @@ interface ModeOption<M extends string> {
  * it sends what was picked and the engine accepts or refuses it. Nothing is sent by opening it; only OK sends.
  */
 function TechPickerForm({ pick, setPick, view, label, canSubmit, picker, paymentLabels, paymentResources, paymentPicker, send }: PickerFormProps): React.JSX.Element {
+  const t = useT()
   const opponents = view.opponents ?? []
   // The view is fetched again while the popup is open: what was picked may be gone (a city, a unit, a counter, a player).
   // The selection is worked out here, so the option the list shows is the one that is sent and the one the summary names
@@ -409,7 +411,7 @@ function TechPickerForm({ pick, setPick, view, label, canSubmit, picker, payment
         )}
         {mode === undefined && (
           <p role="status" className="assisted-warning">
-            {modes.length === 0 ? `No ancient or medieval wonder is owned by a player and no building stands on the map, so there is nothing to use ${label} on.` : 'What you chose is no longer possible. Choose again.'}
+            {modes.length === 0 ? `No ancient or medieval wonder is owned by a player and no building stands on the map, so there is nothing to use ${label} on.` : t('Game.Error.ChoiceNoLongerPossible')}
           </p>
         )}
         {mode !== undefined && (
@@ -572,7 +574,7 @@ function TechPickerForm({ pick, setPick, view, label, canSubmit, picker, payment
         {modeChoice(modes, mode, (next) => setPick({ ...pick, mode: next }), true)}
         {mode === undefined && (
           <p role="status" className="assisted-warning">
-            {modes.length === 0 ? ATOMIC_NOT_NOW : 'What you chose is no longer possible. Choose again.'}
+            {modes.length === 0 ? ATOMIC_NOT_NOW : t('Game.Error.ChoiceNoLongerPossible')}
           </p>
         )}
         {nuke && (
@@ -630,7 +632,7 @@ function TechPickerForm({ pick, setPick, view, label, canSubmit, picker, payment
         {kill && playerSelect(killTargets, targetId, (id) => setPick({ ...pick, targetId: id }), (opponent) => `${opponent.publicHand.units} units in hand`)}
         {mode === undefined && (
           <p role="status" className="assisted-warning">
-            {modes.length === 0 ? `There is nothing to use ${label} on now.` : 'What you chose is no longer possible. Choose again.'}
+            {modes.length === 0 ? `There is nothing to use ${label} on now.` : t('Game.Error.ChoiceNoLongerPossible')}
           </p>
         )}
         {mode !== undefined && (

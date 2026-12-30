@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import type { RefObject } from 'react'
 
+import { useT } from '../i18n/index.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 
 interface Props {
@@ -32,12 +33,13 @@ export function EndGameDialog({
   returnFocusTo,
   vote = false,
 }: Props): React.JSX.Element {
+  const t = useT()
   const [winner, setWinner] = useState(NO_WINNER)
 
   return (
     <ReferenceDialog
       titleId="end-game-title"
-      title={vote ? 'Propose to end the game' : 'End game'}
+      title={vote ? 'Propose to end the game' : t('General.Button.EndGame')}
       className="end-game-dialog"
       onClose={onClose}
       {...(returnFocusTo === undefined ? {} : { returnFocusTo })}
@@ -65,7 +67,7 @@ export function EndGameDialog({
         </label>
         <div className="end-game-actions">
           <button type="button" onClick={onClose}>
-            Cancel
+            {t('General.Button.Cancel')}
           </button>
           <button
             type="button"
@@ -73,7 +75,7 @@ export function EndGameDialog({
             disabled={busy}
             onClick={() => onConfirm(winner === NO_WINNER ? undefined : winner)}
           >
-            {vote ? 'Ask the others' : 'End game'}
+            {vote ? 'Ask the others' : t('General.Button.EndGame')}
           </button>
         </div>
       </div>

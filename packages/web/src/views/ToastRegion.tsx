@@ -7,11 +7,13 @@
 
 import { useEffect, useState } from 'react'
 
+import { useT } from '../i18n/index.js'
 import { TOAST_MS, dismissToast, useToasts } from '../lib/toasts.js'
 import type { Toast } from '../lib/toasts.js'
 import './ToastRegion.css'
 
 function ToastItem({ toast }: { readonly toast: Toast }): React.JSX.Element {
+  const t = useT()
   const [held, setHeld] = useState(false)
   // The store hands out a fresh object for a repeated message, which restarts the clock.
   useEffect(() => {
@@ -44,7 +46,7 @@ function ToastItem({ toast }: { readonly toast: Toast }): React.JSX.Element {
       <button
         type="button"
         className="toast-close"
-        aria-label="Dismiss"
+        aria-label={t('General.Button.Dismiss')}
         onClick={() => dismissToast(toast.id)}
       >
         ×
@@ -60,9 +62,10 @@ function ToastItem({ toast }: { readonly toast: Toast }): React.JSX.Element {
  * appears with its text in it.
  */
 export function ToastRegion(): React.JSX.Element {
+  const t = useT()
   const toasts = useToasts()
   return (
-    <div className="toast-region" role="region" aria-label="Notifications">
+    <div className="toast-region" role="region" aria-label={t('General.Term.Notifications')}>
       <div className="toast-live" role="status">
         {toasts
           .filter((toast) => toast.kind !== 'error')

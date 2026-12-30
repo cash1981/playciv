@@ -10,6 +10,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { useT } from '../i18n/index.js'
 import { useIsBusy } from '../lib/activity.js'
 import './GlobalSpinner.css'
 
@@ -20,6 +21,7 @@ export const SPINNER_DELAY_MS = 200
 export const SPINNER_MIN_VISIBLE_MS = 500
 
 export function GlobalSpinner(): React.JSX.Element {
+  const t = useT()
   const busy = useIsBusy()
   const [visible, setVisible] = useState(false)
   const [shownAt, setShownAt] = useState(0)
@@ -47,7 +49,7 @@ export function GlobalSpinner(): React.JSX.Element {
       {visible ? (
         <>
           <span className="global-spinner-ring" aria-hidden="true" />
-          <span className="global-spinner-label">Working…</span>
+          <span className="global-spinner-label">{t('General.Status.Working')}</span>
         </>
       ) : null}
     </div>

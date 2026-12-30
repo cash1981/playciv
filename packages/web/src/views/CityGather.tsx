@@ -12,6 +12,7 @@ import { useId, useState } from 'react'
 
 import { MAX_DEVOTE_CULTURE } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import type { CityActionOptions, CityProduction, PlayerView } from '../lib/api.js'
 import { api } from '../lib/api.js'
 import { useCityActionPress } from './CityActions.js'
@@ -167,6 +168,7 @@ export function DevotePanel({
   confirmedAgain,
   acted,
 }: PanelProps & { readonly options: CityActionOptions['devoteToTheArts'] }): React.JSX.Element | null {
+  const t = useT()
   const { sending, message, press } = useCityActionPress(run, view)
   const [sent, setSent] = useState<readonly string[]>([])
   const [typed, setTyped] = useState<string | null>(null)
@@ -290,7 +292,7 @@ export function DevotePanel({
           {amount === null ? 'Devote' : `Devote and take ${amount} ${useDarwin ? 'trade' : 'culture'}`}
         </button>
         <button type="button" className="small" onClick={onClose}>
-          Cancel
+          {t('General.Button.Cancel')}
         </button>
       </div>
     </div>
@@ -309,6 +311,7 @@ export function HarvestPanel({
   confirmedAgain,
   acted,
 }: PanelProps & { readonly options: CityActionOptions['harvest'] }): React.JSX.Element | null {
+  const t = useT()
   const { sending, message, press } = useCityActionPress(run, view)
   const reasonPrefix = useId()
   if (view.you === null) return null
@@ -378,7 +381,7 @@ export function HarvestPanel({
         <section className="angkor-wat" aria-label="Angkor Wat: a second harvest">
           <p className="build-picker-production">
             <strong>Angkor Wat:</strong> harvest a second time with this city, even from the same square.{' '}
-            {angkor.status === 'used' ? <span className="tag">Used</span> : angkor.status === 'unavailable' && <span className="muted">{angkor.reason}</span>}
+            {angkor.status === 'used' ? <span className="tag">{t('General.Status.Used')}</span> : angkor.status === 'unavailable' && <span className="muted">{angkor.reason}</span>}
           </p>
           {angkor.status === 'ready' && (
             <ul className="build-choices">
@@ -414,7 +417,7 @@ export function HarvestPanel({
       )}
       <div className="build-bar-buttons">
         <button type="button" className="small" onClick={onClose}>
-          Cancel
+          {t('General.Button.Cancel')}
         </button>
       </div>
     </div>
