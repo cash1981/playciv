@@ -12,11 +12,12 @@ interface Props {
   readonly onChange: (next: readonly string[]) => void
   /** How many must be invited: one less than the seats. */
   readonly max: number
+  readonly searchLabel?: string
 }
 
 const DEBOUNCE_MS = 200
 
-export function InvitePicker({ selected, onChange, max }: Props): React.JSX.Element {
+export function InvitePicker({ selected, onChange, max, searchLabel }: Props): React.JSX.Element {
   const listId = useId()
   const [text, setText] = useState('')
   const [suggestions, setSuggestions] = useState<readonly string[]>([])
@@ -77,7 +78,7 @@ export function InvitePicker({ selected, onChange, max }: Props): React.JSX.Elem
       <div className="invite-input">
         <input
           role="combobox"
-          aria-label="Invite player"
+          aria-label={searchLabel ?? 'Invite player'}
           aria-expanded={showList}
           aria-controls={showList ? listId : undefined}
           aria-activedescendant={showList ? `${listId}-${active}` : undefined}
@@ -86,7 +87,7 @@ export function InvitePicker({ selected, onChange, max }: Props): React.JSX.Elem
           value={text}
           disabled={full}
           placeholder={
-            full ? `All ${max} invited` : `Search for a player (${selected.length} of ${max} invited)`
+            searchLabel ?? (full ? `All ${max} invited` : `Search for a player (${selected.length} of ${max} invited)`)
           }
           onChange={(event) => {
             setText(event.target.value)

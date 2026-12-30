@@ -440,6 +440,22 @@ export interface LogEntryDto {
   readonly assistedActionId?: string
 }
 
+export interface ConversationDto {
+  readonly thread: string
+  readonly username: string
+  readonly unread: number
+  readonly latest: number
+  readonly sentAt: string
+}
+
+export interface DirectMessageDto {
+  readonly id: number
+  readonly mine: boolean
+  readonly unread: boolean
+  readonly body: string
+  readonly sentAt: string
+}
+
 export interface ChatMessageDto {
   readonly id: string
   readonly username: string
@@ -817,6 +833,17 @@ export const api = {
   searchPlayers: (query: string) =>
     get<{ readonly username: string }[]>(`/api/players/search?q=${encodeURIComponent(query)}`),
   publicGames: () => get<PublicGameSummary[]>('/api/public/games'),
+  conversations: () => get<ConversationDto[]>('/api/messages'),
+  unreadMessages: () => get<number>('/api/messages/unread'),
+  directMessages: (thread: string, before?: number) =>
+    get<{ messages: DirectMessageDto[]; more: boolean }>(
+      `/api/messages/thread/${encodeURIComponent(thread)}${before ? '?before=' + before : ''}`,
+    ),
+  readMessages: (thread: string, through: number) =>
+    post<void>(`/api/messages/thread/${encodeURIComponent(thread)}/read`, { through }),
+  sendMessage: (target: { username: string } | { thread: string }, body: string) =>
+    post<{ thread: string }>('/api/messages', { ...target, body }),
+
   lobbyChat: () => get<ChatMessageDto[]>('/api/chat'),
   news: () => get<NewsPostDto[]>('/api/news'),
   sendLobbyChat: (message: string) => post<ChatMessageDto>('/api/chat', { message }),

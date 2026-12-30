@@ -306,7 +306,38 @@ export interface StoredReputationEvent {
   readonly at: string
 }
 
+export interface DirectMessage {
+  readonly id: number
+  readonly thread: string
+  readonly sender: string
+  readonly recipient: string
+  readonly body: string
+  readonly sentAt: string
+  readonly unread: number
+  readonly notify: number
+}
+
+export interface Conversation {
+  readonly thread: string
+  readonly username: string
+  readonly unread: number
+  readonly latest: number
+  readonly sentAt: string
+}
+
+export const MESSAGE_PAGE = 50
+export const MESSAGES_PER_MINUTE = 20
+export const MESSAGE_ALERTS_PER_HOUR = 10
+
 export interface Repository {
+  conversations(viewer: string): Promise<readonly Conversation[]>
+  unreadMessages(viewer: string): Promise<number>
+  /** Newest first, plus one extra row to detect an earlier page. */
+  directMessages(viewer: string, thread: string, before: number): Promise<readonly DirectMessage[]>
+  markMessagesRead(viewer: string, thread: string, through: number): Promise<void>
+  /** Reuse the pair's thread and reserve the first unread alert atomically. Undefined when throttled. */
+  sendMessage(sender: string, recipient: string, body: string, now: Date): Promise<DirectMessage | undefined>
+
   /** Records what a live game said; an id already there is left as it is. */
   addReputationEvents(events: readonly StoredReputationEvent[]): Promise<void>
   /** Every event of those players, oldest first. Names nobody has give nothing. */

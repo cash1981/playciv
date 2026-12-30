@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 export const GameView = lazy(() => import('./GameView.js').then((module) => ({ default: module.GameView })))
 export const AdminView = lazy(() => import('./AdminView.js').then((module) => ({ default: module.AdminView })))
 export const FaqView = lazy(() => import('./FaqView.js').then((module) => ({ default: module.FaqView })))
+export const MessagesView = lazy(() => import('./MessagesView.js').then((module) => ({ default: module.MessagesView })))
 export const NewsView = lazy(() => import('./NewsView.js').then((module) => ({ default: module.NewsView })))
 
 /**

@@ -192,6 +192,7 @@ export interface ResetLink {
 }
 
 export interface Notifications {
+  directMessage(recipient: string, sender: { readonly username: string; readonly name?: string | null }, thread: string): Promise<void>
   /**
    * Issue #217 — a signed-in viewer loaded the game. Counts as a visit only
    * when they are a player in it, which re-arms their game emails. Spectators
@@ -511,6 +512,13 @@ export function createNotifications(config: NotificationsConfig): Notifications 
       } catch (error) {
         console.error(`Recording that ${viewerId} opened ${game.id} failed`, error)
       }
+    },
+
+    async directMessage(recipient, sender, thread) {
+      const username = mailableName(sender.username)
+      const name = sender.name && sender.name !== sender.username ? mailableName(sender.name) + ' (@' + username + ')' : username
+      const subject = name + ' sent you a private message on PlayCiv'
+      await notify(recipient, subject, subject + '.\n\nRead and reply: ' + appOrigin + '/messages/' + thread)
     },
 
     async playersInvited(

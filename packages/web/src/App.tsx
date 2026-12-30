@@ -15,7 +15,7 @@ import { HomeView } from './views/HomeView.js'
 import { usePresence } from './lib/presence.js'
 import { LandingView } from './views/LandingView.js'
 import { LoginView } from './views/LoginView.js'
-import { AdminView, FaqView, GameView, LazyPage, NewsView } from './views/LazyPages.js'
+import { AdminView, FaqView, GameView, LazyPage, MessagesView, NewsView } from './views/LazyPages.js'
 import { ProfileView } from './views/ProfileView.js'
 import { Navigation } from './views/Navigation.js'
 import type { GameMenuActions } from './views/Navigation.js'
@@ -29,6 +29,7 @@ type Screen =
   | { readonly name: 'live' }
   | { readonly name: 'turn' }
   | { readonly name: 'admin' }
+  | { readonly name: 'messages'; readonly thread: string | null }
   | { readonly name: 'profile' }
   | { readonly name: 'highscore' }
   | { readonly name: 'faq' }
@@ -37,6 +38,8 @@ type Screen =
   | { readonly name: 'game'; readonly gameId: string }
 
 function screenFromPath(pathname: string): Screen {
+  const inbox = /^\/messages(?:\/([a-f0-9-]+))?\/?$/.exec(pathname)
+  if (inbox) return { name: 'messages', thread: inbox[1] ?? null }
   if (pathname === '/admin' || pathname === '/admin/') return { name: 'admin' }
   if (/^\/profile\/?$/.test(pathname)) return { name: 'profile' }
   if (/^\/highscore\/?$/.test(pathname)) return { name: 'highscore' }
@@ -121,10 +124,9 @@ export function App(): React.JSX.Element {
     storeToken(null)
     setPlayer(null)
     setShowLogin(false)
-    // Every other page can be read signed out, so the visitor stays on it. Admin
-    // and Profile cannot: leave them for the lobby rather than show it there.
+    // Leave account-only pages when signing out.
     const currentScreen = screenFromPath(window.location.pathname)
-    if (currentScreen.name === 'admin' || currentScreen.name === 'profile') {
+    if (currentScreen.name === 'admin' || currentScreen.name === 'profile' || currentScreen.name === 'messages') {
       window.history.replaceState(null, '', '/')
       lastPathRef.current = '/'
       setScreen({ name: 'lobby' })
@@ -315,7 +317,12 @@ export function App(): React.JSX.Element {
       <div className="app">
         <Navigation player={null} screen={screen.name} theme={theme} onNavigate={navigate} onSignIn={openSignIn} onSignOut={signOut} onToggleTheme={toggleTheme} />
         <div className="app-main">
-          {frontPage(openSignIn)}
+          {screen.name === 'messages' ? (
+            <section className="panel">
+              <h1>Messages</h1>
+              <button className="primary" onClick={openSignIn}>Sign in to read your messages</button>
+            </section>
+          ) : frontPage(openSignIn)}
         </div>
         <Footer />
         {loginDialog}
@@ -330,6 +337,10 @@ export function App(): React.JSX.Element {
         {screen.name === 'admin' && player.role === 'admin' ? (
           <LazyPage key="admin">
             <AdminView player={player} onUnauthorized={signOut} onBack={backToGames} />
+          </LazyPage>
+        ) : screen.name === 'messages' ? (
+          <LazyPage key={player.id}>
+            <MessagesView thread={screen.thread} onNavigate={navigate} onUnauthorized={signOut} />
           </LazyPage>
         ) : screen.name === 'profile' ? (
           <ProfileView
