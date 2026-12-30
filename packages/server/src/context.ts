@@ -19,7 +19,7 @@ import type { GameRevision, MailProvider, Repository, StoredPlayer } from './sto
 
 export interface AppContext {
   readonly repo: Repository
-  readonly tokens: TokenSigner
+  readonly tokens: Pick<TokenSigner, 'sign' | 'verify'>
   /** Signs the password-reset links (issue #37); a key separate from `tokens`. */
   readonly resetTokens: ResetTokenSigner
   readonly notifications: Notifications

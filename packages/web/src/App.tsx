@@ -14,6 +14,7 @@ import type { PlayerDto } from './lib/api.js'
 import { HighscoreView } from './views/HighscoreView.js'
 import { HomeView } from './views/HomeView.js'
 import { usePresence } from './lib/presence.js'
+import { setLocalPlayer } from './lib/localGames.js'
 import { LandingView } from './views/LandingView.js'
 import { LoginView } from './views/LoginView.js'
 import { AdminView, FaqView, GameView, LazyPage, NewsView } from './views/LazyPages.js'
@@ -98,7 +99,10 @@ export function App(): React.JSX.Element {
     }
     api
       .me()
-      .then(setPlayer)
+      .then((me) => {
+        setLocalPlayer(me)
+        setPlayer(me)
+      })
       .catch(() => storeToken(null))
       .finally(() => setChecking(false))
   }, [])
@@ -114,6 +118,7 @@ export function App(): React.JSX.Element {
   }, [])
 
   const signedIn = useCallback((signedInPlayer: PlayerDto) => {
+    setLocalPlayer(signedInPlayer)
     setPlayer(signedInPlayer)
     setShowLogin(false)
   }, [])
@@ -121,6 +126,7 @@ export function App(): React.JSX.Element {
   const signOut = useCallback(() => {
     if (!confirmNavigation()) return
     storeToken(null)
+    setLocalPlayer(null)
     setPlayer(null)
     setShowLogin(false)
     // Every other page can be read signed out, so the visitor stays on it. Admin

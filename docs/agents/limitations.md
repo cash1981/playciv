@@ -179,6 +179,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 ## Computer opponent
 
 - **It plays only while the person has the game open:** there is no job behind it.
+- **A game on this device is not offline yet** (#506): the site, the sign-in and the board's pictures still come from the
+  server, and there is no installable app. The game is only in that browser, and only for the account that started it. It
+  has no notifications and no cancelling across devices. The whole game is saved after each move, which grows with it.
 - **CPU time on Cloudflare:** on a laptop an easy decision takes about 2 ms, and 95% under 20 ms (2026-12-26). Normal looks
   ahead and averaged 73 ms, with the slowest at 1.5 seconds (six games, one at a time, 2026-12-30). The Workers Free plan
   allows 10 ms for each request, so there many moves fail and are made with less thought, and the computer plays worse. The

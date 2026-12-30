@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/src/lib.d.ts",
       "default": "./dist/src/lib.js"
+    },
+    "./local": {
+      "types": "./dist/src/local.d.ts",
+      "default": "./dist/src/local.js"
     }
   },
   "scripts": {

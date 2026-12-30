@@ -2074,6 +2074,11 @@ Source: `packages/engine/src/clock.ts`, `actions/live.ts`, `packages/server/src/
 
 Asked for by the human (issue #195, 2026-12-25): one person against the computer, turn-based.
 
+- **It can be played on the device** (issue #506, the human, 2026-12-30: wanted, also for a coming mobile app): "Play on
+  this device" runs the server's own app in a Web Worker (`web/src/local/`), one repository for each game, saved in
+  IndexedDB after every request that changes something. `api.ts` sends a request for such a game there, so every screen is
+  the same as for a hosted game, and the computer's thinking stops neither the page nor the Cloudflare CPU limit. The
+  server is never told of the game. A version number on the saved record keeps two tabs from writing over each other.
 - **It cannot cheat.** Before each decision `imagine` replaces everything the computer's seat cannot see (the opponent's hidden
   cards, techs and policies, which units they drew for a battle, the order of the decks, private notes, orders and log lines, the
   seed) with a guess shuffled from the same pool, seeded by public facts only. Everything after that sees the guess and never the

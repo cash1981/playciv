@@ -23,6 +23,7 @@ import { LobbyChat } from './LobbyChat.js'
 import { PaceIcon } from './PaceBadge.js'
 import { TIME_PRESETS, timeControlLabel } from './timeControl.js'
 import './LandingView.css'
+import { DeviceGames } from './DeviceGames.js'
 
 interface Props {
   readonly player: PlayerDto | null
@@ -202,6 +203,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
         />
       </section>
 
+      {player !== null && !live && <DeviceGames playerId={player.id} onOpenGame={onOpenGame} />}
+
       {player !== null && (
         <section className="panel">
           <h2>New game</h2>
@@ -234,7 +237,27 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
               >
                 Play against the computer
               </button>
-              <span className="muted">Starts at once, in the colour and with the house rules chosen below. It does not count in the highscore.</span>
+              <button
+                type="button"
+                className="info"
+                disabled={busy}
+                onClick={() => {
+                  void run(async () => {
+                    const rules = houseRuleCount(houseRules) > 0 ? toHouseRuleInputs(houseRules) : undefined
+                    const created = await api.createLocalGame(name, color, rules, level)
+                    setName('')
+                    setHouseRules(NO_HOUSE_RULES)
+                    onOpenGame(created.id)
+                  }).catch(() => undefined)
+                }}
+              >
+                Play on this device
+              </button>
+              <span className="muted">
+                Either starts at once, in the colour and with the house rules chosen below, and does not count in the highscore.
+                On this device the computer thinks in your browser and the game is saved only here: clearing the site data
+                removes it.
+              </span>
             </div>
           )}
           <form

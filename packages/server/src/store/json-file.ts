@@ -213,6 +213,14 @@ export class JsonFileRepository implements Repository {
       throw error
     }
 
+    this.restore(raw)
+  }
+
+  /**
+   * Fills an empty repository from what `serialize` gave, or from the file's text. Also used where there is no file, as in
+   * the browser.
+   */
+  restore(raw: string): void {
     const snapshot = JSON.parse(raw) as Snapshot
     for (const event of snapshot.reputation ?? []) this.reputation.set(event.id, event)
     for (const [id, activity] of Object.entries(snapshot.activity ?? {})) this.activity.set(id, activity)
@@ -1233,11 +1241,8 @@ export class JsonFileRepository implements Repository {
     this.timer.unref?.()
   }
 
-  private async write(): Promise<void> {
-    const path = this.filePath
-    if (path === null) return
-
-    const snapshot: Snapshot = {
+  private snapshot(): Snapshot {
+    return {
       version: 1,
       players: [...this.players.values()],
       games: [...this.games.values()],
@@ -1256,6 +1261,18 @@ export class JsonFileRepository implements Repository {
       reputation: [...this.reputation.values()],
       ...(this.highscoreCache === undefined ? {} : { highscore: this.highscoreCache }),
     }
+  }
+
+  /** Everything the repository holds, as `restore` reads it back. */
+  serialize(): string {
+    return JSON.stringify(this.snapshot())
+  }
+
+  private async write(): Promise<void> {
+    const path = this.filePath
+    if (path === null) return
+
+    const snapshot = this.snapshot()
 
     // Serialise the writes, so two quick changes cannot overlap
     this.writing = this.writing.then(async () => {

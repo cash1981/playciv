@@ -70,6 +70,7 @@ import type {
 } from '@civ/engine'
 
 import { beginActivity } from './activity.js'
+import { isLocalPath, localSend } from './localGames.js'
 
 export type {
   ActiveTurnStatus,
@@ -636,7 +637,8 @@ async function send<T>(
   attempt = 0,
 ): Promise<T> {
   const token = storedToken()
-  const response = await fetch(path, {
+  // A game on this device is answered by the worker that holds it (issue #506), in the server's own words
+  const response = isLocalPath(path) ? await localSend(method, path, body) : await fetch(path, {
     method,
     headers: {
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
@@ -688,6 +690,16 @@ async function send<T>(
     )
   }
 
+  return payload as T
+}
+
+/** An answer of the games on this device, for the calls that are not about one game. */
+async function readLocal<T>(response: Response): Promise<T> {
+  const payload = JSON.parse(await response.text()) as unknown
+  if (!response.ok) {
+    const { error, message } = payload as { readonly error?: string; readonly message?: string }
+    throw new ApiError(response.status, error ?? 'UNKNOWN', message ?? 'The game on this device could not be reached')
+  }
   return payload as T
 }
 
@@ -865,6 +877,22 @@ export const api = {
       color,
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
     }),
+  /** The games saved in this browser. Nothing of them is on the server. */
+  localGames: async (): Promise<GameSummary[]> => readLocal<GameSummary[]>(await localSend('GET', '/api/games')),
+  createLocalGame: async (name: string, color: string, houseRules?: readonly HouseRuleInput[], level: ComputerLevel = 'normal') => {
+    const done = beginActivity()
+    try {
+      return await readLocal<GameSummary>(await localSend('POST', '/api/games', {
+        vsComputer: true,
+        ...(level === 'normal' ? {} : { computerLevel: level }),
+        ...(name.trim() === '' ? {} : { name }),
+        color,
+        ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
+      }))
+    } finally {
+      done()
+    }
+  },
   /** Not through `post`: the player did not ask for it, so it does not bring up the "Working…" overlay. */
   moveComputer: (gameId: string, failures: number) =>
     send<PlayerView>('POST', `/api/games/${gameId}/computer`, failures === 0 ? {} : { failures }),
