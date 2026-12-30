@@ -6,6 +6,7 @@ import { inspect, parseArgs } from 'node:util'
 import { computerStep } from '../src/computer/choose.js'
 import type { Effort } from '../src/computer/choose.js'
 import { raiderStep } from './sparring.js'
+import { searchStep } from './search-step.js'
 import { selfPlay } from '../src/computer/self-play.js'
 import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
 import type { Weights } from '../src/computer/weights.js'
@@ -143,9 +144,12 @@ function positiveInteger(value: string, flag: string): number {
   return number
 }
 
-function effortOf(value: string): Effort | 'raider' {
-  if (value === 'raider' || value === 'deep' || value === 'full' || value === 'easy' || value === 'little' || value === 'least') return value
-  throw new Error(`Unknown effort ${JSON.stringify(value)}; use deep, full, easy, little, least or raider`)
+/** What plays a side: an effort of the computer, or one of the opponents made to measure it against. */
+type Player = Effort | 'raider' | 'search'
+
+function effortOf(value: string): Player {
+  if (value === 'raider' || value === 'search' || value === 'deep' || value === 'full' || value === 'easy' || value === 'little' || value === 'least') return value
+  throw new Error(`Unknown effort ${JSON.stringify(value)}; use deep, full, easy, little, least, raider or search`)
 }
 
 export function parseBenchmarkArgs(args: string[]) {
@@ -198,10 +202,11 @@ function isWeights(value: unknown): value is Weights {
   })
 }
 
-function profile(wanted: Effort | 'raider', file: string | undefined) {
+function profile(wanted: Player, file: string | undefined) {
   const weights: unknown = file === undefined ? DEFAULT_WEIGHTS : JSON.parse(readFileSync(file, 'utf8'))
   if (!isWeights(weights)) throw new Error(`Invalid weight profile: ${file ?? 'bundled weights'}`)
   const source = { weightSource: file ?? 'bundled', weights }
+  if (wanted === 'search') return { decision: 'searchStep', effort: 'full' as const, step: searchStep, ...source }
   return wanted === 'raider'
     ? { decision: 'raiderStep', effort: 'full' as const, step: raiderStep, ...source }
     : { decision: 'computerStep', effort: wanted, ...source }

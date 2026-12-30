@@ -17,6 +17,7 @@ import { planAhead } from './plan.js'
 import type { Follow, Tried } from './plan.js'
 import type { MapKnowledge } from './evaluate.js'
 import { imagine } from './imagine.js'
+import { publicSeed } from './seed.js'
 import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
 import { citiesFirst, keptToOpening, openingMove, withoutLaterRationalism } from './strategy.js'
@@ -45,15 +46,6 @@ const FEW_OPTIONS = 8
 /** The guesses in a battle that both of them make, and the moves they try when they look for a way to win in several. */
 const FEW_GUESSES = 2
 const FEW_TRIES = 80
-
-/** A seed from what everyone can see: the same game gives the same decision. */
-function publicSeed(state: GameState, playerId: string): number {
-  let hash = 2166136261
-  for (const char of `${state.id}|${playerId}|${turnStatus(state).currentTurn}|${state.log.length}|${state.board.history.length}`) {
-    hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
-  }
-  return hash | 0
-}
 
 interface Mind {
   readonly playerId: string
