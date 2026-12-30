@@ -160,8 +160,9 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
 - Metropolis sprites are 170×82 px to cover two map routes; keep image and manifest sizes aligned
   (`tools/board-assets.ps1`).
 - Government selection and tech-pyramid placement are permissive bookkeeping unless an effect is automated. Change generated
-  data through its generator, never by patching to encode a rule; the Military Tradition/Pacifism pairing is fixed by
-  parsing and migration.
+  data (`board-assets.json`, artwork) through its generator, never by patching to encode a rule; card data lives in typed
+  modules under `packages/engine/src/data/` where the Military Tradition/Pacifism pairing is fixed directly (old saves are
+  still corrected by migration).
 - The owner deliberately commits FFG artwork to this public repository. Deleting files would not remove published copies, so
   reversing this needs an explicit history-cleanup decision.
 - **Player status sidebar (#342)** shows and edits every status value, built only from fields the old panel showed, so it
@@ -365,7 +366,7 @@ Source: `packages/engine/src/victory.ts`; tests `victory.test.ts`, server `victo
 Cancellation (#301, #336; human) takes effect at once, as an event that rewinds the game. There is no dispute, response
 window, pass or pause: players are trusted to wait for each other (human), and gameplay, chat, notes and orders are never
 blocked. The one question asked before something happens is the Great Person kill below, and it does not block play either.
-Printed texts are in `gamedata-faf-waw.json`.
+Printed texts are in `packages/engine/src/data/`.
 
 - **Great Person kill** (#470; human 2026-12-22): a killed Great Person card is discarded faceup, which makes it public, so a
   Defection, Mass Defection or Wholesale Defection that strikes a Great Person first asks those who might cancel it. Judged
@@ -1638,7 +1639,7 @@ A second action asks first and the engine refuses it without that confirmation. 
 
 - Any city may build a faceup market wonder. Its cost, printed or discounted by a revealed tech, is enforced like a building
   (human): rush trade is paid and refunded on undo; hammers from cards and Great Persons count through a hand-set
-  production. Angkor Wat is 15 with Theology until the sheet is fixed; Philosophy on the tech sheet is from later rules and
+  production. Angkor Wat is 15 with Theology (fixed directly in `packages/engine/src/data/wonders.ts`); Philosophy on the tech sheet is from later rules and
   gives no discount (human).
 - Placed in the outskirts on a non-water square that is empty or holds the player's own building, wonder or Great Person,
   with no enemy figure; one per city, not counted as the limited building.
@@ -1883,13 +1884,19 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 ## Site menu and Docs references (#428)
 
-- The hamburger menu's **Docs** submenu (alongside **Rules**) holds **Great persons**, **Culture cards**, and **Wonders**
-  as text-only reference dialogs (`GreatPersonsDialog`, `CultureCardsDialog`, `WondersDialog`).
-- All three dialogs read only static deck catalogues (`GREAT_PERSON_REFERENCE`, `CULTURE_EVENT_REFERENCE`, `WONDER_REFERENCE`)
-  from `gamedata-faf-waw.json` and the engine's `WONDER_DATA` table (so Angkor Wat displays its corrected 15-hammer
-  Theology discount rather than the raw sheet's 10); they take no game state or player props.
-- Source: `packages/engine/src/gamedata.ts`, `packages/engine/src/create-game.ts`, `packages/web/src/views/Navigation.tsx`,
-  `CultureCardsDialog.tsx`, `WondersDialog.tsx`.
+- The hamburger menu's **Docs** submenu (alongside **Rules**) holds **Great persons**, **Culture cards**, **Wonders**,
+  and **Huts & villages** (`GreatPersonsDialog`, `CultureCardsDialog`, `WondersDialog`, `HutsVillagesDialog`).
+- Great persons, Culture cards, and Wonders are text-only reference dialogs; **Huts & villages** tabs across Huts,
+  Villages, and City-states with token artwork from `/items/` (`ReferenceCard` `imageSize="token"`) and rulebook text
+  from Base p. 20, *Fame and Fortune* p. 7, and *Wisdom and Warfare* pp. 9–10, 12.
+- All four dialogs read only static deck catalogues (`GREAT_PERSON_REFERENCE`, `CULTURE_EVENT_REFERENCE`,
+  `WONDER_REFERENCE`, `HUT_REFERENCE`, `VILLAGE_REFERENCE`, `CITY_STATE_REFERENCE`) exported from
+  `packages/engine/src/create-game.ts` (backed by `packages/engine/src/data/`) and the engine's `WONDER_DATA` table
+  (so Angkor Wat displays its corrected 15-hammer Theology discount); they take no game state or player props. Live
+  `HutItem.description` and `VillageItem.description` remain `null`.
+- Source: `packages/engine/src/data/`, `packages/engine/src/gamedata.ts`, `packages/engine/src/create-game.ts`,
+  `packages/web/src/views/Navigation.tsx`, `CultureCardsDialog.tsx`, `WondersDialog.tsx`, `HutsVillagesDialog.tsx`,
+  `ReferenceCard.tsx`.
 
 ## Expected game pace (#448)
 

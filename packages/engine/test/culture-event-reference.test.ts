@@ -1,17 +1,15 @@
 /**
- * The culture event and wonder menu references, computed from the spreadsheet
- * data and verified against the live deck produced by `createGame`.
+ * The culture event and wonder menu references, verified against the live deck
+ * produced by `createGame`.
  */
 
 import { describe, expect, it } from 'vitest'
 
 import { wonderAssetId } from '../src/board.js'
 import { CULTURE_EVENT_REFERENCE, WONDER_REFERENCE, createGame } from '../src/create-game.js'
-import { cultureEventReference } from '../src/gamedata.js'
-import type { GameDataFile } from '../src/gamedata.js'
 import { wonderDataOf } from '../src/wonder-data.js'
 
-describe('cultureEventReference', () => {
+describe('CULTURE_EVENT_REFERENCE', () => {
   it('lists 38 unique cards across stages I–III whose counts sum to the 69-card deck', () => {
     const uniqueByStage = [1, 2, 3].map(
       (stage) => CULTURE_EVENT_REFERENCE.filter((card) => card.stage === stage).length,
@@ -49,48 +47,29 @@ describe('cultureEventReference', () => {
     }
   })
 
-  it('keeps sheet order rather than shuffling', () => {
+  it('keeps print order rather than shuffling', () => {
     const stage1Names = CULTURE_EVENT_REFERENCE.filter((card) => card.stage === 1).map((card) => card.name)
     expect(stage1Names[0]).toBe('A Gift from Afar')
     expect(stage1Names[1]).toBe('Barbarian Encampment')
     expect(stage1Names[stage1Names.length - 1]).toBe('We Love the Despot Day!')
   })
 
-  it('trims whitespace, skips blank rows, groups duplicates and preserves order', () => {
-    const data: GameDataFile = {
-      gameType: 'WAW',
-      source: 'test',
-      sheets: {
-        'Culture I': [
-          ['Card Name', 'Description', ''],
-          [' Alpha ', ' First effect. ', ''],
-          ['', '', ''],
-          ['Beta', 'Second effect.', ''],
-          ['Alpha', '', ''],
-        ],
-        'Culture II': [
-          ['Card Name', 'Description', ''],
-          ['Gamma', '', ''],
-          ['Gamma', 'Filled later.', ''],
-        ],
-        'Culture III': [
-          ['Card Name', 'Description', ''],
-          ['Delta', 'Third stage.', ''],
-        ],
-      },
+  it('has unique (stage, name) entries with positive copy counts', () => {
+    const seen = new Set<string>()
+    for (const card of CULTURE_EVENT_REFERENCE) {
+      const key = `${card.stage}:${card.name}`
+      expect(seen.has(key), key).toBe(false)
+      seen.add(key)
+      expect(card.name).toBe(card.name.trim())
+      expect(card.name.length, key).toBeGreaterThan(0)
+      expect(card.description).toBe(card.description.trim())
+      expect(card.count, key).toBeGreaterThanOrEqual(1)
     }
-
-    expect(cultureEventReference(data)).toEqual([
-      { stage: 1, name: 'Alpha', description: 'First effect.', count: 2 },
-      { stage: 1, name: 'Beta', description: 'Second effect.', count: 1 },
-      { stage: 2, name: 'Gamma', description: 'Filled later.', count: 2 },
-      { stage: 3, name: 'Delta', description: 'Third stage.', count: 1 },
-    ])
   })
 })
 
 describe('WONDER_REFERENCE', () => {
-  it('lists all 27 wonders in sheet order, nine per era, matching WONDER_DATA', () => {
+  it('lists all 27 wonders in print order, nine per era, matching WONDER_DATA', () => {
     expect(WONDER_REFERENCE).toHaveLength(27)
     expect(WONDER_REFERENCE.filter((w) => w.type === 'Ancient')).toHaveLength(9)
     expect(WONDER_REFERENCE.filter((w) => w.type === 'Medieval')).toHaveLength(9)

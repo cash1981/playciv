@@ -1,10 +1,10 @@
 /**
- * Pins the contents of the deck to the spreadsheet.
+ * Pins the contents of the deck to the original spreadsheet counts.
  *
  * Java had no test like this; `ItemReaderTest` only checked that the lists were
- * not empty. The numbers here come from `gamedata-faf-waw.xlsx` by counting the
- * rows the four ItemReader filters let through, and they catch any change in
- * the Excel conversion.
+ * not empty. The numbers here come from the original `gamedata-faf-waw.xlsx`
+ * counts and guard against accidental changes to the typed data modules under
+ * `src/data/`.
  */
 
 import { existsSync } from 'node:fs'
@@ -83,7 +83,7 @@ describe('technologies', () => {
   it('holds 45 technologies across five levels', () => {
     const byLevel: Record<number, number> = {}
     for (const tech of game.techs) byLevel[tech.level] = (byLevel[tech.level] ?? 0) + 1
-    // Levels 1-4 come from the spreadsheet; level 5 is Space Flight alone, added in code
+    // Levels 1-4 come from the original spreadsheet; level 5 is Space Flight alone in `src/data/techs.ts`
     expect(byLevel).toEqual({ 1: 12, 2: 13, 3: 11, 4: 8, 5: 1 })
     expect(game.techs).toHaveLength(45)
   })
@@ -107,7 +107,7 @@ describe('technologies', () => {
     expect(a?.id).not.toBe(b?.id)
   })
 
-  it('Space Flight, the tech added in code, resolves to a .jpg card image', () => {
+  it('Space Flight, the level 5 tech, resolves to a .jpg card image', () => {
     const spaceFlight = game.techs.find((tech) => tech.name === 'Space Flight')
     expect(spaceFlight).toBeDefined()
     expect(itemImage(spaceFlight!)).toBe('SpaceFlight.jpg')
@@ -124,7 +124,7 @@ describe('social policies', () => {
     const byName = new Map(game.socialPolicies.map((policy) => [policy.name, policy]))
     for (const policy of game.socialPolicies) {
       const partner = byName.get(policy.flipside ?? '')
-      expect(partner, `${policy.name} names a flipside that is not on the sheet`).toBeDefined()
+      expect(partner, `${policy.name} names a flipside that is not in SOCIAL_POLICIES`).toBeDefined()
       expect(partner?.flipside, `${policy.name} <-> ${policy.flipside} is not symmetric`).toBe(
         policy.name,
       )
@@ -132,12 +132,12 @@ describe('social policies', () => {
   })
 })
 
-describe('column pairing', () => {
+describe('data pairing', () => {
   it('civilizations get the right starting technology', () => {
     const civs = game.items.filter((item): item is CivItem => item.kind === 'civ')
     const byName = new Map(civs.map((civ) => [civ.name, civ.startingTech.name]))
 
-    // Taken from the Civ sheet
+    // Taken from `src/data/civs.ts`
     expect(byName.get('Americans')).toBe('Currency')
     expect(byName.get('Spanish')).toBe('Navigation')
     expect(byName.get('Zulu')).toBe('Animal Husbandry')
@@ -151,12 +151,12 @@ describe('column pairing', () => {
     expect(civ?.startingTech.itemNumber).toBeGreaterThan(0)
   })
 
-  it('great persons take their figure type from column B', () => {
+  it('great persons carry a non-empty figure type', () => {
     const gp = game.items.filter((item) => item.kind === 'greatperson')
     expect(gp.every((item) => item.type !== null && item.type !== '')).toBe(true)
   })
 
-  it('city states use column B as the image reference', () => {
+  it('city states carry their image reference in description', () => {
     const cityStates = game.items.filter((item) => item.kind === 'citystate')
     expect(cityStates.map((item) => item.description).sort()).toEqual([
       'cs1',
@@ -167,7 +167,7 @@ describe('column pairing', () => {
     ])
   })
 
-  it('wonders split into three eras at the divider rows in the sheet', () => {
+  it('wonders split into three eras with no divider rows', () => {
     const byType = (type: string): readonly string[] =>
       game.items
         .filter((item): item is WonderItem => item.kind === 'wonder')
@@ -182,9 +182,9 @@ describe('column pairing', () => {
   })
 
   it('WONDER_DESCRIPTIONS agrees with each drawn WonderItem.description for the same name', () => {
-    // WONDER_DESCRIPTIONS is a static player aid, parsed independently of any
-    // game's deck. This checks it agrees with the per-game deck's own
-    // WonderItem.description for the same names.
+    // WONDER_DESCRIPTIONS is a static player aid derived from `src/data/wonders.ts`.
+    // This checks it agrees with the per-game deck's own WonderItem.description
+    // for the same names.
     const wonders = game.items.filter((item): item is WonderItem => item.kind === 'wonder')
     expect(wonders).toHaveLength(27)
     for (const wonder of wonders) {
@@ -201,11 +201,11 @@ describe('column pairing', () => {
 
   it('every wonder-category board asset label has a WONDER_DESCRIPTIONS entry', () => {
     // WondersPanel looks up a placed piece's description by its board-asset
-    // label, a hand-maintained manifest string independent of the sheet name
-    // WONDER_DESCRIPTIONS is keyed by. Today the two happen to agree for all
-    // 27 wonders; this pins that agreement so a manifest label that drifts
-    // from the sheet (a respelling, for example) fails a test instead of
-    // silently losing its description in the panel.
+    // label, a manifest string independent of the names WONDER_DESCRIPTIONS is
+    // keyed by. Today the two happen to agree for all 27 wonders; this pins
+    // that agreement so a manifest label that drifts from `src/data/wonders.ts`
+    // (a respelling, for example) fails a test instead of silently losing its
+    // description in the panel.
     const wonderAssets = BOARD_ASSETS.filter((asset) => asset.category === 'wonder')
     expect(wonderAssets).toHaveLength(27)
     for (const asset of wonderAssets) {
@@ -213,11 +213,10 @@ describe('column pairing', () => {
     }
   })
 
-  it("readWonders' shuffle is unaffected by reusing wonderReference (regression pin for a fixed seed)", () => {
-    // wonderReference() now backs readWonders too; this pins the exact
-    // shuffled order for seed 'gamedata' so any future change to either
-    // function that alters RNG consumption order is caught here rather than
-    // only reasoned about.
+  it("wonders' shuffle matches the regression pin for a fixed seed", () => {
+    // Pins the exact shuffled order for seed 'gamedata' so any change to
+    // `src/data/wonders.ts` or `readDeck` that alters RNG consumption order
+    // is caught here rather than only reasoned about.
     const byType = (type: string): readonly string[] =>
       game.items
         .filter((item): item is WonderItem => item.kind === 'wonder')
@@ -244,7 +243,7 @@ describe('column pairing', () => {
     expect([...tiles].sort((a, b) => Number(a) - Number(b))[0]).toBe('1')
   })
 
-  it('units read attack and health from cells like "1.3"', () => {
+  it('units carry valid level 0 attack and health stats', () => {
     const infantry = game.items.filter((item) => item.kind === 'infantry')
     expect(infantry.every((unit) => unit.attack > 0 && unit.health > 0)).toBe(true)
     // Java never calls setLevel, so every unit starts at level 0
@@ -252,8 +251,8 @@ describe('column pairing', () => {
     expect(infantry.some((unit) => unit.attack === 1 && unit.health === 3)).toBe(true)
   })
 
-  it('reads only column A for units — columns B to D are upgraded stats', () => {
-    // The sheet has 1.3 / 2.4 / 3.5 / 4.6 on each row. Java reads only the first.
+  it('units contain only level 0 stats, not upgraded stats', () => {
+    // Original sheet rows had 1.3 / 2.4 / 3.5 / 4.6; `src/data/units.ts` keeps only level 0.
     const infantry = game.items.filter((item) => item.kind === 'infantry')
     expect(infantry.some((unit) => unit.attack === 2 && unit.health === 4)).toBe(false)
   })
@@ -305,9 +304,9 @@ describe('image filenames', () => {
 
   it('every social policy maps onto artwork under packages/web/public/items', () => {
     // The WaW files are lower case, unlike the tech/hut/village case this used
-    // to share. "Expansionsim" is a typo in the spreadsheet — itemImage() asks
-    // for expansionsim.png, and tools/item-assets.ps1 copies expansionism.png
-    // under that name too.
+    // to share. "Expansionsim" is a typo kept from the original spreadsheet —
+    // itemImage() asks for expansionsim.png, and tools/item-assets.ps1 copies
+    // expansionism.png under that name too.
     expect(game.socialPolicies).toHaveLength(8)
     const names = game.socialPolicies.map((policy) => policy.name)
     expect(names).toContain('Expansionsim')

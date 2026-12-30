@@ -1,15 +1,13 @@
 /**
- * The great persons menu reference. Java had no such list; the counts come from
- * the `Great Person` sheet: 42 rows under a header, seven per type.
+ * The great persons menu reference. The data lives in `src/data/great-persons.ts`:
+ * 42 entries, seven per type.
  */
 
 import { describe, expect, it } from 'vitest'
 
 import { GREAT_PERSON_REFERENCE } from '../src/create-game.js'
-import { greatPersonReference } from '../src/gamedata.js'
-import type { GameDataFile } from '../src/gamedata.js'
 
-describe('greatPersonReference', () => {
+describe('GREAT_PERSON_REFERENCE', () => {
   it('lists 42 great persons, seven for each of six types', () => {
     expect(GREAT_PERSON_REFERENCE).toHaveLength(42)
     const counts = new Map<string, number>()
@@ -26,29 +24,26 @@ describe('greatPersonReference', () => {
     expect(curie?.description).toContain('uranium')
   })
 
-  it('keeps sheet order rather than shuffling', () => {
+  it('keeps print order rather than shuffling', () => {
     const names = GREAT_PERSON_REFERENCE.map((person) => person.name)
     const pasteur = names.indexOf('Louis Pasteur')
     expect(pasteur).toBeGreaterThanOrEqual(0)
     expect(names[pasteur + 1]).toBe('Marie Curie')
   })
 
-  it('reads whole rows so type and text stay with the name, and skips blank rows', () => {
-    const data: GameDataFile = {
-      gameType: 'WAW',
-      source: 'test',
-      sheets: {
-        'Great Person': [
-          ['Name', 'Type', 'Description', ''],
-          [' Ada ', 'Scientist', ' Does a thing. ', ''],
-          ['', '', '', ''],
-          ['Bob', 'General', 'Does another.', ''],
-        ],
-      },
+  it('has unique non-empty trimmed names, types and descriptions', () => {
+    const names = new Set<string>()
+    for (const person of GREAT_PERSON_REFERENCE) {
+      expect(person.name).toBe(person.name.trim())
+      expect(person.name.length).toBeGreaterThan(0)
+      expect(names.has(person.name), person.name).toBe(false)
+      names.add(person.name)
+
+      expect(person.type).toBe(person.type.trim())
+      expect(person.type.length).toBeGreaterThan(0)
+
+      expect(person.description).toBe(person.description.trim())
+      expect(person.description.length).toBeGreaterThan(0)
     }
-    expect(greatPersonReference(data)).toEqual([
-      { name: 'Ada', type: 'Scientist', description: 'Does a thing.' },
-      { name: 'Bob', type: 'General', description: 'Does another.' },
-    ])
   })
 })

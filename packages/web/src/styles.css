@@ -2686,6 +2686,12 @@ ul.history > li {
   box-shadow: 0 0.45rem 1.1rem rgb(0 0 0 / 30%);
 }
 
+.reference-card-image--token {
+  width: auto;
+  max-width: 5.5rem;
+  border-radius: 0.45rem;
+}
+
 .reference-card-copy {
   max-width: 20rem;
   margin: 0.7rem auto 0;

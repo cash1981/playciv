@@ -96,6 +96,7 @@ describe('Navigation hamburger menu', () => {
     expect(within(nav).queryByRole('button', { name: 'Great persons' })).toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Culture cards' })).toBeNull()
     expect(within(nav).queryByRole('button', { name: 'Wonders' })).toBeNull()
+    expect(within(nav).queryByRole('button', { name: 'Huts & villages' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Sign out' }).closest('.nav-footer')).not.toBeNull()
   })
 
@@ -495,7 +496,7 @@ describe('Navigation brand', () => {
 })
 
 describe('Navigation Docs submenu', () => {
-  it('is a disclosure button, closed at first, folding out Great persons, Culture cards and Wonders inline', () => {
+  it('is a disclosure button, closed at first, folding out Great persons, Culture cards, Wonders and Huts & villages inline', () => {
     render(menu())
     openMenu()
 
@@ -504,6 +505,7 @@ describe('Navigation Docs submenu', () => {
     expect(screen.queryByRole('button', { name: 'Great persons' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Culture cards' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Wonders' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Huts & villages' })).toBeNull()
 
     fireEvent.click(docs)
 
@@ -515,6 +517,7 @@ describe('Navigation Docs submenu', () => {
       'Great persons',
       'Culture cards',
       'Wonders',
+      'Huts & villages',
     ])
   })
 
@@ -546,19 +549,21 @@ describe('Navigation Docs submenu', () => {
   it.each([
     ['signed out', null],
     ['signed in', user],
-  ])('offers all three Docs items when %s', (_label, player) => {
+  ])('offers all four Docs items when %s', (_label, player) => {
     render(menu({ player }))
     openMenu()
     openSubmenu('Docs')
     expect(screen.getByRole('button', { name: 'Great persons' })).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Culture cards' })).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Wonders' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Huts & villages' })).not.toBeNull()
   })
 
   it.each([
     ['Great persons', 'Great persons'],
     ['Culture cards', 'Culture cards'],
     ['Wonders', 'Wonders'],
+    ['Huts & villages', 'Huts & villages'],
   ])('opens %s dialog outside the closed menu and returns focus to the hamburger on Escape', (buttonName, dialogTitle) => {
     render(menu())
     openMenu()
