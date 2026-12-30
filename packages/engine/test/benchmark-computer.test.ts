@@ -96,7 +96,11 @@ describe('the computer strategy benchmark', () => {
     const noMove: typeof computerStep = (state) => ok({ state, move: null })
     const stall = playBenchmarkGame({ seed: 'computer-quick', seats: 'ba' }, [{ ...least, step: noMove }, { ...full, step: noMove }], 1)
     const report = summarize([win, draw, stall])
-    expect(report).toMatchObject({ wins: { a: 0, b: 1 }, draws: 1, stalls: 1 })
+    expect(report).toMatchObject({ wins: { a: 0, b: 1 }, share: 0, margin: 0, draws: 1, stalls: 1 })
+    // The game that stalls in setup has no civilizations to count; b won one of the other two
+    const rows = (strategy: 'a' | 'b') => Object.values(report.civilizations[strategy])
+    expect(rows('a')).toEqual([{ games: 2, wins: 0 }])
+    expect(rows('b')).toEqual([{ games: 2, wins: 1 }])
     expect(report.timing.a.calls).toBeGreaterThan(0)
     expect(report.timing.b.calls).toBeGreaterThan(0)
     expect(report.timing.a.calls + report.timing.b.calls).toBe(win.moves + draw.moves)

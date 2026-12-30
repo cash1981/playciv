@@ -120,7 +120,16 @@ export function summarize(games: readonly ReturnType<typeof playBenchmarkGame>[]
   const timing = { a: newTiming(), b: newTiming() }
   let draws = 0
   let stalls = 0
-  for (const { outcome, timing: gameTiming } of games) {
+  /** By civilization name: the games a strategy played with it, and the ones it won. */
+  const civilizations: { a: Record<string, { games: number; wins: number }>; b: Record<string, { games: number; wins: number }> } = { a: {}, b: {} }
+  for (const { seats, civilizations: seated, outcome, timing: gameTiming } of games) {
+    seatAssignment(seats).forEach((strategy, seat) => {
+      const name = seated[seat]
+      if (name === null || name === undefined) return
+      const row = (civilizations[strategy][name] ??= { games: 0, wins: 0 })
+      row.games++
+      if (outcome.kind === 'win' && outcome.strategy === strategy) row.wins++
+    })
     switch (outcome.kind) {
       case 'win': wins[outcome.strategy]++; break
       case 'draw': draws++; break
@@ -135,7 +144,11 @@ export function summarize(games: readonly ReturnType<typeof playBenchmarkGame>[]
     }
   }
   const withMean = (stats: Timing) => ({ ...stats, meanMs: stats.calls === 0 ? null : stats.totalMs / stats.calls })
-  return { wins, draws, stalls, timing: { a: withMean(timing.a), b: withMean(timing.b) } }
+  // Of the games somebody won, a's part, and how far luck alone may have moved it (95 %, normal approximation)
+  const decided = wins.a + wins.b
+  const share = decided === 0 ? null : wins.a / decided
+  const margin = share === null ? null : 1.96 * Math.sqrt((share * (1 - share)) / decided)
+  return { wins, share, margin, draws, stalls, civilizations, timing: { a: withMean(timing.a), b: withMean(timing.b) } }
 }
 
 function positiveInteger(value: string, flag: string): number {
