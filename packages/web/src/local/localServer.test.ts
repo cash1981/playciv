@@ -58,6 +58,13 @@ describe('a game on this device', () => {
     expect((await ask(server, 'GET', `/api/games/${created.body.id}`)).body.houseRules).toMatchObject([{ title: 'No huts' }])
   })
 
+  it('hands over the saved game, which opens as it was', async () => {
+    const { server, storage, id } = await start()
+    const response = await server.handle({ method: 'GET', path: `/api/games/${id}/export`, player: me })
+    expect(response.text).toBe(storage.games.get(id)!.data)
+    expect((await ask(server, 'GET', `/api/games/${id}/export`, undefined, { id: 'other', username: 'Bo' })).status).toBe(404)
+  })
+
   it('shows the player their own side only', async () => {
     const { server, id } = await start()
     const view = (await ask(server, 'GET', `/api/games/${id}`)).body

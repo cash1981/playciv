@@ -128,6 +128,8 @@ export class LocalServer {
     const id = decodeURIComponent(/^\/api\/games\/([^/]+)/.exec(route)?.[1] ?? '')
     const saved = await this.storage.get(id)
     if (saved === undefined || saved.playerId !== player.id) return failed(404, 'GAME_NOT_FOUND', 'This game is not saved on this device')
+    // The whole game as it is saved, to hand to someone who is to look at it (`SaveGameButton`)
+    if (route.endsWith('/export') && method === 'GET') return { status: 200, text: saved.data }
     if (route.endsWith('/delete') && method === 'POST') {
       await this.storage.delete(id)
       this.loaded.delete(id)

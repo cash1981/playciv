@@ -58,6 +58,7 @@ import { WondersPanel } from './WondersPanel.js'
 import { TechPanel } from './TechPanel.js'
 import { focusPlayer } from './turnFocus.js'
 import { AutoRefreshSwitch } from './AutoRefresh.js'
+import { SaveGameButton } from './SaveGameButton.js'
 import { AlertSoundSwitch } from './AlertSoundSwitch.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
@@ -978,6 +979,7 @@ export function GameView({
               Sign in to join
             </button>
           )}
+          {isLocalGame(gameId) && <SaveGameButton gameId={gameId} />}
           {/* A shortcut to the menu's End game: players missed it in the hamburger menu. */}
           {menuActions !== null && menuActions.canEnd && (
             <button

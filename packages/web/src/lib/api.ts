@@ -877,6 +877,12 @@ export const api = {
       color,
       ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
     }),
+  /** A game on this device as it is saved, in the form of the server's own data file. */
+  exportLocalGame: async (gameId: string): Promise<string> => {
+    const response = await localSend('GET', `/api/games/${gameId}/export`)
+    if (!response.ok) await readLocal(response)
+    return response.text()
+  },
   /** The games saved in this browser. Nothing of them is on the server. */
   localGames: async (): Promise<GameSummary[]> => readLocal<GameSummary[]>(await localSend('GET', '/api/games')),
   createLocalGame: async (name: string, color: string, houseRules?: readonly HouseRuleInput[], level: ComputerLevel = 'normal') => {

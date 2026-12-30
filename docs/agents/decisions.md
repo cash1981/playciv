@@ -2082,6 +2082,9 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
 - **The site installs and plays offline** (#506, the human, 2026-12-30). The download is a button, never automatic: the
   pictures are most of its 83 MB. `public/sw.js` answers only from that download, so without one nothing changes; a page
   comes from the network first. A start without a connection shows who was signed in last, which gives no access.
+- **A game on this device can be handed over** (the human, 2026-12-30): "Save game for feedback" saves the data to a file,
+  in the form of the server's data file, so it opens with `DATA_FILE`. It holds the computer's hidden cards: the game is
+  the player's own, unrated, and already in their browser.
 - **It cannot cheat.** Before each decision `imagine` replaces everything the computer's seat cannot see (the opponent's hidden
   cards, techs and policies, which units they drew for a battle, the order of the decks, private notes, orders and log lines, the
   seed) with a guess shuffled from the same pool, seeded by public facts only. Everything after that sees the guess and never the
