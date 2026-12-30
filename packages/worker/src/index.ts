@@ -24,6 +24,7 @@ import {
   createNotifications,
   expireIdleTables,
   liveSocketGameId,
+  remindLivePlans,
   runDailyBroadcast,
   runDailyTurnReminders,
 } from '@civ/server'
@@ -145,6 +146,10 @@ export default {
       return
     }
     const mail = buildMail(env, repo)
+    if (controller.cron === '* * * * *') {
+      await remindLivePlans(repo, mail.providers.length ? mail.mailer : null, controller.scheduledTime, env.APP_ORIGIN)
+      return
+    }
     if (controller.cron === '0 16 * * *') {
       const result = await runDailyTurnReminders({
         repo,

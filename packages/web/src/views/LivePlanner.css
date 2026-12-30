@@ -1,0 +1,97 @@
+.live-planner {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.live-planner .plan-heading {
+  justify-content: space-between;
+}
+
+.live-planner label {
+  display: grid;
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.live-planner select {
+  width: auto;
+  max-width: 100%;
+}
+
+.live-plan {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+
+.live-plan h2,
+.live-plan p {
+  margin: 0.25rem 0;
+}
+
+.live-plan .plan-heading strong {
+  color: var(--accent);
+}
+
+.live-plan .plan-booked,
+.live-plan .plan-heading .plan-booked {
+  color: var(--good);
+}
+
+.live-planner .plan-picker {
+  background: var(--panel-2);
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  margin-top: 0.75rem;
+}
+
+.plan-reply {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) 8rem 6rem;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+
+.plan-scale {
+  font-size: 0.85rem;
+}
+
+.plan-scale > span + span {
+  display: flex;
+  justify-content: space-between;
+}
+
+.plan-track {
+  height: 0.75rem;
+  border-radius: 4px;
+  background: var(--panel-2);
+}
+
+.plan-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--good);
+}
+
+@media (max-width: 600px) {
+  .plan-reply {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 7rem) auto;
+    gap: 0.3rem;
+    font-size: 0.9rem;
+  }
+
+  .plan-track {
+    grid-area: 2 / 1 / 3 / -1;
+    height: 0.5rem;
+  }
+
+  .plan-scale > span + span {
+    display: none;
+  }
+}

@@ -44,6 +44,7 @@ import { PaceIcon } from './PaceBadge.js'
 import { SortableTable } from './SortableTable.js'
 import type { SortableColumn } from './SortableTable.js'
 import { HouseRulesReadDialog } from './HouseRulesView.js'
+import { LivePlanner } from './LivePlanner.js'
 import { Tabs } from './Tabs.js'
 import './HouseRules.css'
 import { REPUTATION_START } from '@civ/engine'
@@ -142,10 +143,11 @@ function RulesChip({
   )
 }
 
-type Tab = 'active' | 'finished'
+type Tab = 'active' | 'plan' | 'finished'
 
 const TABS: readonly { readonly key: Tab; readonly label: string }[] = [
   { key: 'active', label: 'Active games' },
+  { key: 'plan', label: 'Plan a game' },
   { key: 'finished', label: 'Finished games' },
 ]
 
@@ -155,6 +157,8 @@ interface Props {
   readonly busy: boolean
   readonly onOpenGame: (gameId: string) => void
   readonly onJoin: (gameId: string, color: string) => void
+  readonly onInvite?: (username: string) => void
+  readonly onSignIn?: () => void
   /** Live tables: shown as cards on a phone (issue #473). */
   readonly live?: boolean
 }
@@ -448,8 +452,8 @@ function columnsFor(options: ColumnOptions): readonly SortableColumn<PublicGameS
   return columns
 }
 
-export function GameList({ games, player, busy, onOpenGame, onJoin, live = false }: Props): React.JSX.Element {
-  const [tab, setTab] = useState<Tab>('active')
+export function GameList({ games, player, busy, onOpenGame, onJoin, live = false, onInvite, onSignIn }: Props): React.JSX.Element {
+  const [tab, setTab] = useState<Tab>(() => live && window.location.hash === '#plan' ? 'plan' : 'active')
   const [query, setQuery] = useState('')
   const [onlyMine, setOnlyMine] = useState(false)
   const [selectedColors, setSelectedColors] = useState<Readonly<Record<string, string>>>({})
@@ -563,8 +567,28 @@ export function GameList({ games, player, busy, onOpenGame, onJoin, live = false
     [player, busy, requestJoin, onOpenGame, onJoin, viewRules, numbers, narrow, reputations, myScore],
   )
 
+  const switchTab = (next: Tab): void => {
+    setTab(next)
+    if (!live) return
+    const url = new URL(window.location.href)
+    url.hash = next === 'plan' ? 'plan' : ''
+    window.history.replaceState(window.history.state, '', url)
+  }
+  const tabs = <Tabs tabs={live ? TABS : TABS.filter((t) => t.key !== 'plan')} active={tab} onSelect={switchTab} />
+  if (live && tab === 'plan') {
+    return (
+      <div className="game-list live-tables">
+        {tabs}
+        {player === null
+          ? <button className="primary" onClick={onSignIn}>Sign in to see available times</button>
+          : <LivePlanner key={player.id} onInvite={onInvite} onUnauthorized={onSignIn} onShowTables={() => switchTab('active')} />}
+      </div>
+    )
+  }
+
   return (
     <div className={live ? 'game-list live-tables' : 'game-list'}>
+      {live && tabs}
       <div className="games-filter">
         <input
           type="search"
@@ -585,7 +609,7 @@ export function GameList({ games, player, busy, onOpenGame, onJoin, live = false
         )}
       </div>
 
-      <Tabs tabs={TABS} active={tab} onSelect={setTab} />
+      {!live && tabs}
 
       {tab === 'active' ? (
         <SortableTable

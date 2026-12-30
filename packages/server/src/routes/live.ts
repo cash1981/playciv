@@ -108,16 +108,17 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
   })
 
   app.get('/api/public/status', optionalAuth, async (c) => {
-    const now = new Date()
+    const now = context.now()
     let presence: { online: number; inLiveLobby: number } | null = null
     try {
       presence = await context.repo.countPresence(new Date(now.getTime() - PRESENCE_WINDOW_MS))
     } catch (error) {
       console.error('Presence could not be counted', error)
     }
-    const [liveGames, turnBasedGames] = await Promise.all([
+    const [liveGames, turnBasedGames, planningPlayers] = await Promise.all([
       context.repo.activeLiveGames(),
       context.repo.countActiveTurnBasedGames(),
+      context.repo.planningPlayers(now.getTime()).catch(() => null),
     ])
     // Every open page asks every few seconds, so only the seated players of the live games are read, not every account
     const usernames = await context.repo.playerUsernames(
@@ -129,6 +130,7 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
       online: presence?.online ?? null,
       inLiveLobby: presence?.inLiveLobby ?? null,
       turnBasedGames,
+      planningPlayers,
       liveGames: [...liveGames]
         .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
         .map((game) => toPublicSummary(renameSeats(game, usernames), viewerId)),

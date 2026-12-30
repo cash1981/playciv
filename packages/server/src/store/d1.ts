@@ -19,6 +19,8 @@
 import type { FinishedGame, GameState, HighscoreResult, RatedGame } from '@civ/engine'
 import { migrateGameState } from '@civ/engine'
 
+import type { LivePlan } from './live-plans.js'
+import { MAX_WINDOWS } from './live-plans.js'
 import type { RevisionCodec } from '../revision-delta.js'
 import { defaultRevisionCodec, sameJson } from '../revision-delta.js'
 import { ratedHighscore, resultFromGame } from './rating.js'
@@ -1009,6 +1011,63 @@ export class D1Repository implements Repository {
       .prepare(`SELECT COUNT(*) AS games FROM game WHERE active = 1 AND json_extract(state, '$.live') IS NULL`)
       .first<{ games: number }>()
     return row?.games ?? 0
+  }
+
+  async duePlans(now: number, until: number): Promise<readonly LivePlan[]> {
+    const rows = await this.db.prepare(`SELECT data FROM live_plan WHERE guest IS NOT NULL
+      AND starts > ? AND starts <= ? AND json_extract(data, '$.reminded') = 0 ORDER BY starts LIMIT 2`)
+      .bind(now, until).all<{ data: string }>()
+    return rows.results.map(({ data }) => JSON.parse(data) as LivePlan)
+  }
+
+  async livePlans(now: number): Promise<readonly LivePlan[]> {
+    const rows = await this.db.prepare(`SELECT data FROM live_plan p JOIN player u ON u.id = p.host
+      WHERE ends > ? AND u.disabled = 0`).bind(now).all<{ data: string }>()
+    return rows.results.map(({ data }) => JSON.parse(data) as LivePlan)
+  }
+
+  async livePlan(id: string): Promise<LivePlan | undefined> {
+    const data = await this.db.prepare('SELECT data FROM live_plan WHERE id = ?').bind(id).first<string>('data')
+    return data === null ? undefined : JSON.parse(data) as LivePlan
+  }
+
+  async planningPlayers(now: number): Promise<number> {
+    return await this.db.prepare(`SELECT COUNT(DISTINCT host) AS total FROM live_plan p
+      JOIN player u ON u.id = p.host WHERE guest IS NULL AND ends > ? + 1800000 AND u.disabled = 0`)
+      .bind(now).first<number>('total') ?? 0
+  }
+
+  async addPlan(plan: LivePlan, now: number): Promise<boolean> {
+    const result = await this.db.prepare(`INSERT INTO live_plan (id, host, starts, ends, data)
+      SELECT ?, ?, ?, ?, ?
+      WHERE (SELECT COUNT(*) FROM live_plan WHERE host = ? AND ends > ?) < ?
+      AND NOT EXISTS (SELECT 1 FROM live_plan WHERE host = ? AND ends > ?
+        AND json_extract(data, '$.start') < ? AND json_extract(data, '$.end') > ?)`)
+      .bind(plan.id, plan.host, plan.start, plan.end, JSON.stringify(plan),
+        plan.host, now, MAX_WINDOWS, plan.host, now, plan.end, plan.start).run()
+    return result.meta.changes === 1
+  }
+
+  async changePlan(before: LivePlan, after: LivePlan | null): Promise<boolean> {
+    const previous = JSON.stringify(before)
+    if (!after) {
+      const result = await this.db.prepare('DELETE FROM live_plan WHERE id = ? AND data = ?')
+        .bind(before.id, previous).run()
+      return result.meta.changes === 1
+    }
+    const { start, end } = after.booking ?? after
+    const guest = after.booking?.player ?? null
+    const result = await this.db.prepare(`UPDATE live_plan SET guest = ?, starts = ?, ends = ?, data = ?
+      WHERE id = ? AND data = ? AND (? IS NULL OR NOT EXISTS (
+        SELECT 1 FROM live_plan AS other WHERE other.id <> ? AND other.guest IS NOT NULL
+        AND other.starts < ? AND other.ends > ? AND (other.host IN (?, ?) OR other.guest IN (?, ?))
+      ))`).bind(guest, start, end, JSON.stringify(after), before.id, previous,
+      guest, before.id, end, start, before.host, guest, before.host, guest).run()
+    return result.meta.changes === 1
+  }
+
+  async expirePlans(now: number): Promise<void> {
+    await this.db.prepare('DELETE FROM live_plan WHERE ends <= ?').bind(now).run()
   }
 
   async recordPresence(playerId: string, place: PresencePlace, at: Date): Promise<void> {

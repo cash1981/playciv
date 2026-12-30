@@ -7,6 +7,7 @@
 import './views/AdminView.css'
 import './views/ReputationBadge.css'
 import './views/LivePanel.css'
+import './views/LivePlanner.css'
 import './views/AssistedActions.css'
 import './views/TileChoiceDialog.css'
 import './views/PanelStack.css'

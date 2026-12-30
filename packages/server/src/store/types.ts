@@ -11,6 +11,7 @@
  * against Cloudflare D1 (production, on the Worker).
  */
 
+import type { LivePlanStore } from './live-plans.js'
 import type { FinishedGame, GameState, HighscoreResult, TurnPhase, ReputationKind } from '@civ/engine'
 import { TURN_PHASES } from '@civ/engine'
 
@@ -306,7 +307,7 @@ export interface StoredReputationEvent {
   readonly at: string
 }
 
-export interface Repository {
+export interface Repository extends LivePlanStore {
   /** Records what a live game said; an id already there is left as it is. */
   addReputationEvents(events: readonly StoredReputationEvent[]): Promise<void>
   /** Every event of those players, oldest first. Names nobody has give nothing. */
