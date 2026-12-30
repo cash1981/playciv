@@ -6,6 +6,8 @@
 import { Component, Suspense, lazy } from 'react'
 import type { ReactNode } from 'react'
 
+import { useT } from '../i18n/index.js'
+
 export const GameView = lazy(() => import('./GameView.js').then((module) => ({ default: module.GameView })))
 export const AdminView = lazy(() => import('./AdminView.js').then((module) => ({ default: module.AdminView })))
 export const FaqView = lazy(() => import('./FaqView.js').then((module) => ({ default: module.FaqView })))
@@ -35,9 +37,10 @@ class PageFailure extends Component<{ readonly children: ReactNode }, { readonly
 
 /** Around a page from this file. Give it a key that changes with the page, so a failure does not follow along. */
 export function LazyPage({ children }: { readonly children: ReactNode }): React.JSX.Element {
+  const t = useT()
   return (
     <PageFailure>
-      <Suspense fallback={<p className="muted">Loading …</p>}>{children}</Suspense>
+      <Suspense fallback={<p className="muted">{t('General.Status.Loading')}</p>}>{children}</Suspense>
     </PageFailure>
   )
 }

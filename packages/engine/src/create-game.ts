@@ -9,12 +9,21 @@
 
 import { DEFAULT_TIME_CONTROL, newClock } from './clock.js'
 import type { TimeControl } from './clock.js'
-import gamedataWaw from '../data/gamedata-faf-waw.json' with { type: 'json' }
 
 import type { ComputerLevel } from './computer/level.js'
 import { createBoardForPlayers, tileAssetIdForNumber } from './board.js'
-import type { CultureEventReference, GameDataFile, GreatPersonReference, WonderReference } from './gamedata.js'
-import { cultureEventReference, greatPersonReference, readDeck, wonderReference } from './gamedata.js'
+import { CITY_STATES } from './data/city-states.js'
+import { CULTURE_CARDS } from './data/culture-cards.js'
+import type { CultureEventReference } from './data/culture-cards.js'
+import { GREAT_PERSONS } from './data/great-persons.js'
+import type { GreatPersonReference } from './data/great-persons.js'
+import { HUTS } from './data/huts.js'
+import { WAW_GAME_DATA } from './data/index.js'
+import type { GameData } from './data/index.js'
+import { VILLAGES } from './data/villages.js'
+import { WONDERS } from './data/wonders.js'
+import type { CityStateReference, HutVillageReference, WonderReference } from './gamedata.js'
+import { readDeck } from './gamedata.js'
 import type { CivItem, Item, SocialPolicyItem, TechItem } from './item.js'
 import type { Rng } from './random.js'
 import { nextIntBetween, nextId, seedFrom, shuffle } from './random.js'
@@ -26,37 +35,53 @@ import { DEFAULT_PLAYER_STATS } from './state.js'
 import { DEFAULT_GOVERNMENT } from './government.js'
 import type { GamePace } from './game-pace.js'
 
-/** Every great person's printed text in print order, computed once for the menu reference. */
-export const GREAT_PERSON_REFERENCE: readonly GreatPersonReference[] = greatPersonReference(
-  gamedataWaw as GameDataFile,
-)
+/** Every great person's printed text in print order, for the menu reference. */
+export const GREAT_PERSON_REFERENCE: readonly GreatPersonReference[] = GREAT_PERSONS
 
 /** Every unique culture event card across stages I–III in print order with deck counts. */
-export const CULTURE_EVENT_REFERENCE: readonly CultureEventReference[] = cultureEventReference(
-  gamedataWaw as GameDataFile,
-)
+export const CULTURE_EVENT_REFERENCE: readonly CultureEventReference[] = CULTURE_CARDS
 
-const GAMEDATA: Readonly<Record<GameType, GameDataFile>> = {
-  WAW: gamedataWaw as GameDataFile,
+const tokenImage = (name: string): string => `${name.replace(/ /g, '')}.png`
+
+/** Every unique hut token in print order with deck counts, rule text and image filename. */
+export const HUT_REFERENCE: readonly HutVillageReference[] = HUTS.map((entry) => ({
+  name: entry.name,
+  count: entry.count,
+  description: entry.description,
+  image: tokenImage(entry.name),
+}))
+
+/** Every unique village token in print order with deck counts, rule text and image filename. */
+export const VILLAGE_REFERENCE: readonly HutVillageReference[] = VILLAGES.map((entry) => ({
+  name: entry.name,
+  count: entry.count,
+  description: entry.description,
+  image: tokenImage(entry.name),
+}))
+
+/** Every city-state tile in print order with its printed bonus and image filename. */
+export const CITY_STATE_REFERENCE: readonly CityStateReference[] = CITY_STATES.map((entry) => ({
+  name: entry.name,
+  image: `${entry.image}.png`,
+}))
+
+const GAMEDATA: Readonly<Record<GameType, GameData>> = {
+  WAW: WAW_GAME_DATA,
 }
 
+/** Every wonder's name, era and printed text in print order, for the menu reference. */
+export const WONDER_REFERENCE: readonly WonderReference[] = WONDERS.map(
+  ({ name, type, description }): WonderReference => ({ name, type, description }),
+)
+
 /**
- * Every wonder's printed text, by name — a player aid, computed once, not
- * per game. Unlike `TECH_TEXT` (`packages/web/src/views/techText.ts`, which
- * has to be transcribed because the sheet's tech Description column was
- * never filled in), the Wonders sheet's Description column is populated, so
- * this reads straight from `gamedataWaw` rather than inventing wording.
+ * Every wonder's printed text, by name — a player aid. Unlike `TECH_TEXT`
+ * (`packages/web/src/views/techText.ts`, transcribed from the tech reference
+ * sheet), wonder descriptions live directly in `src/data/wonders.ts`.
  */
-const WONDER_ENTRIES = wonderReference(GAMEDATA.WAW)
-
-/** Every wonder's name, era and printed text in print order, computed once for the menu reference. */
-export const WONDER_REFERENCE: readonly WonderReference[] = WONDER_ENTRIES
-
 export const WONDER_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fromEntries(
-  WONDER_ENTRIES
-    .filter((entry): entry is WonderReference & { description: string } =>
-      entry.description !== null && entry.description !== '',
-    )
+  WONDERS
+    .filter((entry) => entry.description !== '')
     .map((entry): readonly [string, string] => [entry.name, entry.description]),
 )
 
@@ -67,9 +92,9 @@ const WONDER_LEVEL_BY_TYPE: Readonly<Record<WonderReference['type'], 1 | 2 | 3>>
   Modern: 3,
 }
 
-/** Every wonder's level by name, computed once from the Wonders sheet. */
+/** Every wonder's level by name, computed once from `src/data/wonders.ts`. */
 export const WONDER_LEVELS: Readonly<Record<string, 1 | 2 | 3>> = Object.fromEntries(
-  WONDER_ENTRIES.map((entry): readonly [string, 1 | 2 | 3] => [
+  WONDERS.map((entry): readonly [string, 1 | 2 | 3] => [
     entry.name,
     WONDER_LEVEL_BY_TYPE[entry.type],
   ]),

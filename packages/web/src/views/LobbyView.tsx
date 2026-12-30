@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { errorMessage, isUnauthorized } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { useActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
 import type { GameSummary, PlayerDto } from '../lib/api.js'
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export function LobbyView({ player, onOpenGame, onUnauthorized }: Props): React.JSX.Element {
+  const t = useT()
   const [games, setGames] = useState<readonly GameSummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -87,7 +89,7 @@ export function LobbyView({ player, onOpenGame, onUnauthorized }: Props): React.
               </select>
             </label>
             <button className="primary" type="submit" disabled={busy || name.trim() === ''}>
-              Create
+              {t('General.Button.Create')}
             </button>
           </form>
         </section>
@@ -116,7 +118,7 @@ export function LobbyView({ player, onOpenGame, onUnauthorized }: Props): React.
                   <span className="spacer" style={{ flex: 1 }} />
                   {game.youAreIn ? (
                     <button className="small" onClick={() => onOpenGame(game.id)}>
-                      Open
+                      {t('General.Button.Open')}
                     </button>
                   ) : (
                     <button
@@ -124,7 +126,7 @@ export function LobbyView({ player, onOpenGame, onUnauthorized }: Props): React.
                       disabled={busy || full || !game.active}
                       onClick={() => void run(() => api.join(game.id), () => onOpenGame(game.id))}
                     >
-                      {full ? 'Full' : 'Join'}
+                      {full ? 'Full' : t('General.Button.Join')}
                     </button>
                   )}
                 </li>

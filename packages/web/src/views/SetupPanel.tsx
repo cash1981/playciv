@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react'
 import { squareLabel } from '@civ/engine'
 import type { GrowDirection } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { PlayerView, SetupRequestBody } from '../lib/api.js'
 import { pressOnce } from './AssistedActions.js'
@@ -100,6 +101,7 @@ interface Props {
 
 /** The setup checklist. Nothing for a spectator, a replayed revision or a player with no setup (the tab is not shown then). */
 export function SetupPanel({ gameId, view, busy, readOnly, run }: Props): React.JSX.Element | null {
+  const t = useT()
   const setup = view.you?.setup ?? null
   const mapPicker = useMapPicker()
   const [sending, setSending] = useState(false)
@@ -276,7 +278,7 @@ export function SetupPanel({ gameId, view, busy, readOnly, run }: Props): React.
 
   const undoButton = (label: string, body: SetupRequestBody): React.JSX.Element => (
     <button type="button" className="small" aria-label={`Undo ${label}`} title={`Undo ${label}`} disabled={disabled} onClick={() => undo(body)}>
-      Undo
+      {t('General.Button.Undo')}
     </button>
   )
 

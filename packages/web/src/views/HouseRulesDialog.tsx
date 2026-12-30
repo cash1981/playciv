@@ -9,6 +9,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
 import { TILE_CHOICE_RULE } from '@civ/engine'
+
+import { useT, useTPlural } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { HouseRuleCatalogDto, HouseRuleInput } from '../lib/api.js'
 import {
@@ -118,6 +120,8 @@ interface Props {
 }
 
 export function HouseRulesDialog({ live = false, value, onDone, onCancel, returnFocusTo }: Props): React.JSX.Element {
+  const t = useT()
+  const tPlural = useTPlural()
   const nextKey = useRef(0)
   const makeDraft = (rule: OwnHouseRule): Draft => ({ key: nextKey.current++, ...rule })
   const [catalog, setCatalog] = useState<readonly HouseRuleCatalogDto[] | null>(null)
@@ -271,7 +275,7 @@ export function HouseRulesDialog({ live = false, value, onDone, onCancel, return
   return (
     <ReferenceDialog
       titleId={titleId}
-      title="House rules"
+      title={t('General.Term.HouseRules')}
       className="house-rules-dialog"
       onClose={requestClose}
       {...(returnFocusTo === undefined ? {} : { returnFocusTo })}
@@ -352,7 +356,7 @@ export function HouseRulesDialog({ live = false, value, onDone, onCancel, return
                         Page {page + 1} of {pageCount}
                       </span>
                       <button type="button" disabled={page >= pageCount - 1} onClick={() => setPage(page + 1)}>
-                        Next
+                        {t('General.Button.Next')}
                       </button>
                     </nav>
                   )}
@@ -387,7 +391,7 @@ export function HouseRulesDialog({ live = false, value, onDone, onCancel, return
                       onChange={(event) => change(draft.key, 'title', event.target.value)}
                     />
                     <span id={`${idPrefix}-th${draft.key}`} className="house-rule-count">
-                      {MAX_HOUSE_RULE_TITLE - draft.title.length} characters left
+                      {tPlural('General.Field.CharactersLeft', MAX_HOUSE_RULE_TITLE - draft.title.length)}
                     </span>
                   </div>
                   <div className="own-field">
@@ -401,7 +405,7 @@ export function HouseRulesDialog({ live = false, value, onDone, onCancel, return
                       onChange={(event) => change(draft.key, 'description', event.target.value)}
                     />
                     <span id={`${idPrefix}-dh${draft.key}`} className="house-rule-count">
-                      {MAX_HOUSE_RULE_DESCRIPTION - draft.description.length} characters left
+                      {tPlural('General.Field.CharactersLeft', MAX_HOUSE_RULE_DESCRIPTION - draft.description.length)}
                     </span>
                   </div>
                   {problem !== null && (
@@ -436,7 +440,7 @@ export function HouseRulesDialog({ live = false, value, onDone, onCancel, return
         ) : (
           <>
             <button type="button" onClick={onCancel}>
-              Cancel
+              {t('General.Button.Cancel')}
             </button>
             <button
               ref={doneRef}

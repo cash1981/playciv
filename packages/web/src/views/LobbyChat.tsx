@@ -7,6 +7,7 @@
 
 import { useState } from 'react'
 
+import { useT } from '../i18n/index.js'
 import type { ChatMessageDto, PlayerDto } from '../lib/api.js'
 import { ChatTimestamp } from './ChatTimestamp.js'
 import { Pager } from './Pager.js'
@@ -22,6 +23,7 @@ interface Props {
 const PAGE_SIZE = 10
 
 export function LobbyChat({ messages, player, busy, onSend }: Props): React.JSX.Element {
+  const t = useT()
   const [message, setMessage] = useState('')
   const [page, setPage] = useState(1)
 
@@ -75,7 +77,7 @@ export function LobbyChat({ messages, player, busy, onSend }: Props): React.JSX.
             placeholder={`Write as ${player.username} …`}
             style={{ flex: 1 }}
           />
-          <button disabled={busy || message.trim() === ''}>Send</button>
+          <button disabled={busy || message.trim() === ''}>{t('General.Button.Send')}</button>
         </form>
       )}
     </>

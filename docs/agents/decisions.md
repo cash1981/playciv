@@ -25,15 +25,31 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
 - **Log paging** (#410): live game responses carry only the newest 30 log lines (`log`, which the page does not read), replays keep their full logs; `/log/public` and `/log/private` return one page (`?page=&size=`, default 30, newest first, with the total) when `page` is given, otherwise the whole list. The Log panel pages on the server.
 - Only owners receive private hands, notes and logs; opponents see counts, card numbers and revealed information.
 - Great Person placement exposes an anonymous slot, not the card name.
-- **Numbers and levels on face-down cards** (human, 2026-12-24): "Other players' hands" writes each card's item number on
-  it, and a culture card's level (1 to 3). The view carries only those (`OpaquePlayerhand.handCards`), ordered by number:
-  no id and nothing about the card. A number is random per game, and a culture card's back shows its level. A few public
-  lines name no number (a built unit), so the hand is where others learn it. A card that has been shown (a unit that
-  fought, a revealed card) and is face down in a hand again can be recognised by its number, as the log already allows.
-  Which units are in a battlehand stays hidden: the list is the whole hand either way. Own culture cards say their level
-  too. A game created before the numbers were shuffled (November 2026) numbered its cards in catalogue order, so there the
-  view sends no number and sorts by category and level (told by the technologies' numbers still rising in order). Tests:
-  `engine/test/hidden-info.test.ts`, `draw-action.test.ts`, `assisted-units.test.ts`.
+- **Numbers, levels and images on face-down cards** (human, 2026-12-24; #520): "Other players' hands" writes each card's
+  item number under it (or on the striped card where no artwork is set), and a culture card's level (1 to 3). For hidden
+  cards, the view carries only public card-back / marker metadata (`OpaquePlayerhand.handCards`: `category`, `itemNumber`,
+  `cultureLevel`, `unitType`, and `greatPersonType`), ordered by number, with no id and nothing about the card's face. A
+  number is random per game, a culture card's back shows its level, a unit card's back shows its type (`infantry`,
+  `artillery`, `mounted`, `aircraft`), and a Great Person's marker type (`artist`, `builder`, `general`, `humanitarian`,
+  `merchant`, `scientist`) is public from the draw log and matching marker on the board. While a multi-draw Great Person
+  choice (`pendingRewards`, `kind: 'greatPerson'`) is unresolved, `greatPersonType` and all revealed fields are omitted
+  because the public log withholds the marker type until one card is kept. A few public lines name no number (a built
+  unit), so the hand is where others learn it. A card that has been shown (a unit that fought, a revealed card) and is
+  face down in a hand again can be recognised by its number, as the log already allows. Which units are in a battlehand
+  stays hidden: the list is the whole hand either way. Own culture cards say their level too. A game created before the
+  numbers were shuffled (November 2026) numbered its cards in catalogue order, so there the view sends no number and
+  sorts by category, level, unit type, Great Person marker type and revealed name (told by the technologies' numbers
+  still rising in order). In `OpponentHandPanel`, culture cards use `/items/culture{1,2,3}_back.png` (cropped from
+  `board/culture-track.png` and reproducible via `tools/item-assets.ps1`, sorted by level then item number, keeping the
+  `Level N` caption underneath), huts and villages share one `Huts & villages` row using
+  `/board/resources/{hut,village}.png` (huts first, then villages, each sorted by item number), units use
+  `/status-icons/{infantry,artillery,mounted,aircraft}.png` (sorted by type then item number), and Great Persons use
+  `/board/great%20people/<type>.png` (sorted by type then item number, falling back to `/items/greatperson_back.jpg`
+  when `greatPersonType` is absent). Once a Great Person card in hand is revealed (`!item.hidden`, not in an unresolved
+  choice), `OpaqueHandCard` also carries `revealedName`, `revealedImage` and `revealedDescription` (never `id` or
+  `blockaded`), and `OpponentHandPanel` shows it face-up with its card art, name, `#itemNumber` and tooltip (card label
+  plus printed effect), sorted before hidden cards of the same marker type. Tests:
+  `engine/test/hidden-info.test.ts`, `draw-action.test.ts`, `assisted-units.test.ts`, `web/src/views/OpponentHandPanel.test.tsx`.
 - Public totals (coins, combat, culture limits) are derived from revealed information only, even for the owner, so a total
   cannot leak private research.
 - Undo descriptions must not reveal more than the original public action.
@@ -144,8 +160,9 @@ Source: `packages/engine/src/turn.ts`, `packages/server/src/routes/play.ts`, `pa
 - Metropolis sprites are 170×82 px to cover two map routes; keep image and manifest sizes aligned
   (`tools/board-assets.ps1`).
 - Government selection and tech-pyramid placement are permissive bookkeeping unless an effect is automated. Change generated
-  data through its generator, never by patching to encode a rule; the Military Tradition/Pacifism pairing is fixed by
-  parsing and migration.
+  data (`board-assets.json`, artwork) through its generator, never by patching to encode a rule; card data lives in typed
+  modules under `packages/engine/src/data/` where the Military Tradition/Pacifism pairing is fixed directly (old saves are
+  still corrected by migration).
 - The owner deliberately commits FFG artwork to this public repository. Deleting files would not remove published copies, so
   reversing this needs an explicit history-cleanup decision.
 - **Player status sidebar (#342)** shows and edits every status value, built only from fields the old panel showed, so it
@@ -354,7 +371,7 @@ Source: `packages/engine/src/victory.ts`; tests `victory.test.ts`, server `victo
 Cancellation (#301, #336; human) takes effect at once, as an event that rewinds the game. There is no dispute, response
 window, pass or pause: players are trusted to wait for each other (human), and gameplay, chat, notes and orders are never
 blocked. The one question asked before something happens is the Great Person kill below, and it does not block play either.
-Printed texts are in `gamedata-faf-waw.json`.
+Printed texts are in `packages/engine/src/data/`.
 
 - **Great Person kill** (#470; human 2026-12-22): a killed Great Person card is discarded faceup, which makes it public, so a
   Defection, Mass Defection or Wholesale Defection that strikes a Great Person first asks those who might cancel it. Judged
@@ -1603,8 +1620,9 @@ the vote undo reverses it. It covers buildings, wonders, figures and unit cards.
 - A building needs a revealed tech (the human's sheet); once its upgrade is unlocked only the upgrade is built, and its tech
   alone suffices (p. 22).
 - Squares: own outskirts, never a centre or city-state, allowed terrain, nothing built (see Replacing), no enemy figure
-  (p. 27). One limited building per city (Market/Bank, Temple/Cathedral, Barracks/Academy; p. 16-17), whoever built it, from
-  the shared supply. A shared square of two own cities may allow a second; no ruling was found, so it is not handled.
+  (p. 27). One starred building per city, whoever built it (pp. 16-17). The stars on the markers put Shipyard/Military Dock
+  in the same limit as Market/Bank, Temple/Cathedral and Barracks/Academy. Harbor has no star.
+  A shared square of two own cities may allow a second; no ruling was found, so it is not handled.
 - Production used: hand-set, then doubled, then the estimate (under Communism the shared figure, see City production). A Building Program marker is used up by any build and restored
   by undo. A caravan (F&F p. 7, human) adds 2, never doubled, and every Build in the city uses it up, needed or not (except
   the Egyptians' free build); Devote and Harvest keep it.
@@ -1655,7 +1673,7 @@ A second action asks first and the engine refuses it without that confirmation. 
 
 - Any city may build a faceup market wonder. Its cost, printed or discounted by a revealed tech, is enforced like a building
   (human): rush trade is paid and refunded on undo; hammers from cards and Great Persons count through a hand-set
-  production. Angkor Wat is 15 with Theology until the sheet is fixed; Philosophy on the tech sheet is from later rules and
+  production. Angkor Wat is 15 with Theology (fixed directly in `packages/engine/src/data/wonders.ts`); Philosophy on the tech sheet is from later rules and
   gives no discount (human).
 - Placed in the outskirts on a non-water square that is empty or holds the player's own building, wonder or Great Person,
   with no enemy figure; one per city, not counted as the limited building.
@@ -1876,6 +1894,8 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
     square the player picks with Build's placement rules (or its upgrade once that is unlocked). The starting tech gives
     none (implementation's reading of "learns"), and neither does a hidden tech. The credit waits until used. A tech whose free building stands cannot be
     removed until the build is undone, or a player could swap techs and collect a second building.
+    Navy and Military Science unlock only starred buildings. Old free builds from either tech can still be undone
+    by vote, without granting a new credit.
 - Joining is the acceptance (human; the BoardGameArena model): the Join dialog shows the rules with "By joining you
   accept these rules.", there is no checkbox and nothing about acceptance is stored. A View button beside Join, also for
   signed-out visitors, shows them without joining. The games table lost its Type column (every game is Wisdom and
@@ -1904,13 +1924,19 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 ## Site menu and Docs references (#428)
 
-- The hamburger menu's **Docs** submenu (alongside **Rules**) holds **Great persons**, **Culture cards**, and **Wonders**
-  as text-only reference dialogs (`GreatPersonsDialog`, `CultureCardsDialog`, `WondersDialog`).
-- All three dialogs read only static deck catalogues (`GREAT_PERSON_REFERENCE`, `CULTURE_EVENT_REFERENCE`, `WONDER_REFERENCE`)
-  from `gamedata-faf-waw.json` and the engine's `WONDER_DATA` table (so Angkor Wat displays its corrected 15-hammer
-  Theology discount rather than the raw sheet's 10); they take no game state or player props.
-- Source: `packages/engine/src/gamedata.ts`, `packages/engine/src/create-game.ts`, `packages/web/src/views/Navigation.tsx`,
-  `CultureCardsDialog.tsx`, `WondersDialog.tsx`.
+- The hamburger menu's **Docs** submenu (alongside **Rules**) holds **Great persons**, **Culture cards**, **Wonders**,
+  and **Huts & villages** (`GreatPersonsDialog`, `CultureCardsDialog`, `WondersDialog`, `HutsVillagesDialog`).
+- Great persons, Culture cards, and Wonders are text-only reference dialogs; **Huts & villages** tabs across Huts,
+  Villages, and City-states with token artwork from `/items/` (`ReferenceCard` `imageSize="token"`) and rulebook text
+  from Base p. 20, *Fame and Fortune* p. 7, and *Wisdom and Warfare* pp. 9–10, 12.
+- All four dialogs read only static deck catalogues (`GREAT_PERSON_REFERENCE`, `CULTURE_EVENT_REFERENCE`,
+  `WONDER_REFERENCE`, `HUT_REFERENCE`, `VILLAGE_REFERENCE`, `CITY_STATE_REFERENCE`) exported from
+  `packages/engine/src/create-game.ts` (backed by `packages/engine/src/data/`) and the engine's `WONDER_DATA` table
+  (so Angkor Wat displays its corrected 15-hammer Theology discount); they take no game state or player props. Live
+  `HutItem.description` and `VillageItem.description` remain `null`.
+- Source: `packages/engine/src/data/`, `packages/engine/src/gamedata.ts`, `packages/engine/src/create-game.ts`,
+  `packages/web/src/views/Navigation.tsx`, `CultureCardsDialog.tsx`, `WondersDialog.tsx`, `HutsVillagesDialog.tsx`,
+  `ReferenceCard.tsx`.
 
 ## Expected game pace (#448)
 
@@ -2148,3 +2174,30 @@ Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts
 - The lobby list, the front page, the Join dialog and the game header say "Unrated". House rule, not FFG.
 
 Source: `packages/engine/src/create-game.ts`, `packages/server/src/store/{json-file,d1}.ts`; tests named `unrated-games`.
+
+## UI strings (#467)
+
+- **Zero-dependency typed helper:** `packages/web/src/i18n/` provides `createTranslator`, `formatMessage`, `t`, `tPlural`,
+  and React bindings (`I18nProvider`, `useI18n`, `useT`, `useTPlural`) with no external runtime library, so a different
+  backend can be swapped behind the same API later if #468 needs one.
+- **Flat catalog and strict types:** `en.ts` stores flat dot-namespaced `<Section>.<Kind>.<Name>` strings (`as const`).
+  Template literal types check keys and `{param}` placeholders at compile time; module-level label tables translated at
+  render time use `PlainMessageKey` (parameterless keys only). Lookup helpers use `Object.hasOwn` to block prototype
+  property leaks.
+- **Plurals and fallback:** `tPlural()` selects categories with `Intl.PluralRules` (bounded cache, supporting all
+  `Intl.LDMLPluralRule` suffixes for future locales). When a partial locale falls back to the default catalog for a plural
+  key, category selection uses `defaultLocale`'s rules (e.g. Russian `21` falling back to English picks `other`, not
+  `one`). `I18nContext` defaults to the English `defaultTranslator`, so standalone component tests need no provider wrapper.
+- **Semantic boundaries and scope:** share `General.*` only for semantically identical labels; never merge homonyms that
+  translate differently in other languages (e.g. UI `General.Button.Cancel` vs game-event `Log.Button.CancelAction`).
+  Scope is static web UI strings only: engine assisted reasons/summaries, `describeError()`, `gamedata-faf-waw.json` card
+  descriptions (`card-timing.ts` parses English prefixes from them), persisted game logs, and server emails remain
+  canonical English.
+- **Intentional copy normalizations:** `'Working …'` (spaced ellipsis matching `'Loading …'` and `'Saving …'`, replacing
+  `'Working…'` in `GlobalSpinner.tsx`) and `'1 character left'` via `tPlural` (replacing `'1 characters left'` in
+  `HouseRulesAdmin.tsx` and `HouseRulesDialog.tsx`).
+
+Source: `packages/web/src/i18n/en.ts`, `packages/web/src/i18n/translator.ts`, `packages/web/src/i18n/context.tsx`,
+`packages/web/src/i18n/index.ts`, `packages/web/src/main.tsx`, and 51 migrated web views/tests; tests in
+`packages/web/src/i18n/i18n.test.tsx`, `packages/web/src/views/ChoiceDialog.test.tsx`, and
+`packages/web/src/views/HouseRulesDialog.test.tsx`.

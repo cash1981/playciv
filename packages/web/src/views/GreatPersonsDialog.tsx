@@ -10,6 +10,7 @@ import type { RefObject } from 'react'
 import { GREAT_PERSON_REFERENCE } from '@civ/engine'
 import type { GreatPersonReference } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import { ReferenceCard } from './ReferenceCard.js'
 import { ReferenceDialog } from './ReferenceDialog.js'
 import { Tabs } from './Tabs.js'
@@ -29,13 +30,14 @@ const GROUPS: readonly { readonly type: string; readonly people: readonly GreatP
   }, [])
 
 export function GreatPersonsDialog({ onClose, returnFocusTo }: Props): React.JSX.Element {
+  const t = useT()
   const [active, setActive] = useState(GROUPS[0]?.type ?? '')
   const group = GROUPS.find((candidate) => candidate.type === active)
 
   return (
     <ReferenceDialog
       titleId="great-persons-title"
-      title="Great persons"
+      title={t('Game.Term.GreatPersons')}
       onClose={onClose}
       {...(returnFocusTo === undefined ? {} : { returnFocusTo })}
     >

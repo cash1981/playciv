@@ -26,6 +26,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
 
 foreach ($path in @($UserItems, $Moderator, $WaW)) {
     if (-not (Test-Path $path)) { throw "Could not find $path" }
@@ -102,6 +103,35 @@ if (Test-Path $wawExpansionsimDestination) { Remove-Item $wawExpansionsimDestina
 Copy-Item $wawExpansionismSource $wawExpansionsimDestination -Force
 Write-Host '  alias        expansionism.png -> expansionsim.png'
 $total++
+
+# Culture Event card backs (Levels I–III) cropped from the culture track strip
+# so "Other players' hands" can show the level visually without scanning cards.
+$cultureTrackSource = Join-Path $Moderator 'map\culturetrack.png'
+if (-not (Test-Path $cultureTrackSource)) { throw "Could not find $cultureTrackSource" }
+$cultureTrack = New-Object System.Drawing.Bitmap $cultureTrackSource
+try {
+    $cultureCrops = @(
+        @{ file = 'culture1_back.png'; x = 598;  y = 53; w = 94; h = 117 },
+        @{ file = 'culture2_back.png'; x = 1528; y = 52; w = 94; h = 117 },
+        @{ file = 'culture3_back.png'; x = 1878; y = 52; w = 94; h = 117 }
+    )
+    foreach ($crop in $cultureCrops) {
+        $rect = New-Object System.Drawing.Rectangle $crop.x, $crop.y, $crop.w, $crop.h
+        $dst = New-Object System.Drawing.Bitmap $crop.w, $crop.h, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $graphics = [System.Drawing.Graphics]::FromImage($dst)
+        try {
+            $graphics.DrawImage($cultureTrack, (New-Object System.Drawing.Rectangle 0, 0, $crop.w, $crop.h), $rect, [System.Drawing.GraphicsUnit]::Pixel)
+            $dst.Save((Join-Path $WebPublic $crop.file), [System.Drawing.Imaging.ImageFormat]::Png)
+        } finally {
+            $graphics.Dispose()
+            $dst.Dispose()
+        }
+        $total++
+    }
+} finally {
+    $cultureTrack.Dispose()
+}
+Write-Host '  cultureback    3 files'
 
 Write-Host "`nWrote $total images to $WebPublic"
 Write-Host 'Space Flight has no artwork here: it is the level 5 tech added in code, not from the spreadsheet; its card art is copied separately by tools/tech-assets.ps1.'

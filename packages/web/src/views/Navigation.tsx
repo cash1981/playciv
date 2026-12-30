@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 
+import { useT } from '../i18n/index.js'
 import type { PlayerDto } from '../lib/api.js'
 import { DEFAULT_AVATAR_URL, fallbackToDefaultAvatar } from '../lib/avatar.js'
 import type { Theme } from '../theme.js'
@@ -7,6 +8,7 @@ import { useMatchMedia } from './DisplaySettings.js'
 import { CultureCardsDialog } from './CultureCardsDialog.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { GreatPersonsDialog } from './GreatPersonsDialog.js'
+import { HutsVillagesDialog } from './HutsVillagesDialog.js'
 import { WondersDialog } from './WondersDialog.js'
 import './Navigation.css'
 
@@ -43,7 +45,7 @@ const ruleGroups = [
 ] as const
 
 type Submenu = 'docs' | 'help' | 'actions' | 'account'
-type ReferenceDialogKind = 'great-persons' | 'culture-cards' | 'wonders'
+type ReferenceDialogKind = 'great-persons' | 'culture-cards' | 'wonders' | 'huts-villages'
 
 /**
  * The game-scoped menu actions `GameView` exposes to this menu (issue #177):
@@ -99,6 +101,7 @@ export function Navigation({
   onToggleTheme,
   game = null,
 }: NavigationProps): React.JSX.Element {
+  const t = useT()
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const [open, setOpen] = useState(false)
   // One submenu open at a time keeps the sheet short on a phone.
@@ -209,13 +212,16 @@ export function Navigation({
   const docsRows = (
     <>
       <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('great-persons')}>
-        Great persons
+        {t('Game.Term.GreatPersons')}
       </button>
       <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('culture-cards')}>
-        Culture cards
+        {t('Game.Term.CultureCards')}
       </button>
       <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('wonders')}>
-        Wonders
+        {t('Game.Panel.Wonders')}
+      </button>
+      <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('huts-villages')}>
+        Huts &amp; villages
       </button>
     </>
   )
@@ -265,7 +271,7 @@ export function Navigation({
           disabled={game.endDisabled}
           onClick={() => setShowEndGame(true)}
         >
-          End game
+          {t('General.Button.EndGame')}
         </button>
       )}
       {game.canDelete && (
@@ -537,6 +543,12 @@ export function Navigation({
       )}
       {referenceDialog === 'wonders' && (
         <WondersDialog
+          returnFocusTo={docsOpener}
+          onClose={() => setReferenceDialog(null)}
+        />
+      )}
+      {referenceDialog === 'huts-villages' && (
+        <HutsVillagesDialog
           returnFocusTo={docsOpener}
           onClose={() => setReferenceDialog(null)}
         />

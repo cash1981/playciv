@@ -17,6 +17,7 @@ import type { CancellationCommand } from '@civ/engine'
 import { stopCancelPick, useCancelPick } from '../lib/cancelPick.js'
 import { KillCancelPrompt } from './KillCancelPrompt.js'
 import { api } from '../lib/api.js'
+import { useT } from '../i18n/index.js'
 import type { GameRevisionView, LogEntryDto, PendingUndoDto, PlayerView } from '../lib/api.js'
 import { formatTimestamp } from '../lib/formatTimestamp.js'
 import { revealPanel } from '../lib/reveal.js'
@@ -44,6 +45,7 @@ const KILLS_ID = 'kill-votes'
 export const LOG_PAGE_SIZE = 30
 
 export function LogPanel({ gameId, busy, run, reloadCount, historical = null, readOnly = false, view }: Props): React.JSX.Element {
+  const t = useT()
   const [tab, setTab] = useState<Tab>('public')
   const [publicLog, setPublicLog] = useState<readonly LogEntryDto[]>([])
   const [privateLog, setPrivateLog] = useState<readonly LogEntryDto[]>([])
@@ -172,7 +174,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
   }, [page, pageCount, tab])
 
   return (
-    <CollapsiblePanel id="log" title="Log" defaultOpen>
+    <CollapsiblePanel id="log" title={t('Game.Panel.Log')} defaultOpen>
       {loadError !== null && <div className="error">{loadError}</div>}
 
       <div className="row">
@@ -192,7 +194,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
         </button>
         <span style={{ flex: 1 }} />
         <button className="small" onClick={() => void trackActivity(load())}>
-          Refresh
+          {t('General.Button.Refresh')}
         </button>
       </div>
 
@@ -230,7 +232,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
                   submitCancellation(commandFor(entry.id, cancelPick))
                 }}
               >
-                Cancel
+                {t('Log.Button.CancelAction')}
               </button>
             )}
             {tab === 'public' && kingFor(entry.id) !== undefined && (

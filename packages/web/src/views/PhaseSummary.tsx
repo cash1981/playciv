@@ -12,6 +12,8 @@ import { useLayoutEffect, useState } from 'react'
 import { TURN_PHASE_LABEL } from '@civ/engine'
 import type { TurnPhase } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
+import type { PlainMessageKey } from '../i18n/index.js'
 import type { PlayerView } from '../lib/api.js'
 import { usePanelLayout } from './PanelStack.js'
 import { earliestOthers } from './turnFocus.js'
@@ -241,16 +243,16 @@ const SHORTCUTS: readonly { readonly key: string; readonly label: string; readon
  * panel, for one, is not there for everybody. Shown when the panels are stacked; with tabs, the tab row is the way
  * to them.
  */
-const PANEL_SHORTCUTS: readonly { readonly key: string; readonly label: string }[] = [
-  { key: 'draw', label: 'Draw' },
-  { key: 'chat-orders', label: 'Chat' },
-  { key: 'opponent-hands', label: "Other players' hands" },
-  { key: 'battle', label: 'Battle' },
-  { key: 'social-policy', label: 'Social policy' },
-  { key: 'coins', label: 'Coins' },
-  { key: 'wonders', label: 'Wonders' },
-  { key: 'log', label: 'Log' },
-  { key: 'revealed', label: 'Revealed' },
+const PANEL_SHORTCUTS: readonly { readonly key: string; readonly labelKey: PlainMessageKey }[] = [
+  { key: 'draw', labelKey: 'Game.Panel.Draw' },
+  { key: 'chat-orders', labelKey: 'Game.Panel.Chat' },
+  { key: 'opponent-hands', labelKey: 'Game.Panel.OtherPlayersHands' },
+  { key: 'battle', labelKey: 'Game.Panel.Battle' },
+  { key: 'social-policy', labelKey: 'Game.Panel.SocialPolicy' },
+  { key: 'coins', labelKey: 'Game.Panel.Coins' },
+  { key: 'wonders', labelKey: 'Game.Panel.Wonders' },
+  { key: 'log', labelKey: 'Game.Panel.Log' },
+  { key: 'revealed', labelKey: 'Game.Panel.Revealed' },
 ]
 
 /** The keys of the {@link PANEL_SHORTCUTS} whose panel is on the page now, read after every render. */
@@ -274,11 +276,15 @@ function usePresentPanels(enabled: boolean): readonly string[] {
  * player with nothing to do there has none either), so the button is never dead.
  */
 export function PageShortcuts({ actions }: { readonly actions: boolean }): React.JSX.Element {
+  const t = useT()
   const stacked = usePanelLayout() === 'stacked'
   const present = usePresentPanels(stacked)
   const shown = [
     ...SHORTCUTS.filter((shortcut) => actions || shortcut.onlyWithActions !== true),
-    ...PANEL_SHORTCUTS.filter((shortcut) => present.includes(shortcut.key)),
+    ...PANEL_SHORTCUTS.filter((shortcut) => present.includes(shortcut.key)).map(({ key, labelKey }) => ({
+      key,
+      label: t(labelKey),
+    })),
   ]
   return (
     <nav className="page-shortcuts" aria-label="Go to">

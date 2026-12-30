@@ -13,6 +13,7 @@ import { useEffect, useId, useRef } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
+import { useT } from '../i18n/index.js'
 import './AssistedActions.css'
 
 interface Props {
@@ -47,7 +48,10 @@ function tabbable(root: HTMLElement): HTMLElement[] {
   })
 }
 
-export function ChoiceDialog({ title, okLabel = 'OK', cancelLabel = 'Cancel', okDisabled = false, onOk, onCancel, extraActions, children }: Props): React.JSX.Element {
+export function ChoiceDialog({ title, okLabel, cancelLabel, okDisabled = false, onOk, onCancel, extraActions, children }: Props): React.JSX.Element {
+  const t = useT()
+  const resolvedOkLabel = okLabel ?? t('General.Button.Ok')
+  const resolvedCancelLabel = cancelLabel ?? t('General.Button.Cancel')
   const titleId = useId()
   const dialogRef = useRef<HTMLElement | null>(null)
   const okRef = useRef<HTMLButtonElement | null>(null)
@@ -116,11 +120,11 @@ export function ChoiceDialog({ title, okLabel = 'OK', cancelLabel = 'Cancel', ok
         <div className="choice-dialog-body">{children}</div>
         <div className="choice-dialog-actions">
           <button type="button" onClick={onCancel}>
-            {cancelLabel}
+            {resolvedCancelLabel}
           </button>
           {extraActions}
           <button ref={okRef} type="button" className="primary" disabled={okDisabled} onClick={onOk}>
-            {okLabel}
+            {resolvedOkLabel}
           </button>
         </div>
       </section>

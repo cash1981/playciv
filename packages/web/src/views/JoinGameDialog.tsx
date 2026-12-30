@@ -5,6 +5,7 @@
 
 import type { RefObject } from 'react'
 
+import { useT } from '../i18n/index.js'
 import type { GamePace, HouseRule } from '../lib/api.js'
 import { HouseRulesView } from './HouseRulesView.js'
 import { PaceBadge } from './PaceBadge.js'
@@ -37,6 +38,7 @@ export function JoinGameDialog({
   onClose,
   onConfirm,
 }: Props): React.JSX.Element {
+  const t = useT()
   return (
     <ReferenceDialog
       titleId="join-color-title"
@@ -54,7 +56,7 @@ export function JoinGameDialog({
         {unrated && <p><strong>Unrated:</strong> this game does not count in the highscore or the rating.</p>}
         {houseRules.length > 0 && (
           <section className="join-house-rules" aria-label="House rules of this game">
-            <h3>House rules</h3>
+            <h3>{t('General.Term.HouseRules')}</h3>
             <HouseRulesView rules={houseRules} headingLevel={4} scrollable />
             <p className="accept-rules">By joining you accept these rules.</p>
           </section>
@@ -83,7 +85,7 @@ export function JoinGameDialog({
           </div>
         </fieldset>
         <div className="join-color-actions">
-          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="button" onClick={onClose}>{t('General.Button.Cancel')}</button>
           <button
             type="button"
             className="success"

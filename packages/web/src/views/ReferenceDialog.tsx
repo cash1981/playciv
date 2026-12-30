@@ -13,6 +13,8 @@
 import { useEffect, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
+import { useT } from '../i18n/index.js'
+
 interface Props {
   /** Names the heading for `aria-labelledby`; must be unique on the page. */
   readonly titleId: string
@@ -35,6 +37,7 @@ export function ReferenceDialog({
   className,
   children,
 }: Props): React.JSX.Element {
+  const t = useT()
   const dialogRef = useRef<HTMLElement | null>(null)
   const closeRef = useRef<HTMLButtonElement | null>(null)
   // Kept in a ref so a fresh `onClose` each render cannot re-run the effect and
@@ -113,7 +116,7 @@ export function ReferenceDialog({
         <div className="reference-heading">
           <h2 id={titleId}>{title}</h2>
           <button ref={closeRef} type="button" onClick={onClose}>
-            Close
+            {t('General.Button.Close')}
           </button>
         </div>
         {children}

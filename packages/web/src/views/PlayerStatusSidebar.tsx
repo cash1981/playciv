@@ -25,6 +25,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 
+import { useT } from '../i18n/index.js'
+
 import {
   GOVERNMENTS,
   INVESTMENT_CARDS,
@@ -159,6 +161,7 @@ function MovementIcon({ color }: { readonly color: string | null }): React.JSX.E
 }
 
 function CombatIcon({ value }: { readonly value: number }): React.JSX.Element {
+  const t = useT()
   const text = formatCombat(value)
   const fontSize = text.length <= 2 ? 44 : text.length === 3 ? 34 : 27
   return (
@@ -166,10 +169,10 @@ function CombatIcon({ value }: { readonly value: number }): React.JSX.Element {
       className="pss-icon"
       viewBox="0 0 128 128"
       role="img"
-      aria-label="Combat"
+      aria-label={t('Game.Term.Combat')}
       data-testid="combat-icon"
     >
-      <title>Combat</title>
+      <title>{t('Game.Term.Combat')}</title>
       <polygon points={STARBURST_POINTS} fill="#e8532b" stroke="#7a2412" strokeWidth="3" strokeLinejoin="round" />
       <circle cx="64" cy="64" r="34" fill="#fff1d0" stroke="#7a2412" strokeWidth="3" />
       <text
@@ -496,6 +499,7 @@ function PlayerBlock({
   /** Opens the government card reference; the button is where focus returns to. */
   readonly onShowReference: (opener: HTMLElement) => void
 }): React.JSX.Element {
+  const t = useT()
   const { stats } = block
   const leader = leaderUrl(block.civilizationName, block.color)
   const heading = `${block.username} - ${block.civilizationName ?? 'hidden'}`
@@ -674,29 +678,29 @@ function PlayerBlock({
         </button>
       </p>
       <ul className="pss-grid" aria-label="Economy">
-        <Stat name="Coins" value={totalCoins(stats.coinSources)}>
-          <FileIcon file="coins.png" label="Coins" />
+        <Stat name={t('Game.Panel.Coins')} value={totalCoins(stats.coinSources)}>
+          <FileIcon file="coins.png" label={t('Game.Panel.Coins')} />
         </Stat>
-        <Stat name="Trade" value={stats.trade} control={edit('trade')}>
-          <FileIcon file="trade.png" label="Trade" />
+        <Stat name={t('Game.Term.Trade')} value={stats.trade} control={edit('trade')}>
+          <FileIcon file="trade.png" label={t('Game.Term.Trade')} />
         </Stat>
-        <Stat name="Culture" value={stats.culture} control={edit('culture')}>
-          <FileIcon file="culture.png" label="Culture" />
+        <Stat name={t('Game.Term.Culture')} value={stats.culture} control={edit('culture')}>
+          <FileIcon file="culture.png" label={t('Game.Term.Culture')} />
         </Stat>
         <Stat name="Movement" value={movementShown} control={edit('mvmt')}>
           <MovementIcon color={block.color} />
         </Stat>
         {editorIn(['trade', 'culture', 'mvmt'])}
       </ul>
-      <ul className="pss-grid" aria-label="Units">
-        <Stat name="Infantry" value={stats.infantry} control={edit('infantry')}>
-          <FileIcon file="infantry.png" label="Infantry" />
+      <ul className="pss-grid" aria-label={t('Game.Term.Units')}>
+        <Stat name={t('Game.Term.Infantry')} value={stats.infantry} control={edit('infantry')}>
+          <FileIcon file="infantry.png" label={t('Game.Term.Infantry')} />
         </Stat>
-        <Stat name="Artillery" value={stats.artillery} control={edit('artillery')}>
-          <FileIcon file="artillery.png" label="Artillery" />
+        <Stat name={t('Game.Term.Artillery')} value={stats.artillery} control={edit('artillery')}>
+          <FileIcon file="artillery.png" label={t('Game.Term.Artillery')} />
         </Stat>
-        <Stat name="Mounted" value={stats.mounted} control={edit('mounted')}>
-          <FileIcon file="mounted.png" label="Mounted" />
+        <Stat name={t('Game.Term.Mounted')} value={stats.mounted} control={edit('mounted')}>
+          <FileIcon file="mounted.png" label={t('Game.Term.Mounted')} />
         </Stat>
         <Stat
           name={`Aircraft ${stats.aircraft ? 'unlocked' : 'locked'}`}

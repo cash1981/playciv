@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { useT } from './i18n/index.js'
 import { ApiError, api, storeToken, storedToken } from './lib/api.js'
 import type { PlayerDto } from './lib/api.js'
 import { HighscoreView } from './views/HighscoreView.js'
@@ -58,6 +59,7 @@ function screenFromPath(pathname: string): Screen {
 }
 
 export function App(): React.JSX.Element {
+  const t = useT()
   const [player, setPlayer] = useState<PlayerDto | null>(null)
   const [showLogin, setShowLogin] = useState(false)
   const [checking, setChecking] = useState(true)
@@ -196,7 +198,7 @@ export function App(): React.JSX.Element {
     return (
       <div className="app">
         <div className="app-main">
-          <p className="muted">Loading …</p>
+          <p className="muted">{t('General.Status.Loading')}</p>
         </div>
         <Footer />
       </div>

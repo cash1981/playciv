@@ -263,6 +263,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     real touch device.
 - **Route playback:** not checked on a real device; it only follows the figure; a battle or loot that happened on the way is not shown. Going back one revision
   does not play the route in reverse. When more than 4 moves arrive at once, the newest 4 play and a group can be cut in half.
+- **UI string centralization (#467):** the `packages/web/src/i18n/` helper and 91 shared/pilot keys are in place across 51
+  web files; remaining hardcoded web UI strings (~1,400 sites, including `packages/web/src/views/GameView.tsx` which was
+  skipped while claimed by `oracle-battlehand`) and inline link-slot interpolation for multi-link prose sentences
+  (`AboutView`, `Footer`) are deferred to follow-up PRs before #468. Engine-authored strings, `gamedata-faf-waw.json`,
+  persisted logs, and server emails stay canonical English.
 
 ## Per-card and per-tech gaps
 

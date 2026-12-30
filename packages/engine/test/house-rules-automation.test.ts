@@ -15,6 +15,7 @@ import { mapCellOf } from '../src/blockade.js'
 import { mapTop } from '../src/board.js'
 import { foundCityCheck } from '../src/city-founding.js'
 import { createGame } from '../src/create-game.js'
+import { FREE_BUILDING_TECHS, houseFreeBuildKind } from '../src/house-free-building.js'
 import { AUTOMATED_CATALOG_RULES } from '../src/house-rules.js'
 import type { CatalogAutomation } from '../src/house-rules.js'
 import { unwrap, unwrapErr } from '../src/result.js'
@@ -306,9 +307,27 @@ describe('Free building', () => {
     expect(me(removed).techsChosen.some((tech) => tech.name === 'Pottery')).toBe(false)
   })
 
-  it('gives nothing for a starred building, and only the unstarred one of Military Science', () => {
-    expect(owed(scene({ techs: ['Currency', 'Metalworking', 'Philosophy'] }))).toEqual([])
-    expect(offered(scene({ techs: ['Military Science'] }))).toEqual(['Military Science: Military Dock'])
+  it('grants only the eight unstarred buildings, including their upgraded forms', () => {
+    expect([...FREE_BUILDING_TECHS].sort()).toEqual([
+      'Code of Laws', 'Construction', 'Engineering', 'Navigation', 'Pottery', 'Printing Press', 'Railroad', 'Writing',
+    ])
+    expect(owed(scene({ techs: ['Currency', 'Metalworking', 'Philosophy', 'Banking', 'Theology', 'Navy', 'Military Science'] }))).toEqual([])
+  })
+
+  it.each(['Navy', 'Military Science'])('can undo an old %s build without issuing a new credit', (techName) => {
+    // A Harbor supplies the same water-square placement and vote history as a pre-fix naval build.
+    const after = unwrap(build(scene({ techs: ['Navigation', techName] }), 'Navigation'))
+    const saved = {
+      ...after,
+      assistedActions: after.assistedActions.map((record) =>
+        record.id === 'free-1' ? { ...record, kind: houseFreeBuildKind(techName) } : record,
+      ),
+    }
+    expect(removeTech(saved, { playerId: CASH1981, techName }).ok).toBe(false)
+    const undone = undoByVote(saved, lineOf(saved, 'free-1'))
+    expect(removeTech(undone, { playerId: CASH1981, techName }).ok).toBe(true)
+    expect(owed(undone).map((credit) => credit.techName)).toEqual(['Navigation'])
+    expect(undone.log.some((entry) => entry.publicLog?.includes('no new free building is due'))).toBe(true)
   })
 
   it('gives the upgraded building once its upgrade is known', () => {

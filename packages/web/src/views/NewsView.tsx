@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { NewsPostDto } from '../lib/api.js'
 import { excerpt } from './LatestNews.js'
@@ -16,6 +17,7 @@ function readingMinutes(markdown: string): number {
 }
 
 export function NewsView(): React.JSX.Element {
+  const t = useT()
   const [posts, setPosts] = useState<readonly NewsPostDto[] | null>(null)
   const [failed, setFailed] = useState(false)
   // The older posts the reader has unfolded; the newest is always shown in full
@@ -54,7 +56,7 @@ export function NewsView(): React.JSX.Element {
     <div className="news-page">
       <h1>News</h1>
       {failed && <p className="error" role="alert">The news could not be loaded. Try again later.</p>}
-      {!failed && posts === null && <p className="muted">Loading …</p>}
+      {!failed && posts === null && <p className="muted">{t('General.Status.Loading')}</p>}
       {posts !== null && posts.length === 0 && <p className="muted">No news yet.</p>}
       {posts !== null && posts.length > 0 && (
         <div className="news-layout">

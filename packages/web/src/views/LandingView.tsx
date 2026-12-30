@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { COMPUTER_LEVELS, REPUTATION_MINIMUMS, GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isComputerLevel, isGamePace } from '@civ/engine'
 import type { ComputerLevel, GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { useActivity } from '../lib/activity.js'
 import { api } from '../lib/api.js'
 import { whenVisible } from '../lib/polling.js'
@@ -40,6 +41,7 @@ const isWholeTimeControl = (control: TimeControl | undefined): boolean =>
 export const LIVE_LOBBY_REFRESH_MS = 10_000
 
 export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Props): React.JSX.Element {
+  const t = useT()
   const live = mode === 'live'
 
   const [games, setGames] = useState<readonly PublicGameSummary[]>([])
@@ -422,7 +424,7 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
                 type="submit"
                 disabled={busy || (!live && name.trim() === '') || badTime || (isPrivate && invited.length !== numOfPlayers - 1)}
               >
-                Create
+                {t('General.Button.Create')}
               </button>
             </div>
           </form>

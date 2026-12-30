@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import type { PublicTradeOffer } from '@civ/engine'
 
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
 import type { Run } from './GameView.js'
@@ -46,6 +47,7 @@ interface Props {
  * Leaving the field saves what it shows, as the Status panel's Trade does.
  */
 export function TradeCollected({ gameId, view, busy, readOnly, run }: Props): React.JSX.Element | null {
+  const t = useT()
   const you = view.you
   const stored = you?.stats.trade ?? 0
   const suggested = you?.tradeEstimate.total ?? 0
@@ -86,13 +88,13 @@ export function TradeCollected({ gameId, view, busy, readOnly, run }: Props): Re
   return (
     <div className="trade-box">
       <div className="trade-collected">
-        <label htmlFor="trade-input">Trade</label>
+        <label htmlFor="trade-input">{t('Game.Term.Trade')}</label>
         <input
           id="trade-input"
           className="stat-input"
           type="text"
           inputMode="numeric"
-          aria-label="Trade"
+          aria-label={t('Game.Term.Trade')}
           title={estimate.collected
             ? 'Your trade: the coins you kept plus the trade around your cities. Edit it and leave the field to save.'
             : estimate.set

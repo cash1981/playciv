@@ -11,7 +11,7 @@ import type { HouseFreeBuildKind } from './house-free-building.js'
 import type { HouseRuleAutomation } from './house-rules.js'
 import type { GameClock, TimeControl } from './clock.js'
 import type { HutItem, Item, SocialPolicyItem, TechItem, UnitItem, CivItem, PyramidPlacement, VillageItem } from './item.js'
-import { isUnit } from './item.js'
+import { isUnit, itemImage } from './item.js'
 import { drawTokensOf } from './zheng-he.js'
 import { cancellationView } from './cancellation.js'
 import type { CancellationHistory, CancellationView } from './cancellation.js'
@@ -28,7 +28,7 @@ import { ownCityPieces } from './city-founding.js'
 import { socialPolicySlots } from './social-policy-slots.js'
 import type { SocialPolicySlots } from './social-policy-slots.js'
 import { cityDefenceOf } from './city-defence.js'
-import { stackingLimitOf } from './great-person-effects.js'
+import { greatPersonMarkerAssetId, stackingLimitOf } from './great-person-effects.js'
 import { brandenburgZonesOf } from './brandenburg.js'
 import type { BrandenburgZone } from './brandenburg.js'
 import { communismLocksOf } from './communism.js'
@@ -2382,14 +2382,37 @@ export interface PublicHandCounts {
 }
 
 /**
- * One card of an opponent's hand as the table may see it: the number every public line about it carries, and a culture
- * card's level, which its back shows. Never the card itself, and no id.
+ * The six public Great Person marker types (`great people/<type>`), matching the
+ * artwork under `packages/web/public/board/great people/`.
+ */
+export type GreatPersonMarkerType =
+  | 'artist'
+  | 'builder'
+  | 'general'
+  | 'humanitarian'
+  | 'merchant'
+  | 'scientist'
+
+/**
+ * One card of an opponent's hand as the table may see it: the number every public line about it carries, a culture
+ * card's level and a unit's type (which their backs show), and a Great Person's marker type once gained (omitted while
+ * a multi-draw choice is unresolved). Never the card itself, and no id.
  */
 export interface OpaqueHandCard {
   readonly category: keyof PublicHandCounts
   /** Absent in an old game whose numbers give the cards away (`numberedInCatalogueOrder`). */
   readonly itemNumber?: number
   readonly cultureLevel?: 1 | 2 | 3
+  /** On the card back of every unit card, so public. */
+  readonly unitType?: UnitType
+  /** Public from the matching Great Person marker on the board; omitted while a multi-draw choice is unresolved. */
+  readonly greatPersonType?: GreatPersonMarkerType
+  /** Name of a Great Person card that its owner has already revealed (`!item.hidden`). Absent while hidden. */
+  readonly revealedName?: string
+  /** Card-front image filename (`itemImage(item)`) for a revealed Great Person. Absent while hidden. */
+  readonly revealedImage?: string
+  /** Printed effect text of a revealed Great Person, for tooltip display. Absent while hidden. */
+  readonly revealedDescription?: string
 }
 
 export interface OpaquePlayerhand {
@@ -2404,7 +2427,7 @@ export interface OpaquePlayerhand {
   readonly numberOfItemsInHand: number
   /** Counts of the five public hand categories; no item data or order. */
   readonly publicHand: PublicHandCounts
-  /** The same cards one by one, ordered by item number (by category and level where no number is sent): never in draw order. */
+  /** The same cards one by one, ordered by item number (by category, level and type where no number is sent): never in draw order. */
   readonly handCards: readonly OpaqueHandCard[]
   /** How many of the hand's units are of each type; the unit type is on the card back, so it is public. */
   readonly unitTypes: Readonly<Record<UnitType, number>>
@@ -2468,7 +2491,32 @@ export interface OpaquePlayerhand {
 const numberedInCatalogueOrder = (state: GameState): boolean =>
   state.techs.length > 8 && state.techs.every((tech, index) => tech.itemNumber > (state.techs[index - 1]?.itemNumber ?? -Infinity))
 
-function opaqueHandCards(items: readonly Item[], numbered: boolean): readonly OpaqueHandCard[] {
+const UNIT_TYPE_ORDER: Readonly<Record<UnitType, number>> = {
+  infantry: 0,
+  artillery: 1,
+  mounted: 2,
+  aircraft: 3,
+}
+
+const GREAT_PERSON_MARKER_TYPES: Readonly<Record<string, GreatPersonMarkerType>> = {
+  'great people/artist': 'artist',
+  'great people/builder': 'builder',
+  'great people/general': 'general',
+  'great people/humanitarian': 'humanitarian',
+  'great people/merchant': 'merchant',
+  'great people/scientist': 'scientist',
+}
+
+function greatPersonMarkerTypeOf(item: Item): GreatPersonMarkerType | undefined {
+  const assetId = greatPersonMarkerAssetId(item)
+  return assetId === undefined ? undefined : GREAT_PERSON_MARKER_TYPES[assetId]
+}
+
+function opaqueHandCards(
+  items: readonly Item[],
+  pendingGreatPersonIds: ReadonlySet<string>,
+  numbered: boolean,
+): readonly OpaqueHandCard[] {
   const cards = items
     .flatMap((item): (OpaqueHandCard & { readonly itemNumber: number })[] => {
       const { itemNumber } = item
@@ -2477,18 +2525,46 @@ function opaqueHandCards(items: readonly Item[], numbered: boolean): readonly Op
       if (item.kind === 'cultureIII') return [{ category: 'cultureCards', itemNumber, cultureLevel: 3 }]
       if (item.kind === 'hut') return [{ category: 'huts', itemNumber }]
       if (item.kind === 'village') return [{ category: 'villages', itemNumber }]
-      if (item.kind === 'greatperson') return [{ category: 'greatPersons', itemNumber }]
-      return isUnit(item) ? [{ category: 'units', itemNumber }] : []
+      if (item.kind === 'greatperson') {
+        const isPending = pendingGreatPersonIds.has(item.id)
+        const greatPersonType = isPending ? undefined : greatPersonMarkerTypeOf(item)
+        const revealed = !isPending && !item.hidden
+        const image = revealed ? itemImage(item) : null
+        return [{
+          category: 'greatPersons',
+          itemNumber,
+          ...(greatPersonType === undefined ? {} : { greatPersonType }),
+          ...(revealed
+            ? {
+                revealedName: item.name,
+                ...(image === null ? {} : { revealedImage: image }),
+                ...(item.description === null || item.description === '' ? {} : { revealedDescription: item.description }),
+              }
+            : {}),
+        }]
+      }
+      return isUnit(item) ? [{ category: 'units', itemNumber, unitType: item.kind }] : []
     })
   if (numbered) return cards.sort((a, b) => a.itemNumber - b.itemNumber)
-  // Sorted by category and level: the order by number would say as much as the number does, and hand order shows the draws
+  // Sorted by category, level and type: the order by number would say as much as the number does, and hand order shows the draws
   return cards
     .map(({ itemNumber: _hidden, ...card }): OpaqueHandCard => card)
-    .sort((a, b) => a.category.localeCompare(b.category) || (a.cultureLevel ?? 0) - (b.cultureLevel ?? 0))
+    .sort((a, b) =>
+      a.category.localeCompare(b.category)
+      || (a.cultureLevel ?? 0) - (b.cultureLevel ?? 0)
+      || (a.unitType === undefined ? -1 : UNIT_TYPE_ORDER[a.unitType]) - (b.unitType === undefined ? -1 : UNIT_TYPE_ORDER[b.unitType])
+      || (a.greatPersonType ?? '').localeCompare(b.greatPersonType ?? '')
+      || (a.revealedName ?? '').localeCompare(b.revealedName ?? ''),
+    )
 }
 
 function opaque(state: GameState, player: Playerhand, viewerId: string): OpaquePlayerhand {
   const oracleSight = oracleSightOf(state, viewerId, player.playerId)
+  const pendingGreatPersonIds = new Set(
+    livePendingRewards(player)
+      .filter((reward) => reward.kind === 'greatPerson')
+      .flatMap((reward) => reward.candidateIds),
+  )
   return {
     playerId: player.playerId,
     username: player.username,
@@ -2505,7 +2581,7 @@ function opaque(state: GameState, player: Playerhand, viewerId: string): OpaqueP
       greatPersons: player.items.filter((item) => item.kind === 'greatperson').length,
       units: player.items.filter(isUnit).length,
     },
-    handCards: opaqueHandCards(player.items, !numberedInCatalogueOrder(state)),
+    handCards: opaqueHandCards(player.items, pendingGreatPersonIds, !numberedInCatalogueOrder(state)),
     unitTypes: {
       infantry: player.items.filter((item) => item.kind === 'infantry').length,
       artillery: player.items.filter((item) => item.kind === 'artillery').length,

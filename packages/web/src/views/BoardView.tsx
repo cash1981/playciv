@@ -78,6 +78,7 @@ import {
 import type { Board, BoardArea, BoardAsset, BoardPiece, Cell, MovementPlayer, RepositionableFigure } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { PHONE_QUERY, STACKED_QUERY } from '../lib/displaySettings.js'
 import { useMoveReplay } from '../lib/moveReplay.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
@@ -341,6 +342,7 @@ export function BoardPalette({
   onSelectAsset,
   readOnlyReason,
 }: BoardPaletteProps): React.JSX.Element {
+  const t = useT()
   const available = assets.filter((asset) => {
     if (asset.category !== category) return false
     const owner = whiteFigureCivilization(asset.id)
@@ -428,7 +430,7 @@ export function BoardPalette({
               </div>
             ))
           : inCategory.map(renderAsset)}
-        {inCategory.length === 0 && <p className="muted">Loading …</p>}
+        {inCategory.length === 0 && <p className="muted">{t('General.Status.Loading')}</p>}
       </div>
     </>
   )
@@ -462,6 +464,7 @@ export function BoardView({
   statusSidebar,
   run,
 }: Props): React.JSX.Element {
+  const t = useT()
   const [assets, setAssets] = useState<readonly BoardAsset[]>([])
   const [category, setCategory] = useState<BoardAsset['category']>('figure')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -1878,7 +1881,7 @@ export function BoardView({
             })
           }
         >
-          Undo
+          {t('General.Button.Undo')}
         </button>
         <button
           className="small"
@@ -2413,7 +2416,7 @@ export function BoardView({
                 {draft.exploreAfter === undefined ? 'Move' : 'Move and explore'}
               </button>
               <button type="button" disabled={busy} onClick={() => setRouteDraft(null)}>
-                Cancel
+                {t('General.Button.Cancel')}
               </button>
               {stackMates.length >= 2 && (
                 <button type="button" disabled={busy || readOnly} onClick={stepStackFromButton}>
@@ -2432,7 +2435,7 @@ export function BoardView({
               </button>
               <button
                 type="button"
-                aria-label="Remove last stop"
+                aria-label={t('Game.Action.RemoveLastStop')}
                 disabled={busy || readOnly || !canStepBack}
                 title={draft.via.length > 0 && !canStepBack ? 'The stop before cannot be a destination' : undefined}
                 // The last stop is the destination: dropping it ends the route at the stop before it
@@ -2446,7 +2449,7 @@ export function BoardView({
                   )
                 }}
               >
-                Remove last stop
+                {t('Game.Action.RemoveLastStop')}
               </button>
               <button
                 type="button"
@@ -2454,7 +2457,7 @@ export function BoardView({
                 disabled={busy || readOnly || draft.via.length === 0}
                 onClick={() => setRouteDraft({ ...draft, via: [], addingWaypoint: false })}
               >
-                Reset
+                {t('General.Button.Reset')}
               </button>
             </div>
           </div>
@@ -2484,7 +2487,7 @@ export function BoardView({
               <strong>Placing {pendingAsset.label}</strong>
               <span>Tap the board where it should go.</span>
               <button type="button" className="small" onClick={() => setPendingAssetId(null)}>
-                Cancel
+                {t('General.Button.Cancel')}
               </button>
             </div>
           )}
@@ -2499,7 +2502,7 @@ export function BoardView({
                   <strong>Moving {selected.label}</strong>
                   <span>Tap a destination on the board.</span>
                   <button type="button" className="small" onClick={() => setMoveModeId(null)}>
-                    Cancel
+                    {t('General.Button.Cancel')}
                   </button>
                 </div>
               )}
@@ -2621,7 +2624,7 @@ export function BoardView({
                     void run(() => api.removePiece(gameId, selected.id))
                   }}
                 >
-                  Remove
+                  {t('General.Button.Remove')}
                 </button>
               </div>
             </>
