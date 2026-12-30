@@ -184,6 +184,8 @@ interface Props {
   readonly tileChoice?: { readonly mayExplore: boolean }
   /** The player status sidebar, drawn to the right of the map (below it on a narrow screen). */
   readonly statusSidebar?: ReactNode
+  /** Pieces the computer just moved or put down, ringed so they are seen. */
+  readonly computerPieceIds?: ReadonlySet<string>
   readonly run: (action: () => Promise<PlayerView | unknown>) => Promise<void>
 }
 
@@ -462,6 +464,7 @@ export function BoardView({
   outOfTurnQuestion = null,
   tileChoice,
   statusSidebar,
+  computerPieceIds,
   run,
 }: Props): React.JSX.Element {
   const t = useT()
@@ -2053,7 +2056,7 @@ export function BoardView({
                     <Fragment key={piece.id}>
                       <img
                         data-piece-id={piece.id}
-                        className={`board-piece${piece.category === 'relic' ? ' board-piece-relic' : ''}${crossed ? ' board-piece-blockaded' : ''}${piece.id === selectedId ? ' selected' : ''}${grouped && piece.id !== selectedId && groupMembers.some((member) => member.id === piece.id) ? ' board-piece-grouped' : ''}${stepping?.glide === true ? ' board-piece-stepping' : ''}`}
+                        className={`board-piece${piece.category === 'relic' ? ' board-piece-relic' : ''}${crossed ? ' board-piece-blockaded' : ''}${piece.id === selectedId ? ' selected' : ''}${grouped && piece.id !== selectedId && groupMembers.some((member) => member.id === piece.id) ? ' board-piece-grouped' : ''}${stepping?.glide === true ? ' board-piece-stepping' : ''}${computerPieceIds?.has(piece.id) === true ? ' board-piece-computer' : ''}`}
                         src={assetUrl(piece.path)}
                         alt={blockaded ? `${piece.label}, blockaded` : disabledWonder ? `${piece.label}, disabled` : piece.label}
                         title={`${piece.label} · ${locationOf(board, areas, piece)}${blockaded ? ' · Blockaded by an enemy figure' : disabledWonder ? ' · Disabled' : ''}`}

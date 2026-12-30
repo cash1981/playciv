@@ -21,6 +21,9 @@ import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { useInLiveLobby } from '../lib/presence.js'
 import { followLiveGame, isUrgent, LIVE_CONNECTED_MS, whenVisible } from '../lib/polling.js'
 import { computerGameLabel, useComputerOpponent } from '../lib/computerOpponent.js'
+import { useComputerSpeed } from '../lib/computerSpeed.js'
+import { useComputerTurn } from '../lib/computerTurn.js'
+import { ComputerSpeedSelect, ComputerTurnPanel } from './ComputerTurnPanel.js'
 import { isLocalGame } from '../lib/localGames.js'
 import { useLiveAlerts } from '../lib/liveAlerts.js'
 import { LivePanel } from './LivePanel.js'
@@ -128,6 +131,9 @@ function PlayerChips({ player }: { readonly player: Seat }): React.JSX.Element |
     </span>
   )
 }
+
+/** One array for a game that is not loaded, so nothing looks as if it changed. */
+const NO_PIECES: PlayerView['board']['pieces'] = []
 
 interface Props {
   readonly gameId: string
@@ -632,7 +638,16 @@ export function GameView({
   // A game against the computer goes on for as long as this page is open (issue #195)
   const moveComputer = useCallback(async (tooMuch: number) => (await api.moveComputer(gameId, tooMuch)).rev, [gameId])
   const reloadQuietly = useCallback(() => reload(true), [reload])
-  const computer = useComputerOpponent(view, { paused: busy, move: moveComputer, reload: reloadQuietly })
+  const speed = useComputerSpeed()
+  const computer = useComputerOpponent(view, { paused: busy, move: moveComputer, reload: reloadQuietly, pauseMs: speed.pauseMs })
+  const computerTurn = useComputerTurn({
+    gameId,
+    rev: view?.rev ?? -1,
+    pieces: view?.board.pieces ?? NO_PIECES,
+    revisions,
+    playing: computer.playing,
+    follow: speed.id !== 'instant',
+  })
 
   const onLiveReady = useCallback(() => {
     void run(() => retryOnConflict(() => api.readyUp(gameId)), { playsOn: false })
@@ -980,6 +995,7 @@ export function GameView({
             </button>
           )}
           {isLocalGame(gameId) && <SaveGameButton gameId={gameId} />}
+          {displayedView.vsComputer === true && !ended && <ComputerSpeedSelect />}
           {/* A shortcut to the menu's End game: players missed it in the hamburger menu. */}
           {menuActions !== null && menuActions.canEnd && (
             <button
@@ -1100,6 +1116,7 @@ export function GameView({
         outOfTurnQuestion={notYourTurnQuestion(displayedView)}
         {...(usesTileChoice({ ...displayedView, houseRules: displayedView.houseRules ?? [] }) ? { tileChoice: { mayExplore: isOwnMovement(displayedView) } } : {})}
         {...(pickSquares === undefined ? {} : { pickSquares })}
+        {...(replaying ? {} : { computerPieceIds: computerTurn.pieceIds })}
         statusSidebar={
           <PlayerStatusSidebar
             gameId={gameId}
@@ -1111,6 +1128,8 @@ export function GameView({
         }
         run={run}
       />
+
+      <ComputerTurnPanel turn={computerTurn} playing={computer.playing} />
 
       <PhaseActionsPanel
         gameId={gameId}

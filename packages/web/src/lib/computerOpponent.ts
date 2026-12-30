@@ -22,6 +22,8 @@ const MOST_FAILURES = 4
 export type ComputerView = Pick<PlayerView, 'rev' | 'active' | 'vsComputer'> & { readonly you: unknown; readonly computerToMove?: boolean }
 
 interface Options {
+  /** Time before each of the computer's moves, `COMPUTER_PAUSE_MS` when not given. */
+  readonly pauseMs?: number
   /** True while the player's own action is on its way: the computer waits for it. */
   readonly paused: boolean
   /**
@@ -49,7 +51,7 @@ interface Trouble {
   readonly tooMuch: number
 }
 
-export function useComputerOpponent(view: ComputerView | null, { paused, move, reload }: Options): ComputerOpponent {
+export function useComputerOpponent(view: ComputerView | null, { paused, move, reload, pauseMs = COMPUTER_PAUSE_MS }: Options): ComputerOpponent {
   const [trouble, setTrouble] = useState<Trouble>({ rev: -1, failures: 0, tooMuch: 0 })
   const rev = view?.rev ?? -1
   const failures = trouble.rev === rev ? trouble.failures : 0
@@ -79,12 +81,12 @@ export function useComputerOpponent(view: ComputerView | null, { paused, move, r
           failed(caught instanceof ApiError && caught.status >= 500 && caught.status !== 507)
         }
       })()
-    }, COMPUTER_PAUSE_MS * (failures + 1))
+    }, pauseMs * (failures + 1))
     return () => {
       gone = true
       clearTimeout(timer)
     }
-  }, [waiting, stopped, paused, rev, failures, tooMuch, move, reload])
+  }, [waiting, stopped, paused, rev, failures, tooMuch, move, reload, pauseMs])
 
   // What was too much for the server stays so: the next try starts with less thought
   const retry = useCallback(() => setTrouble((last) => ({ ...last, failures: 0 })), [])
