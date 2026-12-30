@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { errorMessage, isUnauthorized } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type {
   ReputationEventDto,
@@ -82,6 +83,7 @@ export function AdminView({
   onBack,
   editorComponent: EditorComponent = MarkdownEditor,
 }: Props): React.JSX.Element {
+  const t = useT()
   const [users, setUsers] = useState<readonly AdminUserDto[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -240,7 +242,10 @@ export function AdminView({
       />
       <AdminTabs<SectionKey>
         label={`${group.label} sections`}
-        tabs={group.sections}
+        tabs={group.sections.map((item) => ({
+          key: item.key,
+          label: item.key === 'rules' ? t('General.Term.HouseRules') : item.label,
+        }))}
         active={section}
         panelId={(key) => `admin-panel-${key}`}
         onSelect={(key) => show(group.key, key)}
@@ -339,10 +344,10 @@ export function AdminView({
                           disabled={busy || draftUsername.trim() === ''}
                           onClick={() => void saveEdit(user)}
                         >
-                          Save
+                          {t('General.Button.Save')}
                         </button>
                         <button className="small" disabled={busy} onClick={() => setEditingId(null)}>
-                          Cancel
+                          {t('General.Button.Cancel')}
                         </button>
                       </>
                     ) : (
@@ -352,7 +357,7 @@ export function AdminView({
                         title="Edit username or email"
                         onClick={() => startEdit(user)}
                       >
-                        Edit
+                        {t('General.Button.Edit')}
                       </button>
                     )}
                     <button
@@ -360,7 +365,7 @@ export function AdminView({
                       disabled={busy || isCurrent || editing}
                       onClick={() => void remove(user)}
                     >
-                      Delete
+                      {t('General.Button.Delete')}
                     </button>
                   </li>
                 )
@@ -414,6 +419,7 @@ function ReputationAdminPanel({ usernames, onUnauthorized }: {
   readonly usernames: readonly string[]
   readonly onUnauthorized: () => void
 }): React.JSX.Element {
+  const t = useT()
   const [username, setUsername] = useState('')
   const [events, setEvents] = useState<readonly ReputationEventDto[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -471,7 +477,7 @@ function ReputationAdminPanel({ usernames, onUnauthorized }: {
           {[...events].reverse().map((event) => (
             <li key={event.id}>
               {REPUTATION_WORDS[event.kind]} · {event.gameName} · <ChatTimestamp createdAt={event.at} />{' '}
-              <button type="button" className="small danger" onClick={() => void remove(event)}>Remove</button>
+              <button type="button" className="small danger" onClick={() => void remove(event)}>{t('General.Button.Remove')}</button>
             </li>
           ))}
         </ul>
@@ -513,6 +519,7 @@ function MailProviderPanel({
 }: {
   readonly onUnauthorized: () => void
 }): React.JSX.Element {
+  const t = useT()
   const [settings, setSettings] = useState<MailSettingsDto | null>(null)
   const [provider, setProvider] = useState<MailProviderName>('resend')
   const [limitText, setLimitText] = useState('')
@@ -621,7 +628,7 @@ function MailProviderPanel({
           disabled={working || !changed || limit === 'invalid'}
           onClick={() => void save()}
         >
-          {working ? 'Saving …' : 'Save'}
+          {working ? t('General.Status.Saving') : t('General.Button.Save')}
         </button>
       </div>
 
@@ -682,6 +689,7 @@ function FinishedGameCleanupPanel({
 }: {
   readonly onUnauthorized: () => void
 }): React.JSX.Element {
+  const t = useT()
   const [preview, setPreview] = useState<CleanupPreviewDto | null>(null)
   const [working, setWorking] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -767,7 +775,7 @@ function FinishedGameCleanupPanel({
 
       <div className="row">
         <button disabled={working} onClick={() => void load()}>
-          {preview === null ? 'Show what can be cleaned' : 'Refresh'}
+          {preview === null ? 'Show what can be cleaned' : t('General.Button.Refresh')}
         </button>
       </div>
 

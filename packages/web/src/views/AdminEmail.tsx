@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 
 import { errorMessage, isUnauthorized } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { AdminUserDto, BroadcastQueueDto, BroadcastResultDto } from '../lib/api.js'
 import type { MarkdownEditorComponent } from './MarkdownEditor.js'
@@ -47,6 +48,7 @@ interface Props {
  * opens and after each action, never on a timer.
  */
 export function AdminEmailPanel({ users, onUnauthorized, editorComponent: EditorComponent }: Props): React.JSX.Element {
+  const t = useT()
   const [delivery, setDelivery] = useState<'queue' | 'now'>('queue')
   const [subject, setSubject] = useState(DEFAULT_SUBJECT)
   const [body, setBody] = useState('')
@@ -384,7 +386,7 @@ export function AdminEmailPanel({ users, onUnauthorized, editorComponent: Editor
             Send next batch now
           </button>
           <button disabled={working} onClick={() => void cancel()}>
-            Cancel
+            {t('General.Button.Cancel')}
           </button>
         </div>
       )}

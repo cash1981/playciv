@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 
+import { useT } from '../i18n/index.js'
 import type { PlayerDto } from '../lib/api.js'
 import { DEFAULT_AVATAR_URL, fallbackToDefaultAvatar } from '../lib/avatar.js'
 import type { Theme } from '../theme.js'
@@ -99,6 +100,7 @@ export function Navigation({
   onToggleTheme,
   game = null,
 }: NavigationProps): React.JSX.Element {
+  const t = useT()
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const [open, setOpen] = useState(false)
   // One submenu open at a time keeps the sheet short on a phone.
@@ -209,13 +211,13 @@ export function Navigation({
   const docsRows = (
     <>
       <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('great-persons')}>
-        Great persons
+        {t('Game.Term.GreatPersons')}
       </button>
       <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('culture-cards')}>
-        Culture cards
+        {t('Game.Term.CultureCards')}
       </button>
       <button type="button" className="nav-sub-row" onClick={() => setReferenceDialog('wonders')}>
-        Wonders
+        {t('Game.Panel.Wonders')}
       </button>
     </>
   )
@@ -265,7 +267,7 @@ export function Navigation({
           disabled={game.endDisabled}
           onClick={() => setShowEndGame(true)}
         >
-          End game
+          {t('General.Button.EndGame')}
         </button>
       )}
       {game.canDelete && (

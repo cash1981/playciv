@@ -27,6 +27,7 @@ import type { NavigationAttempt } from '../lib/navigationGuard.js'
 import { AutoRefreshStatus } from './AutoRefresh.js'
 import { ChatTimestamp } from './ChatTimestamp.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
+import { useT } from '../i18n/index.js'
 import { MarkdownEditor } from './MarkdownEditor.js'
 import type { MarkdownEditorComponent, MarkdownEditorHandle } from './MarkdownEditor.js'
 import { colorClass } from './playerColor.js'
@@ -390,6 +391,7 @@ export function ChatOrdersPanel({
   authors,
   editorComponent: EditorComponent = MarkdownEditor,
 }: Props): React.JSX.Element {
+  const t = useT()
   const [messages, setMessages] = useState<readonly TimelineMessageDto[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -845,7 +847,7 @@ export function ChatOrdersPanel({
                 disabled={loadingMore}
                 onClick={() => void loadMore()}
               >
-                Load more
+                {t('General.Button.LoadMore')}
               </button>
             )}
             <ul className="chat-orders-list">
@@ -902,7 +904,7 @@ export function ChatOrdersPanel({
               />
               <div className="chat-orders-actions">
                 <button type="submit" className="primary" disabled={busy || draft.trim() === ''}>
-                  Send
+                  {t('General.Button.Send')}
                 </button>
               </div>
             </form>
@@ -914,7 +916,7 @@ export function ChatOrdersPanel({
 
   if (!floating) {
     return (
-      <CollapsiblePanel id="chat-orders" title="Chat" defaultOpen className="chat-orders">
+      <CollapsiblePanel id="chat-orders" title={t('Game.Panel.Chat')} defaultOpen className="chat-orders">
         {body}
       </CollapsiblePanel>
     )
@@ -926,14 +928,14 @@ export function ChatOrdersPanel({
         ref={drawerRef}
         id="chat-floating-drawer"
         className="panel chat-floating-drawer chat-orders"
-        aria-label="Chat"
+        aria-label={t('Game.Panel.Chat')}
         tabIndex={-1}
         hidden={!floatingOpen}
       >
         <header className="chat-floating-header">
           <div className="chat-floating-title">
             <ChatBubbleIcon />
-            <strong>Chat</strong>
+            <strong>{t('Game.Panel.Chat')}</strong>
             <AutoRefreshStatus on={autoRefresh} />
           </div>
           <div className="chat-floating-controls">
@@ -979,7 +981,7 @@ export function ChatOrdersPanel({
         onClick={expandFloating}
       >
         <ChatBubbleIcon />
-        <span>Chat</span>
+        <span>{t('Game.Panel.Chat')}</span>
         {unreadCount > 0 && <span className="chat-floating-badge">{unreadCount}</span>}
       </button>
     </div>

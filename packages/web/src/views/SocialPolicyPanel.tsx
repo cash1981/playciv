@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SocialPolicyItem } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { GameRevisionView, PlayerView } from '../lib/api.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
@@ -76,6 +77,7 @@ export function SocialPolicyPanel({
   historical = null,
   readOnly = false,
 }: Props): React.JSX.Element {
+  const t = useT()
   const [policies, setPolicies] = useState<readonly SocialPolicyItem[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [chosenPolicy, setChosenPolicy] = useState('')
@@ -189,7 +191,7 @@ export function SocialPolicyPanel({
   const active = tabs.find((tab) => tab.playerId === selectedPlayerId) ?? tabs[0]
 
   return (
-    <CollapsiblePanel id="social-policy" title="Social policy">
+    <CollapsiblePanel id="social-policy" title={t('Game.Panel.SocialPolicy')}>
       {loadError !== null && <div className="error">{loadError}</div>}
 
       {notYet !== null ? (
@@ -245,7 +247,7 @@ export function SocialPolicyPanel({
             })
           }
         >
-          Choose
+          {t('General.Button.Choose')}
         </button>
       </div>
       {unavailablePolicies.length > 0 && (
@@ -296,7 +298,7 @@ export function SocialPolicyPanel({
                     disabled={busy || noMutations}
                     onClick={() => void run(() => api.revealSocialPolicy(gameId, policy.name))}
                   >
-                    Reveal
+                    {t('General.Button.Reveal')}
                   </button>
                 )}
                 {active.own && (
@@ -305,7 +307,7 @@ export function SocialPolicyPanel({
                     disabled={busy || noMutations}
                     onClick={() => void run(() => api.removeSocialPolicy(gameId, policy.name))}
                   >
-                    Remove
+                    {t('General.Button.Remove')}
                   </button>
                 )}
               </ItemCard>

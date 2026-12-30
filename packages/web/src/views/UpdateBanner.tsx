@@ -6,12 +6,14 @@
 
 import { useEffect, useState } from 'react'
 
+import { useT } from '../i18n/index.js'
 import { BUILD_ID, fetchDeployedBuildId, isNewerBuild } from '../lib/buildVersion.js'
 import './UpdateBanner.css'
 
 const CHECK_EVERY_MS = 5 * 60 * 1000
 
 export function UpdateBanner({ running = BUILD_ID }: { readonly running?: string }): React.JSX.Element | null {
+  const t = useT()
   const [stale, setStale] = useState(false)
 
   useEffect(() => {
@@ -38,9 +40,9 @@ export function UpdateBanner({ running = BUILD_ID }: { readonly running?: string
   if (!stale) return null
   return (
     <div className="update-banner" role="status">
-      <span>A new version of Playciv is available.</span>
+      <span>{t('UpdateBanner.Message')}</span>
       <button type="button" className="small" onClick={() => window.location.reload()}>
-        Reload
+        {t('General.Button.Reload')}
       </button>
     </div>
   )

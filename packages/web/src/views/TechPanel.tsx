@@ -26,6 +26,7 @@ import { ASSISTED_TECH_ACTIONS, PORCELAIN_TOWER_ASSET_ID, activeWonderOwnerIds }
 import type { TechItem } from '@civ/engine'
 
 import { errorMessage } from '../App.js'
+import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { GameRevisionView, PlayerView } from '../lib/api.js'
 import { AssistedActionButton, isCancelTechAction, pressOnce } from './AssistedActions.js'
@@ -89,6 +90,7 @@ export function TechPanel({
   historical = null,
   standalone = false,
 }: Props): React.JSX.Element {
+  const t = useT()
   const [available, setAvailable] = useState<readonly TechItem[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [activeLevel, setActiveLevel] = useState<Level | null>(null)
@@ -309,7 +311,7 @@ export function TechPanel({
                   void run(() => api.removeTech(gameId, techName))
                 }}
               >
-                Remove
+                {t('General.Button.Remove')}
               </button>
             </div>
           )}
@@ -360,7 +362,7 @@ export function TechPanel({
               >
                 Research as a second tech (Notre-Dame, 6 extra trade)
               </button>
-              {notreDame.status === 'used' && <span className="tag">Used</span>}
+              {notreDame.status === 'used' && <span className="tag">{t('General.Status.Used')}</span>}
             </div>
           )}
           {detailCanResearch && (notreDame?.status === 'ready' || notreDame?.status === 'used') && notreDameBlock !== undefined && (
@@ -437,7 +439,7 @@ export function TechPanel({
                     disabled={busy}
                     onClick={() => void run(() => api.removeTech(gameId, tech.name))}
                   >
-                    Remove
+                    {t('General.Button.Remove')}
                   </button>
                 </li>
               ))}

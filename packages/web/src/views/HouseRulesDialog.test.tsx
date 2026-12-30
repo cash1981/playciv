@@ -80,6 +80,9 @@ describe('HouseRulesDialog', () => {
     fireEvent.change(description, { target: { value: 'Tile 7 is not used.' } })
     expect(screen.getByText('49 characters left')).toBeTruthy()
     expect(screen.getByText('481 characters left')).toBeTruthy()
+    fireEvent.change(title, { target: { value: 'a'.repeat(59) } })
+    expect(screen.getByText('1 character left')).toBeTruthy()
+    fireEvent.change(title, { target: { value: 'Ban Tile 7 ' } })
 
     fireEvent.click(doneButton())
     expect(onDone).toHaveBeenCalledWith({ catalogIds: [], own: [{ title: 'Ban Tile 7', description: 'Tile 7 is not used.' }] })
