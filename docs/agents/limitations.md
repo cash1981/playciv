@@ -187,10 +187,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   two is refused. The page asks the person to do it again.
 - One person against one computer. It does not trade, talk, or play the cards and techs that need the other player's answer or a
   judgement the evaluation cannot make (`LEFT_ALONE` in `candidates.ts`).
-- It looks only a few moves ahead, within one phase. As a reply it sees only what enemy armies can reach and win, not the
-  rest of the opponent's turn, and it answers a threat only by moving figures, not by what it builds. It has not been shown to
-  be stronger against itself for it. An opponent
-  close to winning counts against the computer and draws it towards their capital; it does not plan how to stop them.
+- It looks only a few moves ahead: within its phase, and into its next one as if the opponent did nothing in between. As a
+  reply it sees only what enemy armies can reach and win, not the rest of the opponent's turn. It has no plan against a
+  culture or tech victory beyond attacking.
+- **The tree search (`search.ts`) is a prototype:** it does not decide battles, setup or choices, and no level uses it.
+- **Unmeasured:** time per decision on the Workers Paid plan and in a browser, and play against a person.
 - **The advice's strength is unmeasured:** no finished match shows that the computer with it beats the computer without it.
 - **Advice it cannot show to work:** games against itself end in a military victory, so what it was told about culture, coins and
   defence has not been measured. A third city needs Irrigation, a level 2 tech, so it is hardly ever founded in turn 3.

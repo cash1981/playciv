@@ -2087,7 +2087,12 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   moves in a row of the phase for one that wins, such as devoting to the arts and then advancing on the culture track (easy
   tries far fewer), and it researches Space Flight as soon as it may.
 - **It holds back an opponent who is about to win:** `nearnessToVictory` rises steeply as their coins, culture marker or level 4
-  techs near the end. The `threat` weight counts it against the computer, and their capital is worth more to reach.
+  techs near the end. The `threat` weight counts it against the computer, and their capital is worth more to reach. Where
+  `victoryInReach` says their next turn may win (13 coins, two culture steps short, or room and trade for Space Flight), what
+  can reach them counts several times over (2026-12-30).
+- **It defends with what it builds** (2026-12-30): where something is at risk already, a build is scored with the change in
+  `replyRisk`, like a figure's move, so units, walls and armies in a threatened city count for what they stop. A capital more
+  likely than not to fall counts up to four times a capital that is merely in reach.
 - **Levels** (human, 2026-12-26; `level.ts`): easy and normal, chosen when the game is created and kept in
   `GameState.computerLevel`, absent for normal. Normal is the strongest the computer can play: it looks at all its options,
   looks further ahead and counts what the opponent can do in reply. Easy looks at 24 of its options, searches a battle only
@@ -2102,11 +2107,19 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   2026-12-26) it did not help either: of 280 games the computer without it won 133, with it 123, and counting one move and no
   cities 131.
 - **It looks further ahead** (`plan.ts`, effort `deep`): it follows up to three of its best moves up to two moves further, and
-  makes one only when its line, compared with ending the phase at once on each of three guesses of what is hidden (those
-  where the line can be played), ends better on average, counting `replyRisk`. A move that gains nothing by itself is followed
+  on into its own next phase as if the opponent passed in between (2026-12-30), and makes one only when its line, compared
+  with ending the phase at once on each of three guesses of what is hidden (those where the line can be played), ends better
+  on average. `replyRisk` is counted where the phase ends, not after that imagined next phase, so a figure is never moved
+  into reach on the hope of moving it away again. A move that gains nothing by itself is followed
   only when it spends something of the turn (movement, a city's action, the research), so no free move can be repeated for
   ever. A figure already on its way, and the city-first rule, are decided without planning. Against itself this has not been
   measurably stronger than without: the human asked for it because a person punishes what the computer's copy does not.
+- **A tree search exists but no level uses it** (2026-12-30; `search.ts`): each round guesses the hidden part anew and walks
+  one tree of moves, the opponent's included, judged by the evaluation. It is deterministic (a number of rounds, no clock) and
+  is run by `benchmark:computer --a search`. It gets into a level only when it is shown to play better.
+- **Training per civilization** adjusts a factor on the plain numbers and points on each tech and social policy, within a
+  factor of 0.5 to 2 and 12 points (2026-12-30).
+- **Expansionism** was spelled `Expansionsim` in the card data until 2026-12-30. `migrate.ts` corrects a saved game's copy.
 - **It follows a player's advice** (human, 2026-12-26; `strategy.ts`): trade early (a capital with 3, then Agriculture and its
   metropolis, else Expansionism or Organized Religion), a second city in turn 2 and a third in turn 3, Irrigation as the first
   level 2 tech, Metalworking, then Chivalry and Metal Casting (more with incense), less faith in coins that can be looted, a level 3

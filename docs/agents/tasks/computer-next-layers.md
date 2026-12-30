@@ -30,3 +30,10 @@ Eight games per policy, with the computer made to take it first:
 Items 1 to 5 are built and recorded in decisions.md ("Computer opponent"). Hard was not measurably stronger than normal,
 and the human had it removed: the levels are easy and normal.
 The training of `computer-weights.json` and `computer-civilizations.json` is run by the human; commit what it saves.
+
+## Second round, 2026-12-30 (branch `computer-issue-195`)
+
+The human asked for what was partly done, nearly done or not started in issue #195, except browser play (#506): policy
+tests and the Expansionism spelling, defence against attacks and victories, training of techs and policies within limits,
+planning past the end of a phase, a tree search prototype, and benchmark results per civilization. Recorded in
+decisions.md; what is left is in limitations.md.

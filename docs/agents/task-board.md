@@ -21,10 +21,10 @@ Status: `claimed` · `in progress` · `in review` · `blocked`.
 ### computer-next-layers
 
 - **Owner:** Claude (Sonnet 5.6)
-- **Branch:** `feat/computer-strategy` (PR 507, pushed as `cash1981-computer-opponent-delivery`)
+- **Branch:** `computer-issue-195`, on top of PR 507
 - **Brief:** `docs/agents/tasks/computer-next-layers.md`
 - **Status:** in progress
-- **Claimed paths:** `packages/engine/src/computer/`, `packages/engine/src/city-production.ts`, `packages/engine/src/city-gather.ts`, `packages/engine/data/computer-weights.json`, `packages/engine/scripts/`
+- **Claimed paths:** `packages/engine/src/computer/`, `packages/engine/src/city-production.ts`, `packages/engine/src/city-gather.ts`, `packages/engine/data/computer-weights.json`, `packages/engine/scripts/`, `packages/engine/src/migrate.ts`
 - **Notes:** release with the branch's last commit
 
 ## Format

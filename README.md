@@ -67,7 +67,7 @@ The benchmark uses the headless engine without training or writing weights. It p
 `baseline-1`, …) with the strategies in both seat orders. Repeat `--seed` to supply specific seeds. The default is four pairs
 with a 30-turn limit; set `--max-turns` to change it. Strategies use the decision efforts `deep` (normal, plans ahead),
 `easy` (easy), `full` (the same without planning), or the two a server falls back on, `little` and `least`, or `raider`, a sparring opponent that attacks whenever it can at
-fair odds and only exists for the benchmark (`--a raider --b deep`). Both use the bundled weights unless you pass `--a-weights` or `--b-weights` with a JSON profile.
+fair odds and only exists for the benchmark (`--a raider --b deep`), or `search`, the tree search prototype. Both use the bundled weights unless you pass `--a-weights` or `--b-weights` with a JSON profile.
 
 The JSON records the Git revision and dirty flag, Node version, decision presets, exact weights, and per-game seed, seat
 order, civilizations, turn, move count and outcome, including victory kinds. A turn-limit draw is not a stall. Decisions
