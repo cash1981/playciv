@@ -107,7 +107,11 @@ export function App(): React.JSX.Element {
       })
       .catch((caught: unknown) => {
         // Only a server that refuses the token ends the session. Without a server, as offline, the player is who they were
-        if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) return storeToken(null)
+        if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) {
+          setLocalPlayer(null)
+          rememberPlayer(null)
+          return storeToken(null)
+        }
         setPlayer(rememberedPlayer())
       })
       .finally(() => setChecking(false))
@@ -353,7 +357,11 @@ export function App(): React.JSX.Element {
             player={player}
             theme={theme}
             onSetTheme={setTheme}
-            onUpdated={setPlayer}
+            onUpdated={(updated) => {
+              setLocalPlayer(updated)
+              rememberPlayer(updated)
+              setPlayer(updated)
+            }}
             onUnauthorized={signOut}
             onBack={backToGames}
           />

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
-import { download, downloaded, installOffer, offlineList, offlineSupported, onInstallOffer, removeDownload } from '../lib/offline.js'
+import { download, downloaded, downloading, installOffer, offlineList, offlineSupported, onInstallOffer, removeDownload } from '../lib/offline.js'
 
 type State =
   | { readonly name: 'hidden' }
@@ -16,16 +16,6 @@ export function OfflinePanel(): React.JSX.Element | null {
   const [state, setState] = useState<State>({ name: 'hidden' })
   const install = useSyncExternalStore(onInstallOffer, installOffer, () => null)
 
-  useEffect(() => {
-    if (!offlineSupported()) return
-    void (async () => {
-      if ((await downloaded()) !== null) return setState({ name: 'ready' })
-      // The development server has no list of files, and offers no download
-      setState({ name: 'none', bytes: (await offlineList()).bytes })
-    })().catch(() => undefined)
-  }, [])
-
-  if (state.name === 'hidden') return null
   const start = async (bytes: number): Promise<void> => {
     setState({ name: 'downloading', done: 0, total: 0 })
     try {
@@ -33,10 +23,32 @@ export function OfflinePanel(): React.JSX.Element | null {
       void navigator.storage?.persist?.().catch(() => undefined)
       setState({ name: 'ready' })
     } catch {
+      // An update that did not finish leaves the earlier download, which still works
+      if ((await downloaded().catch(() => null)) !== null) return setState({ name: 'ready' })
       setState({ name: 'none', bytes, error: 'The download did not finish. Check the connection and the room on the device, and try again.' })
     }
   }
 
+  const remove = async (): Promise<void> => {
+    await removeDownload()
+    setState({ name: 'none', bytes: 0 })
+    // Without a connection the size is not known, and the button says nothing about it
+    const list = await offlineList().catch(() => null)
+    if (list !== null) setState({ name: 'none', bytes: list.bytes })
+  }
+
+  useEffect(() => {
+    if (!offlineSupported()) return
+    void (async () => {
+      // One was left running by an earlier visit to the page
+      if (downloading()) return start(0)
+      if ((await downloaded()) !== null) return setState({ name: 'ready' })
+      // The development server has no list of files, and offers no download
+      setState({ name: 'none', bytes: (await offlineList()).bytes })
+    })().catch(() => undefined)
+  }, [])
+
+  if (state.name === 'hidden') return null
   return (
     <section className="panel">
       <h2>Offline play</h2>
@@ -47,7 +59,7 @@ export function OfflinePanel(): React.JSX.Element | null {
             Download the site and the pictures of the board and cards, and the games on this device can be played without a
             connection. Start one from here; you have to be signed in already.
           </p>
-          <button type="button" onClick={() => void start(state.bytes)}>Download for offline play ({megabytes(state.bytes)})</button>
+          <button type="button" onClick={() => void start(state.bytes)}>Download for offline play{state.bytes > 0 && ` (${megabytes(state.bytes)})`}</button>
         </>
       )}
       {state.name === 'downloading' && (
@@ -58,7 +70,7 @@ export function OfflinePanel(): React.JSX.Element | null {
       {state.name === 'ready' && (
         <div className="row">
           <span role="status">Ready for offline play.</span>
-          <button type="button" className="small" onClick={() => void removeDownload().then(async () => setState({ name: 'none', bytes: (await offlineList()).bytes }))}>
+          <button type="button" className="small" onClick={() => void remove()}>
             Remove the download
           </button>
         </div>

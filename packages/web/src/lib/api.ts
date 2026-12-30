@@ -882,7 +882,10 @@ export const api = {
   createLocalGame: async (name: string, color: string, houseRules?: readonly HouseRuleInput[], level: ComputerLevel = 'normal') => {
     const done = beginActivity()
     try {
+      // The worker has only the rules the site started with: what the admin has added or changed goes with the request
+      const catalog = houseRules?.some((rule) => 'catalogId' in rule) === true ? await api.houseRuleCatalog() : undefined
       return await readLocal<GameSummary>(await localSend('POST', '/api/games', {
+        ...(catalog === undefined ? {} : { catalog }),
         vsComputer: true,
         ...(level === 'normal' ? {} : { computerLevel: level }),
         ...(name.trim() === '' ? {} : { name }),
@@ -1298,8 +1301,11 @@ export const api = {
   /** Without a connection the pieces come from the engine on this device: the list is the same. */
   boardAssets: () =>
     get<BoardAsset[]>('/api/board/assets').catch(async (caught: unknown) => {
-      if (caught instanceof ApiError) throw caught
-      return readLocal<BoardAsset[]>(await localSend('GET', '/api/board/assets'))
+      if (caught instanceof ApiError && caught.status < 500) throw caught
+      const local = await localSend('GET', '/api/board/assets')
+      // Nobody signed in has no worker to ask, and keeps the server's own answer
+      if (!local.ok) throw caught
+      return readLocal<BoardAsset[]>(local)
     }),
   placePiece: (gameId: string, assetId: string, x: number, y: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/pieces`, { assetId, x, y }),

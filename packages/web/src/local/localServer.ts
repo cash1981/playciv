@@ -64,6 +64,12 @@ function open(data?: string): { readonly app: App; readonly repo: JsonFileReposi
   return { repo, app: createApp({ repo, tokenSecret: 'on-this-device', tokens }) }
 }
 
+/** Puts the hosted site's catalog of house rules in place of the one the repository starts with. */
+function useCatalog(repo: JsonFileRepository, catalog: readonly Record<string, unknown>[]): void {
+  const snapshot = JSON.parse(repo.serialize()) as Record<string, unknown>
+  repo.restore(JSON.stringify({ ...snapshot, houseRuleCatalog: catalog.map((rule, position) => ({ ...rule, enabled: true, position: position + 1 })) }))
+}
+
 /** The server's app answers nobody it does not know. */
 async function addPlayer(repo: JsonFileRepository, player: LocalPlayer): Promise<void> {
   await repo.createPlayer({
@@ -134,6 +140,8 @@ export class LocalServer {
       this.loaded.set(id, game)
     }
     const response = await send(game.app, request)
+    // Something broke half way: what is in memory is not to be trusted, and what is saved is
+    if (response.status >= 500) this.loaded.delete(id)
     if (method === 'GET' || response.status >= 300) return response
     const next = await this.save(game.repo, id, player, saved.version + 1)
     if (next === undefined) {
@@ -155,10 +163,12 @@ export class LocalServer {
 
   private async create(request: LocalRequest): Promise<LocalResponse> {
     const { player } = request
+    const { catalog, ...asked } = request.body as Record<string, unknown>
     const { app, repo } = open()
+    if (Array.isArray(catalog)) useCatalog(repo, catalog as readonly Record<string, unknown>[])
     await addPlayer(repo, player)
     // Only a game against the computer can be played with nobody else
-    const body = { ...(request.body as Record<string, unknown>), vsComputer: true }
+    const body = { ...asked, vsComputer: true }
     const response = await send(app, { ...request, body })
     if (response.status >= 300) return response
     const { id } = JSON.parse(response.text) as { readonly id: string }

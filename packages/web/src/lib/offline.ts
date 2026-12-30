@@ -32,11 +32,42 @@ export async function downloaded(): Promise<OfflineFiles | null> {
 /** The page is asked for at `/`: a host may redirect `/index.html`, and a redirected answer cannot open a page. */
 const source = (path: string): string => (path === '/index.html' ? '/' : path)
 
+/** The same short hash the build writes for each file (`vite.config.ts`). */
+async function hashOf(content: ArrayBuffer): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', content))
+  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 12)
+}
+
+/**
+ * Whether the answer is the file the list is about. A host answers a file it no longer has with the page and status 200. The
+ * page itself may be changed on the way (a host can add to it), so for it the check is that its own files are in the list.
+ */
+async function isListed(path: string, response: Response, content: ArrayBuffer, files: OfflineFiles['files']): Promise<boolean> {
+  if (path !== '/index.html') return (await hashOf(content)) === files[path]
+  if (!(response.headers.get('content-type') ?? '').includes('html')) return false
+  const assets = new TextDecoder().decode(content).match(/\/assets\/[^"'\s?#)]+/g) ?? []
+  return assets.length > 0 && assets.every((asset) => files[asset] !== undefined)
+}
+
+let running: Promise<void> | null = null
+const watchers = new Set<(done: number, total: number) => void>()
+
+export const downloading = (): boolean => running !== null
+
 /**
  * Fetches what is missing or changed since the last download, then drops what the build no longer has. The page is written
- * last, so a download that is cut off never leaves a page whose files are not there.
+ * last, so a download that is cut off never leaves a page whose files are not there. A second call joins the one running.
  */
-export async function download(onProgress: (done: number, total: number) => void = () => undefined): Promise<void> {
+export function download(onProgress: (done: number, total: number) => void = () => undefined): Promise<void> {
+  watchers.add(onProgress)
+  running ??= run((done, total) => watchers.forEach((watcher) => watcher(done, total))).finally(() => {
+    running = null
+    watchers.clear()
+  })
+  return running
+}
+
+async function run(onProgress: (done: number, total: number) => void): Promise<void> {
   const list = await offlineList()
   const cache = await caches.open(CACHE)
   const before = (await downloaded())?.files ?? {}
@@ -48,15 +79,24 @@ export async function download(onProgress: (done: number, total: number) => void
   const rest = wanted.filter((path) => path !== '/index.html')
   let done = 0
   const get = async (path: string): Promise<void> => {
-    const response = await fetch(source(path), { cache: 'no-cache' })
+    // The header takes it past the service worker, which would answer with the copy it has
+    const response = await fetch(source(path), { cache: 'no-cache', headers: { 'x-playciv-download': '1' } })
     if (!response.ok) throw new Error(`Could not download ${path}`)
-    await cache.put(path, response)
+    const content = await response.arrayBuffer()
+    if (!(await isListed(path, response, content, list.files))) throw new Error(`The site changed while downloading ${path}`)
+    await cache.put(path, new Response(content, { headers: { 'content-type': response.headers.get('content-type') ?? 'application/octet-stream' } }))
     onProgress(++done, wanted.length)
   }
+  let failure: unknown
   const workers = Array.from({ length: AT_ONCE }, async () => {
-    for (let path = rest.pop(); path !== undefined; path = rest.pop()) await get(path)
+    for (let path = rest.pop(); path !== undefined && failure === undefined; path = rest.pop()) {
+      await get(path).catch((error: unknown) => {
+        failure ??= error
+      })
+    }
   })
   await Promise.all(workers)
+  if (failure !== undefined) throw failure
   for (const path of page) await get(path)
   for (const request of await cache.keys()) {
     const path = decodeURIComponent(new URL(request.url).pathname)

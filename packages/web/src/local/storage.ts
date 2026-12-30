@@ -13,16 +13,34 @@ const done = <T>(request: IDBRequest<T>): Promise<T> =>
 
 export function indexedDbStorage(): GameStorage {
   let database: Promise<IDBDatabase> | undefined
+  // A failed or closed connection is not kept: a phone may close it while the page is in the background
+  const forget = (): void => {
+    database = undefined
+  }
   const opened = (): Promise<IDBDatabase> => {
     database ??= new Promise((resolve, reject) => {
       const request = indexedDB.open(DATABASE, 1)
       request.onupgradeneeded = () => request.result.createObjectStore(GAMES, { keyPath: 'id' })
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        request.result.onclose = forget
+        resolve(request.result)
+      }
+      request.onerror = () => {
+        forget()
+        reject(request.error)
+      }
     })
     return database
   }
-  const games = async (mode: IDBTransactionMode) => (await opened()).transaction(GAMES, mode).objectStore(GAMES)
+  const begin = async (mode: IDBTransactionMode): Promise<IDBTransaction> => {
+    try {
+      return (await opened()).transaction(GAMES, mode)
+    } catch {
+      forget()
+      return (await opened()).transaction(GAMES, mode)
+    }
+  }
+  const games = async (mode: IDBTransactionMode) => (await begin(mode)).objectStore(GAMES)
 
   return {
     get: async (id) => done((await games('readonly')).get(id) as IDBRequest<SavedGame | undefined>),
@@ -32,7 +50,7 @@ export function indexedDbStorage(): GameStorage {
     },
     // Read and write in one transaction, which is done only when it has been committed
     put: async (game) => {
-      const transaction = (await opened()).transaction(GAMES, 'readwrite')
+      const transaction = await begin('readwrite')
       const store = transaction.objectStore(GAMES)
       return new Promise((resolve, reject) => {
         let saved = false

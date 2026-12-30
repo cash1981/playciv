@@ -50,6 +50,14 @@ describe('a game on this device', () => {
     expect(assets.body.length).toBeGreaterThan(0)
   })
 
+  it('takes a house rule the admin has added, sent with the request', async () => {
+    const server = new LocalServer(memory())
+    const rule = { id: 'added-by-admin', title: 'No huts', description: 'Huts are not used.' }
+    const created = await ask(server, 'POST', '/api/games', { color: 'Red', houseRules: [{ catalogId: rule.id }], catalog: [rule] })
+    expect(created.status).toBe(201)
+    expect((await ask(server, 'GET', `/api/games/${created.body.id}`)).body.houseRules).toMatchObject([{ title: 'No huts' }])
+  })
+
   it('shows the player their own side only', async () => {
     const { server, id } = await start()
     const view = (await ask(server, 'GET', `/api/games/${id}`)).body

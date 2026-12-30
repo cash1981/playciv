@@ -75,7 +75,8 @@ export function useComputerOpponent(view: ComputerView | null, { paused, move, r
           if (gone) return
           // When another change came first, the reload brings it, and the computer goes on from there
           await reload()
-          failed(caught instanceof ApiError && caught.status >= 500)
+          // 507 is this device failing to save: thinking less would not help
+          failed(caught instanceof ApiError && caught.status >= 500 && caught.status !== 507)
         }
       })()
     }, COMPUTER_PAUSE_MS * (failures + 1))
