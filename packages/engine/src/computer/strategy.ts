@@ -75,6 +75,29 @@ export function techPathWorth(techs: readonly { readonly name: string; readonly 
   return w.techPath * points
 }
 
+/** The culture these techs give for one Incense, once a turn each (card text). Currency gives too little to aim for. */
+const INCENSE_CULTURE: Readonly<Record<string, number>> = { 'Metal Casting': 7, Chivalry: 5 }
+
+/** How much the first Incense of a turn counts: Feudalism harvests it free, or else it costs a city its action. */
+const FIRST_UNDER_FEUDALISM = 2
+const FIRST_OTHERWISE = 0.7
+/** A second tech needs a second Incense, which always costs a city its action. */
+const SECOND = 0.4
+
+/** The city squares with incense, the government, and the turns left to use them in. */
+export interface Incense {
+  readonly sources: number
+  readonly feudalism: boolean
+  readonly turnsLeft: number
+}
+
+/** The culture still to come from turning Incense into it, turn after turn: one tech for each source of Incense. */
+export function incenseCultureWorth(techs: readonly { readonly name: string }[], incense: Incense, w: Weights): number {
+  const cultures = techs.flatMap((tech) => INCENSE_CULTURE[tech.name] ?? []).sort((a, b) => b - a).slice(0, incense.sources)
+  const first = incense.feudalism ? FIRST_UNDER_FEUDALISM : FIRST_OTHERWISE
+  return incense.turnsLeft * w.cultureIncome * cultures.reduce((sum, culture, index) => sum + culture * (index === 0 ? first : SECOND), 0)
+}
+
 /** The part of the coin race that is left when the opponent may beat the computer and loot its coins. */
 export const coinSafety = (chanceOfLosing: number, w: Weights): number => 1 - w.lootRisk * chanceOfLosing
 

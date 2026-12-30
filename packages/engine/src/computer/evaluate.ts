@@ -35,7 +35,8 @@ import { COINS_FOR_ECONOMIC_VICTORY } from '../victory.js'
 import { grantedTechs, openGrants } from './candidates.js'
 import { battleHandSize, battleHandSizeNow, fightersOf, strengthOf, winChance } from './battle.js'
 import type { Brought } from './battle.js'
-import { coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, openingWorth, techPathWorth } from './strategy.js'
+import { coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, incenseCultureWorth, openingWorth, techPathWorth } from './strategy.js'
+import type { Incense } from './strategy.js'
 import type { Weights } from './weights.js'
 
 /** The three rank I barbarians of a village: 2 attack and 2 health each on average. */
@@ -138,21 +139,24 @@ const PROMISED = 0.8
 const GRANTED = 0.95
 
 /**
- * Whether a city has incense beside it. A token in hand does not count: the value of the techs that use incense would then drop
+ * How many squares with incense its cities have beside them. A token in hand does not count: the value of the techs that use incense would then drop
  * when the token is spent, and the computer would not spend it.
  */
-function reachesIncense(state: GameState, player: Playerhand, map: MapKnowledge): boolean {
-  return cityFootprintsOf(state, player.color?.toLowerCase() ?? '').some(({ outskirts }) => outskirts.some((cell) => map.squares.get(cellKey(cell))?.incense === true))
+function incenseSquares(state: GameState, player: Playerhand, map: MapKnowledge): number {
+  const outskirts = cityFootprintsOf(state, player.color?.toLowerCase() ?? '').flatMap((city) => city.outskirts.map(cellKey))
+  return new Set(outskirts.filter((key) => map.squares.get(key)?.incense === true)).size
 }
 
-/** What learning `tech` adds: the tech itself, and its place on the advised path. */
-function gainOfTech(player: Playerhand, tech: { readonly name: string; readonly level: number }, incense: boolean, w: Weights): number {
+/** What learning `tech` adds: the tech itself, its place on the advised path and the culture it makes of Incense. */
+function gainOfTech(player: Playerhand, tech: { readonly name: string; readonly level: number }, incense: Incense, w: Weights): number {
+  const after = [...player.techsChosen, tech]
   return w.tech + w.techRace * player.techsChosen.length + techWorth(tech, w) +
-    techPathWorth([...player.techsChosen, tech], incense, w) - techPathWorth(player.techsChosen, incense, w)
+    techPathWorth(after, incense.sources > 0, w) - techPathWorth(player.techsChosen, incense.sources > 0, w) +
+    incenseCultureWorth(after, incense, w) - incenseCultureWorth(player.techsChosen, incense, w)
 }
 
 /** The best tech `trade` would buy now, in points. */
-function researchPromise(state: GameState, player: Playerhand, trade: number, incense: boolean, w: Weights): number {
+function researchPromise(state: GameState, player: Playerhand, trade: number, incense: Incense, w: Weights): number {
   const known = new Set(player.techsChosen.map((tech) => tech.name))
   const occupants = player.techsChosen as Parameters<typeof pyramidNoRoomReason>[0]
   const room = [1, 2, 3, 4, 5].map((level) => pyramidNoRoomReason(occupants, level) === undefined)
@@ -167,7 +171,7 @@ function researchPromise(state: GameState, player: Playerhand, trade: number, in
 }
 
 /** The free techs still to be chosen, each worth nearly what the best it can be is: what gives one is worth doing for it. */
-function grantsWorth(state: GameState, player: Playerhand, incense: boolean, w: Weights): number {
+function grantsWorth(state: GameState, player: Playerhand, incense: Incense, w: Weights): number {
   if (!player.techGrants.some((grant) => grant.usedFor === undefined)) return 0
   return openGrants(state, player).reduce((sum, grant) => {
     const worths = grantedTechs(state, player, [grant]).map((tech) => gainOfTech(player, tech, incense, w))
@@ -444,7 +448,7 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   const culture = cultureMarkerOf(state, player)?.step ?? 0
   const techs = player.techsChosen.length
 
-  const incense = own && reachesIncense(state, player, map)
+  const incense: Incense = { sources: own ? incenseSquares(state, player, map) : 0, feudalism: player.government === 'Feudalism', turnsLeft }
   const counted = own ? cultureStepsWorth(culture, player.techsChosen.some((tech) => tech.level >= 3), w) : culture
   const safety = own ? coinSafety(chanceOfLosing(state, player), w) : 1
 
@@ -465,7 +469,8 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   if (own) {
     points += openingWorth(status.currentTurn, tradeIncome, player.socialPolicies.map((policy) => policy.name), w)
     points += earlyCityWorth(status.currentTurn, economy.hammers.length, w)
-    points += techPathWorth(player.techsChosen, incense, w)
+    points += techPathWorth(player.techsChosen, incense.sources > 0, w)
+    points += incenseCultureWorth(player.techsChosen, incense, w)
   }
   if (own) points += (map.squares.size / 16) * w.explore * freshness(turnsLeft)
   if (own) points += turnsLeft * w.cultureIncome * economy.devoted
