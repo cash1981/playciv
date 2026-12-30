@@ -487,6 +487,9 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
   with card and battle ids scrubbed because the cards are back in hidden hands.
 - **Placement log** (human): placing a unit is not logged until its player ends their battle turn or the battle ends, so a
   unit taken back first is never revealed. Units saved before this rule count as announced.
+- **Barbarians with every unit played take no more battle turns** (the human, 2026-12-30): ending a turn leaves it with the
+  side that still plays. The computer otherwise waited, with cards in hand, for the person to pass the barbarians' turn. A
+  player without units still gets turns, as they may use abilities (FAQ).
 - Taking a unit off its front undoes that arrival: the fallen unit it replaced returns, and the unit and the opponent still
   facing it regain health and kill flag. A unit edited, moved or displaced since keeps its state. This is one arrival, not a
   battle-wide undo stack.

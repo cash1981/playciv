@@ -264,6 +264,19 @@ describe('the barbarians attack: the arena', () => {
     expect(unwrapErr(endBattleTurn(state, { playerId: ITCHI })).kind).toBe('NOT_IN_THIS_BATTLE')
   })
 
+  it('does not hand the turn to barbarians who have played all their units, so the other side plays the rest', () => {
+    let state = unwrap(endBattleTurn(horde(firstCivGame()), { playerId: KARANDRAS1 }))
+    barbariansOf(state).forEach((_, index) => {
+      state = placeBarbarian(state, index, index)
+      state = unwrap(endBattleTurn(state, { playerId: CASH1981 }))
+      expect(state.battle?.turn).toBe('defender')
+      state = unwrap(endBattleTurn(state, { playerId: KARANDRAS1 }))
+    })
+    // The third barbarian is down: the target's turn does not pass any more
+    expect(state.battle?.turn).toBe('defender')
+    expect(unwrap(endBattleTurn(state, { playerId: KARANDRAS1 })).battle?.turn).toBe('defender')
+  })
+
   it('lets the controller move, return and edit the barbarian units, and the target cannot move them', () => {
     let state = placeBarbarian(horde(firstCivGame()), 0, 0)
     const id = state.battle?.arena[0]?.id ?? ''

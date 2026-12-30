@@ -1234,6 +1234,13 @@ function announcePlacements(state: GameState, playerId: string): GameState {
  * Advisory: not enforced server-side, consistent with the general approach in
  * this codebase (see docs/agents/decisions.md).
  */
+/** Whether `side` is barbarians who have played every unit they drew. A player side may still act without units. */
+function barbariansPlayedOut(state: GameState, battle: Battle, side: BattleSideId): boolean {
+  if (battle[side].kind !== 'barbarians') return false
+  const units = findPlayer(state, battle[side].playerId)?.barbarians ?? []
+  return units.length > 0 && units.every((unit) => unit.inBattle)
+}
+
 export function endBattleTurn(
   state: GameState,
   input: EndBattleTurnInput,
@@ -1251,7 +1258,9 @@ export function endBattleTurn(
     return err({ kind: 'NOT_IN_THIS_BATTLE', playerId: input.playerId })
   }
 
-  const nextTurn: BattleSideId = battle.turn === 'attacker' ? 'defender' : 'attacker'
+  const otherSide: BattleSideId = battle.turn === 'attacker' ? 'defender' : 'attacker'
+  // Barbarians with every unit played have nothing left to do, so the player with units left goes on playing them
+  const nextTurn = barbariansPlayedOut(state, battle, otherSide) ? battle.turn : otherSide
 
   const announced = announcePlacements(state, input.playerId)
   const nextState = appendPublicLog(
