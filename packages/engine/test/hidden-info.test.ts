@@ -33,6 +33,15 @@ import { chivalryTurn, player, withCardInHand, withHutInHand, withPieceInArea, w
 import { withCivilization } from './culture-advance-fixture.js'
 import { CASH1981, ITCHI, KARANDRAS1, firstCivGame } from './fixture.js'
 
+const GP_TYPE_BY_CARD_TYPE: Readonly<Record<string, string>> = {
+  'Artist or Thinker': 'artist',
+  'Builder or Inventor': 'builder',
+  General: 'general',
+  Humanitarian: 'humanitarian',
+  'Merchant or Explorer': 'merchant',
+  Scientist: 'scientist',
+}
+
 describe('toPublicLog', () => {
   it('strips the item and the private log text', () => {
     const state = unwrap(draw(firstCivGame(), { playerId: CASH1981, sheetName: 'GREAT_PERSON' }))
@@ -209,34 +218,204 @@ describe('toPlayerView', () => {
         expect(serialised).not.toContain(item.id)
         expect(serialised).not.toContain(revealAll(item))
       }
-      // Each card of the five categories is its number and, for a culture card, its level: nothing else (the civ is not one)
+      // Each card of the five categories carries its number plus only public back metadata (the civ is not one)
       const cards = projected?.handCards ?? []
       expect(cards.map((card) => card.itemNumber)).toEqual(
         hand.filter((item) => item.kind !== 'civ').map((item) => item.itemNumber).sort((a, b) => a - b),
       )
       for (const card of cards) {
-        expect(Object.keys(card).sort()).toEqual(card.category === 'cultureCards' ? ['category', 'cultureLevel', 'itemNumber'] : ['category', 'itemNumber'])
+        const expectedKeys =
+          card.category === 'cultureCards'
+            ? ['category', 'cultureLevel', 'itemNumber']
+            : card.category === 'units'
+              ? ['category', 'itemNumber', 'unitType']
+              : card.category === 'greatPersons'
+                ? ['category', 'greatPersonType', 'itemNumber']
+                : ['category', 'itemNumber']
+        expect(Object.keys(card).sort()).toEqual(expectedKeys)
       }
       expect(cards.flatMap((card) => (card.cultureLevel === undefined ? [] : [card.cultureLevel])).sort()).toEqual([1, 2, 3])
+      expect(cards.flatMap((card) => (card.unitType === undefined ? [] : [card.unitType])).sort()).toEqual([
+        'aircraft',
+        'artillery',
+        'infantry',
+        'mounted',
+      ])
+      const drawnGp = hand.find((item) => item.kind === 'greatperson')
+      const projectedGp = cards.find((card) => card.category === 'greatPersons')
+      expect(projectedGp?.greatPersonType).toBeTruthy()
+      expect(projectedGp?.greatPersonType).toBe(GP_TYPE_BY_CARD_TYPE[drawnGp?.type ?? ''])
       for (const key of ['cultureCards', 'huts', 'villages', 'greatPersons', 'units'] as const) {
         expect(cards.filter((card) => card.category === key)).toHaveLength(expected[key])
       }
     }
   })
 
+  it('omits greatPersonType and revealed fields for Great Person cards in an unresolved choice', () => {
+    let state = firstCivGame()
+    state = unwrap(draw(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON' }))
+    const settled = findPlayer(state, CASH1981)?.items.find((item) => item.kind === 'greatperson')
+    state = unwrap(draw(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON' }))
+    const pendingA = findPlayer(state, CASH1981)?.items.find((item) => item.kind === 'greatperson' && item.id !== settled?.id)
+    state = unwrap(draw(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON' }))
+    const pendingB = findPlayer(state, CASH1981)?.items.find(
+      (item) => item.kind === 'greatperson' && item.id !== settled?.id && item.id !== pendingA?.id,
+    )
+    if (settled?.kind !== 'greatperson' || pendingA?.kind !== 'greatperson' || pendingB?.kind !== 'greatperson') {
+      throw new Error('expected three Great Person cards in hand')
+    }
+    // Even if a pending candidate were revealed manually, it must stay opaque until the choice resolves
+    const withChoice = {
+      ...state,
+      players: state.players.map((entry) =>
+        entry.playerId !== CASH1981
+          ? entry
+          : {
+              ...entry,
+              items: entry.items.map((item) => (item.id === pendingB.id ? { ...item, hidden: false } : item)),
+              pendingRewards: [
+                ...entry.pendingRewards,
+                {
+                  id: 'pending-gp-choice',
+                  kind: 'greatPerson' as const,
+                  level: 1 as const,
+                  step: 1,
+                  candidateIds: [pendingA.id, pendingB.id],
+                  keep: 1 as const,
+                },
+              ],
+            },
+      ),
+    }
+
+    for (const viewerId of [ITCHI, 'onlooker']) {
+      const opponent = toPlayerView(withChoice, viewerId).opponents.find((entry) => entry.playerId === CASH1981)
+      const cards = opponent?.handCards ?? []
+      const serialised = JSON.stringify(opponent)
+      const settledCard = cards.find((card) => card.itemNumber === settled.itemNumber)
+      expect(settledCard?.greatPersonType).toBeTruthy()
+      expect(settledCard).toEqual({
+        category: 'greatPersons',
+        itemNumber: settled.itemNumber,
+        greatPersonType: GP_TYPE_BY_CARD_TYPE[settled.type ?? ''],
+      })
+      for (const pending of [pendingA, pendingB]) {
+        const pendingCard = cards.find((card) => card.itemNumber === pending.itemNumber)
+        expect(pendingCard).toEqual({ category: 'greatPersons', itemNumber: pending.itemNumber })
+        expect(pendingCard).not.toHaveProperty('greatPersonType')
+        expect(pendingCard).not.toHaveProperty('revealedName')
+        expect(pendingCard).not.toHaveProperty('revealedImage')
+        expect(pendingCard).not.toHaveProperty('revealedDescription')
+        expect(serialised).not.toContain(pending.name)
+      }
+    }
+  })
+
+  it('exposes name, image and description for a revealed Great Person while keeping hidden ones opaque', () => {
+    let state = firstCivGame()
+    state = unwrap(draw(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON' }))
+    const revealedGp = findPlayer(state, CASH1981)?.items.find((item) => item.kind === 'greatperson')
+    state = unwrap(draw(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON' }))
+    const hiddenGp = findPlayer(state, CASH1981)?.items.find((item) => item.kind === 'greatperson' && item.id !== revealedGp?.id)
+    if (revealedGp?.kind !== 'greatperson' || hiddenGp?.kind !== 'greatperson') {
+      throw new Error('expected two Great Person cards in hand')
+    }
+    state = unwrap(revealItem(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber: revealedGp.itemNumber }))
+    // Blockade state on a revealed Great Person must never be leaked on OpaqueHandCard
+    const withBlockade = {
+      ...state,
+      players: state.players.map((entry) =>
+        entry.playerId !== CASH1981
+          ? entry
+          : {
+              ...entry,
+              items: entry.items.map((item) =>
+                item.id === revealedGp.id && item.kind === 'greatperson' ? { ...item, blockaded: true } : item,
+              ),
+            },
+      ),
+    }
+
+    for (const viewerId of [ITCHI, 'onlooker']) {
+      const opponent = toPlayerView(withBlockade, viewerId).opponents.find((entry) => entry.playerId === CASH1981)
+      const cards = opponent?.handCards ?? []
+      const serialised = JSON.stringify(opponent)
+      const shown = cards.find((card) => card.itemNumber === revealedGp.itemNumber)
+      expect(shown?.greatPersonType).toBeTruthy()
+      expect(shown).toEqual({
+        category: 'greatPersons',
+        itemNumber: revealedGp.itemNumber,
+        greatPersonType: GP_TYPE_BY_CARD_TYPE[revealedGp.type ?? ''],
+        revealedName: revealedGp.name,
+        revealedImage: `klein${revealedGp.name}.png`.replace(/ /g, ''),
+        ...(revealedGp.description === null || revealedGp.description === '' ? {} : { revealedDescription: revealedGp.description }),
+      })
+      expect(shown).not.toHaveProperty('id')
+      expect(shown).not.toHaveProperty('blockaded')
+
+      const hidden = cards.find((card) => card.itemNumber === hiddenGp.itemNumber)
+      expect(hidden?.greatPersonType).toBeTruthy()
+      expect(hidden).toEqual({
+        category: 'greatPersons',
+        itemNumber: hiddenGp.itemNumber,
+        greatPersonType: GP_TYPE_BY_CARD_TYPE[hiddenGp.type ?? ''],
+      })
+      expect(serialised).not.toContain(hiddenGp.id)
+      expect(serialised).not.toContain(hiddenGp.name)
+      if (hiddenGp.description !== null && hiddenGp.description !== '') {
+        expect(serialised).not.toContain(hiddenGp.description)
+      }
+    }
+  })
+
   it('sends no face-down numbers in an old game, where the numbers follow the card catalogue', () => {
     let state = firstCivGame()
-    for (const sheetName of ['CULTURE_2', 'HUTS', 'CULTURE_1'] as const) {
+    for (const sheetName of [
+      'CULTURE_2', 'HUTS', 'CULTURE_1', 'MOUNTED', 'INFANTRY', 'GREAT_PERSON', 'GREAT_PERSON',
+    ] as const) {
       state = unwrap(draw(state, { playerId: CASH1981, sheetName }))
     }
+    const gps = (findPlayer(state, CASH1981)?.items ?? []).filter((item) => item.kind === 'greatperson')
+    const [revealedGp, hiddenGp] = gps
+    if (revealedGp?.kind !== 'greatperson' || hiddenGp?.kind !== 'greatperson') {
+      throw new Error('expected two Great Person cards in hand')
+    }
+    state = unwrap(revealItem(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber: revealedGp.itemNumber }))
     // Before the numbers were shuffled, the technologies were numbered in the order of the card data
     const old = { ...state, techs: state.techs.map((tech, index) => ({ ...tech, itemNumber: 500 + index })) }
+
+    const expectedGps: Array<{
+      readonly category: 'greatPersons'
+      readonly greatPersonType: string | undefined
+      readonly revealedName?: string
+      readonly revealedImage?: string
+      readonly revealedDescription?: string
+    }> = [
+      {
+        category: 'greatPersons' as const,
+        greatPersonType: GP_TYPE_BY_CARD_TYPE[revealedGp.type ?? ''],
+        revealedName: revealedGp.name,
+        revealedImage: `klein${revealedGp.name}.png`.replace(/ /g, ''),
+        ...(revealedGp.description === null || revealedGp.description === '' ? {} : { revealedDescription: revealedGp.description }),
+      },
+      {
+        category: 'greatPersons' as const,
+        greatPersonType: GP_TYPE_BY_CARD_TYPE[hiddenGp.type ?? ''],
+      },
+    ]
+    expectedGps.sort((a, b) =>
+      (a.greatPersonType ?? '').localeCompare(b.greatPersonType ?? '')
+      || (a.revealedName ?? '').localeCompare(b.revealedName ?? ''),
+    )
 
     const cards = toPlayerView(old, ITCHI).opponents.find((entry) => entry.playerId === CASH1981)?.handCards
     expect(cards).toEqual([
       { category: 'cultureCards', cultureLevel: 1 },
       { category: 'cultureCards', cultureLevel: 2 },
+      ...expectedGps,
       { category: 'huts' },
+      { category: 'units', unitType: 'infantry' },
+      { category: 'units', unitType: 'mounted' },
     ])
   })
 
