@@ -72,7 +72,7 @@ describe('the free tech popup', () => {
   })
 
   it('shows the techs of a level when the free tech names no tech', async () => {
-    open({ grant: grant({ source: 'Rationalism', level: 2 }) })
+    open({ grant: grant({ source: 'Rationalism', level: 2 }), techsChosen: [tech('Writing'), tech('Masonry')] })
     await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
     expect(cardNames()).toEqual(['Bronze Working'])
   })
@@ -126,40 +126,25 @@ describe('the free tech popup', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
-  it('asks before learning a tech the pyramid has no room for, and learns it only on a yes', async () => {
-    const choose = vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
-    const reveal = vi.spyOn(api, 'revealTech').mockResolvedValue({} as PlayerView)
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
-    // No level I techs below: a level II tech has no room
-    open({ grant: grant({ source: 'Rationalism', level: 2 }) })
+  it('offers only techs the pyramid has room for', async () => {
+    const techs = [tech('Agriculture'), tech('Bronze Working', 2), tech('Flight', 4)]
+    open({ grant: grant({ source: 'Atlantis' }), available: techs })
     await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
-    fireEvent.click(cardNamed('Bronze Working'))
-    fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
-    expect(confirm.mock.calls[0]?.[0]).toContain('no room for a level 2 tech')
-    expect(choose).not.toHaveBeenCalled()
-    expect(screen.getByRole('dialog')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
-    await waitFor(() => expect(reveal).toHaveBeenCalledWith('g1', 'Bronze Working'))
-    expect(choose).toHaveBeenCalledWith('g1', 'Bronze Working')
+    // No level I techs below: nothing above level I has room
+    expect(cardNames()).toEqual(['Agriculture'])
+    cleanup()
+    open({ grant: grant({ source: 'Atlantis' }), available: techs, techsChosen: [tech('Writing'), tech('Pottery')] })
+    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
+    expect(cardNames()).toEqual(['Agriculture', 'Bronze Working'])
   })
 
-  it('does not ask when there is room, or when the tech is already on the pyramid hidden', async () => {
-    vi.spyOn(api, 'chooseTech').mockResolvedValue({} as PlayerView)
+  it('offers a tech the player already holds hidden, as it is on the pyramid', async () => {
     const reveal = vi.spyOn(api, 'revealTech').mockResolvedValue({} as PlayerView)
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    open({ grant: grant({ source: 'Rationalism', level: 2 }), techsChosen: [tech('Agriculture'), tech('Pottery')] })
-    await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
-    fireEvent.click(cardNamed('Bronze Working'))
-    fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
-    await waitFor(() => expect(reveal).toHaveBeenCalledWith('g1', 'Bronze Working'))
-    cleanup()
-    reveal.mockClear()
     open({ grant: grant({ source: 'Rationalism', level: 2 }), techsChosen: [tech('Bronze Working', 2, true)] })
     await screen.findByRole('radiogroup', { name: 'Techs you may learn' })
     fireEvent.click(cardNamed('Bronze Working'))
     fireEvent.click(screen.getByRole('button', { name: 'Learn' }))
     await waitFor(() => expect(reveal).toHaveBeenCalledWith('g1', 'Bronze Working'))
-    expect(confirm).not.toHaveBeenCalled()
   })
 
   it('retries only the reveal when the reveal failed after the tech was chosen', async () => {

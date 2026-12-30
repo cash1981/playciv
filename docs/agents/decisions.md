@@ -885,9 +885,10 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     N has (3 level I hold 2 level II, which hold 1 level III), and the rows hold 5, 4, 3, 2 and 1. A civ's starting tech sits in the bottom
     row. The exchange cards leave out a tech the receiver has no room for, as they leave out one that is too high; for that list only the
     receiver's revealed techs and blank occupants count, so a hidden tech never changes what is offered (a face-down card is in the pyramid
-    too, so the list can be stricter than the rule). Everywhere else placement stays bookkeeping: researching a tech in the Research tab, or
-    learning one in the free tech popup, asks "Add it anyway?" when there is no room and goes on after a yes (as the Draw button does out
-    of turn); the player's own view counts all their techs, hidden ones too. So the question can come for a tech an exchange card
+    too, so the list can be stricter than the rule). The free tech popup offers only techs with room (human 2026-12-30; rulebook F&F p. 9 for
+    Atlantis: "must have a legal space in their tech pyramid"), and a tech already held hidden. Elsewhere placement stays
+    bookkeeping: researching a tech in the Research tab asks "Add it anyway?" when there is no room and goes on after a yes
+    (as the Draw button does out of turn); the player's own view counts all their techs, hidden ones too. So the question can come for a tech an exchange card
     offered (the player has a hidden tech in that row that the public list did not count), and for a tech Tesla will place one row lower
     (the question is about the tech's own row); both are overridable and left as they are.
   Tests: `culture-hammers-trade`, `culture-anarchy`, `culture-coins`, `coin-marker`, `culture-disasters`, `culture-defection`,
