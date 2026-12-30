@@ -20,8 +20,9 @@
  * The file is written only after a passed exam, so the training can be stopped at any time. What the trying has led to is kept
  * in `.computer-training.json` as it goes, and the next run goes on from there. An exam that is stopped is lost.
  *
- * With --civilizations the numbers stay as they are, and what is tried is a factor on some of them for one civilization at a
- * time (`data/computer-civilizations.json`). Both games of a pair are then the same game, with the same player holding that
+ * With --civilizations the numbers stay as they are, and what is tried for one civilization at a time is a factor on some of
+ * them, and points added to what each tech and social policy is worth (`data/computer-civilizations.json`). Both are kept
+ * within limits, so a civilization never becomes a different player altogether. Both games of a pair are then the same game, with the same player holding that
  * civilization, played once with each version. First the saved adjustment is checked against none and dropped if none does
  * better; then the same trying and exam as above.
  */
@@ -61,6 +62,10 @@ const CIVILIZATION_NUMBERS = [
   'unit', 'combat', 'card', 'greatPerson', 'wonder', 'hut', 'village', 'explore', 'gather', 'conquest', 'fear', 'rival',
   'openingTrade', 'earlyCity', 'techPath',
 ]
+/** The furthest a civilization may move from the shared numbers: a factor on a number, and points on a tech or a policy. */
+export const CIVILIZATION_LIMITS = { factor: [0.5, 2], points: 12 }
+/** A tech or policy worth less than this more or less is left as the shared numbers have it, to keep the adjustments few. */
+const LEAST_POINTS = 1
 /** Pairs for the check of a saved adjustment, for one round of trying, and at most for one exam, with a civilization. */
 const CIVILIZATION_CHECK = 120
 const CIVILIZATION_TRIED = 120
@@ -285,16 +290,37 @@ function writeJson(file, value) {
 
 const hasSome = (adjustment) => Object.values(adjustment ?? {}).some((part) => Object.keys(part).length > 0)
 
-/** `adjustment` with the factor of each trained number moved by so many steps; a factor that is left at 1 is not written. */
-function adjusted(adjustment, steps) {
-  const scale = Object.fromEntries(CIVILIZATION_NUMBERS.flatMap((name, index) => {
-    const factor = Number(((adjustment?.scale?.[name] ?? 1) * Math.exp(PART * steps[index])).toPrecision(3))
-    return factor === 1 ? [] : [[name, factor]]
-  }))
-  return { ...adjustment, scale }
+const within = (value, [least, most]) => Math.min(most, Math.max(least, value))
+
+/** What training one civilization changes: a factor on each of some numbers, and points on each tech and policy. */
+export const civilizationParameters = (techNames, policyNames) => [
+  ...CIVILIZATION_NUMBERS.map((name) => ['scale', name]),
+  ...techNames.map((name) => ['techs', name]),
+  ...policyNames.map((name) => ['policies', name]),
+]
+
+/**
+ * `adjustment` with each parameter moved by so many steps, within `CIVILIZATION_LIMITS`. A factor left at 1 and points too
+ * small to matter are not written. What it says beside these (an opening, governments) is kept.
+ */
+export function adjusted(adjustment, parameters, steps) {
+  const tables = { scale: { ...adjustment?.scale }, techs: { ...adjustment?.techs }, policies: { ...adjustment?.policies } }
+  parameters.forEach(([table, name], index) => {
+    const factor = table === 'scale'
+    const was = tables[table][name] ?? (factor ? 1 : 0)
+    const next = factor
+      ? within(was * Math.exp(PART * steps[index]), CIVILIZATION_LIMITS.factor)
+      : within(was + POINTS * steps[index], [-CIVILIZATION_LIMITS.points, CIVILIZATION_LIMITS.points])
+    const written = Number(next.toPrecision(3))
+    if (factor ? written === 1 : Math.abs(written) < LEAST_POINTS) delete tables[table][name]
+    else tables[table][name] = written
+  })
+  const kept = Object.entries(tables).filter(([, table]) => Object.keys(table).length > 0)
+  const { scale: _scale, techs: _techs, policies: _policies, ...rest } = adjustment ?? {}
+  return { ...rest, ...Object.fromEntries(kept) }
 }
 
-async function trainCivilization(players, base, saved, civilization, timeLeft) {
+async function trainCivilization(players, base, saved, civilization, parameters, timeLeft) {
   const withOwn = (adjustment) => ({ ...base, civilizations: { ...saved, [civilization]: adjustment } })
   const pair = () => civilizationPair(civilization, { ...base, civilizations: saved })
   const examine = (a, b, pairs) => exam(players, withOwn(a), withOwn(b), { pairs, play: pair(), timeLeft })
@@ -310,7 +336,7 @@ async function trainCivilization(players, base, saved, civilization, timeLeft) {
     say(`${civilization}: the saved adjustment scored ${percent(result.share)} against none in ${result.games} games, so it is ${kept ? 'kept' : 'dropped'}.`)
   }
 
-  let steps = CIVILIZATION_NUMBERS.map(() => 0)
+  let steps = parameters.map(() => 0)
   while (timeLeft()) {
     const current = saved[civilization] ?? {}
     const run = randomUUID()
@@ -319,8 +345,8 @@ async function trainCivilization(players, base, saved, civilization, timeLeft) {
     const line = async () => {
       while (tried < CIVILIZATION_TRIED && timeLeft()) {
         const seed = `${run}-${tried++}`
-        const change = CIVILIZATION_NUMBERS.map(() => (Math.random() < 0.5 ? -1 : 1))
-        const [plus, minus] = [1, -1].map((side) => withOwn(adjusted(current, steps.map((step, index) => step + side * change[index]))))
+        const change = parameters.map(() => (Math.random() < 0.5 ? -1 : 1))
+        const [plus, minus] = [1, -1].map((side) => withOwn(adjusted(current, parameters, steps.map((step, index) => step + side * change[index]))))
         const result = await play(players, seed, plus, minus)
         if ('stuck' in result) continue
         steps = steps.map((step, index) => step + LEARNING * 2 * result.score * change[index])
@@ -328,7 +354,7 @@ async function trainCivilization(players, base, saved, civilization, timeLeft) {
     }
     await Promise.all(Array.from({ length: Math.ceil(players.all.length / 2) + 1 }, line))
     if (!timeLeft()) break
-    const candidate = adjusted(current, steps)
+    const candidate = adjusted(current, parameters, steps)
     const result = await examine(candidate, current, CIVILIZATION_EXAM)
     if (result.verdict === 'invalid') return reportInvalid(`${civilization}, a round`, result)
     const score = `${civilization}: the new adjustment scored ${percent(result.share)} against the saved one in ${result.games} games.`
@@ -336,10 +362,10 @@ async function trainCivilization(players, base, saved, civilization, timeLeft) {
       saved[civilization] = candidate
       writeJson(CIVILIZATIONS_FILE, saved)
       say(`${score} Saved.`)
-      steps = CIVILIZATION_NUMBERS.map(() => 0)
+      steps = parameters.map(() => 0)
     } else {
       say(`${score} ${result.verdict === 'worse' ? 'Worse, so it starts again from the saved one.' : 'Not clear enough to save.'}`)
-      if (result.verdict === 'worse') steps = CIVILIZATION_NUMBERS.map(() => 0)
+      if (result.verdict === 'worse') steps = parameters.map(() => 0)
     }
   }
 }
@@ -347,7 +373,9 @@ async function trainCivilization(players, base, saved, civilization, timeLeft) {
 /** Trains each named civilization for an equal part of the time that is left. */
 async function trainCivilizations(players, wanted, minutes) {
   const { createGame } = await import('../dist/src/index.js')
-  const all = createGame({ name: 'names', numOfPlayers: 2, seed: 'names', players: [] }).items.filter((item) => item.kind === 'civ').map((item) => item.name)
+  const game = createGame({ name: 'names', numOfPlayers: 2, seed: 'names', players: [] })
+  const all = game.items.filter((item) => item.kind === 'civ').map((item) => item.name)
+  const parameters = civilizationParameters(game.techs.map((tech) => tech.name), game.socialPolicies.map((policy) => policy.name))
   const names = wanted === 'all' ? all : wanted.split(',').map((name) => name.trim())
   const unknown = names.filter((name) => !all.includes(name))
   if (unknown.length > 0) {
@@ -361,7 +389,7 @@ async function trainCivilizations(players, wanted, minutes) {
   say(`Training ${names.length} civilizations for ${minutes} minutes in all. Stop with Ctrl-C whenever you like.`)
   for (const [index, civilization] of names.entries()) {
     const until = Date.now() + (end - Date.now()) / (names.length - index)
-    await trainCivilization(players, base, saved, civilization, () => Date.now() < until)
+    await trainCivilization(players, base, saved, civilization, parameters, () => Date.now() < until)
   }
   say(`${players.games} games played. The adjustments are in packages/engine/data/computer-civilizations.json; build and commit to use them.`)
 }

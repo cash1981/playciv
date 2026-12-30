@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, vi } from 'vitest'
 
-import { exam, main } from './train-computer.mjs'
+import { CIVILIZATION_LIMITS, adjusted, civilizationParameters, exam, main } from './train-computer.mjs'
 
 const candidate = Symbol('candidate')
 const saved = Symbol('saved')
@@ -82,4 +82,23 @@ test('ordinary turn-limit draws count as ties and respect the 300-pair cap', asy
   })
   assert.deepEqual(await exam(draws, candidate, saved), { verdict: 'unclear', games: 600, share: 0.5 })
   assert.equal(dispatched, 600)
+})
+
+test('a civilization adjustment covers techs and policies, stays within limits and keeps what it does not train', () => {
+  const parameters = civilizationParameters(['Pottery'], ['Pacifism'])
+  const push = (direction) => parameters.map(([, name]) => (name === 'coin' || name === 'Pottery' || name === 'Pacifism' ? direction * 100 : 0))
+  const opening = { capitalTrade: 6, policy: 'Rationalism', techs: [] }
+  const up = adjusted({ opening, governments: { Republic: 2 } }, parameters, push(1))
+  assert.deepEqual(up, {
+    opening,
+    governments: { Republic: 2 },
+    scale: { coin: CIVILIZATION_LIMITS.factor[1] },
+    techs: { Pottery: CIVILIZATION_LIMITS.points },
+    policies: { Pacifism: CIVILIZATION_LIMITS.points },
+  })
+  const down = adjusted({}, parameters, push(-1))
+  assert.equal(down.scale.coin, CIVILIZATION_LIMITS.factor[0])
+  assert.equal(down.techs.Pottery, -CIVILIZATION_LIMITS.points)
+  // Too small to matter
+  assert.deepEqual(adjusted({}, parameters, parameters.map(([table]) => (table === 'scale' ? 0 : 0.5))), {})
 })
