@@ -6,7 +6,7 @@
  * Each side gets a free tech grant (as Thomas Edison's), limited to the other's revealed techs of the allowed levels: the giver's
  * hidden techs are private, so never offered; a tech the receiver holds hidden still is, so the lists reveal nothing about it.
  * The lists are taken when the card is played. A grant is spent by revealing a tech that fits in a Start of Turn of the same turn,
- * so a player who has left theirs by then cannot use it, and the public line says so.
+ * so a player who has left theirs by then has to reopen it, and the public line says so.
  */
 
 import { playerOf, withPlayerHand } from './assisted-core.js'
@@ -103,8 +103,8 @@ export function applyTechExchange(
     exchange: { otherId: target.playerId, grantId: otherGrantId },
     said:
       `, exchanging techs with ${target.username}: ${player.username} may learn ${wordsOf(mine)} and ${target.username} may learn ${wordsOf(theirs)}, for free` +
-      // The grant ends with the turn: a player who is past their Start of Turn cannot use theirs
-      (openPhaseOf(state, target.playerId) !== 'SOT' ? ` (${target.username} is not in the Start of Turn phase, so cannot learn it this turn)` : ''),
+      // The grant ends with the turn, and is used in Start of Turn: one who has ended it takes it back first
+      (openPhaseOf(state, target.playerId) !== 'SOT' ? ` (${target.username} has ended Start of Turn: reopen Start of Turn to learn it this turn)` : ''),
   })
 }
 

@@ -3,6 +3,7 @@
  * aimed at, what is cancelled, what is done in a battle, and the loot that stops a research.
  */
 
+import { openPhaseOf } from '../src/sot.js'
 import { describe, expect, it } from 'vitest'
 
 import { endBattleAction, initiateBattle, killArenaUnit, placeUnitInArena } from '../src/actions/arena.js'
@@ -589,10 +590,52 @@ describe('the tech exchange', () => {
     expect(strike(holding(table('Agriculture', 'Horseback Riding'), B, name).state)).toBeNull()
   })
 
-  it('swaps even for the lesser tech when the other side can no longer use its half', () => {
+  it('counts the other half also when the other side has ended its Start of Turn, as it can reopen it', () => {
+    const state = unwrap(markPhasesDone(table('Agriculture', 'Horseback Riding'), { playerId: A, turnNumber: 1, upToPhase: 'SOT' }))
+    expect(strike(holding(state, B, 'Exchange of Ideas').state)).toBeNull()
+  })
+
+  it('reopens its Start of Turn to learn a tech a card gave it afterwards, once', () => {
     const state = unwrap(markPhasesDone(table('Agriculture', 'Horseback Riding'), { playerId: A, turnNumber: 1, upToPhase: 'SOT' }))
     const held = holding(state, B, 'Exchange of Ideas')
-    expect(payloadOf(strike(held.state))).toMatchObject({ itemId: held.ids[0] })
+    let current = unwrap(performAssistedAction(held.state, {
+      playerId: B, action: 'playCard', requestId: 'swap', payload: { itemId: held.ids[0]!, targets: [A] },
+    }))
+    expect(computerToMove(current, A)).toBe(true)
+    const trade = findPlayer(current, A)!.stats.trade
+
+    const made: string[] = []
+    for (let step = 0; step < 4 && openChoices(current, findPlayer(current, A)!).length > 0; step++) {
+      const [move] = openChoices(current, findPlayer(current, A)!)
+      made.push(move!.kind)
+      current = unwrap(applyComputerMove(current, A, move!))
+    }
+    expect(made[0]).toBe('reopenStart')
+    expect(made.filter((kind) => kind === 'reopenStart')).toHaveLength(1)
+    expect(findPlayer(current, A)!.techsChosen.filter((tech) => !tech.hidden).map((tech) => tech.name)).toContain('Horseback Riding')
+    // Ending Start of Turn again collects the same trade: nothing is gained or lost by having reopened it
+    for (let step = 0; step < 6 && openPhaseOf(current, A) === 'SOT'; step++) {
+      current = unwrap(applyComputerMove(current, A, chooseComputerMove(current, A)!))
+    }
+    expect(openPhaseOf(current, A)).not.toBe('SOT')
+    expect(findPlayer(current, A)!.stats.trade).toBe(trade)
+  })
+
+  it('does not reopen once it has spent the trade it collected, or gone past Trade', () => {
+    const state = unwrap(markPhasesDone(table('Agriculture', 'Horseback Riding'), { playerId: A, turnNumber: 1, upToPhase: 'SOT' }))
+    const held = holding(state, B, 'Exchange of Ideas')
+    const played = unwrap(performAssistedAction(held.state, {
+      playerId: B, action: 'playCard', requestId: 'swap', payload: { itemId: held.ids[0]!, targets: [A] },
+    }))
+    const kinds = (from: GameState) => openChoices(from, findPlayer(from, A)!).map((move) => move.kind)
+    expect(kinds(played)).toContain('reopenStart')
+    const spent = withPlayer(played, {
+      ...findPlayer(played, A)!,
+      stats: { ...findPlayer(played, A)!.stats, trade: 1 },
+      playerTurns: findPlayer(played, A)!.playerTurns.map((turn) => (turn.turnNumber === 1 ? { ...turn, tradeCollected: 2 } : turn)),
+    })
+    expect(kinds(spent)).not.toContain('reopenStart')
+    expect(kinds(unwrap(markPhasesDone(played, { playerId: A, turnNumber: 1, upToPhase: 'TRADE' })))).not.toContain('reopenStart')
   })
 
   it('swaps before Rationalism adds to what the other side can choose from', () => {

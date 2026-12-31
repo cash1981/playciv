@@ -193,6 +193,8 @@ export function openChoices(state: GameState, player: Playerhand): readonly Comp
   }
   const freeTech = freeTechMoves(state, player)
   if (freeTech.length > 0) return freeTech
+  const reopen = reopenMoves(state, player)
+  if (reopen.length > 0) return reopen
   const freeResource = freeResourceMoves(state, player)
   if (freeResource.length > 0) return freeResource
   const conquest = conquestOfferViewsOf(state, player)[0]
@@ -265,6 +267,24 @@ function freeTechMoves(state: GameState, player: Playerhand): readonly ComputerM
     : grantedTechs(state, player, grants).map((tech) => ({ kind: 'research', techName: tech.name }))
   // Only what the game accepts: it waits for the computer as long as there is a choice here
   return moves.filter((move) => applyComputerMove(state, player.playerId, move).ok)
+}
+
+/**
+ * A free tech another player's card gave after the computer had ended Start of Turn: it takes the phase back to learn it
+ * (human 2026-12-31). Only when there is then a tech to learn, so that it is never taken back for nothing.
+ */
+function reopenMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const { currentTurn } = turnStatus(state)
+  const waiting = player.techGrants.some((grant) => grant.usedFor === undefined && grant.turnNumber === currentTurn && (grant.phase ?? 'SOT') === 'SOT')
+  // Only straight after its Start of Turn: later it has acted on it, and would be given a second one
+  if (!waiting || openPhaseOf(state, player.playerId) !== 'TRADE') return []
+  const collected = player.playerTurns.find((turn) => turn.turnNumber === currentTurn)?.tradeCollected ?? 0
+  // Reopening takes the collected trade back and ending it collects it again, so a spent part would come back as a gift
+  if (player.stats.trade < collected) return []
+  const move: ComputerMove = { kind: 'reopenStart', turnNumber: currentTurn }
+  const reopened = applyComputerMove(state, player.playerId, move)
+  const holder = reopened.ok ? findPlayer(reopened.value, player.playerId) : undefined
+  return reopened.ok && holder !== undefined && freeTechMoves(reopened.value, holder).length > 0 ? [move] : []
 }
 
 /** The Germans' free resource, one at a time and whichever the game still accepts: owed, so it is taken and not weighed up. */

@@ -191,6 +191,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   two is refused. The page asks the person to do it again.
 - One person against one computer. It does not trade or talk, and leaves some tech abilities alone (`LEFT_ALONE` in
   `candidates.ts`).
+- **A free tech given late is lost to it:** it reopens Start of Turn only while in Trade with its collected trade unspent.
 - **Its cards are played by simple rules:** the first target worth it is taken, with no waiting for a better one. After a
   Sabotage it gets away only as far as it sees itself in danger.
 - It looks only a few moves ahead: within its phase, and into its next one as if the opponent did nothing in between. As a

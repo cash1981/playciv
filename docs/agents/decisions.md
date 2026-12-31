@@ -861,9 +861,9 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     techs of the allowed levels that the receiver has not revealed (a hidden tech is private, so never offered or named; Thomas Edison is
     limited the same way). A tech the receiver holds hidden is still offered, since leaving it out would tell everyone, through the
     log and the card's status, that they hold it; revealing it then spends the grant on a tech they had paid for. The lists are taken when the card is played, so a tech either side learns with its grant afterwards does not
-    enter the other list. A grant is spent by revealing a tech that fits in a Start of Turn of the same turn, so the other player
-    must still be in theirs. The two techs are learned together (human 2026-12-11), so the card is playable, and accepted, only when both sides have
-    something to give: with nothing to learn on one side, nothing is learned on the other either, and the refusal names the side. Accepted exception: a partner already past their Start of Turn when the card is played cannot use their grant that turn, and the log says so, so only the player learns. An undo vote takes both grants away (the other player's is found by its id, so it is still found when a replacement took over the seat of a player who withdrew) and is refused while the other player has learned a tech with theirs; a cancel card
+    enter the other list. A grant is spent by revealing a tech that fits in a Start of Turn of the same turn, so one who has
+    ended it reopens it. The two techs are learned together (human 2026-12-11), so the card is playable, and accepted, only when both sides have
+    something to give: with nothing to learn on one side, nothing is learned on the other either, and the refusal names the side. A partner already past their Start of Turn when the card is played reopens it to use their grant (tested 2026-12-31; the log line says so). An undo vote takes both grants away (the other player's is found by its id, so it is still found when a replacement took over the seat of a player who withdrew) and is refused while the other player has learned a tech with theirs; a cancel card
     rewinds both with the baseline. The grant shows on the other player's own Start of Turn tab and in the public line.
     Every free tech waiting in the Start of Turn tab has a **Choose a tech** button (`FreeTechPicker.tsx`, human 2026-12-10): a
     popup shows the techs that fit as cards, as the Research tab does, with a `?` per card for what the tech does; the player picks
@@ -2233,12 +2233,13 @@ Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts
   once no army is left to build. Gift cards pay for Pottery and Philosophy. Khalid ibn al-Walid is played in City
   Management when a rival goes first in Movement and being first would let the computer strike, or get away, before it
   does. Exchange of Ideas, Knowledge Shared and Think Tank are played only when the best tech it can take is better than
-  the best the other could take from it (a rival past its Start of Turn cannot use its half, so then the card costs
-  nothing), and before Rationalism, so the other has less to choose from. Zheng He is played as soon as every tile is
-  face up, the computer remembers what its own look set aside under the huts and villages (not the huts others hold, nor
-  what an earlier look of another player had set aside), and goes for a village it saw a Great Person under. A card that
-  only helps something else (Michelangelo, Ada Lovelace, Supply Drop, James Cook, Andrew Carnegie, the "Day!" cards) is
-  weighed with what it helps. Out of its own turn it plays only the Defection cards and Florence Nightingale.
+  the best the other could take from it (also when the other has ended Start of Turn, as they can reopen it; the
+  computer does the same to learn a tech a card gives it), and before Rationalism, so the other has less to choose from.
+  Zheng He is played as soon as every tile is face up, the computer remembers what its own look set aside under the huts
+  and villages (not the huts others hold, nor what an earlier look of another player had set aside), and goes for a
+  village it saw a Great Person under. A card that only helps something else (Michelangelo, Ada Lovelace, Supply Drop,
+  James Cook, Andrew Carnegie, the "Day!" cards) is weighed with what it helps. Out of its own turn it plays only the
+  Defection cards and Florence Nightingale.
 - **The computer cancels** what is aimed at it (human 2026-12-31) with the cheapest card or Spy that can. It keeps a
   single one for more than a lost coin, and spends Writing or Mark Twain on a rival's wonder. It cancels only what it has
   not acted since, as a card drawn later is not in the game a cancellation goes back to. A cancellation the game refuses is

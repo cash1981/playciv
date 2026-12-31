@@ -11,7 +11,7 @@ import { chooseSocialPolicy, chooseTech, discardItem, removeSocialPolicy, reveal
 import { beginExploration } from '../actions/tile-choice.js'
 import { travelGroup } from '../actions/travel-group.js'
 import { travelFigureCollecting } from '../actions/token-collection.js'
-import { markNoResearch, markPhasesDone } from '../actions/turn.js'
+import { markNoResearch, markPhasesDone, unmarkPhaseDone } from '../actions/turn.js'
 import { vote } from '../actions/undo.js'
 import { performAssistedAction } from '../assisted.js'
 import type { AssistedPayload } from '../assisted-core.js'
@@ -59,6 +59,8 @@ export type ComputerMove =
   | { readonly kind: 'sunTzuPass' }
   | { readonly kind: 'zhukovWound'; readonly arenaUnitId: string }
   | { readonly kind: 'discardBarbarians' }
+  /** Takes Start of Turn back, as a person's Reopen does: to learn a free tech another player gave after it was ended. */
+  | { readonly kind: 'reopenStart'; readonly turnNumber: number }
   | { readonly kind: 'takeLoot'; readonly claimId: string; readonly effect: LootEffect }
   | { readonly kind: 'dismissLoot'; readonly claimId: string }
   | { readonly kind: 'discardCard'; readonly sheetName: SheetName; readonly itemNumber: number; readonly name: string }
@@ -146,6 +148,8 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
       return sunTzuPass(state, { playerId })
     case 'zhukovWound':
       return zhukovWound(state, { playerId, arenaUnitId: move.arenaUnitId })
+    case 'reopenStart':
+      return unmarkPhaseDone(state, { playerId, turnNumber: move.turnNumber, phase: 'SOT' })
     case 'discardBarbarians':
       return discardBarbarians(state, playerId)
     case 'takeLoot':

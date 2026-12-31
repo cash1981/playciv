@@ -162,12 +162,12 @@ describe('Exchange of Ideas', () => {
     expect(grantsOf(theirs, KARANDRAS1)[0]?.usedFor).toBe('Pottery')
   })
 
-  it('cannot be spent by the other player outside their Start of Turn or in a later turn, and the line says so', () => {
+  it('needs the other player back in their Start of Turn, as the line says, and cannot be spent in a later turn', () => {
     const { state, itemId } = swapScene()
     // Karandras1 has left the Start of Turn phase before the card is played
     const left = unwrap(markPhasesDone(state, { playerId: KARANDRAS1, turnNumber: 1, upToPhase: 'SOT' }))
     const played = unwrap(play(left, itemId))
-    expect(played.log.at(-1)?.publicLog).toContain('Karandras1 is not in the Start of Turn phase')
+    expect(played.log.at(-1)?.publicLog).toContain('Karandras1 has ended Start of Turn: reopen Start of Turn')
     // The grant is listed on their tab, but is marked as not usable now, so no client offers to learn with it
     expect(toPlayerView(played, KARANDRAS1).you?.startOfTurn?.techGrants).toMatchObject([{ usableNow: false }])
     expect(toPlayerView(unwrap(play(state, itemId)), KARANDRAS1).you?.startOfTurn?.techGrants).toMatchObject([{ usableNow: true }])
@@ -175,7 +175,7 @@ describe('Exchange of Ideas', () => {
     expect(grantsOf(tried, KARANDRAS1)[0]?.usedFor).toBeUndefined()
     // In Start of Turn the line has no such note, and a grant from an earlier turn is not spent
     const inSot = unwrap(play(state, itemId))
-    expect(inSot.log.at(-1)?.publicLog).not.toContain('is not in the Start of Turn')
+    expect(inSot.log.at(-1)?.publicLog).not.toContain('has ended Start of Turn')
     const stale = {
       ...inSot,
       players: inSot.players.map((candidate) =>

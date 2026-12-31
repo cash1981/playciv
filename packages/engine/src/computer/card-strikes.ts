@@ -317,8 +317,8 @@ const goFirst: Rule = (table, card) =>
 
 /**
  * Exchange of Ideas, Knowledge Shared and Think Tank, where both learn a tech: only when the best the computer can take is
- * better than the best the other could take from it. A rival past its Start of Turn cannot use its half this turn, so then the
- * card costs nothing. Played by rule, so before Rationalism adds a tech to what they can choose from (human 2026-12-31).
+ * better than the best the other could take from it, also when the other has ended its Start of Turn, as it can reopen it.
+ * Played by rule, so before Rationalism adds a tech to what they can choose from (human 2026-12-31).
  */
 const exchange: Rule = (table, card) => {
   const maxLevel = TECH_EXCHANGE_CARDS.get(card.name)
@@ -327,7 +327,7 @@ const exchange: Rule = (table, card) => {
     Math.max(0, ...names.map((name) => techWorth({ name, level: printedTechLevel(name) ?? maxLevel }, table.w)))
   return table.rivals.flatMap((rival) => {
     const gain = best(exchangeableTechs(rival, table.player, maxLevel))
-    const loss = openPhaseOf(table.state, rival.playerId) === 'SOT' ? best(exchangeableTechs(table.player, rival, maxLevel)) : 0
+    const loss = best(exchangeableTechs(table.player, rival, maxLevel))
     return gain > loss ? [play(card, gain, [rival.playerId], {})] : []
   })
 }
