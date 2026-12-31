@@ -31,7 +31,7 @@ import { findResourceToken } from '../assisted-resources.js'
 import { stackingLimitOf } from '../great-person-effects.js'
 import { RESOURCE_KINDS, resourceName, squareIconsOfCell } from '../tile-icons.js'
 import { tradeCeilingOf } from '../limits.js'
-import { targetInReach } from './building-worth.js'
+import { strikeAwaiting } from './building-worth.js'
 import { bySeat, seatAfter, turnOrderOf, turnStatus } from '../turn.js'
 import { cultureMarkerOf } from '../culture-track.js'
 import { COINS_FOR_ECONOMIC_VICTORY } from '../victory.js'
@@ -520,8 +520,8 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
     else if (item.kind === 'wonder') points += w.wonder
   }
   if (own) points += promiseOf(state, force, w, map, status.currentTurn, turnsLeft)
-  // A building it could sabotage from where it ends its movement (the owner's advice: come within reach, then strike)
-  if (own) points += IN_REACH * targetInReach(state, player)
+  // A building it could sabotage from where it ends its movement, when it moves last. Getting away again is the reply's risk
+  if (own) points += IN_REACH * strikeAwaiting(state, player)
   return points
 }
 

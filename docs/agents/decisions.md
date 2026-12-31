@@ -2226,8 +2226,8 @@ Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts
 - **The computer's cards and Great Persons** (human 2026-12-31): it names the square, figure or building a card needs. A
   card aimed at something is played by rule, not weighed, and kept until a target is worth it (a full culture hand takes
   a lesser one): Defection for a scout about to found or an army that can reach; Drought, Deforestation and Flooding on
-  the square that gives a rival city the most, Incense and Silk first; Sabotage for Barracks and the big buildings;
-  Roaming Horde for an army or an unwalled city; Barbarian Encampment to stop a scout's city, else for an easy village (Code of Laws pays a
+  the square that gives a rival city the most, Incense and Silk first; Sabotage for Barracks and the big buildings
+  (when it moves last, it comes within reach first, so it strikes before anyone can answer); Roaming Horde for an army or an unwalled city; Barbarian Encampment to stop a scout's city, else for an easy village (Code of Laws pays a
   coin); Disoriented and Lost to send an army or scout away. Migrants and the like switch Military Tradition for another
   policy once no army is left to build. Gift cards pay for Pottery and Philosophy. A card that only helps something else
   (Michelangelo, Ada Lovelace, Supply Drop, James Cook, Andrew Carnegie, the "Day!" cards) is weighed with what it helps.

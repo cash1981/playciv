@@ -14,8 +14,8 @@ import { performAssistedAction } from '../src/assisted.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop, slotOrigin } from '../src/board.js'
 import { squareCentre } from '../src/build-options.js'
 import { cancelForComputer, computerCancelOf } from '../src/computer/cancel.js'
-import { victoryInReach } from '../src/computer/evaluate.js'
-import { targetInReach } from '../src/computer/building-worth.js'
+import { evaluate, readMap, victoryInReach } from '../src/computer/evaluate.js'
+import { strikeAwaiting, targetInReach } from '../src/computer/building-worth.js'
 import { openChoices, pairedCardMoves, phaseMoves, phaseToPlay } from '../src/computer/candidates.js'
 import { chooseBattleMove } from '../src/computer/battle.js'
 import { chooseComputerMove, computerStep, computerToMove } from '../src/computer/choose.js'
@@ -106,6 +106,30 @@ describe('the cards aimed at a target', () => {
 
     expect(reach(0)).toBeGreaterThan(0)
     expect(reach(10)).toBe(0)
+  })
+
+  it('comes within reach for that only when nobody moves after it', () => {
+    let state = put(put(coverMap(game()), 'cities/redcity2', 2, 1), 'buildings/barracks', 3, 1)
+    state = holding(put(state, 'figures/bluearmy', 0, 1, B), B, 'Sabotage').state
+    const awaiting = (at: GameState) => strikeAwaiting(at, findPlayer(at, B)!)
+
+    const moved = (at: GameState, playerId: string) => unwrap(markPhasesDone(at, { playerId, turnNumber: 1, upToPhase: 'MOVEMENT' }))
+    const rivals = state.players.map((player) => player.playerId).filter((playerId) => playerId !== B)
+
+    // One rival is still to move
+    const waiting = rivals.slice(1).reduce(moved, state)
+    const last = rivals.reduce(moved, state)
+    expect(awaiting(waiting)).toBe(0)
+    expect(awaiting(last)).toBeGreaterThan(0)
+
+    // And it is worth that much more to the computer: what the card adds to the position, with and without a rival still to move
+    const map = readMap(state.board)
+    const added = (at: GameState) => {
+      const holder = findPlayer(at, B)!
+      const without = withPlayer(at, { ...holder, items: holder.items.filter((item) => !('name' in item && item.name === 'Sabotage')) })
+      return evaluate(at, B, DEFAULT_WEIGHTS, map) - evaluate(without, B, DEFAULT_WEIGHTS, map)
+    }
+    expect(added(last)).toBeGreaterThan(added(waiting))
   })
 
   /** A rival city beside a forest of tiles/Aztec. */

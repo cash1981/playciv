@@ -3,6 +3,7 @@
 import { sabotageSquaresOf } from '../culture-sabotage.js'
 import { buildingDataOf } from '../building-data.js'
 import { itemName } from '../item.js'
+import { turnStatus } from '../turn.js'
 import type { GameState, Playerhand } from '../state.js'
 
 export function buildingWorth(assetId: string | undefined): number {
@@ -21,4 +22,14 @@ export function targetInReach(state: GameState, player: Playerhand): number {
     sabotageSquaresOf(state, player, name).flatMap((square) =>
       square.buildings.map((building) => buildingWorth(state.board.pieces.find((piece) => piece.id === building.id)?.assetId))))
   return Math.max(0, ...values)
+}
+
+/**
+ * `targetInReach` once every rival has moved this turn: the strike then comes at the next Start of Turn, before anyone can move
+ * on the figure that came within reach (human 2026-12-31).
+ */
+export function strikeAwaiting(state: GameState, player: Playerhand): number {
+  const moved = turnStatus(state).players.every(
+    (status) => status.playerId === player.playerId || status.phase === null || status.phase === 'RESEARCH')
+  return moved ? targetInReach(state, player) : 0
 }
