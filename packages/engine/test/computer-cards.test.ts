@@ -1,0 +1,488 @@
+/**
+ * The computer's culture cards and Great Persons (issue #195), after the game owner's advice of 2026-12-31: what each card is
+ * aimed at, what is cancelled, what is done in a battle, and the loot that stops a research.
+ */
+
+import { describe, expect, it } from 'vitest'
+
+import { endBattleAction, initiateBattle, killArenaUnit, placeUnitInArena } from '../src/actions/arena.js'
+import { placePiece } from '../src/actions/board.js'
+import { draw, drawUnitsForBattle } from '../src/actions/draw.js'
+import { chooseSocialPolicy, chooseTech, revealSocialPolicy, revealTech } from '../src/actions/player.js'
+import { markPhasesDone } from '../src/actions/turn.js'
+import { performAssistedAction } from '../src/assisted.js'
+import { SQUARE_SIZE, findBoardAsset, mapTop, slotOrigin } from '../src/board.js'
+import { squareCentre } from '../src/build-options.js'
+import { cancelForComputer, computerCancelOf } from '../src/computer/cancel.js'
+import { victoryInReach } from '../src/computer/evaluate.js'
+import { targetInReach } from '../src/computer/building-worth.js'
+import { openChoices, pairedCardMoves, phaseMoves, phaseToPlay } from '../src/computer/candidates.js'
+import { chooseBattleMove } from '../src/computer/battle.js'
+import { chooseComputerMove, computerStep, computerToMove } from '../src/computer/choose.js'
+import { selfPlay } from '../src/computer/self-play.js'
+import { strikeMove } from '../src/computer/card-strikes.js'
+import { applyComputerMove } from '../src/computer/moves.js'
+import type { ComputerMove } from '../src/computer/moves.js'
+import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
+import { cancellationHistory } from '../src/cancellation.js'
+import { unwrap } from '../src/result.js'
+import { findPlayer, toPlayerView, withPlayer } from '../src/state.js'
+import type { GameState } from '../src/state.js'
+import { turnStatus } from '../src/turn.js'
+import { tileTerrainGrid } from '../src/terrain.js'
+
+import { withCardInHand, withSheetCoins, withVillageInHand } from './assisted-fixture.js'
+import { coverMap } from './cover-map.js'
+import { CASH1981 as A, KARANDRAS1 as B, ITCHI, firstCivGame } from './fixture.js'
+
+function game(): GameState {
+  const base = firstCivGame()
+  const colours = ['Red', 'Blue', 'Green', 'Purple']
+  return {
+    ...base,
+    players: base.players.map((candidate, index) => ({
+      ...candidate,
+      color: colours[index] ?? 'Yellow',
+      stats: { ...candidate.stats, mvmt: '2', stacking: 4 },
+    })),
+  }
+}
+
+/** Puts an asset on a square of the map, centred on it. A is Red and B is Blue. */
+function put(state: GameState, assetId: string, column: number, row: number, playerId = A): GameState {
+  const asset = findBoardAsset(assetId)
+  if (asset === undefined) throw new Error(`missing asset ${assetId}`)
+  const x = Math.round(column * SQUARE_SIZE + (SQUARE_SIZE - asset.width) / 2)
+  const y = Math.round(mapTop(state.board) + row * SQUARE_SIZE + (SQUARE_SIZE - asset.height) / 2)
+  return unwrap(placePiece(state, { playerId, assetId, x, y }))
+}
+
+const idsOf = (state: GameState, assetId: string): readonly string[] =>
+  state.board.pieces.filter((piece) => piece.assetId === assetId).map((piece) => piece.id)
+
+const holding = (state: GameState, playerId: string, ...names: readonly string[]) =>
+  names.reduce(
+    (held, name) => {
+      const given = withCardInHand(held.state, name, playerId)
+      return { state: given.state, ids: [...held.ids, given.itemId] }
+    },
+    { state, ids: [] as string[] },
+  )
+
+const payloadOf = (move: ComputerMove | null): Record<string, unknown> =>
+  move?.kind === 'action' ? (move.payload as unknown as Record<string, unknown>) : {}
+
+const strike = (state: GameState, playerId = B) => strikeMove(state, playerId, DEFAULT_WEIGHTS)
+
+describe('the cards aimed at a target', () => {
+  it('defects the army that can reach the computer, and keeps the card while nothing threatens', () => {
+    const inMovement = (state: GameState) => unwrap(markPhasesDone(state, { playerId: B, turnNumber: 1, upToPhase: 'CM' }))
+    const near = inMovement(put(put(coverMap(game()), 'figures/redarmy', 2, 1), 'figures/bluearmy', 0, 1, B))
+    const held = holding(near, B, 'Defection')
+
+    const move = strike(held.state)
+    expect(payloadOf(move)).toMatchObject({ itemId: held.ids[0], targets: [A], defection: { pieceIds: idsOf(held.state, 'figures/redarmy') } })
+    expect(applyComputerMove(held.state, B, move!).ok).toBe(true)
+
+    const alone = holding(inMovement(put(coverMap(game()), 'figures/bluearmy', 0, 1, B)), B, 'Defection')
+    expect(strike(alone.state)).toBeNull()
+  })
+
+  it('sabotages the Barracks before any other building', () => {
+    let state = put(coverMap(game()), 'cities/redcity2', 2, 1)
+    state = put(state, 'buildings/barracks', 3, 1)
+    state = put(state, 'buildings/library', 3, 2)
+    const held = holding(put(state, 'figures/bluearmy', 0, 1, B), B, 'Sabotage')
+
+    expect(payloadOf(strike(held.state))).toMatchObject({ sabotage: { pieceIds: idsOf(held.state, 'buildings/barracks') } })
+  })
+
+  it('values ending its movement within reach of a building it could sabotage', () => {
+    const city = put(put(coverMap(game()), 'cities/redcity2', 2, 1), 'buildings/barracks', 3, 1)
+    const reach = (column: number) => {
+      const { state } = holding(put(city, 'figures/bluearmy', column, 1, B), B, 'Sabotage')
+      return targetInReach(state, findPlayer(state, B)!)
+    }
+
+    expect(reach(0)).toBeGreaterThan(0)
+    expect(reach(10)).toBe(0)
+  })
+
+  /** A rival city beside a forest of tiles/Aztec. */
+  function forestCity() {
+    const grid = tileTerrainGrid('tiles/Aztec')!
+    const row = grid.findIndex((cells) => cells.includes('forest'))
+    const column = grid[row]!.indexOf('forest')
+    const base = firstCivGame()
+    const slot = base.board.slots[0]!
+    const [x, y] = slotOrigin(base.board, slot)
+    const laid = unwrap(placePiece(game(), { playerId: A, assetId: 'tiles/Aztec', x, y }))
+    // The city stands beside the forest, towards the inside of the tile
+    const city = { column: slot.x + (column > 0 ? column - 1 : column + 1), row: slot.y + row }
+    const centre = squareCentre(laid.board, city)
+    const asset = findBoardAsset('cities/redcity2')!
+    const state = unwrap(placePiece(laid, { playerId: A, assetId: asset.id, x: centre.x - asset.width / 2, y: centre.y - asset.height / 2 }))
+    return { state, city }
+  }
+
+  it.each(['Drought', 'Deforestation', 'Flooding'])('puts %s on a square of the rival city, and never of its own', (name) => {
+    const { state, city } = forestCity()
+    const theirs = holding(state, B, name)
+    const square = payloadOf(strike(theirs.state))['disasterSquare'] as { column: number; row: number } | undefined
+    expect(square).toBeDefined()
+    expect(Math.max(Math.abs(square!.column - city.column), Math.abs(square!.row - city.row))).toBe(1)
+    // Red holds the same card: its own city is the only one, so it stays in the hand
+    expect(strike(holding(state, A, name).state, A)).toBeNull()
+  })
+
+  it('sends Roaming Horde at an army rather than a city, and never at a walled city alone', () => {
+    const scene = (...placed: readonly (readonly [string, number])[]) => {
+      const state = placed.reduce((at, [asset, column]) => put(at, asset, column, 1), put(coverMap(game()), 'resources/village', 6, 1))
+      return holding(unwrap(markPhasesDone(state, { playerId: B, turnNumber: 1, upToPhase: 'CM' })), B, 'Roaming Horde').state
+    }
+
+    expect(payloadOf(strike(scene(['cities/redcitywalled2', 3])))).toEqual({})
+    expect(payloadOf(strike(scene(['cities/redcitywalled2', 3], ['figures/redarmy', 4])))).toMatchObject({ horde: { column: 4, row: 1, kind: 'army' } })
+  })
+
+  it('sends an army that threatens its city away with Disoriented', () => {
+    const state = put(put(coverMap(game()), 'cities/bluecity2', 2, 2, B), 'figures/redarmy', 4, 2)
+    const at = unwrap(markPhasesDone(state, { playerId: B, turnNumber: 1, upToPhase: 'TRADE' }))
+
+    const payload = payloadOf(strike(holding(at, B, 'Disoriented').state))
+    expect(payload['from']).toEqual({ column: 4, row: 2 })
+    const to = payload['to'] as { column: number; row: number }
+    expect(Math.abs(to.column - 2) + Math.abs(to.row - 2)).toBeGreaterThan(2)
+  })
+
+  /** tiles/Aztec, and a square of it by row and column of the tile. */
+  function aztec() {
+    const state = game()
+    const slot = state.board.slots[0]!
+    const [x, y] = slotOrigin(state.board, slot)
+    const at = (row: number, column: number) => [slot.x + column, slot.y + row] as const
+    return { state: unwrap(placePiece(state, { playerId: A, assetId: 'tiles/Aztec', x, y })), at }
+  }
+
+  it('places a Barbarian Encampment in the way of a rival scout', () => {
+    const { state, at } = aztec()
+    const held = holding(put(state, 'figures/redscout', ...at(3, 3)), B, 'Barbarian Encampment')
+
+    expect(payloadOf(strike(held.state))['disasterSquare']).toBeDefined()
+  })
+
+  it('places a Barbarian Encampment beside an army that beats it easily, when there is no scout to stop', () => {
+    const { state: laid, at } = aztec()
+    const [column, row] = at(2, 1)
+    let state = put(laid, 'figures/bluearmy', column, row, B)
+    state = put(put(state, 'buildings/barracks', 0, 6, B), 'buildings/barracks', 2, 6, B)
+    for (let i = 0; i < 3; i++) state = unwrap(draw(state, { playerId: B, sheetName: 'INFANTRY', confirmedOutOfTurn: true }))
+
+    const square = payloadOf(strike(holding(state, B, 'Barbarian Encampment').state))['disasterSquare'] as { column: number; row: number } | undefined
+    expect(square).toBeDefined()
+    expect(Math.abs(square!.column - column) + Math.abs(square!.row - row)).toBeLessThanOrEqual(2)
+  })
+
+  it('plays Nikola Tesla when moving a tech down opens a higher level', () => {
+    const base = game()
+    const tech = (level: number, skip = 0) => base.techs.filter((candidate) => candidate.level === level)[skip]!
+    const known = [tech(1), tech(1, 1), tech(2)].map((entry) => ({ ...entry, hidden: false, ownerId: A }))
+    const turns = { [known[0]!.name]: 0, [known[1]!.name]: 0, [known[2]!.name]: 1 }
+    const state = unwrap(markPhasesDone(
+      withPlayer(base, { ...findPlayer(base, A)!, techsChosen: known, researchTurns: turns, stats: { ...findPlayer(base, A)!.stats, trade: 20 } }),
+      { playerId: A, turnNumber: 1, upToPhase: 'MOVEMENT' },
+    ))
+
+    expect(payloadOf(strike(holding(state, A, 'Nikola Tesla').state, A))).toMatchObject({ tech: known[2]!.name })
+  })
+
+  it('arms Marie Curie when Atomic Theory has no Uranium but there is another resource', () => {
+    const base = game()
+    const atomic = { ...base.techs.find((candidate) => candidate.name === 'Atomic Theory')!, hidden: false, ownerId: A }
+    const state = withPlayer(base, { ...findPlayer(base, A)!, techsChosen: [atomic] })
+    const armed = holding(withVillageInHand(state, 'Iron', A).state, A, 'Marie Curie')
+
+    expect(payloadOf(strike(armed.state, A))).toMatchObject({ itemId: armed.ids[0], substitute: 'Iron' })
+    expect(strike(holding(state, A, 'Marie Curie').state, A)).toBeNull()
+  })
+
+  it('switches Military Tradition away once there is no army left to build', () => {
+    let state = put(put(coverMap(game()), 'cities/redcity2', 2, 1), 'cities/redcity2', 5, 1)
+    state = unwrap(chooseSocialPolicy(state, { playerId: A, name: 'Military Tradition' }))
+    state = unwrap(revealSocialPolicy(state, { playerId: A, name: 'Military Tradition' }))
+    state = unwrap(markPhasesDone(state, { playerId: A, turnNumber: 1, upToPhase: 'TRADE' }))
+    expect(strike(holding(state, A, 'Colonists').state, A)).toBeNull()
+
+    for (let army = 0; army < 6; army++) state = put(state, 'figures/redarmy', army, 4)
+    expect(payloadOf(strike(holding(state, A, 'Colonists').state, A))['policySwitches']).toEqual([{ from: 'Military Tradition', to: 'Organized Religion' }])
+  })
+})
+
+describe('the cards it weighs', () => {
+  it('offers Colonists as a move of one figure in Movement', () => {
+    const state = unwrap(markPhasesDone(put(coverMap(game()), 'figures/redarmy', 2, 2), { playerId: A, turnNumber: 1, upToPhase: 'CM' }))
+    const held = holding(state, A, 'Colonists')
+
+    const moves = phaseMoves(held.state, A, 'MOVEMENT').filter((move) => payloadOf(move)['itemId'] === held.ids[0])
+    expect(moves.length).toBeGreaterThan(0)
+    expect(moves.some((move) => applyComputerMove(held.state, A, move).ok)).toBe(true)
+  })
+
+  it('offers a "We Love the Despot Day!" together with what its hammers build', () => {
+    const state = unwrap(markPhasesDone(put(coverMap(game()), 'cities/redcity2', 2, 2), { playerId: A, turnNumber: 1, upToPhase: 'TRADE' }))
+    const held = holding(state, A, 'We Love the Despot Day!')
+    const [pair] = pairedCardMoves(held.state, findPlayer(held.state, A)!)
+
+    expect(payloadOf(pair!.move)).toMatchObject({ itemId: held.ids[0] })
+    const after = unwrap(applyComputerMove(held.state, A, pair!.move))
+    expect(pair!.followers(after).some((move) => move.kind === 'action' && move.action === 'build')).toBe(true)
+  })
+
+  it('turns Alan Turing faceup, so that his button can be pressed', () => {
+    const held = holding(game(), A, 'Alan Turing')
+    const move = phaseMoves(held.state, A, 'SOT').find((candidate) => candidate.kind === 'revealPerson')
+
+    expect(move).toBeDefined()
+    const shown = unwrap(applyComputerMove(held.state, A, move!))
+    expect(phaseMoves(shown, A, 'SOT').some((candidate) => candidate.kind === 'action' && candidate.action === 'sot:turing')).toBe(true)
+  })
+
+  it('pays Philosophy with its gift cards', () => {
+    let state = unwrap(chooseTech(game(), { playerId: A, techName: 'Philosophy' }))
+    state = unwrap(revealTech(state, { playerId: A, techName: 'Philosophy' }))
+    const held = holding(state, A, 'A Generous Gift', 'A Princely Gift', 'A Gift from Afar')
+    const paid = (['SOT', 'TRADE', 'CM', 'MOVEMENT', 'RESEARCH'] as const).flatMap((phase) => {
+      const at = phase === 'SOT' ? held.state : unwrap(markPhasesDone(held.state, {
+        playerId: A, turnNumber: 1, upToPhase: ({ TRADE: 'SOT', CM: 'TRADE', MOVEMENT: 'CM', RESEARCH: 'MOVEMENT' } as const)[phase],
+      }))
+      return phaseMoves(at, A, phase)
+        .filter((move) => move.kind === 'action' && move.action === 'philosophy' && payloadOf(move)['payments'] !== undefined)
+        .map((move) => applyComputerMove(at, A, move).ok)
+    })
+
+    expect(paid).toContain(true)
+  })
+})
+
+describe('the cancel cards', () => {
+  function counterfeited() {
+    const state = withSheetCoins(firstCivGame())
+    const held = holding(holding(state, A, 'Counterfeiters').state, B, 'Jousting Tourney', 'Bread and Circuses')
+    const event = findPlayer(held.state, A)!.items.find((item) => 'name' in item && item.name === 'Counterfeiters')!
+    const current = unwrap(performAssistedAction(held.state, {
+      playerId: A, action: 'playCard', requestId: 'target', payload: { itemId: event.id, targets: [B] },
+    }))
+    return { baseline: held.state, current, bread: held.ids[1]! }
+  }
+
+  it('cancels what is aimed at it with the cheapest card, going back to the game before it', () => {
+    const { baseline, current, bread } = counterfeited()
+    const cancel = computerCancelOf(current, B)!
+    expect(cancel).toMatchObject({ command: { itemId: bread }, revision: baseline.rev })
+    expect(computerToMove(current, B)).toBe(true)
+
+    // A refusal noted since the saved game stays noted
+    const { state: after, cancelled } = cancelForComputer({ ...current, computerDeclined: ['earlier'] }, B, cancel, baseline)
+    expect(cancelled).toBe(true)
+    expect(cancellationHistory(after).events).toHaveLength(1)
+    expect(after.computerDeclined).toEqual(['earlier'])
+  })
+
+  it('keeps its only cancel card when all that is at stake is a coin', () => {
+    const { current, bread } = counterfeited()
+    const one = withPlayer(current, { ...findPlayer(current, B)!, items: findPlayer(current, B)!.items.filter((item) => item.id === bread) })
+    expect(computerCancelOf(one, B)).toBeNull()
+  })
+
+  it('spends Mark Twain on a wonder a rival builds', () => {
+    let state = put(coverMap(game()), 'cities/redcity2', 2, 2)
+    state = unwrap(markPhasesDone(state, { playerId: A, turnNumber: 1, upToPhase: 'TRADE' }))
+    const held = holding(state, B, 'Mark Twain')
+    const cityPieceId = held.state.board.pieces.at(-1)!.id
+    const devoted = unwrap(performAssistedAction(held.state, { playerId: A, action: 'devoteToTheArts', requestId: 'target', payload: { cityPieceId } }))
+    // Devoting to the arts is left; the same city action recorded as a wonder is not
+    expect(computerCancelOf(devoted, B)).toBeNull()
+    const wonder = {
+      ...devoted,
+      assistedActions: devoted.assistedActions.map((record) => ({ ...record, effect: { kind: 'build', item: { kind: 'wonder' }, cityPieceId } as unknown as typeof record.effect })),
+    }
+    expect(computerCancelOf(wonder, B)).toMatchObject({ command: { itemId: held.ids[0] } })
+  })
+
+  it('keeps that card whatever level a rival\'s face-down tech has', () => {
+    const { current, bread } = counterfeited()
+    const one = withPlayer(current, { ...findPlayer(current, B)!, items: findPlayer(current, B)!.items.filter((item) => item.id === bread) })
+    // With two level IV techs the rival could research Space Flight, which would be worth the card
+    const hiding = (level: number) => {
+      const rival = findPlayer(one, A)!
+      const [shown] = one.techs.filter((candidate) => candidate.level === 4)
+      const [hidden] = one.techs.filter((candidate) => candidate.level === level && candidate.id !== shown!.id)
+      const techsChosen = [{ ...shown!, hidden: false, ownerId: A }, { ...hidden!, hidden: true, ownerId: A }]
+      return withPlayer(one, { ...rival, techsChosen, stats: { ...rival.stats, trade: 40 } })
+    }
+    expect(victoryInReach(hiding(4), findPlayer(hiding(4), A)!)).toBe(true)
+    expect(computerCancelOf(hiding(4), B)).toBeNull()
+    expect(computerCancelOf(hiding(1), B)).toBeNull()
+  })
+
+  it('notes a cancellation the game refuses, tries its other card, and no view shows the note', () => {
+    const { current } = counterfeited()
+    const first = computerCancelOf(current, B)!
+    let refused = cancelForComputer(current, B, first, undefined).state
+    expect(refused.computerDeclined).toHaveLength(1)
+    const second = computerCancelOf(refused, B)!
+    expect(second.command).not.toEqual(first.command)
+    refused = cancelForComputer(refused, B, second, undefined).state
+    expect(computerCancelOf(refused, B)).toBeNull()
+    for (const viewer of [A, B, ITCHI]) expect(toPlayerView(refused, viewer)).not.toHaveProperty('computerDeclined')
+  })
+})
+
+describe('the Great Persons in a battle', () => {
+  /** A attacks B; each side has drawn and placed its units, and it is the defender's turn. */
+  function battle(attackers: number, defenders: number): GameState {
+    let state = firstCivGame()
+    for (const [playerId, count] of [[A, attackers], [B, defenders]] as const) {
+      for (let i = 0; i < count; i++) state = unwrap(draw(state, { playerId, sheetName: 'INFANTRY', confirmedOutOfTurn: true }))
+      state = unwrap(drawUnitsForBattle(state, { playerId, numberOfDraws: count }))
+    }
+    state = unwrap(initiateBattle(state, { initiatorId: A, opponentId: B }))
+    for (const [playerId, side, first] of [[A, 'attacker', 0], [B, 'defender', 10]] as const) {
+      for (const [index, unit] of findPlayer(state, playerId)!.battlehand.entries()) {
+        state = unwrap(placeUnitInArena(state, { playerId, unitId: unit.id, side, position: first + index, attack: 1, health: 3 }))
+      }
+    }
+    return { ...state, battle: { ...state.battle!, turn: 'defender' } }
+  }
+  const next = (state: GameState) => chooseBattleMove([state], B, 1)
+
+  it('plays Leonidas when it defends with fewer units', () => {
+    const held = holding(battle(3, 1), B, 'Leonidas')
+    expect(payloadOf(next(held.state))).toMatchObject({ itemId: held.ids[0] })
+  })
+
+  it('plays Zhukov and then deals the wound he owes', () => {
+    const fought = battle(2, 2)
+    const own = fought.battle!.arena.find((unit) => unit.side === 'defender')!
+    let held = holding(unwrap(killArenaUnit(fought, { playerId: A, arenaUnitId: own.id })), B, 'Georgy Zhukov').state
+
+    held = unwrap(applyComputerMove(held, B, next(held)!))
+    const wound = next(held)
+    expect(wound?.kind).toBe('zhukovWound')
+    expect(applyComputerMove(held, B, wound!).ok).toBe(true)
+  })
+
+  it('adds its culture with Joan of Arc to a battle that it turns', () => {
+    const fought = battle(1, 1)
+    const cultured = withPlayer(fought, { ...findPlayer(fought, B)!, stats: { ...findPlayer(fought, B)!.stats, culture: 10 } })
+    const held = holding(cultured, B, 'Joan of Arc')
+    expect(payloadOf(next(held.state))).toMatchObject({ itemId: held.ids[0] })
+  })
+
+  /** A attacks B with units of these decks, none placed yet; it is the defender's turn. */
+  function drawn(attacker: 'INFANTRY' | 'MOUNTED', defender: 'INFANTRY' | 'MOUNTED', count: number): GameState {
+    let state = firstCivGame()
+    for (const [playerId, sheetName] of [[A, attacker], [B, defender]] as const) {
+      for (let i = 0; i < count; i++) state = unwrap(draw(state, { playerId, sheetName, confirmedOutOfTurn: true }))
+      state = unwrap(drawUnitsForBattle(state, { playerId, numberOfDraws: count }))
+    }
+    state = unwrap(initiateBattle(state, { initiatorId: A, opponentId: B }))
+    return { ...state, battle: { ...state.battle!, turn: 'defender' } }
+  }
+
+  it('throws its drawn units away with Gustavus for the type it has upgraded', () => {
+    const state = drawn('INFANTRY', 'INFANTRY', 2)
+    const upgraded = withPlayer(state, { ...findPlayer(state, B)!, stats: { ...findPlayer(state, B)!.stats, mounted: 2 } })
+    expect(payloadOf(next(holding(upgraded, B, 'Gustavus Adolphus').state))).toMatchObject({ units: ['MOUNTED', 'MOUNTED'] })
+  })
+
+  it('passes with Sun Tzu when the other side having to place first wins it', () => {
+    const state = drawn('INFANTRY', 'MOUNTED', 1)
+    const rich = withPlayer(state, { ...findPlayer(state, B)!, stats: { ...findPlayer(state, B)!.stats, trade: 6 } })
+    expect(chooseBattleMove([holding(rich, B, 'Sun Tzu').state], B)?.kind).toBe('sunTzuPass')
+  })
+
+  it('saves its units with Nightingale after a battle the other side ended, when two or more fell', () => {
+    let fought = battle(2, 2)
+    for (const unit of fought.battle!.arena.filter((candidate) => candidate.side === 'defender')) {
+      fought = unwrap(killArenaUnit(fought, { playerId: A, arenaUnitId: unit.id }))
+    }
+    const held = holding(unwrap(endBattleAction(fought, { playerId: A })), B, 'Florence Nightingale')
+
+    expect(payloadOf(strike(held.state))).toMatchObject({ itemId: held.ids[0] })
+  })
+})
+
+describe('out of turn', () => {
+  it('defects in the other side\'s movement, however little time there is', () => {
+    let state = put(put(coverMap(game()), 'figures/redarmy', 2, 1), 'figures/bluearmy', 0, 1, B)
+    state = unwrap(markPhasesDone(state, { playerId: A, turnNumber: 1, upToPhase: 'CM' }))
+    state = unwrap(markPhasesDone(state, { playerId: B, turnNumber: 1, upToPhase: 'CM' }))
+    const held = holding(state, B, 'Defection')
+
+    expect(phaseToPlay(held.state, B)).toBeNull()
+    expect(computerToMove(held.state, B)).toBe(true)
+    for (const effort of ['full', 'least'] as const) {
+      expect(payloadOf(chooseComputerMove(held.state, B, DEFAULT_WEIGHTS, effort))).toMatchObject({ itemId: held.ids[0] })
+    }
+  })
+
+  it('leaves the cards of its own turn in the hand', () => {
+    let state = put(put(coverMap(game()), 'figures/redarmy', 3, 1), 'resources/village', 6, 1)
+    state = unwrap(markPhasesDone(state, { playerId: A, turnNumber: 1, upToPhase: 'CM' }))
+    state = unwrap(markPhasesDone(state, { playerId: B, turnNumber: 1, upToPhase: 'CM' }))
+    const held = holding(state, B, 'Roaming Horde')
+
+    expect(phaseToPlay(held.state, B)).toBeNull()
+    // The game would take the card now, and the rule would aim it
+    expect(strike(held.state)).not.toBeNull()
+    expect(computerToMove(held.state, B)).toBe(false)
+    expect(chooseComputerMove(held.state, B)).toBeNull()
+  })
+})
+
+describe('a whole game', () => {
+  it('never says the computer has something to do when it then does nothing', () => {
+    const idle: string[] = []
+    const played = selfPlay({
+      seed: 'cards-invariant',
+      weights: [DEFAULT_WEIGHTS, DEFAULT_WEIGHTS],
+      maxTurns: 8,
+      step: (state, _seat, playerId) => {
+        const step = computerStep(state, playerId, undefined, DEFAULT_WEIGHTS, 'easy')
+        if (computerToMove(state, playerId) && step.ok && step.value.move === null) idle.push(`${playerId} in turn ${turnStatus(state).currentTurn}`)
+        return step
+      },
+    })
+
+    expect(idle).toEqual([])
+    expect(played.stuck).toBeNull()
+  }, 120_000)
+})
+
+describe('loot', () => {
+  it('takes the trade, and nothing else, when that stops the loser from researching', () => {
+    let state = game()
+    for (const playerId of [A, B]) {
+      for (let i = 0; i < 2; i++) state = unwrap(draw(state, { playerId, sheetName: 'INFANTRY', confirmedOutOfTurn: true }))
+      state = unwrap(drawUnitsForBattle(state, { playerId, numberOfDraws: 2 }))
+    }
+    state = withPlayer(state, { ...findPlayer(state, B)!, stats: { ...findPlayer(state, B)!.stats, trade: 7, culture: 5 } })
+    state = unwrap(initiateBattle(state, { initiatorId: A, opponentId: B }))
+    for (const [playerId, side, first, health] of [[A, 'attacker', 0, 10], [B, 'defender', 10, 3]] as const) {
+      for (const [index, unit] of findPlayer(state, playerId)!.battlehand.entries()) {
+        state = unwrap(placeUnitInArena(state, { playerId, unitId: unit.id, side, position: first + index, attack: 1, health }))
+      }
+    }
+    for (const unit of state.battle!.arena.filter((candidate) => candidate.side === 'defender')) {
+      state = unwrap(killArenaUnit(state, { playerId: A, arenaUnitId: unit.id }))
+    }
+    state = unwrap(endBattleAction(state, { playerId: A }))
+    const takings = (at: GameState) => openChoices(at, findPlayer(at, A)!).filter((move) => move.kind === 'takeLoot')
+
+    // Level 1 costs 6: with 7 trade, losing 3 leaves too little
+    expect(takings(state).map((move) => move.kind === 'takeLoot' && move.effect)).toEqual([{ kind: 'trade', amount: 3 }])
+    const rich = withPlayer(state, { ...findPlayer(state, B)!, stats: { ...findPlayer(state, B)!.stats, trade: 15 } })
+    expect(takings(rich).length).toBeGreaterThan(1)
+  })
+})

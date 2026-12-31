@@ -4,6 +4,7 @@ import { createGame } from '../create-game.js'
 import { dealStartingCivs } from '../actions/draw.js'
 import { gameHasStarted, turnStatus } from '../turn.js'
 import type { GameState } from '../state.js'
+import { cancelForComputer, computerCancelOf } from './cancel.js'
 import { computerStep } from './choose.js'
 import type { ComputerMove } from './moves.js'
 import type { Weights } from './weights.js'
@@ -81,9 +82,22 @@ export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide,
   let state: GameState = { ...(civilizations === undefined ? dealt : withCivilizations(dealt, civilizations)), vsComputer: true }
   let moves = 0
   let stuck: string | null = null
+  // Every state by its number, which the self-play counts as the server does: a cancellation goes back to one of them
+  const saved = new Map<number, GameState>([[state.rev, state]])
+  const keep = (next: GameState): void => {
+    state = { ...next, rev: state.rev + 1 }
+    saved.set(state.rev, state)
+  }
   while (state.active && turnStatus(state).currentTurn <= maxTurns) {
     let moved = false
     for (const [index, playerId] of SEATS.entries()) {
+      const cancel = computerCancelOf(state, playerId)
+      if (cancel !== null) {
+        keep(cancelForComputer(state, playerId, cancel, saved.get(cancel.revision)).state)
+        moved = true
+        moves++
+        break
+      }
       const step = decide?.(state, index, playerId) ?? computerStep(state, playerId, undefined, weights[index])
       if (!step.ok) {
         stuck = JSON.stringify(step.error)
@@ -91,7 +105,7 @@ export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide,
       }
       if (step.value.move === null) continue
       onMove?.(state, playerId, step.value.move)
-      state = step.value.state
+      keep(step.value.state)
       moved = true
       moves++
       break

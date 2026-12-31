@@ -37,3 +37,9 @@ The human asked for what was partly done, nearly done or not started in issue #1
 tests and the Expansionism spelling, defence against attacks and victories, training of techs and policies within limits,
 planning past the end of a phase, a tree search prototype, and benchmark results per civilization. Recorded in
 decisions.md; what is left is in limitations.md.
+
+## Third round, 2026-12-31: cards and Great Persons
+
+The human asked that the computer play every culture card and Great Person, with their advice on targets (recorded in
+decisions.md), and that they be asked when a card's use is unclear. Done when the self-play card count shows the cards
+played, the computer tests pass and a review finds nothing above a nit.

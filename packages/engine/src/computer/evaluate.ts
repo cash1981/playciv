@@ -31,6 +31,7 @@ import { findResourceToken } from '../assisted-resources.js'
 import { stackingLimitOf } from '../great-person-effects.js'
 import { RESOURCE_KINDS, resourceName, squareIconsOfCell } from '../tile-icons.js'
 import { tradeCeilingOf } from '../limits.js'
+import { targetInReach } from './building-worth.js'
 import { bySeat, seatAfter, turnOrderOf, turnStatus } from '../turn.js'
 import { cultureMarkerOf } from '../culture-track.js'
 import { COINS_FOR_ECONOMIC_VICTORY } from '../victory.js'
@@ -451,6 +452,9 @@ function chanceOfLosing(state: GameState, player: Playerhand): number {
   return Math.max(0, ...state.players.filter((rival) => rival.playerId !== player.playerId).map((rival) => winChance(brought(forceOf(state, rival), 3), mine)))
 }
 
+/** What each point of a building within reach of a held Sabotage is worth. */
+const IN_REACH = 0.3
+
 /** What a player has, without looking at the other side. */
 function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKnowledge, own: boolean): number {
   const status = turnStatus(state)
@@ -516,6 +520,8 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
     else if (item.kind === 'wonder') points += w.wonder
   }
   if (own) points += promiseOf(state, force, w, map, status.currentTurn, turnsLeft)
+  // A building it could sabotage from where it ends its movement (the owner's advice: come within reach, then strike)
+  if (own) points += IN_REACH * targetInReach(state, player)
   return points
 }
 

@@ -1962,6 +1962,8 @@ export interface GameState {
   readonly vsComputer?: boolean
   /** How hard the computer of such a game plays; absent means normal. */
   readonly computerLevel?: ComputerLevel
+  /** Cancellations the computer tried and was refused, so that it does not ask again (issue #195). No view carries it. */
+  readonly computerDeclined?: readonly string[]
   /** The ready check of a full live game that has not started yet; `null` or absent when none is running. */
   readonly readyCheck?: ReadyCheck | null
   /** Account ids the host of a live table has refused a seat: they cannot take one here again. Absent when none. */

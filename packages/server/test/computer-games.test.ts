@@ -1,6 +1,6 @@
 /** Games against the computer (issue #195): created with its seat taken, moved one step for each request, and rated nowhere. */
 
-import { COMPUTER_PLAYER_ID, computerStep, computerToMove } from '@civ/engine'
+import { COMPUTER_PLAYER_ID, computerStep, computerToMove, turnHolder, turnStatus } from '@civ/engine'
 import type { GameState, PlayerView } from '@civ/engine'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -233,4 +233,62 @@ describe('a game against the computer', () => {
     expect((await post(`/api/games/${id}/withdraw`)).status).toBeGreaterThanOrEqual(400)
     expect((await post(`/api/games/${id}/delete`)).status).toBe(204)
   })
+
+  /**
+   * A game in the person's Start of Turn, where they hold Counterfeiters and the computer two cancel cards (it keeps a single one
+   * for more than a lost coin). `cardsLater` gives the computer its cards only after the event is played.
+   */
+  async function counterfeited(cardsLater = false) {
+    const table = await setUp()
+    const { repo, post, create } = table
+    const id = await create()
+    const started = (await repo.findGame(id))!
+    const anna = started.players.find((player) => player.playerId !== COMPUTER_PLAYER_ID)!.playerId
+    const position = playedUntil(started, (state) =>
+      turnStatus(state).currentTurn >= 2 && turnHolder(state)?.playerId === anna && !computerToMove(state, COMPUTER_PLAYER_ID))
+    const event = position.items.find((item) => 'name' in item && item.name === 'Counterfeiters')!
+    const cancels = ['Bread and Circuses', 'Jousting Tourney'].map((name) => position.items.find((item) => 'name' in item && item.name === name)!)
+    const give = (state: GameState, playerId: string, cards: typeof cancels): GameState => ({
+      ...state,
+      items: state.items.filter((item) => !cards.some((card) => card.id === item.id)),
+      players: state.players.map((player) => player.playerId !== playerId ? player : {
+        ...player,
+        items: [...player.items, ...cards.map((card) => ({ ...card, hidden: true, ownerId: player.playerId }))],
+        stats: { ...player.stats, coinSources: { ...player.stats.coinSources, sheet: 1 } },
+      }),
+    })
+    const ready = give(give(position, anna, [event]), COMPUTER_PLAYER_ID, cardsLater ? [] : cancels)
+    // A revision of its own, so that the saved history has this position and not the new game under its number
+    await repo.saveGame({ ...ready, rev: started.rev + 5 })
+    const rev = (await repo.findGame(id))!.rev
+    const played = await post(`/api/games/${id}/actions`, { action: 'playCard', requestId: 'target', rev, args: { itemId: event.id, targets: [COMPUTER_PLAYER_ID] } })
+    expect(played.status).toBe(200)
+    if (cardsLater) await repo.saveGame(give((await repo.findGame(id))!, COMPUTER_PLAYER_ID, cancels))
+    return { ...table, id }
+  }
+
+  const publicLines = async (repo: Awaited<ReturnType<typeof setUp>>['repo'], id: string): Promise<string> =>
+    JSON.stringify(await repo.listGameRevisionSummaries(id))
+
+  it('cancels what the person aims at it, by going back to the saved game from before', async () => {
+    const { repo, post, id } = await counterfeited()
+    expect((await post(`/api/games/${id}/computer`)).status).toBe(200)
+
+    const after = (await repo.findGame(id))!
+    expect(after.cancellations?.events).toHaveLength(1)
+    expect(after.players.find((player) => player.playerId === COMPUTER_PLAYER_ID)?.stats.coinSources.sheet).toBe(1)
+    expect(await publicLines(repo, id)).toContain('Bread and Circuses')
+  }, 60_000)
+
+  it('notes a refused cancellation without saying that anything was cancelled', async () => {
+    // The saved game from before the event does not have the cards, so each of them is refused
+    const { repo, post, id } = await counterfeited(true)
+    const before = await publicLines(repo, id)
+    for (let ask = 0; ask < 2; ask++) expect((await post(`/api/games/${id}/computer`)).status).toBe(200)
+
+    const after = (await repo.findGame(id))!
+    expect(after.computerDeclined).toHaveLength(2)
+    expect(after.cancellations?.events ?? []).toHaveLength(0)
+    expect(await publicLines(repo, id)).toBe(before)
+  }, 60_000)
 })

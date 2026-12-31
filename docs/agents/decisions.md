@@ -2223,6 +2223,24 @@ Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts
   Person or tech ability to use in the battle, the computer keeps the battle turn and plays on, without waiting for
   their End turn (players without units still get turns otherwise, per the FAQ). It plays Duty and Honor, Nationalism
   and Patriotism before it draws.
+- **The computer's cards and Great Persons** (human 2026-12-31): it names the square, figure or building a card needs. A
+  card aimed at something is played by rule, not weighed, and kept until a target is worth it (a full culture hand takes
+  a lesser one): Defection for a scout about to found or an army that can reach; Drought, Deforestation and Flooding on
+  the square that gives a rival city the most, Incense and Silk first; Sabotage for Barracks and the big buildings;
+  Roaming Horde for an army or an unwalled city; Barbarian Encampment to stop a scout's city, else for an easy village (Code of Laws pays a
+  coin); Disoriented and Lost to send an army or scout away. Migrants and the like switch Military Tradition for another
+  policy once no army is left to build. Gift cards pay for Pottery and Philosophy. A card that only helps something else
+  (Michelangelo, Ada Lovelace, Supply Drop, James Cook, Andrew Carnegie, the "Day!" cards) is weighed with what it helps.
+  Out of its own turn it plays only the Defection cards and Florence Nightingale.
+- **The computer cancels** what is aimed at it (human 2026-12-31) with the cheapest card or Spy that can. It keeps a
+  single one for more than a lost coin, and spends Writing or Mark Twain on a rival's wonder. It cancels only what it has
+  not acted since, as a card drawn later is not in the game a cancellation goes back to. A cancellation the game refuses is
+  noted in the game (`computerDeclined`, in no view) and not tried again.
+- **Great Persons in the computer's battles** (human 2026-12-31): Leonidas and Zhukov as soon as they may be, Joan of
+  Arc when it turns the battle or a city is being lost, Nightingale once two of its units have fallen, Gustavus when the
+  drawn units lack its best upgrades, Sun Tzu when passing looks better than any unit.
+- **Loot that stops research** (human 2026-12-31): when taking trade leaves the loser short of the highest tech they have
+  room for, the computer takes the trade and nothing else.
 
 ## Unrated games
 

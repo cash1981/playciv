@@ -4,10 +4,14 @@
  * an imagined hand (`imagine.ts`), so the answer is averaged over several.
  */
 
-import { TRUMPS, barbarianLevelBonus, unitTechBonus } from '../actions/arena.js'
-import { availableActionsFor } from '../assisted.js'
+import { TRUMPS, barbarianLevelBonus, sunTzuPass, unitTechBonus, zhukovWound } from '../actions/arena.js'
+import { availableActionsFor, performAssistedAction } from '../assisted.js'
 import { playableCardsOf } from '../assisted-cards.js'
-import { BATTLE_CARDS, battleCardBlock, healOwed, techWoundsOwed, zhukovOwed } from '../battle-cards.js'
+import {
+  BATTLE_CARDS, GUSTAVUS, JOAN_OF_ARC, LEONIDAS, NIGHTINGALE, ZHUKOV, battleCardBlock, healOwed, techWoundsOwed, zhukovOwed,
+} from '../battle-cards.js'
+import { gustavusForceOf } from '../gustavus.js'
+import type { PlayableCard } from '../card-timing.js'
 import { FREE_UNIT_CARDS } from '../culture-unit-cards.js'
 import type { ArenaUnit, Battle, BattleSideId } from '../battle.js'
 import { isUnit } from '../item.js'
@@ -318,13 +322,99 @@ function freeUnitsMove(state: GameState, player: Playerhand): ComputerMove | nul
   return { kind: 'action', action: 'playCard', payload: { itemId: card.itemId, targets: [], units } }
 }
 
+const cardPlay = (card: PlayableCard, units?: readonly string[]): ComputerMove => ({
+  kind: 'action',
+  action: 'playCard',
+  payload: { itemId: card.itemId, targets: [], ...(units === undefined ? {} : { units }) },
+})
+
+/** Whether the game takes the card as it is offered: one it refuses must not be asked for again and again. */
+const takes = (state: GameState, playerId: string, move: ComputerMove): boolean =>
+  move.kind === 'action' &&
+  performAssistedAction(state, { playerId, action: move.action, requestId: 'computer-check', ...(move.payload === undefined ? {} : { payload: move.payload }) }).ok
+
+/** A wound Georgy Zhukov owes: on a unit it kills, the strongest of them, else on the strongest there is. */
+function woundMove(state: GameState, battle: Battle, playerId: string, side: BattleSideId): ComputerMove | null {
+  if (zhukovOwed(battle, playerId) <= 0) return null
+  const [target] = battle.arena
+    .filter((unit) => !unit.killed && unit.side !== side)
+    .sort((a, b) => Number(b.health === 1) - Number(a.health === 1) || b.attack - a.attack)
+  return target !== undefined && zhukovWound(state, { playerId, arenaUnitId: target.id }).ok
+    ? { kind: 'zhukovWound', arenaUnitId: target.id }
+    : null
+}
+
+/** The units of the computer's side that are dead and not saved. */
+const fallen = (battle: Battle, side: BattleSideId): number =>
+  [...battle.arena, ...battle.departedUnits].filter((unit) => unit.side === side && unit.killed && unit.saved !== true).length
+
+/** The losses from which Florence Nightingale is worth using up. */
+export const WORTH_SAVING = 2
+
+/**
+ * Gustavus Adolphus: the units drawn are thrown away for the types the computer's techs have raised, when the drawn ones are
+ * that much weaker.
+ */
+function gustavusUnits(player: Playerhand, card: PlayableCard): readonly string[] | null {
+  const sheets = card.gustavus?.sheets ?? []
+  const level = (sheet: string): number => unitTechBonus(player, { kind: sheet.toLowerCase() as UnitItem['kind'] })
+  const best = Math.max(0, ...sheets.map(level))
+  const short = gustavusForceOf(player).reduce((sum, unit) => sum + best - unitTechBonus(player, unit), 0)
+  const top = sheets.filter((sheet) => level(sheet) === best)
+  if (short < 2 || top.length === 0) return null
+  return Array.from({ length: card.gustavus?.count ?? 0 }, (_, index) => top[index % top.length] as string)
+}
+
+/**
+ * The Great Person to play in the battle now. Leonidas and Zhukov as soon as they may be, Joan of Arc when the culture turns a
+ * lost battle or a city is being lost, Nightingale once enough of the computer's units have fallen and it has no more to play.
+ */
+function battleCardMove(state: GameState, player: Playerhand, battle: Battle, side: BattleSideId, lead: number): ComputerMove | null {
+  const ready = playableCardsOf(state, player).filter((card) => card.status === 'ready' && BATTLE_CARDS.has(card.name))
+  for (const card of ready) {
+    const move = ((): ComputerMove | null => {
+      switch (card.name) {
+        case LEONIDAS:
+        case ZHUKOV:
+          return cardPlay(card)
+        case JOAN_OF_ARC:
+          return lead <= 0 && (lead + player.stats.culture > 0 || cityDefenceOf(state, battle) !== null) ? cardPlay(card) : null
+        case NIGHTINGALE:
+          return handOf(state, battle, side).length === 0 && fallen(battle, side) >= WORTH_SAVING ? cardPlay(card) : null
+        case GUSTAVUS: {
+          const units = gustavusUnits(player, card)
+          return units === null ? null : cardPlay(card, units)
+        }
+        default:
+          return null
+      }
+    })()
+    if (move !== null && takes(state, player.playerId, move)) return move
+  }
+  return null
+}
+
+/** How much better passing has to look than the best unit to be worth Sun Tzu's 3 trade. */
+const PASS_MARGIN = 15
+
+/** Sun Tzu: the turn is passed when the other side having to place next is worth more than any unit of the computer's. */
+function passes(state: GameState, playerId: string, fights: readonly Fight[], best: number, depth: number | undefined): boolean {
+  if (fights.some((fight) => fight.theirs.length === 0) || !sunTzuPass(state, { playerId }).ok) return false
+  const worth = fights.reduce((sum, fight) => sum - search(flipped(fight), depth ?? depthFor(fight), -Infinity, Infinity), 0) / fights.length
+  return worth > best + PASS_MARGIN
+}
+
 /** Whether the battle waits for `playerId` to draw or to take their turn. */
 export function battleWaitsFor(state: GameState, playerId: string): boolean {
   const { battle } = state
   if (battle === null) return false
   const side = (['attacker', 'defender'] as const).find((id) => battle[id].playerId === playerId)
   if (side === undefined) return false
-  return battle.turn === side || (!hasDrawn(state, battle, side) && (findPlayer(state, playerId)?.items.some(isUnit) ?? false))
+  return (
+    battle.turn === side ||
+    (!hasDrawn(state, battle, side) && (findPlayer(state, playerId)?.items.some(isUnit) ?? false)) ||
+    woundMove(state, battle, playerId, side) !== null
+  )
 }
 
 /**
@@ -341,6 +431,8 @@ export function chooseBattleMove(imagined: readonly GameState[], playerId: strin
   const player = findPlayer(state, playerId)
   if (player === undefined) return null
 
+  const wound = woundMove(state, battle, playerId, side)
+  if (wound !== null) return wound
   if (!hasDrawn(state, battle, side)) {
     const free = freeUnitsMove(state, player)
     if (free !== null) return free
@@ -349,6 +441,11 @@ export function chooseBattleMove(imagined: readonly GameState[], playerId: strin
     return { kind: 'drawBattlehand', units: battleHandSizeNow(state, battle, playerId) }
   }
   if (battle.turn !== side) return null
+
+  const fights = imagined.map((guess, index) => fightOf(guess, battle, side, index))
+  const lead = fights.reduce((sum, { fight }) => sum + leadOf(fight), 0) / fights.length
+  const great = battleCardMove(state, player, battle, side, lead)
+  if (great !== null) return great
 
   const hand = handOf(state, battle, side)
   if (hand.length === 0) {
@@ -361,10 +458,10 @@ export function chooseBattleMove(imagined: readonly GameState[], playerId: strin
   const playedThisTurn = battle.arena.some((unit) => unit.placedBy === playerId && unit.side === side && unit.announced === false)
   if (playedThisTurn) return { kind: 'endBattleTurn' }
 
-  const fights = imagined.map((guess, index) => fightOf(guess, battle, side, index))
   const [best] = rankPlacements(fights.map(({ fight }) => fight), depth)
   const unit = hand.find((candidate) => candidate.id === best?.unitId)
   if (best === undefined || unit === undefined) return { kind: 'endBattleTurn' }
+  if (passes(state, playerId, fights.map(({ fight }) => fight), best.worth, depth)) return { kind: 'sunTzuPass' }
   const positions = fights[0]?.positions ?? []
   const taken = new Set(battle.arena.map((candidate) => candidate.position))
   let free = 0

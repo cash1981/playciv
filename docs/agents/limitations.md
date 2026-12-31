@@ -189,8 +189,10 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   Paid plan has room enough.
 - **At the same moment:** when the person acts while the computer moves (only possible while both have something to do), one of the
   two is refused. The page asks the person to do it again.
-- One person against one computer. It does not trade, talk, or play the cards and techs that need the other player's answer or a
-  judgement the evaluation cannot make (`LEFT_ALONE` in `candidates.ts`).
+- One person against one computer. It does not trade or talk, and leaves some tech abilities alone (`LEFT_ALONE` in
+  `candidates.ts`).
+- **Its cards are played by simple rules:** the first target worth it is taken, with no waiting for a better one. Zheng He
+  is not used, and Khalid only when the position scores better with him. It does not retreat by plan after a Sabotage.
 - It looks only a few moves ahead: within its phase, and into its next one as if the opponent did nothing in between. As a
   reply it sees only what enemy armies can reach and win, not the rest of the opponent's turn. It has no plan against a
   culture or tech victory beyond attacking.

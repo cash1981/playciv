@@ -7,7 +7,6 @@
 import { livePendingRewards } from '../assisted-culture.js'
 import { obsoletableWondersOf } from '../obsolete-wonders.js'
 import { barbarianOfferViewsOf } from '../assisted-barbarian.js'
-import { playableCardsOf } from '../assisted-cards.js'
 import { conquestOfferViewsOf } from '../assisted-conquest.js'
 import { startOfTurnViewOf } from '../assisted-sot.js'
 import { availableActionsFor } from '../assisted.js'
@@ -30,6 +29,7 @@ import type { Item, TechItem } from '../item.js'
 import { lootClaimViewsOf } from '../loot.js'
 import type { LootEffect, LootOption } from '../loot.js'
 import { resourcePaymentOptions } from '../assisted-resources.js'
+import { researchTradeCostOf } from '../research-cost.js'
 import { marketKinds } from '../market-resources.js'
 import { figureBelongsTo, groupMovementOptions, planGroupRoute, planRoute, figureMovementOptions } from '../movement.js'
 import type { MovementPlayer } from '../movement.js'
@@ -43,6 +43,10 @@ import { pyramidNoRoomReason } from '../tech-pyramid.js'
 import { resourceName } from '../tile-icons.js'
 import { turnHolder, turnStatus } from '../turn.js'
 import type { TurnPhase } from '../turn.js'
+import { cardMoves } from './card-choices.js'
+import { SUN_TZU } from '../battle-cards.js'
+import { CARDS_WITH_OWN_BUTTON } from '../card-timing.js'
+import type { PlayCardPayload } from '../assisted-core.js'
 import { applyComputerMove } from './moves.js'
 import { WANTED_CITIES } from './strategy.js'
 import type { ComputerMove } from './moves.js'
@@ -114,6 +118,20 @@ function lootEffects(option: LootOption): readonly LootEffect[] {
   }
 }
 
+/**
+ * The trade to loot when it takes the loser below the cost of the highest tech they have room for (the owner's advice): then
+ * nothing else is taken.
+ */
+function tradeThatDenies(state: GameState, loserId: string | null | undefined, options: readonly LootOption[]): LootEffect | null {
+  const loser = loserId === null || loserId === undefined ? undefined : findPlayer(state, loserId)
+  const trade = options.find((option) => option.kind === 'trade')
+  if (loser === undefined || trade === undefined || trade.kind !== 'trade') return null
+  const level = [5, 4, 3, 2, 1].find((candidate) => pyramidNoRoomReason(occupantsOf(loser), candidate) === undefined)
+  const cost = level === undefined ? null : researchTradeCostOf(level, loser.civilization?.name)
+  if (cost === null || loser.stats.trade < cost || loser.stats.trade - trade.max >= cost) return null
+  return { kind: 'trade', amount: trade.max }
+}
+
 const GENERAL_MARKER = 'great people/general'
 
 /** Of the cards offered, a General whenever one can be kept: the computer prefers them to every other Great Person. */
@@ -168,7 +186,9 @@ export function openChoices(state: GameState, player: Playerhand): readonly Comp
   if (markers.length > 0) return markers
   const claim = lootClaimViewsOf(state, player).find((candidate) => candidate.open)
   if (claim !== undefined) {
-    const takings = claim.options.flatMap(lootEffects).map((effect): ComputerMove => ({ kind: 'takeLoot', claimId: claim.id, effect }))
+    const denial = tradeThatDenies(state, claim.loserId, claim.options)
+    const effects = denial === null ? claim.options.flatMap(lootEffects) : [denial]
+    const takings = effects.map((effect): ComputerMove => ({ kind: 'takeLoot', claimId: claim.id, effect }))
     return takings.length > 0 ? takings : [{ kind: 'dismissLoot', claimId: claim.id }]
   }
   const freeTech = freeTechMoves(state, player)
@@ -305,42 +325,41 @@ function buttonMoves(state: GameState, player: Playerhand): readonly ComputerMov
         case 'sot:machuPicchu':
           return ['Wheat', 'Iron', 'Silk', 'Incense'].map((marketResource) => action(kind, { marketResource }))
         case 'pottery':
-        case 'philosophy':
-          return resourcePayments(state, player, kind === 'pottery' ? 2 : 3).map((resources) => action(kind, { resources }))
-        default:
-          return [payment === undefined ? action(kind) : action(kind, { payments: [payment] } as AssistedPayload)]
+        case 'philosophy': {
+          const count = kind === 'pottery' ? 2 : 3
+          const tokens = resourcePayments(state, player, count).map((resources) => action(kind, { resources }))
+          return [...tokens, ...giftPayments(state, player, count).map((payment) => action(kind, payment as unknown as AssistedPayload))]
+        }
+        default: {
+          const recipient = candidate.payment?.options[0]?.giftRecipients?.[0]?.playerId
+          return [payment === undefined ? action(kind) : action(kind, { payments: [recipient === undefined ? payment : { ...payment, giftTo: recipient }] } as AssistedPayload)]
+        }
       }
     })
 }
 
-/** The resource tokens to pay with for "any 2" and "any 3", from the hand and the player's area; cards are kept. */
+/**
+ * "Any 2" and "any 3" paid with gift cards, tokens making up the rest: the owner's advice is to use them on such abilities. A
+ * Gift from Afar, which gives the other side a coin, comes after the other gifts.
+ */
+function giftPayments(state: GameState, player: Playerhand, count: number): readonly { readonly resources: readonly string[]; readonly payments: readonly unknown[] }[] {
+  const options = resourcePaymentOptions(state, player.playerId, Array.from({ length: count }, () => null))
+    .filter(({ usesCurie, choice }) => usesCurie !== true && choice.kind !== 'kremlin')
+  const costs = (option: (typeof options)[number]): number => (option.choice.kind !== 'card' ? 1 : option.giftRecipients === undefined ? 0 : 2)
+  const chosen = [...options].sort((a, b) => costs(a) - costs(b))
+    .filter((option, index, all) => all.findIndex((other) => other.choice.id === option.choice.id) === index)
+    .slice(0, count)
+  if (chosen.length < count || !chosen.some((option) => option.choice.kind === 'card')) return []
+  const payments = chosen.map(({ choice, giftRecipients }) => (giftRecipients === undefined ? choice : { ...choice, giftTo: giftRecipients[0]?.playerId }))
+  return [{ resources: chosen.map(({ choice }) => choice.resource), payments }]
+}
+
+/** The resource tokens to pay with for "any 2" and "any 3", from the hand and the player's area. */
 function resourcePayments(state: GameState, player: Playerhand, count: number): readonly (readonly string[])[] {
   const names = resourcePaymentOptions(state, player.playerId, [null])
     .filter(({ choice, usesCurie }) => choice.kind !== 'card' && choice.kind !== 'kremlin' && usesCurie !== true)
     .map(({ choice }) => choice.resource)
   return names.length < count ? [] : [names.slice(0, count)]
-}
-
-function cardMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
-  const rivals = state.players.filter((candidate) => candidate.playerId !== player.playerId).map((candidate) => candidate.playerId)
-  const cities = cityActionsOf(state, player)
-  return playableCardsOf(state, player)
-    .filter((card) => (card as { readonly status?: string }).status === 'ready' && !card.inEffect)
-    .flatMap((card): readonly ComputerMove[] => {
-      const targets = card.targets.kind === 'players' && card.targets.max > 0 ? rivals.slice(0, card.targets.max) : []
-      const base = { itemId: card.itemId, targets }
-      const plain = action('playCard', base)
-      const conversions = card.conversion == null ? [] : (['trade', 'culture'] as const).flatMap((from) => {
-        const amount = card.conversion?.[from] ?? 0
-        return amount > 0 ? [action('playCard', { ...base, convert: { from, amount } })] : []
-      })
-      const units = card.freeUnits == null ? [] : card.freeUnits.sheets.map((sheet) =>
-        action('playCard', { ...base, units: Array.from({ length: card.freeUnits?.max ?? 0 }, () => sheet) }))
-      const hammers = cities.map(({ cityPieceId }) => action('playCard', { ...base, hammerCityId: cityPieceId }))
-      if (conversions.length > 0) return conversions
-      if (units.length > 0) return units
-      return /Day!$/.test(card.name) ? hammers : [plain]
-    })
 }
 
 function startOfTurnMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
@@ -369,6 +388,18 @@ function startOfTurnMoves(state: GameState, player: Playerhand): readonly Comput
     for (const city of centres) moves.push(action('assignScout', { scoutPieceId: scout.pieceId, cityPieceId: city.pieceId }))
   }
   return moves
+}
+
+/**
+ * Lorenzo, Alan Turing and Jim Henson have a button of their own, which works only faceup: the card is turned up for it. (The
+ * other Great Persons are turned up by playing them, and Sun Tzu by passing.)
+ */
+function facedownWorkers(player: Playerhand): readonly ComputerMove[] {
+  return player.items.flatMap((item): readonly ComputerMove[] =>
+    item.kind === 'greatperson' && item.hidden && item.name !== SUN_TZU && CARDS_WITH_OWN_BUTTON.has(item.name) &&
+    !player.pendingRewards.some((reward) => reward.candidateIds.includes(item.id))
+      ? [{ kind: 'revealPerson', itemNumber: item.itemNumber }]
+      : [])
 }
 
 /** The free buildings that may be put down in any phase. */
@@ -469,16 +500,50 @@ function researchMoves(state: GameState, player: Playerhand): readonly ComputerM
     .map((tech) => ({ kind: 'research', techName: tech.name }))
 }
 
+type Follower = (state: GameState, player: Playerhand, payload: PlayCardPayload) => readonly ComputerMove[]
+
+/** Cards worth nothing until what they help is done: each is scored with the best of it (`choose.ts`). */
+const FOLLOWERS: Readonly<Record<string, Follower>> = {
+  Michelangelo: (state, player) => buildMoves(state, player).filter((move) =>
+    move.kind === 'action' && (move.payload as { readonly item?: { readonly kind?: string } }).item?.kind === 'wonder'),
+  'Ada Lovelace': (state, player) => cityMoves(state, player),
+  'Supply Drop': (state, player) => cityMoves(state, player),
+  'Captain James Cook': (state, player) => movementMoves(state, player),
+  'Andrew Carnegie': (state, player) => buttonMoves(state, player).filter((move) => move.kind === 'action' && move.action === 'cultureAdvance'),
+}
+
+/** The "We Love the ... Day!" cards: hammers for one city this turn, so what it builds with them. */
+const hammerDay: Follower = (state, player, payload) => buildMoves(state, player, payload.hammerCityId)
+
+export function pairedCardMoves(
+  state: GameState,
+  player: Playerhand,
+): readonly { readonly move: ComputerMove; readonly followers: (after: GameState) => readonly ComputerMove[] }[] {
+  return cardMoves(state, player).flatMap((move) => {
+    if (move.kind !== 'action' || move.action !== 'playCard') return []
+    const payload = move.payload as unknown as PlayCardPayload
+    const item = player.items.find((candidate) => candidate.id === payload.itemId)
+    if (item === undefined) return []
+    const follow = payload.hammerCityId === undefined ? FOLLOWERS[itemName(item)] : hammerDay
+    if (follow === undefined) return []
+    const followers = (after: GameState): readonly ComputerMove[] => {
+      const owner = findPlayer(after, player.playerId)
+      return owner === undefined ? [] : follow(after, owner, payload)
+    }
+    return [{ move, followers }]
+  })
+}
+
 /** The phase the computer is to play now, or `null` while the turn is someone else's. */
 export function phaseToPlay(state: GameState, playerId: string): TurnPhase | null {
   return turnHolder(state)?.playerId === playerId ? openPhaseOf(state, playerId) : null
 }
 
 /** Every optional move of the phase. Ending the phase is not among them: it is what is left when none of them helps. */
-export function phaseMoves(state: GameState, playerId: string, phase: TurnPhase): readonly ComputerMove[] {
+export function phaseMoves(state: GameState, playerId: string, phase: TurnPhase, liked?: Readonly<Record<string, number>>): readonly ComputerMove[] {
   const player = findPlayer(state, playerId)
   if (player === undefined) return []
-  const always = [...buttonMoves(state, player), ...cardMoves(state, player), ...anyPhaseBuildings(state, player)]
+  const always = [...buttonMoves(state, player), ...cardMoves(state, player, liked), ...facedownWorkers(player), ...anyPhaseBuildings(state, player)]
   switch (phase) {
     case 'SOT':
       return [...always, ...startOfTurnMoves(state, player)]

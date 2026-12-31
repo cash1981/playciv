@@ -3,7 +3,7 @@
  * computer has no power of its own and every rule check applies to it.
  */
 
-import { placeUnitInArena, endBattleAction, endBattleTurn } from '../actions/arena.js'
+import { placeUnitInArena, endBattleAction, endBattleTurn, sunTzuPass, zhukovWound } from '../actions/arena.js'
 import { movePiece } from '../actions/board.js'
 import { discardBarbarians, drawUnitsForBattle } from '../actions/draw.js'
 import { nothingLeftInBattle } from './battle.js'
@@ -36,6 +36,7 @@ type Square = { readonly column: number; readonly row: number }
 
 export type ComputerMove =
   | { readonly kind: 'revealCivilization'; readonly itemNumber: number }
+  | { readonly kind: 'revealPerson'; readonly itemNumber: number }
   | ({ readonly kind: 'setCapital' } & Pick<SetCapitalInput, 'column' | 'row' | 'direction'>)
   | ({ readonly kind: 'setupFigure'; readonly figure: 'army' | 'scout' | 'white' } & Square)
   | ({ readonly kind: 'setupWonder' } & Square)
@@ -55,6 +56,8 @@ export type ComputerMove =
   | { readonly kind: 'placeUnit'; readonly unitId: string; readonly side: BattleSideId; readonly position: number; readonly attack: number; readonly health: number }
   | { readonly kind: 'endBattleTurn' }
   | { readonly kind: 'endBattle' }
+  | { readonly kind: 'sunTzuPass' }
+  | { readonly kind: 'zhukovWound'; readonly arenaUnitId: string }
   | { readonly kind: 'discardBarbarians' }
   | { readonly kind: 'takeLoot'; readonly claimId: string; readonly effect: LootEffect }
   | { readonly kind: 'dismissLoot'; readonly claimId: string }
@@ -77,6 +80,8 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
   switch (move.kind) {
     case 'revealCivilization':
       return revealItem(state, { playerId, sheetName: 'CIV', itemNumber: move.itemNumber })
+    case 'revealPerson':
+      return revealItem(state, { playerId, sheetName: 'GREAT_PERSON', itemNumber: move.itemNumber })
     case 'setCapital':
       return setCapital(state, { ...who, column: move.column, row: move.row, ...(move.direction === undefined ? {} : { direction: move.direction }) })
     case 'setupFigure':
@@ -137,6 +142,10 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
     }
     case 'endBattle':
       return endBattleAction(state, who)
+    case 'sunTzuPass':
+      return sunTzuPass(state, { playerId })
+    case 'zhukovWound':
+      return zhukovWound(state, { playerId, arenaUnitId: move.arenaUnitId })
     case 'discardBarbarians':
       return discardBarbarians(state, playerId)
     case 'takeLoot':

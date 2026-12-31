@@ -1,9 +1,10 @@
 /** The computer opponent (issue #195): it moves when the page of the person it plays asks it to, one move for each request. */
 
-import { COMPUTER_PLAYER_ID, computerStep, effortFor, hasComputerSeat } from '@civ/engine'
+import { COMPUTER_PLAYER_ID, cancelForComputer, computerCancelOf, computerStep, effortFor, hasComputerSeat } from '@civ/engine'
+import type { GameState } from '@civ/engine'
 
 import type { App } from '../app.js'
-import { applyToGame, asRecord, authenticateWith, currentPlayer } from '../context.js'
+import { applyToGame, asRecord, authenticateWith, currentPlayer, hydrateGameUsernames } from '../context.js'
 import type { AppContext } from '../context.js'
 import { sendError } from '../errors.js'
 
@@ -26,6 +27,39 @@ export function registerComputerRoutes(app: App, context: AppContext): void {
       return sendError(c, 403, 'NO_ACCESS', 'Only the person playing the computer can ask it to move')
     }
     const { failures } = asRecord(await c.req.json().catch(() => ({})))
+    // A cancel card goes back to the saved game from before what it cancels, so that is loaded first
+    const cancel = computerCancelOf(game, COMPUTER_PLAYER_ID)
+    let baseline: GameState | undefined
+    if (cancel !== null) {
+      try {
+        const saved = (await context.repo.findGameRevision(gameId, cancel.revision))?.state
+        baseline = saved === undefined ? undefined : await hydrateGameUsernames(context.repo, saved)
+      } catch {
+        // Without it the cancellation is refused and given up
+      }
+    }
+    const computer = { id: seat.playerId, username: seat.username }
+    if (cancel !== null) {
+      // Tried first, to know how to save it. One the game refuses only notes that, with no revision and so no public line:
+      // "the computer cancelled" would be untrue, and would tell what it holds
+      const refused = !cancelForComputer(game, COMPUTER_PLAYER_ID, cancel, baseline).cancelled
+      return applyToGame(
+        context,
+        c,
+        gameId,
+        (state) => {
+          const now = computerCancelOf(state, COMPUTER_PLAYER_ID)
+          // The game changed in between: nothing is done, and the page asks again
+          if (now?.command.logId !== cancel.command.logId) return { ok: true, value: state }
+          const made = cancelForComputer(state, COMPUTER_PLAYER_ID, now, baseline)
+          return { ok: true, value: made.cancelled === refused ? state : made.state }
+        },
+        undefined,
+        refused
+          ? { record: false, skipSaveWhenUnchanged: true }
+          : { actor: computer, description: 'The computer cancelled', skipSaveWhenUnchanged: true, snapshotRewind: true },
+      )
+    }
     return applyToGame(
       context,
       c,
@@ -39,7 +73,7 @@ export function registerComputerRoutes(app: App, context: AppContext): void {
         return { ok: true, value: state }
       },
       undefined,
-      { actor: { id: seat.playerId, username: seat.username }, description: 'The computer played', skipSaveWhenUnchanged: true },
+      { actor: computer, description: 'The computer played', skipSaveWhenUnchanged: true },
     )
   })
 }

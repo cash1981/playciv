@@ -10,7 +10,9 @@ import type { GameState, Playerhand } from '../state.js'
 import { turnStatus } from '../turn.js'
 import type { TurnPhase } from '../turn.js'
 import { battleWaitsFor, chooseBattleMove } from './battle.js'
-import { answersOf, boostMoves, buildMoves, openChoices, phaseMoves, phaseToPlay, setupMoves } from './candidates.js'
+import { answersOf, boostMoves, buildMoves, openChoices, pairedCardMoves, phaseMoves, phaseToPlay, setupMoves } from './candidates.js'
+import { computerCancelOf } from './cancel.js'
+import { outOfTurnStrike, strikeMove } from './card-strikes.js'
 import { evaluate, readMap, replyRisk } from './evaluate.js'
 import { winningMove } from './finish.js'
 import { planAhead } from './plan.js'
@@ -104,6 +106,18 @@ function rankBoosts(state: GameState, mind: Mind): readonly Tried[] {
   })
 }
 
+/** A card that only helps what follows it: scored with the best of that, as a boost is with its build. */
+function rankPairs(state: GameState, mind: Mind): readonly Tried[] {
+  const player = findPlayer(state, mind.playerId)
+  if (player === undefined) return []
+  return pairedCardMoves(state, player).flatMap(({ move, followers }): readonly Tried[] => {
+    const applied = applyComputerMove(state, mind.playerId, move)
+    if (!applied.ok) return []
+    const [best] = rank(applied.value, followers(applied.value), mind)
+    return best === undefined ? [] : [{ move, rest: [best.move], score: best.score, next: best.next }]
+  })
+}
+
 const sortOf = (move: ComputerMove): string =>
   move.kind !== 'action' ? move.kind : move.action === 'build' ? `build ${JSON.stringify((move.payload as { readonly item?: unknown }).item)}` : move.action
 
@@ -125,10 +139,11 @@ function fewOf(moves: readonly ComputerMove[], seed: number, count: number): rea
 
 /** Every optional move of the phase with its score, the best first, and what leaving them all is worth. */
 function weigh(state: GameState, phase: TurnPhase, mind: Mind, few?: { readonly seed: number; readonly count: number }): { readonly stay: number; readonly ranked: readonly Tried[] } {
-  const all = withoutLaterRationalism(phaseMoves(state, mind.playerId, phase), mind.weights.opening)
+  const all = withoutLaterRationalism(phaseMoves(state, mind.playerId, phase, mind.weights.policies), mind.weights.opening)
   const moves = rank(state, few === undefined ? all : fewOf(all, few.seed, few.count), mind)
   const boosts = phase === 'CM' && few === undefined ? rankBoosts(state, mind) : []
-  return { stay: scoreOf(state, state, mind), ranked: [...moves, ...boosts].sort((a, b) => b.score - a.score) }
+  const pairs = few === undefined ? rankPairs(state, mind) : []
+  return { stay: scoreOf(state, state, mind), ranked: [...moves, ...boosts, ...pairs].sort((a, b) => b.score - a.score) }
 }
 
 /** The most moves of its following phase a plan looks at, and the most phases of the opponent it passes over to get there. */
@@ -184,19 +199,20 @@ function goingOn(state: GameState, player: Playerhand, tried: readonly Tried[], 
 const holdsOldBarbarians = (state: GameState, player: Playerhand): boolean => player.barbarians.length > 0 && state.endedBattle !== null
 
 /**
- * Whether the game waits for the computer: its turn, its part of a battle, or an answer it owes. Cheap enough to ask with every
- * view, and nothing in it is secret, as everybody can see whom the game waits for.
+ * Whether the game waits for the computer: its turn, its part of a battle, an answer it owes, or a card it plays out of turn (a
+ * Defection, or a cancel card). Cheap enough to ask with every view. A yes is followed at once by a public act.
  */
 export function computerToMove(state: GameState, playerId: string): boolean {
   const player = findPlayer(state, playerId)
   if (!state.active || player === undefined) return false
-  if (answersOf(state, player) !== null) return true
+  if (answersOf(state, player) !== null || computerCancelOf(state, playerId) !== null) return true
   if (state.battle !== null) return battleWaitsFor(state, playerId)
   return (
     holdsOldBarbarians(state, player) ||
     openChoices(state, player).length > 0 ||
     setupMoves(state, player).length > 0 ||
-    phaseToPlay(state, playerId) !== null
+    phaseToPlay(state, playerId) !== null ||
+    outOfTurnStrike(state, playerId) !== null
   )
 }
 
@@ -211,13 +227,16 @@ const firstLegal = (state: GameState, moves: readonly ComputerMove[], playerId: 
 function quickMove(state: GameState, playerId: string, seed: number): ComputerMove | null {
   const player = findPlayer(state, playerId)
   if (!state.active || player === undefined) return null
-  if (state.battle !== null) return chooseBattleMove([imagine(state, playerId, seed)], playerId, 0)
+  const imagined = imagine(state, playerId, seed)
+  if (state.battle !== null) return chooseBattleMove([imagined], playerId, 0)
   if (holdsOldBarbarians(state, player)) return { kind: 'discardBarbarians' }
-  const owed = [openChoices(state, player), setupMoves(state, player)].find((moves) => moves.length > 0)
+  // Listed on a guess, as some choices look at what the other side holds, and tried on the game
+  const guessed = findPlayer(imagined, playerId) ?? player
+  const owed = [openChoices(imagined, guessed), setupMoves(imagined, guessed)].find((moves) => moves.length > 0)
   const legal = firstLegal(state, owed ?? [], playerId)
   if (legal !== null) return legal
   const phase = phaseToPlay(state, playerId)
-  return phase === null ? null : { kind: 'endPhase', phase, turnNumber: turnStatus(state).currentTurn }
+  return phase === null ? outOfTurnStrike(state, playerId) : { kind: 'endPhase', phase, turnNumber: turnStatus(state).currentTurn }
 }
 
 /**
@@ -258,9 +277,11 @@ export function chooseComputerMove(
   if (setup !== undefined) return setup.move
 
   const phase = phaseToPlay(imagined, playerId)
-  if (phase === null) return null
+  if (phase === null) return outOfTurnStrike(state, playerId)
   const win = winningMove(imagined, playerId, phase, options === undefined ? undefined : FEW_TRIES)
   if (win !== null) return win
+  const strike = strikeMove(imagined, playerId, mind.weights)
+  if (strike !== null) return strike
   const first = phase === 'SOT' ? openingMove(imagined, playerId, opening) : null
   if (first !== null) return first
   const { stay, ranked } = weigh(imagined, phase, mind, options === undefined ? undefined : { seed, count: options })
