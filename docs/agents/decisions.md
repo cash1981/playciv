@@ -2230,11 +2230,15 @@ Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts
   it moves last, it comes within reach first, so it strikes before anyone can answer); Roaming Horde for an army or an
   unwalled city; Barbarian Encampment to stop a scout's city, else for an easy village (Code of Laws pays a coin);
   Disoriented and Lost to send an army or scout away. Migrants and the like switch Military Tradition for another policy
-  once no army is left to build. Gift cards pay for Pottery and Philosophy. Zheng He is played once three huts and
-  villages lie on the map, and the computer remembers what its own look set aside under them (not the huts others hold,
-  nor what an earlier look of another player had set aside); what others saw it never knows. A card that only helps
-  something else (Michelangelo, Ada Lovelace, Supply Drop, James Cook, Andrew Carnegie, the "Day!" cards) is weighed
-  with what it helps. Out of its own turn it plays only the Defection cards and Florence Nightingale.
+  once no army is left to build. Gift cards pay for Pottery and Philosophy. Khalid ibn al-Walid is played in City
+  Management when a rival goes first in Movement and being first would let the computer strike, or get away, before it
+  does. Exchange of Ideas, Knowledge Shared and Think Tank are played only when the best tech it can take is better than
+  the best the other could take from it (a rival past its Start of Turn cannot use its half, so then the card costs
+  nothing), and before Rationalism, so the other has less to choose from. Zheng He is played as soon as every tile is
+  face up, the computer remembers what its own look set aside under the huts and villages (not the huts others hold, nor
+  what an earlier look of another player had set aside), and goes for a village it saw a Great Person under. A card that
+  only helps something else (Michelangelo, Ada Lovelace, Supply Drop, James Cook, Andrew Carnegie, the "Day!" cards) is
+  weighed with what it helps. Out of its own turn it plays only the Defection cards and Florence Nightingale.
 - **The computer cancels** what is aimed at it (human 2026-12-31) with the cheapest card or Spy that can. It keeps a
   single one for more than a lost coin, and spends Writing or Mark Twain on a rival's wonder. It cancels only what it has
   not acted since, as a card drawn later is not in the game a cancellation goes back to. A cancellation the game refuses is

@@ -52,6 +52,19 @@ const withoutPrivateOrders = (turn: PlayerTurn): PlayerTurn => ({
   orders: Object.fromEntries(TURN_PHASES.map((phase) => [phase, turn.revealed[phase] ? turn.orders[phase] : ''])) as PlayerTurn['orders'],
 })
 
+/**
+ * The huts and villages set aside that the player knows: what its own Zheng He put there, while it lies under the same piece.
+ * What an earlier look of someone else had set aside it saw too, but which of those were on the map then is not recorded.
+ */
+export function tokensSeen(state: GameState, playerId: string): readonly UnderToken[] {
+  const tokenKey = ({ pieceId, item }: UnderToken): string => `${pieceId}:${item.id}`
+  const bound = new Set(state.assistedActions.flatMap((record) =>
+    record.playerId === playerId && record.status === 'applied' && record.effect.kind === 'playCard'
+      ? (record.effect.zhengHe?.bound ?? []).map(tokenKey)
+      : []))
+  return (state.underTokens ?? []).filter((token) => bound.has(tokenKey(token)))
+}
+
 export function imagine(state: GameState, playerId: string, seed: Rng): GameState {
   // The Oracle shows its owner what the other side has drawn for the battle
   const seen = new Set(
@@ -62,14 +75,8 @@ export function imagine(state: GameState, playerId: string, seed: Rng): GameStat
     .filter((p) => p.playerId !== playerId)
     .flatMap((p) => [...inPublicOrder(p.items).filter(isUnknown), ...p.barbarians.filter((unit) => !unit.inBattle && !seen.has(unit.id))])
   const underTokens = state.underTokens ?? []
-  // What the player's own Zheng He set aside stays, while it lies under the same piece. What an earlier look of someone else
-  // had set aside it saw too, but which of those were on the map then is not recorded, so they are guessed like the rest
-  const tokenKey = ({ pieceId, item }: UnderToken): string => `${pieceId}:${item.id}`
-  const known = new Set(state.assistedActions.flatMap((record) =>
-    record.playerId === playerId && record.status === 'applied' && record.effect.kind === 'playCard'
-      ? (record.effect.zhengHe?.bound ?? []).map(tokenKey)
-      : []))
-  const unseen = underTokens.filter((token) => !known.has(tokenKey(token)))
+  const looked = new Set(tokensSeen(state, playerId))
+  const unseen = underTokens.filter((token) => !looked.has(token))
   const [dealt, afterCards] = redeal([...state.items, ...hiddenCards, ...unseen.map(({ item }) => item)], seed)
   let rng = afterCards
 
@@ -147,7 +154,7 @@ export function imagine(state: GameState, playerId: string, seed: Rng): GameStat
     items: state.items.map(at),
     ...(underTokens.length === 0
       ? {}
-      : { underTokens: underTokens.map((token) => (known.has(tokenKey(token)) ? token : { ...token, item: at(token.item) })) }),
+      : { underTokens: underTokens.map((token) => (looked.has(token) ? token : { ...token, item: at(token.item) })) }),
     players,
     // Private lines are blanked, not dropped: rules that look back at the log read public lines by their place
     log: state.log.map((entry) => (entry.playerId === playerId || entry.privateLog === '' ? entry : { ...entry, privateLog: '', item: null })),

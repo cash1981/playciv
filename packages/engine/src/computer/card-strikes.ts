@@ -25,10 +25,13 @@ import { disasterAt, terrainAt } from '../terrain.js'
 import type { Terrain } from '../terrain.js'
 import { squareIconsOfCell } from '../tile-icons.js'
 import { turnStatus } from '../turn.js'
+import { openPhaseOf } from '../sot.js'
+import { printedTechLevel } from '../civ-starting-tech.js'
+import { TECH_EXCHANGE_CARDS, exchangeableTechs } from '../culture-tech-exchange.js'
 import { ZHENG_HE_NAME, mapTokensOf } from '../zheng-he.js'
 import { WORTH_SAVING, winChance } from './battle.js'
 import { buildingWorth } from './building-worth.js'
-import { broughtBy, citiesOf, citySites, forceOf, readMap } from './evaluate.js'
+import { broughtBy, citiesOf, citySites, forceOf, gainsFromMovingFirst, readMap, techWorth } from './evaluate.js'
 import { imagine } from './imagine.js'
 import { publicSeed } from './seed.js'
 import { DEFAULT_WEIGHTS } from './weights.js'
@@ -55,8 +58,6 @@ interface Table {
 
 /** What a target has to be worth for the card to be played on it, and what will do when the hand is full. */
 const WANTED = { defection: 6, group: 7, disaster: 2, sabotage: 5, horde: 4 } as const
-/** The huts and villages on the map that make a look worth it. A Great Person, so a full culture hand is no reason to hurry. */
-const WORTH_A_LOOK = 3
 const CROWDED = 0.5
 const wanted = (table: Table, kind: keyof typeof WANTED): number => WANTED[kind] * (table.crowded ? CROWDED : 1)
 
@@ -301,10 +302,34 @@ function nightingale(table: Table, card: PlayableCard): readonly Strike[] {
 
 type Rule = (table: Table, card: PlayableCard) => readonly Strike[]
 
-/** Zheng He, once there are a few huts and villages to choose between: what it shows is remembered (`imagine`). */
+/** Zheng He, as soon as every tile is open, so that all the huts and villages there will be are seen (human 2026-12-31). */
 const lookUnder: Rule = (table, card) => {
-  const tokens = mapTokensOf(table.state.board).length
-  return tokens < WORTH_A_LOOK ? [] : [play(card, tokens, [], {})]
+  const { board } = table.state
+  const open = table.map.squares.size === 16 * board.slots.length
+  return open && mapTokensOf(board).length > 0 ? [play(card, 1, [], {})] : []
+}
+
+/** Khalid ibn al-Walid, in City Management (the last phase before Movement), when a rival goes first and being first matters. */
+const goFirst: Rule = (table, card) =>
+  openPhaseOf(table.state, table.player.playerId) === 'CM' && gainsFromMovingFirst(table.state, table.player.playerId, table.map)
+    ? [play(card, 1, [], {})]
+    : []
+
+/**
+ * Exchange of Ideas, Knowledge Shared and Think Tank, where both learn a tech: only when the best the computer can take is
+ * better than the best the other could take from it. A rival past its Start of Turn cannot use its half this turn, so then the
+ * card costs nothing. Played by rule, so before Rationalism adds a tech to what they can choose from (human 2026-12-31).
+ */
+const exchange: Rule = (table, card) => {
+  const maxLevel = TECH_EXCHANGE_CARDS.get(card.name)
+  if (maxLevel === undefined) return []
+  const best = (names: readonly string[]): number =>
+    Math.max(0, ...names.map((name) => techWorth({ name, level: printedTechLevel(name) ?? maxLevel }, table.w)))
+  return table.rivals.flatMap((rival) => {
+    const gain = best(exchangeableTechs(rival, table.player, maxLevel))
+    const loss = openPhaseOf(table.state, rival.playerId) === 'SOT' ? best(exchangeableTechs(table.player, rival, maxLevel)) : 0
+    return gain > loss ? [play(card, gain, [rival.playerId], {})] : []
+  })
 }
 
 const RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
@@ -325,6 +350,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
   ['Nikola Tesla', tesla],
   ['Marie Curie', curie],
   [ZHENG_HE_NAME, lookUnder],
+  ['Khalid ibn al-Walid', goFirst],
+  ...[...TECH_EXCHANGE_CARDS.keys()].map((name): [string, Rule] => [name, exchange]),
   ['Migrants', policySwitch],
   ['Colonists', policySwitch],
   ['Immigrants', policySwitch],

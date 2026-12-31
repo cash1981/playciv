@@ -30,7 +30,7 @@ import { publicSeed } from '../src/computer/seed.js'
 import { unwrap } from '../src/result.js'
 import { findPlayer, toPlayerView, withPlayer } from '../src/state.js'
 import type { GameState, UnderToken } from '../src/state.js'
-import { turnStatus } from '../src/turn.js'
+import { startPlayerOf, turnStatus } from '../src/turn.js'
 import { tileTerrainGrid } from '../src/terrain.js'
 
 import { withCardInHand, withSheetCoins, withVillageInHand } from './assisted-fixture.js'
@@ -439,6 +439,17 @@ describe('the Great Persons in a battle', () => {
   })
 })
 
+/** Every tile face up (tiles/Aztec in every slot), and a square of the first one by its row and column. */
+function openMap() {
+  let state = game()
+  for (const slot of state.board.slots) {
+    const [x, y] = slotOrigin(state.board, slot)
+    state = unwrap(placePiece(state, { playerId: A, assetId: 'tiles/Aztec', x, y }))
+  }
+  const at = (row: number, column: number) => [state.board.slots[0]!.x + column, state.board.slots[0]!.y + row] as const
+  return { state, at }
+}
+
 describe('Zheng He', () => {
   const villages = (count: number) =>
     [3, 5, 7].slice(0, count).reduce((state, column) => put(state, 'resources/village', column, 1), coverMap(game()))
@@ -461,10 +472,29 @@ describe('Zheng He', () => {
     }
   }
 
-  it('looks once there are a few huts and villages to choose between', () => {
-    const held = holding(villages(3), B, 'Zheng He')
+  it('looks as soon as every tile is open', () => {
+    const { state, at } = openMap()
+    const held = holding(put(state, 'resources/village', ...at(1, 2)), B, 'Zheng He')
     expect(payloadOf(strike(held.state))).toMatchObject({ itemId: held.ids[0] })
-    expect(strike(holding(villages(2), B, 'Zheng He').state)).toBeNull()
+
+    // With tiles still face down there is more to see later
+    expect(strike(holding(villages(3), B, 'Zheng He').state)).toBeNull()
+  })
+
+  it('goes for a village it saw a Great Person under', () => {
+    const worth = (name: string, looker: string = B) => {
+      const { state: open, at } = openMap()
+      let state = put(put(open, 'resources/village', ...at(1, 2)), 'figures/bluearmy', ...at(2, 2), B)
+      state = put(put(state, 'buildings/barracks', 0, 6, B), 'buildings/barracks', 2, 6, B)
+      for (let i = 0; i < 3; i++) state = unwrap(draw(state, { playerId: B, sheetName: 'INFANTRY', confirmedOutOfTurn: true }))
+      // The look sets aside the top village of the deck
+      const top = state.items.find((item) => item.sheetName === 'VILLAGES' && 'name' in item && item.name === name)!
+      const after = look({ ...state, items: [top, ...state.items.filter((item) => item !== top)] }, looker)
+      return evaluate(after, B, DEFAULT_WEIGHTS, readMap(after.board))
+    }
+    expect(worth('Great person')).toBeGreaterThan(worth('Iron'))
+    // What only another player's look showed counts for nothing
+    expect(worth('Great person', A)).toBe(worth('Iron', A))
   })
 
   it('remembers what its own look showed', () => {
@@ -498,6 +528,82 @@ describe('Zheng He', () => {
     const [first, second] = seen.underTokens!
     const elsewhere = { ...seen, underTokens: [{ ...first!, pieceId: seen.board.pieces.at(-1)!.id }, second!] }
     expect(guessed(swapped(elsewhere))).toEqual(guessed(elsewhere))
+  })
+})
+
+describe('Khalid ibn al-Walid', () => {
+  /** A goes before B. A is done up to City Management, which is where B is: the last phase before Movement. */
+  const beforeMovement = (state: GameState, rival: 'CM' | 'MOVEMENT' = 'CM', mine: 'SOT' | 'TRADE' = 'TRADE') => {
+    const first = unwrap(markPhasesDone(state, { playerId: A, turnNumber: 1, upToPhase: rival }))
+    return holding(unwrap(markPhasesDone(first, { playerId: B, turnNumber: 1, upToPhase: mine })), B, 'Khalid ibn al-Walid')
+  }
+  /** Figures on the two lower rows of the first tile, which are all land. */
+  const placed = (...figures: readonly (readonly [string, number, number, string?])[]) => {
+    const { state, at } = openMap()
+    return figures.reduce((board, [asset, row, column, owner]) => put(board, asset, ...at(row, column), owner ?? A), state)
+  }
+  const threatened = () => placed(['figures/bluescout', 2, 1, B], ['figures/redarmy', 2, 0])
+
+  it('goes first to get away from an army that would move before it', () => {
+    const held = beforeMovement(threatened())
+    expect(payloadOf(strike(held.state))).toMatchObject({ itemId: held.ids[0] })
+    const after = unwrap(applyComputerMove(held.state, B, strike(held.state)!))
+    expect(startPlayerOf(after)?.playerId).toBe(B)
+  })
+
+  it('goes first to strike a scout before it moves away', () => {
+    const state = placed(['figures/bluearmy', 2, 0, B], ['figures/redscout', 2, 2])
+    expect(strike(beforeMovement(state).state)).not.toBeNull()
+  })
+
+  it('does not spend him on a scout that shelters in its walled city', () => {
+    const state = placed(['cities/redcitywalled2', 2, 2], ['figures/bluearmy', 2, 0, B], ['figures/redscout', 2, 2])
+    expect(strike(beforeMovement(state).state)).toBeNull()
+  })
+
+  it('keeps him for a fight that is likely lost', () => {
+    const state = placed(['figures/bluearmy', 2, 0, B], ['figures/redarmy', 2, 1])
+    expect(strike(beforeMovement(state).state)).toBeNull()
+  })
+
+  it('keeps him when nothing is within reach, the other side has moved, or Movement is still a way off', () => {
+    const { state, at } = openMap()
+    const far = state.board.slots.at(-1)!
+    const apart = put(put(state, 'figures/bluescout', ...at(2, 0), B), 'figures/redarmy', far.x + 3, far.y + 3)
+    expect(strike(beforeMovement(apart).state)).toBeNull()
+    expect(strike(beforeMovement(threatened(), 'MOVEMENT').state)).toBeNull()
+    expect(strike(beforeMovement(threatened(), 'CM', 'SOT').state)).toBeNull()
+  })
+})
+
+describe('the tech exchange', () => {
+  const knows = (state: GameState, playerId: string, name: string) => {
+    const tech = { ...state.techs.find((candidate) => candidate.name === name)!, hidden: false, ownerId: playerId }
+    return withPlayer(state, { ...findPlayer(state, playerId)!, techsChosen: [tech] })
+  }
+  const table = (theirs: string, mine: string) => knows(knows(game(), A, theirs), B, mine)
+
+  it.each(['Exchange of Ideas', 'Knowledge Shared', 'Think Tank'])('swaps with %s only when what it learns is worth what it gives', (name) => {
+    const good = holding(table('Horseback Riding', 'Agriculture'), B, name)
+    expect(payloadOf(strike(good.state))).toMatchObject({ itemId: good.ids[0], targets: [A] })
+    expect(strike(holding(table('Agriculture', 'Horseback Riding'), B, name).state)).toBeNull()
+  })
+
+  it('swaps even for the lesser tech when the other side can no longer use its half', () => {
+    const state = unwrap(markPhasesDone(table('Agriculture', 'Horseback Riding'), { playerId: A, turnNumber: 1, upToPhase: 'SOT' }))
+    const held = holding(state, B, 'Exchange of Ideas')
+    expect(payloadOf(strike(held.state))).toMatchObject({ itemId: held.ids[0] })
+  })
+
+  it('swaps before Rationalism adds to what the other side can choose from', () => {
+    const state = unwrap(markPhasesDone(table('Horseback Riding', 'Agriculture'), { playerId: A, turnNumber: 1, upToPhase: 'SOT' }))
+    const policy = { ...state.socialPolicies.find((candidate) => candidate.name === 'Rationalism')!, hidden: false, ownerId: B }
+    const rational = withPlayer(state, {
+      ...findPlayer(state, B)!, socialPolicies: [policy], stats: { ...findPlayer(state, B)!.stats, trade: 11 },
+    })
+    const held = holding(rational, B, 'Exchange of Ideas')
+
+    expect(payloadOf(chooseComputerMove(held.state, B))).toMatchObject({ itemId: held.ids[0] })
   })
 })
 

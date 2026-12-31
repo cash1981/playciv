@@ -32,6 +32,8 @@ import { stackingLimitOf } from '../great-person-effects.js'
 import { RESOURCE_KINDS, resourceName, squareIconsOfCell } from '../tile-icons.js'
 import { tradeCeilingOf } from '../limits.js'
 import { strikeAwaiting } from './building-worth.js'
+import { tokensSeen } from './imagine.js'
+import { autoVillageOf } from '../actions/village-reward.js'
 import { bySeat, seatAfter, turnOrderOf, turnStatus } from '../turn.js'
 import { cultureMarkerOf } from '../culture-track.js'
 import { COINS_FOR_ECONOMIC_VICTORY } from '../victory.js'
@@ -324,8 +326,9 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
   const fresh = freshness(turnsLeft)
   const frontier: readonly Goal[] = map.frontier.map((cell) => ({ cell, worth: w.explore * fresh }))
   const huts: Goal[] = []
-  const villages: Cell[] = []
+  const villages: { readonly cell: Cell; readonly person: number }[] = []
   const tokens = new Set<string>()
+  const persons = greatPersonTokens(state, player.playerId)
   for (const piece of board.pieces) {
     const hut = piece.assetId === 'resources/hut' || piece.category === 'relic'
     if (!hut && piece.assetId !== 'resources/village') continue
@@ -333,7 +336,7 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
     if (cell === null) continue
     tokens.add(cellKey(cell))
     if (hut) huts.push({ cell, worth: w.hut })
-    else villages.push(cell)
+    else villages.push({ cell, person: persons.has(piece.id) ? w.greatPerson : 0 })
   }
 
   const plans: { readonly figure: string; readonly goal: string; readonly site: boolean; readonly gain: number }[] = []
@@ -349,8 +352,8 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
   }
   for (const army of figuresOf(state, player, 'army', turnNumber)) {
     const chance = winChance(broughtBy(state, force, army.stack), BARBARIANS, true)
-    const prize = chance * w.village - (1 - chance) * (w.army + 2 * w.unit * force.mean)
-    consider(army, [...huts, ...frontier, ...villages.map((cell) => ({ cell, worth: prize }))], 0)
+    const lost = (1 - chance) * (w.army + 2 * w.unit * force.mean)
+    consider(army, [...huts, ...frontier, ...villages.map(({ cell, person }) => ({ cell, worth: chance * (w.village + person) - lost }))], 0)
   }
   const cities = citiesOf(state, player)
   let open = cityLimitOf(player) - cities.length
@@ -639,6 +642,66 @@ export function replyRisk(state: GameState, playerId: string, w: Weights): numbe
   return risk
 }
 
+/** An attack likely enough to be worth taking the first move for. */
+const WORTH_ATTACKING = 0.6
+
+/**
+ * Whether being first in this turn's Movement would let the player strike, or get away, before a rival who now goes before it:
+ * one of its armies reaches a figure or city it would likely beat, or a rival army that would likely beat it reaches one of its
+ * figures (human 2026-12-31: Khalid ibn al-Walid to attack first or retreat first).
+ */
+export function gainsFromMovingFirst(state: GameState, playerId: string, map: MapKnowledge): boolean {
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return false
+  const { currentTurn, players } = turnStatus(state)
+  const order = turnOrderOf(state).map((seated) => seated.playerId)
+  const ahead = state.players.filter((rival) => {
+    const phase = players.find((status) => status.playerId === rival.playerId)?.phase
+    return order.indexOf(rival.playerId) < order.indexOf(playerId) && phase !== null && phase !== 'RESEARCH'
+  })
+  const force = forceOf(state, player)
+  const armies = figuresOf(state, player, 'army', currentTurn)
+  const scouts = figuresOf(state, player, 'scout', currentTurn)
+  // A figure in its own city is defended with it, and is attacked only as the city
+  const centres = (owner: Playerhand): ReadonlySet<string> => {
+    const colour = owner.color?.toLowerCase() ?? ''
+    return new Set(state.board.pieces
+      .filter((piece) => piece.category === 'city' && colour !== '' && piece.assetId.toLowerCase().includes(colour))
+      .flatMap((piece) => (cityCenterCells(state.board, piece) ?? []).map(cellKey)))
+  }
+  const home = centres(player)
+  const tokens = new Set(state.board.pieces.flatMap((piece) => {
+    const cell = piece.assetId === 'resources/hut' || piece.assetId === 'resources/village' ? mapCellOf(state.board, piece) : null
+    return cell === null ? [] : [cellKey(cell)]
+  }))
+  const reaches = (owner: Playerhand, figure: Figure, cell: Cell): boolean =>
+    (walk(map, figure.cell, cardWaterRulesOf(owner), tokens).get(cellKey(cell)) ?? Infinity) <= figure.speed
+  const on = (figures: readonly Figure[], cell: Cell): number => figures.filter((figure) => cellKey(figure.cell) === cellKey(cell)).length
+  return ahead.some((rival) => {
+    const theirs = forceOf(state, rival)
+    const theirArmies = figuresOf(state, rival, 'army', currentTurn)
+    const theirHome = centres(rival)
+    const open = (figure: Figure): boolean => !theirHome.has(cellKey(figure.cell))
+    const strikes = armies.some((army) => {
+      const within = (cell: Cell): boolean => reaches(player, army, cell)
+      const mine = broughtBy(state, force, army.stack)
+      return (
+        figuresOf(state, rival, 'scout', currentTurn).some((scout) => open(scout) && within(scout.cell) && on(theirArmies, scout.cell) === 0) ||
+        theirArmies.some((other) => open(other) && within(other.cell) && winChance(mine, broughtBy(state, theirs, other.stack)) >= WORTH_ATTACKING) ||
+        citiesOf(state, rival).some((city) =>
+          within(city.cell) && winChance(mine, defendedBy(state, theirs, city, battleHandSize(state, rival, on(theirArmies, city.cell), true))) >= WORTH_ATTACKING)
+      )
+    })
+    if (strikes) return true
+    return [...armies, ...scouts].filter((figure) => !home.has(cellKey(figure.cell))).some((figure) => {
+      const fighting = on(armies, figure.cell)
+      return theirArmies.some((attacker) =>
+        reaches(rival, attacker, figure.cell) &&
+        (fighting === 0 || winChance(broughtBy(state, theirs, attacker.stack), broughtBy(state, force, fighting)) >= 0.5))
+    })
+  })
+}
+
 const LAST_CHANCE = 3
 
 /** The position as `playerId` sees it: their standing, the dangers between the two, and part of the opponent's standing against it. */
@@ -690,6 +753,25 @@ function battleStrengths(state: GameState, playerId: string): {
   return { mine, theirs: attacked === null ? brought(force, handSize) : defendedBy(state, force, attacked, handSize), stack, attacked }
 }
 
+/** The village pieces the player has seen a Great Person under (its Zheng He). */
+const greatPersonTokens = (state: GameState, playerId: string): ReadonlySet<string> =>
+  new Set(tokensSeen(state, playerId).filter(({ item }) => autoVillageOf(item) === 'greatperson').map(({ pieceId }) => pieceId))
+
+/** Whether the village the player is fighting for is one of those. */
+function fightsForPerson(state: GameState, playerId: string): boolean {
+  const persons = greatPersonTokens(state, playerId)
+  const player = findPlayer(state, playerId)
+  if (player === undefined || persons.size === 0) return false
+  const cellsOf = (pieces: readonly BoardPiece[]): readonly string[] => pieces.flatMap((piece) => {
+    const cell = mapCellOf(state.board, piece)
+    return cell === null ? [] : [cellKey(cell)]
+  })
+  // Any of its armies held by a fight: one stopped earlier in the turn is held too
+  const held = new Set(cellsOf(state.board.pieces.filter(
+    (piece) => piece.category === 'figure' && figureBelongsTo(player, piece) && (piece.movement?.locked ?? false))))
+  return cellsOf(state.board.pieces.filter((piece) => persons.has(piece.id))).some((cell) => held.has(cell))
+}
+
 /** What a battle the computer has just started is expected to bring. */
 function battleWorth(state: GameState, playerId: string, w: Weights): number {
   const player = findPlayer(state, playerId)
@@ -700,7 +782,7 @@ function battleWorth(state: GameState, playerId: string, w: Weights): number {
   const chance = winChance(mine, theirs, barbarians)
   const lossOfUnits = 2 * w.unit * forceOf(state, player).mean
   if (barbarians) {
-    return chance * w.village - (1 - chance) * (w.army * stack + lossOfUnits) - lossOfUnits / 4
+    return chance * (w.village + (fightsForPerson(state, playerId) ? w.greatPerson : 0)) - (1 - chance) * (w.army * stack + lossOfUnits) - lossOfUnits / 4
   }
   const prize = attacked === null ? w.army + 8 : attacked.capital ? 1000 : w.city * 2 + 12
   return chance * prize - (1 - chance) * (w.army * stack + lossOfUnits + 8)
