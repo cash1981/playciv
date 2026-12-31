@@ -25,9 +25,11 @@ import { applyComputerMove } from '../src/computer/moves.js'
 import type { ComputerMove } from '../src/computer/moves.js'
 import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
 import { cancellationHistory } from '../src/cancellation.js'
+import { imagine } from '../src/computer/imagine.js'
+import { publicSeed } from '../src/computer/seed.js'
 import { unwrap } from '../src/result.js'
 import { findPlayer, toPlayerView, withPlayer } from '../src/state.js'
-import type { GameState } from '../src/state.js'
+import type { GameState, UnderToken } from '../src/state.js'
 import { turnStatus } from '../src/turn.js'
 import { tileTerrainGrid } from '../src/terrain.js'
 
@@ -434,6 +436,68 @@ describe('the Great Persons in a battle', () => {
     const held = holding(unwrap(endBattleAction(fought, { playerId: A })), B, 'Florence Nightingale')
 
     expect(payloadOf(strike(held.state))).toMatchObject({ itemId: held.ids[0] })
+  })
+})
+
+describe('Zheng He', () => {
+  const villages = (count: number) =>
+    [3, 5, 7].slice(0, count).reduce((state, column) => put(state, 'resources/village', column, 1), coverMap(game()))
+  const look = (state: GameState, playerId: string) => {
+    const held = holding(state, playerId, 'Zheng He')
+    return unwrap(performAssistedAction(held.state, {
+      playerId, action: 'playCard', requestId: `look-${playerId}`, payload: { itemId: held.ids[0]!, targets: [] },
+    }))
+  }
+  const guessed = (state: GameState) => imagine(state, B, publicSeed(state, B)).underTokens
+  /** The same game with another village under the first token, and that token's village back in the deck. */
+  const swapped = (state: GameState): GameState => {
+    const [first, ...rest] = state.underTokens!
+    const name = (item: object) => (item as { name: string }).name
+    const other = state.items.find((item) => item.kind === 'village' && item.sheetName === 'VILLAGES' && name(item) !== name(first!.item))!
+    return {
+      ...state,
+      items: state.items.map((item) => (item.id === other.id ? first!.item : item)),
+      underTokens: [{ ...first!, item: other as UnderToken['item'] }, ...rest],
+    }
+  }
+
+  it('looks once there are a few huts and villages to choose between', () => {
+    const held = holding(villages(3), B, 'Zheng He')
+    expect(payloadOf(strike(held.state))).toMatchObject({ itemId: held.ids[0] })
+    expect(strike(holding(villages(2), B, 'Zheng He').state)).toBeNull()
+  })
+
+  it('remembers what its own look showed', () => {
+    const after = look(villages(3), B)
+    expect(after.underTokens).toHaveLength(3)
+    expect(guessed(after)).toEqual(after.underTokens)
+  })
+
+  it('knows nothing of what another player\'s look showed', () => {
+    const after = look(villages(3), A)
+    expect(guessed(swapped(after))).toEqual(guessed(after))
+  })
+
+  it('does not count what another player had set aside before its own look', () => {
+    const first = look(villages(2), A)
+    // The card comes round again, and there is one more village to look under
+    const isZheng = (item: object) => (item as { name?: string }).name === 'Zheng He'
+    const again = put({
+      ...first,
+      items: [...first.items, ...first.discardedItems.filter(isZheng)],
+      discardedItems: first.discardedItems.filter((item) => !isZheng(item)),
+    }, 'resources/village', 7, 1)
+    const after = look(again, B)
+
+    expect(guessed(swapped(after))).toEqual(guessed(after))
+    expect(guessed(after)!.at(-1)).toEqual(after.underTokens!.at(-1))
+  })
+
+  it('forgets a village it saw once it lies under another piece', () => {
+    const seen = put(look(villages(2), B), 'resources/village', 7, 1)
+    const [first, second] = seen.underTokens!
+    const elsewhere = { ...seen, underTokens: [{ ...first!, pieceId: seen.board.pieces.at(-1)!.id }, second!] }
+    expect(guessed(swapped(elsewhere))).toEqual(guessed(elsewhere))
   })
 })
 

@@ -25,7 +25,7 @@ const play = (card: PlayableCard, targets: readonly string[], more: Omit<PlayCar
   payload: { itemId: card.itemId, targets, ...more },
 })
 
-/** Cards that do nothing for the computer when played plainly: the gifts (it pays with them instead) and Zheng He, whose map notes it does not read. */
+/** Cards not weighed as a plain play: the gifts (it pays with them instead) and Zheng He, whom `card-strikes.ts` plays by rule. */
 const NOT_WEIGHED: ReadonlySet<string> = new Set(['A Gift from Afar', 'A Generous Gift', 'A Princely Gift', 'Zheng He'])
 
 /** The cards `card-strikes.ts` aims by rule: a plain play of one is refused. */

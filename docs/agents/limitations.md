@@ -191,9 +191,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   two is refused. The page asks the person to do it again.
 - One person against one computer. It does not trade or talk, and leaves some tech abilities alone (`LEFT_ALONE` in
   `candidates.ts`).
-- **Its cards are played by simple rules:** the first target worth it is taken, with no waiting for a better one. Zheng He
-  is not used, and Khalid only when the position scores better with him. After a Sabotage it gets away only as far as it
-  sees itself in danger.
+- **Its cards are played by simple rules:** the first target worth it is taken, with no waiting for a better one. Khalid
+  only when the position scores better with him. After a Sabotage it gets away only as far as it sees itself in danger.
 - It looks only a few moves ahead: within its phase, and into its next one as if the opponent did nothing in between. As a
   reply it sees only what enemy armies can reach and win, not the rest of the opponent's turn. It has no plan against a
   culture or tech victory beyond attacking.

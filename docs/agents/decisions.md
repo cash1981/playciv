@@ -2226,12 +2226,15 @@ Source: `packages/engine/src/computer/`, `packages/server/src/routes/computer.ts
 - **The computer's cards and Great Persons** (human 2026-12-31): it names the square, figure or building a card needs. A
   card aimed at something is played by rule, not weighed, and kept until a target is worth it (a full culture hand takes
   a lesser one): Defection for a scout about to found or an army that can reach; Drought, Deforestation and Flooding on
-  the square that gives a rival city the most, Incense and Silk first; Sabotage for Barracks and the big buildings
-  (when it moves last, it comes within reach first, so it strikes before anyone can answer); Roaming Horde for an army or an unwalled city; Barbarian Encampment to stop a scout's city, else for an easy village (Code of Laws pays a
-  coin); Disoriented and Lost to send an army or scout away. Migrants and the like switch Military Tradition for another
-  policy once no army is left to build. Gift cards pay for Pottery and Philosophy. A card that only helps something else
-  (Michelangelo, Ada Lovelace, Supply Drop, James Cook, Andrew Carnegie, the "Day!" cards) is weighed with what it helps.
-  Out of its own turn it plays only the Defection cards and Florence Nightingale.
+  the square that gives a rival city the most, Incense and Silk first; Sabotage for Barracks and the big buildings (when
+  it moves last, it comes within reach first, so it strikes before anyone can answer); Roaming Horde for an army or an
+  unwalled city; Barbarian Encampment to stop a scout's city, else for an easy village (Code of Laws pays a coin);
+  Disoriented and Lost to send an army or scout away. Migrants and the like switch Military Tradition for another policy
+  once no army is left to build. Gift cards pay for Pottery and Philosophy. Zheng He is played once three huts and
+  villages lie on the map, and the computer remembers what its own look set aside under them (not the huts others hold,
+  nor what an earlier look of another player had set aside); what others saw it never knows. A card that only helps
+  something else (Michelangelo, Ada Lovelace, Supply Drop, James Cook, Andrew Carnegie, the "Day!" cards) is weighed
+  with what it helps. Out of its own turn it plays only the Defection cards and Florence Nightingale.
 - **The computer cancels** what is aimed at it (human 2026-12-31) with the cheapest card or Spy that can. It keeps a
   single one for more than a lost coin, and spends Writing or Mark Twain on a rival's wonder. It cancels only what it has
   not acted since, as a card drawn later is not in the game a cancellation goes back to. A cancellation the game refuses is

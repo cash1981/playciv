@@ -9,14 +9,15 @@
  * reveal anything (`computer.test.ts`).
  *
  * Left as it is: the bookkeeping that names cards by id only (`assistedActions`, `tokenCollections`, `startedBattles`,
- * `barbarianDiscards`). The rules use it to take things back, and nothing in this folder may read a card's identity from it.
+ * `barbarianDiscards`). The rules use it to take things back, and nothing in this folder may read a card's identity from it,
+ * with one exception: what the player's own Zheng He set aside under a hut or village was shown to it, and is not guessed.
  */
 
 import { isUnit } from '../item.js'
 import type { Item, SocialPolicyItem, TechItem, UnitItem } from '../item.js'
 import type { Rng } from '../random.js'
 import { shuffle } from '../random.js'
-import type { GameState, Playerhand } from '../state.js'
+import type { GameState, Playerhand, UnderToken } from '../state.js'
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
 import { TURN_PHASES } from '../turn.js'
 import type { PlayerTurn } from '../turn.js'
@@ -61,7 +62,15 @@ export function imagine(state: GameState, playerId: string, seed: Rng): GameStat
     .filter((p) => p.playerId !== playerId)
     .flatMap((p) => [...inPublicOrder(p.items).filter(isUnknown), ...p.barbarians.filter((unit) => !unit.inBattle && !seen.has(unit.id))])
   const underTokens = state.underTokens ?? []
-  const [dealt, afterCards] = redeal([...state.items, ...hiddenCards, ...underTokens.map(({ item }) => item)], seed)
+  // What the player's own Zheng He set aside stays, while it lies under the same piece. What an earlier look of someone else
+  // had set aside it saw too, but which of those were on the map then is not recorded, so they are guessed like the rest
+  const tokenKey = ({ pieceId, item }: UnderToken): string => `${pieceId}:${item.id}`
+  const known = new Set(state.assistedActions.flatMap((record) =>
+    record.playerId === playerId && record.status === 'applied' && record.effect.kind === 'playCard'
+      ? (record.effect.zhengHe?.bound ?? []).map(tokenKey)
+      : []))
+  const unseen = underTokens.filter((token) => !known.has(tokenKey(token)))
+  const [dealt, afterCards] = redeal([...state.items, ...hiddenCards, ...unseen.map(({ item }) => item)], seed)
   let rng = afterCards
 
   /** The card now in this place, with the marks of the place itself. */
@@ -136,7 +145,9 @@ export function imagine(state: GameState, playerId: string, seed: Rng): GameStat
   return {
     ...state,
     items: state.items.map(at),
-    ...(underTokens.length === 0 ? {} : { underTokens: underTokens.map((token) => ({ ...token, item: at(token.item) })) }),
+    ...(underTokens.length === 0
+      ? {}
+      : { underTokens: underTokens.map((token) => (known.has(tokenKey(token)) ? token : { ...token, item: at(token.item) })) }),
     players,
     // Private lines are blanked, not dropped: rules that look back at the log read public lines by their place
     log: state.log.map((entry) => (entry.playerId === playerId || entry.privateLog === '' ? entry : { ...entry, privateLog: '', item: null })),

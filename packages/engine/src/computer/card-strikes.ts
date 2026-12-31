@@ -25,6 +25,7 @@ import { disasterAt, terrainAt } from '../terrain.js'
 import type { Terrain } from '../terrain.js'
 import { squareIconsOfCell } from '../tile-icons.js'
 import { turnStatus } from '../turn.js'
+import { ZHENG_HE_NAME, mapTokensOf } from '../zheng-he.js'
 import { WORTH_SAVING, winChance } from './battle.js'
 import { buildingWorth } from './building-worth.js'
 import { broughtBy, citiesOf, citySites, forceOf, readMap } from './evaluate.js'
@@ -54,6 +55,8 @@ interface Table {
 
 /** What a target has to be worth for the card to be played on it, and what will do when the hand is full. */
 const WANTED = { defection: 6, group: 7, disaster: 2, sabotage: 5, horde: 4 } as const
+/** The huts and villages on the map that make a look worth it. A Great Person, so a full culture hand is no reason to hurry. */
+const WORTH_A_LOOK = 3
 const CROWDED = 0.5
 const wanted = (table: Table, kind: keyof typeof WANTED): number => WANTED[kind] * (table.crowded ? CROWDED : 1)
 
@@ -298,6 +301,12 @@ function nightingale(table: Table, card: PlayableCard): readonly Strike[] {
 
 type Rule = (table: Table, card: PlayableCard) => readonly Strike[]
 
+/** Zheng He, once there are a few huts and villages to choose between: what it shows is remembered (`imagine`). */
+const lookUnder: Rule = (table, card) => {
+  const tokens = mapTokensOf(table.state.board).length
+  return tokens < WORTH_A_LOOK ? [] : [play(card, tokens, [], {})]
+}
+
 const RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
   ['Defection', defection],
   ['Mass Defection', defection],
@@ -315,6 +324,7 @@ const RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
   ['Barbarian Encampment', encampment],
   ['Nikola Tesla', tesla],
   ['Marie Curie', curie],
+  [ZHENG_HE_NAME, lookUnder],
   ['Migrants', policySwitch],
   ['Colonists', policySwitch],
   ['Immigrants', policySwitch],
