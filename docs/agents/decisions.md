@@ -610,7 +610,8 @@ button, route and `loot()` that sent a random item are gone. Source: `engine/src
   2026-12-26). Loot taken after the winner had already finished Movement, as a defender's can be, keeps its Undo until
   the next turn. The claim itself stays in the winner's view until the turn it was last taken in is over. Those takings are
   then final, so
-  the end of the battle or the scout move that gave them can no longer be undone, and the refusal says so. A page without "Your actions" reads only the
+  the end of the battle or the scout move that gave them can no longer be undone, and the refusal says so. A taking saved
+  before its turn was recorded counts as made in the turn the game is loaded in (2026-12-31). A page without "Your actions" reads only the
   public line.
 - **Privacy.** The public view of a claim names who has how much from whom and how much is left (`lootClaims`); the options and
   what was taken are the winner's (`you.lootClaims`) and the loser's items are named only in the winner's and the loser's
@@ -1514,7 +1515,8 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
 - **Greeks:** a first reveal gives 1 culture per other player without the tech revealed, counted from public information
   only so it never reveals another player's research. The Greeks' extra draw applies to every assisted Great Person gain.
 - German and Greek rewards come with a first reveal, never for the starting tech, and are taken back with the tech. A
-  take-back that cannot recover all of the reward leaves a paid record, so revealing again pays nothing more.
+  take-back that cannot recover all of the reward leaves a paid record, so revealing again pays nothing more, except the
+  German resources the player does not have (never taken, or given back), which are owed again at the next reveal (2026-12-31).
 - **Zulu:** a city founded next to or on huts collects them at once; the undo vote returns them. Metropolis growth next to
   huts is by hand.
 - **Arabs:** the reveal adds one token of each resource kind. Each resource spent gives +1 culture: the human chose the FAQ

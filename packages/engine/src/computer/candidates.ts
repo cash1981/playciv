@@ -289,7 +289,7 @@ function reopenMoves(state: GameState, player: Playerhand): readonly ComputerMov
 
 /** The Germans' free resource, one at a time and whichever the game still accepts: owed, so it is taken and not weighed up. */
 function freeResourceMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
-  if (!(state.techRevealEffects ?? []).some((effect) => effect.playerId === player.playerId && (effect.resourcesOwed ?? 0) > 0)) return []
+  if (!(state.techRevealEffects ?? []).some((effect) => effect.playerId === player.playerId && effect.paid !== true && (effect.resourcesOwed ?? 0) > 0)) return []
   return marketKinds(state)
     .map((kind) => action('germanResource', { marketResource: resourceName(kind) }))
     .filter((move) => applyComputerMove(state, player.playerId, move).ok)

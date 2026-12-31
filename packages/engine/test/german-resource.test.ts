@@ -132,3 +132,38 @@ describe('the Germans’ free resource', () => {
     expect(JSON.stringify(toPlayerView(revealed, CASH1981))).not.toContain('resourcesOwed')
   })
 })
+
+describe('the Germans’ resources they never took', () => {
+  it('wait for the next reveal when the tech is taken back and a taken one is spent', () => {
+    const owed = (state: GameState) => (state.techRevealEffects ?? []).reduce((sum, effect) => sum + (effect.resourcesOwed ?? 0), 0)
+    const first = learn(germans(), 'Logistics')
+    const before = owed(first)
+    const taken = unwrap(take(first, 'Wheat'))
+    // The token is gone, so not all of the ability can be taken back
+    const spent: GameState = { ...taken, board: { ...taken.board, pieces: taken.board.pieces.filter((piece) => !tokens(taken).includes(piece)) } }
+    const removed = unwrap(removeTech(spent, { playerId: CASH1981, techName: 'Logistics' }))
+    expect(offered(removed)?.status).toBe('not-owned')
+    expect(take(removed, 'Wheat').ok).toBe(false)
+
+    const again = learn(removed, 'Logistics')
+    expect(owed(again)).toBe(before - 1)
+    expect(offered(again)?.status).toBe('ready')
+    // Taken back and revealed once more without taking any: still the same number to come
+    const third = learn(unwrap(removeTech(again, { playerId: CASH1981, techName: 'Logistics' })), 'Logistics')
+    expect(owed(third)).toBe(before - 1)
+    // One taken after that and given back with the tech is not lost
+    const more = unwrap(take(third, 'Iron'))
+    const fourth = learn(unwrap(removeTech(more, { playerId: CASH1981, techName: 'Logistics' })), 'Logistics')
+    expect(owed(fourth)).toBe(before - 1)
+  })
+
+  it('include those given back when the tech is first taken back', () => {
+    const first = learn(germans(), 'Logistics')
+    const before = first.techRevealEffects?.[0]?.resourcesOwed ?? 0
+    const two = unwrap(take(unwrap(take(first, 'Wheat')), 'Iron'))
+    const gone = tokens(two)[0]
+    const spent: GameState = { ...two, board: { ...two.board, pieces: two.board.pieces.filter((piece) => piece !== gone) } }
+    const again = learn(unwrap(removeTech(spent, { playerId: CASH1981, techName: 'Logistics' })), 'Logistics')
+    expect((again.techRevealEffects ?? []).reduce((sum, effect) => sum + (effect.resourcesOwed ?? 0), 0)).toBe(before - 1)
+  })
+})

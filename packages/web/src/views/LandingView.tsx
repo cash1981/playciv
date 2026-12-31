@@ -10,7 +10,7 @@ import type { ComputerLevel, GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useT } from '../i18n/index.js'
 import { useActivity } from '../lib/activity.js'
-import { api } from '../lib/api.js'
+import { NetworkError, api } from '../lib/api.js'
 import { whenVisible } from '../lib/polling.js'
 import type { ChatMessageDto, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { GameList } from './GameList.js'
@@ -92,8 +92,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
       setError(null)
     } catch (caught) {
       if (viewerRef.current !== askedAs) return
-      // `fetch` answers a lost connection with a TypeError and a message of the browser's own
-      setError(caught instanceof TypeError ? 'No connection. Games on this device can still be played.' : errorMessage(caught))
+      // A lost connection, and not a fault of the page's own that happens to be a TypeError
+      setError(caught instanceof NetworkError ? 'No connection. Games on this device can still be played.' : errorMessage(caught))
     }
   }, [])
 

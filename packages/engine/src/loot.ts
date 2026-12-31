@@ -119,7 +119,7 @@ export type LootTaking = {
   readonly cost: 1 | 2
   /** The id of the public log line that told of it. */
   readonly logId: string
-  /** The turn it was taken in; absent on takings saved before it was recorded, which count as an earlier turn. */
+  /** The turn it was taken in; a taking saved before it was recorded gets the turn it is loaded in (`migrate.ts`). */
   readonly turnNumber?: number
   /** Taken when the winner had already finished Movement, so the Undo stays in their view until the next turn. */
   readonly afterMovement?: true

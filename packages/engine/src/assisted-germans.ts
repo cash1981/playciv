@@ -18,7 +18,7 @@ const LABEL = 'Germans: free resource'
 
 /** The oldest reveal the player still has a resource to take for. */
 const owedTo = (state: GameState, playerId: string): TechRevealEffect | undefined =>
-  (state.techRevealEffects ?? []).find((effect) => effect.playerId === playerId && (effect.resourcesOwed ?? 0) > 0)
+  (state.techRevealEffects ?? []).find((effect) => effect.playerId === playerId && effect.paid !== true && (effect.resourcesOwed ?? 0) > 0)
 
 const replaceEffect = (state: GameState, from: TechRevealEffect, to: TechRevealEffect): GameState => ({
   ...state,

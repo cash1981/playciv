@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { useIsBusy } from '../lib/activity.js'
-import { ApiError } from '../lib/api.js'
+import { ApiError, NetworkError } from '../lib/api.js'
 import type { PlayerDto } from '../lib/api.js'
 import { LandingView } from './LandingView.js'
 
@@ -519,4 +519,18 @@ it('keeps the automated Live rule in the house rules draft until Done and submit
     '', 4, 'Green', undefined, [{ automation: 'tileChoice' }, { catalogId: 'c1' }], null, true,
     { bankSeconds: 3600, incrementSeconds: 60 }))
   await waitFor(() => expect(rules().textContent).toBe('House rules: None'))
+})
+
+describe('a lobby that cannot load', () => {
+  it('says there is no connection only when the request did not get through', async () => {
+    apiMocks.publicGames.mockRejectedValueOnce(new NetworkError('Failed to fetch'))
+    render(<LandingView player={player} onOpenGame={vi.fn()} onSignIn={vi.fn()} />)
+    expect(await screen.findByText('No connection. Games on this device can still be played.')).toBeDefined()
+    cleanup()
+
+    apiMocks.publicGames.mockRejectedValueOnce(new TypeError('games is not iterable'))
+    render(<LandingView player={player} onOpenGame={vi.fn()} onSignIn={vi.fn()} />)
+    expect(await screen.findByText('games is not iterable')).toBeDefined()
+    expect(screen.queryByText('No connection. Games on this device can still be played.')).toBeNull()
+  })
 })

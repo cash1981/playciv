@@ -1597,7 +1597,8 @@ export interface TechRevealEffect {
   /**
    * Set on what is left of an effect when the tech was taken back but some of its reward could not be recovered
    * (culture that is spent, a unit card that left the hand): the reward was paid once and stays paid, so revealing the
-   * same tech again does not pay it twice. Such a record carries no culture and no units.
+   * same tech again does not pay it twice. Such a record carries no culture and no units, only the Germans' resources the player
+   * does not have (`resourcesOwed`), which wait for the next reveal.
    */
   readonly paid?: true
   /** The Germans: free resources from the market still to be taken for the tech (`assisted-germans.ts`). */

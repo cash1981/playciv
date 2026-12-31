@@ -48,6 +48,23 @@ const spellExpansionism = (policy: SocialPolicyItem): SocialPolicyItem => ({
 const correctSocialPolicies = (policies: readonly SocialPolicyItem[]): readonly SocialPolicyItem[] =>
   correctSocialPolicyFlipsides(policies).map(spellExpansionism)
 
+/**
+ * A loot taking saved before its turn was recorded counts as made in the turn the game is loaded in, so that one made just
+ * before the change can still be undone. It is settled, like any other, once that turn has passed.
+ */
+function stampLootTakings(state: GameState): GameState {
+  const unstamped = (state.lootClaims ?? []).some((claim) => claim.taken.some((taking) => taking.turnNumber === undefined))
+  if (!unstamped) return state
+  const turnNumber = turnStatus(state).currentTurn
+  return {
+    ...state,
+    lootClaims: (state.lootClaims ?? []).map((claim) => ({
+      ...claim,
+      taken: claim.taken.map((taking) => (taking.turnNumber === undefined ? { ...taking, turnNumber } : taking)),
+    })),
+  }
+}
+
 /** Everything that did not exist in some earlier version of `GameState`. */
 type MaybeOlder = Omit<
   GameState,
@@ -471,7 +488,7 @@ export function migrateGameState(state: GameState): GameState {
   const adopted = classic ? adoptClassicGame(migrated) : migrated
   // A save from the time of disputes has `cases` and `acknowledgements`. They are dropped: a cancellation takes effect at once now.
   const stored: Partial<CancellationHistory> | undefined = adopted.cancellations
-  return { ...adopted, cancellations: {
+  return { ...stampLootTakings(adopted), cancellations: {
     floorTurn: stored?.floorTurn ?? turnStatus(adopted).currentTurn,
     sealedThrough: stored?.sealedThrough ?? 0,
     events: stored?.events ?? [],

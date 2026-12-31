@@ -15,6 +15,7 @@ import { chooseTech, revealTech } from '../src/actions/player.js'
 import { areaAt, playerAreas } from '../src/board.js'
 import { EMPTY_COIN_SOURCES } from '../src/coins.js'
 import { describeError } from '../src/errors.js'
+import { migrateGameState } from '../src/migrate.js'
 import { itemName } from '../src/item.js'
 import type { LootClaim, LootEffect } from '../src/loot.js'
 import { createLootClaim, dismissLoot, lootAvailability, takeLoot, undoLootTaking } from '../src/loot.js'
@@ -627,6 +628,17 @@ describe('the Undo of loot taken after Movement', () => {
     const state = claimOne()
     const moved = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: turnStatus(state).currentTurn, upToPhase: 'MOVEMENT' }))
     expect(taken(take(moved, { kind: 'trade', amount: 1 }))?.afterMovement).toBe(true)
+  })
+
+  it('counts a taking saved before its turn was recorded as made now, so it can still be undone', () => {
+    const state = take(claimOne(), { kind: 'trade', amount: 1 })
+    const old: GameState = {
+      ...state,
+      lootClaims: state.lootClaims!.map((claim) => ({ ...claim, taken: claim.taken.map(({ turnNumber: _, ...taking }) => taking as typeof claim.taken[number]) })),
+    }
+    const loaded = migrateGameState(old)
+    expect(onlyClaim(loaded).taken[0]?.turnNumber).toBe(turnStatus(state).currentTurn)
+    expect(undoLootTaking(loaded, { playerId: CASH1981, claimId: onlyClaim(loaded).id }).ok).toBe(true)
   })
 
   it('leaves a taking made during Movement unmarked', () => {

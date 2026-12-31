@@ -11,8 +11,8 @@
  *
  * Every effect is kept in `techRevealEffects` (server only) so that taking the tech back takes them back. The reward is
  * paid once per reveal chain: when a take-back cannot recover all of it (culture that is spent, a unit card that left
- * the hand) a `paid` record stays, and revealing the tech again pays nothing more. A complete take-back leaves no
- * record, so the next reveal pays again.
+ * the hand) a `paid` record stays, and revealing the tech again pays nothing more than the Germans' resources they do not
+ * have. A complete take-back leaves no record, so the next reveal pays again.
  */
 
 import { drawCandidates, shuffleSheetTwice } from './assisted-culture.js'
@@ -62,6 +62,18 @@ export function applyTechRevealAbilities(state: GameState, playerId: string, tec
   if (civ !== GREEKS && civ !== GERMANS) return state
   // An earlier take-back could not recover all of the reward: it was paid once and stays paid
   if (isPaid(state, playerId, techName)) {
+    // Resources the Germans never took are still theirs to take
+    const untaken = (state.techRevealEffects ?? []).find(
+      (effect) => effect.paid === true && effect.playerId === playerId && effect.techName === techName && (effect.resourcesOwed ?? 0) > 0)
+    if (untaken !== undefined) {
+      const { resourcesOwed = 0, ...record } = untaken
+      const moved = { ...state, techRevealEffects: (state.techRevealEffects ?? []).map((effect) => (effect === untaken ? record : effect)) }
+      const many = resourcesOwed === 1 ? 'one resource' : `${resourcesOwed} resources`
+      return recorded(
+        appendPublicLog(moved, player.username, player.playerId, `may still take ${many} from the market as the Germans (${techName}); the rest of the ability was paid before`),
+        { playerId, techName, culture: 0, units: [], resourcesOwed },
+      )
+    }
     return appendPublicLog(state, player.username, player.playerId, `gets nothing for ${techName} as the ${civ}: the ability was already paid when the tech was revealed before`)
   }
   let next = state
@@ -129,7 +141,7 @@ const recorded = (state: GameState, effect: TechRevealEffect): GameState => ({
  * taken back: a gain that is spent, or a card that has left the hand, stays.
  *
  * When not everything could be taken back, a `paid` record is left: the reward was paid once, so revealing the tech again
- * pays nothing more (otherwise the player could farm it by spending the gain and removing the tech). A `paid` record is
+ * pays nothing more, apart from free resources that were never taken (otherwise the player could farm it by spending the gain and removing the tech). A `paid` record is
  * never removed by a later take-back. A complete take-back leaves no record, so the next reveal pays again.
  */
 export function undoTechRevealAbilities(state: GameState, playerId: string, techName: string): GameState {
@@ -141,12 +153,17 @@ export function undoTechRevealAbilities(state: GameState, playerId: string, tech
   }
   const said: string[] = []
   let complete = true
+  const paidBefore = isPaid(state, playerId, techName)
+  // Free resources not had: those never taken and those given back now
+  let untaken = 0
   for (const effect of effects) {
-    // The free resources go back too, each that is still there; those never taken just stop being owed
+    untaken += effect.resourcesOwed ?? 0
+    // The free resources go back too, each that is still there
     for (const token of effect.resourceTokens ?? []) {
       const returned = returnToMarket(next, playerId, [token], null)
       if (typeof returned === 'string') complete = false
       else {
+        untaken += 1
         // Not the board Undo's to bring home: the reward would be had again with the tech
         next = markFollowsCard(next, returned, [token.historyId])
         said.push(`took back the free ${token.resource}`)
@@ -190,8 +207,15 @@ export function undoTechRevealAbilities(state: GameState, playerId: string, tech
     }
   }
   const owner = findPlayer(next, playerId)
-  if (!complete && !isPaid(next, playerId, techName)) {
-    next = recorded(next, { playerId, techName, culture: 0, units: [], paid: true })
+  const owedLater = untaken > 0 ? { resourcesOwed: untaken } : {}
+  if (!complete && !paidBefore) {
+    next = recorded(next, { playerId, techName, culture: 0, units: [], paid: true, ...owedLater })
+  } else if (paidBefore) {
+    next = {
+      ...next,
+      techRevealEffects: (next.techRevealEffects ?? []).map((effect) =>
+        effect.paid === true && effect.playerId === playerId && effect.techName === techName ? { ...effect, ...owedLater } : effect),
+    }
   }
   return owner === undefined || said.length === 0
     ? next
@@ -199,6 +223,6 @@ export function undoTechRevealAbilities(state: GameState, playerId: string, tech
         next,
         owner.username,
         owner.playerId,
-        `${said.join(' and ')}: the ${owner.civilization?.name ?? 'civilization'} ability for ${techName} goes with the tech${complete ? '' : ' (it is not paid again if the tech is revealed again)'}`,
+        `${said.join(' and ')}: the ${owner.civilization?.name ?? 'civilization'} ability for ${techName} goes with the tech${complete ? '' : ` (${untaken > 0 ? 'only the resources not had are offered again' : 'it is not paid again'} if the tech is revealed again)`}`,
       )
 }

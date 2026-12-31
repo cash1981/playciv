@@ -12,7 +12,8 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useIsBusy } from './activity.js'
-import { ApiError, api, storeToken } from './api.js'
+import { ApiError, NetworkError, api, storeToken } from './api.js'
+import { setLocalPlayer, setLocalTransport } from './localGames.js'
 
 /** A response stub with only the surface `request()` touches. */
 interface StubResponse {
@@ -592,5 +593,29 @@ describe('profile and credential endpoints', () => {
 
     await expect(poll).resolves.toEqual({ id: 'p1' })
     expect(sent).toEqual(['Bearer before', 'Bearer after'])
+  })
+})
+
+describe('without a connection', () => {
+  afterEach(() => {
+    setLocalTransport(undefined)
+    window.localStorage.clear()
+  })
+
+  it('tells the failed request apart, and starts a device game with the catalog rules picked while online', async () => {
+    const catalog = [{ id: 'c1', title: 'No Relics', description: 'None.' }]
+    respondWith(200, JSON.stringify(catalog))
+    await api.houseRuleCatalog()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await expect(api.houseRuleCatalog()).rejects.toBeInstanceOf(NetworkError)
+
+    const asked: unknown[] = []
+    setLocalPlayer({ id: 'p', username: 'Ada' })
+    setLocalTransport(async (request) => {
+      asked.push(request.body)
+      return { status: 201, text: JSON.stringify({ id: 'here' }) }
+    })
+    await expect(api.createLocalGame('', 'Red', [{ catalogId: 'c1' }])).resolves.toMatchObject({ id: 'here' })
+    expect(asked[0]).toMatchObject({ catalog, houseRules: [{ catalogId: 'c1' }] })
   })
 })

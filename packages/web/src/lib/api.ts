@@ -513,6 +513,14 @@ export interface GameRevisionView extends GameRevisionSummary {
 /** What an action given to `run` returns when the player backed out of its question: nothing is reloaded and nothing is reported. */
 export const ACTION_CANCELLED = Symbol('action cancelled')
 
+/** The connection failed: no answer, or only part of one. A `TypeError`, as `fetch` throws, so that only this one is told apart. */
+export class NetworkError extends TypeError {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NetworkError'
+  }
+}
+
 /** An error from the server, with the engine's error code intact. */
 export class ApiError extends Error {
   readonly status: number
@@ -630,6 +638,11 @@ async function request<T>(
   }
 }
 
+/** An abort and the like stay as they are. */
+function asNetworkError(caught: unknown): never {
+  throw caught instanceof TypeError ? new NetworkError(caught.message) : caught
+}
+
 async function send<T>(
   method: 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT',
   path: string,
@@ -645,12 +658,12 @@ async function send<T>(
       ...(token !== null ? { authorization: `Bearer ${token}` } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  })
+  }).catch(asNetworkError)
   noteServerDate(response.headers?.get('date'))
 
   if (response.status === 204) return undefined as T
 
-  const text = await response.text()
+  const text = await response.text().catch(asNetworkError)
   const payload = parseBody(text)
 
   if (!response.ok) {
@@ -729,6 +742,9 @@ export interface NewsPostDto {
   readonly markdown: string
   readonly publishedAt: string
 }
+
+/** The house rule catalog as it was last read, for a game started on this device after the connection was lost. */
+let seenCatalog: HouseRuleCatalogDto[] | undefined
 
 export const api = {
   register: (username: string, password: string, email: string, securityAnswer: string) =>
@@ -889,7 +905,13 @@ export const api = {
     const done = beginActivity()
     try {
       // The worker has only the rules the site started with: what the admin has added or changed goes with the request
-      const catalog = houseRules?.some((rule) => 'catalogId' in rule) === true ? await api.houseRuleCatalog() : undefined
+      // Without a connection, the catalog the rules were picked from
+      const catalog = houseRules?.some((rule) => 'catalogId' in rule) === true
+        ? await api.houseRuleCatalog().catch((caught: unknown) => {
+            if (seenCatalog === undefined) throw caught
+            return seenCatalog
+          })
+        : undefined
       return await readLocal<GameSummary>(await localSend('POST', '/api/games', {
         ...(catalog === undefined ? {} : { catalog }),
         vsComputer: true,
@@ -926,7 +948,7 @@ export const api = {
     post<PlayerView>(`/api/games/${gameId}/end-vote`, winner === undefined ? {} : { winner }),
   answerEnd: (gameId: string, agree: boolean, winner: string | null) =>
     post<PlayerView>(`/api/games/${gameId}/end-vote/answer`, { agree, winner }),
-  houseRuleCatalog: () => get<HouseRuleCatalogDto[]>('/api/house-rules/catalog'),
+  houseRuleCatalog: async () => (seenCatalog = await get<HouseRuleCatalogDto[]>('/api/house-rules/catalog')),
   /**
    * `background` marks an auto-refresh poll: the server must not count it as the
    * player opening the game, or an open tab would re-arm their game mail.
