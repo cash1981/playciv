@@ -958,3 +958,32 @@ describe('a tech won as loot', () => {
     expect(undoLootTaking(learn(state), { playerId: KARANDRAS1, claimId }).ok).toBe(false)
   })
 })
+
+describe('a 15th coin against the computer that is taken back before the turn is over', () => {
+  const atFourteen = (state: GameState): GameState => ({ ...withSheet(state, CASH1981, 14), vsComputer: true })
+  const withSheet = (state: GameState, playerId: string, sheet: number): GameState => ({
+    ...state,
+    players: state.players.map((player) =>
+      player.playerId === playerId ? { ...player, stats: { ...player.stats, coinSources: { ...player.stats.coinSources, sheet } } } : player),
+  })
+
+  it('goes with the stolen coin when the loot taking is undone', () => {
+    const before = atFourteen(withSheet(scoutScene('Mongols'), KARANDRAS1, 1))
+    const killed = settleVictory(before, unwrap(march(before)))
+    const claimId = claimsOf(killed)[0]!.id
+    const taken = settleVictory(killed, unwrap(takeLoot(killed, { playerId: CASH1981, claimId, effect: { kind: 'coinSteal', source: 'sheet' } })))
+    expect(taken.reachedVictories).toMatchObject([{ playerId: CASH1981, kind: 'economic' }])
+    const back = settleVictory(taken, unwrap(undoLootTaking(taken, { playerId: CASH1981, claimId })))
+    expect(back.reachedVictories).toEqual([])
+  })
+
+  it('goes with the Code of Laws coin when the end of the battle is undone', () => {
+    const chosen = unwrap(chooseTech(atFourteen(base()), { playerId: CASH1981, techName: 'Code of Laws' }))
+    const learned = unwrap(revealTech(chosen, { playerId: CASH1981, techName: 'Code of Laws' }))
+    const before = fight(learned, KARANDRAS1, { at: true })
+    const over = settleVictory(before, ended(before, 'attacker'))
+    expect(over.reachedVictories).toMatchObject([{ playerId: CASH1981, kind: 'economic' }])
+    const back = settleVictory(over, unwrap(undoEndBattle(over, { playerId: CASH1981 })))
+    expect(back.reachedVictories).toEqual([])
+  })
+})

@@ -195,6 +195,11 @@ export function openChoices(state: GameState, player: Playerhand): readonly Comp
   if (freeTech.length > 0) return freeTech
   const reopen = reopenMoves(state, player)
   if (reopen.length > 0) return reopen
+  // The house rule's two tiles (a game it took over): it cannot know more of one than the other
+  const offer = state.pendingTileOffer
+  if (offer?.playerId === player.playerId) {
+    return ([0, 1] as const).map((choice) => ({ kind: 'chooseTile', offerId: offer.preview.offerId, choice }))
+  }
   const freeResource = freeResourceMoves(state, player)
   if (freeResource.length > 0) return freeResource
   const conquest = conquestOfferViewsOf(state, player)[0]

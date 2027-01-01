@@ -1895,6 +1895,13 @@ export function usesTileChoice(state: Pick<GameState, 'live' | 'houseRules'>): b
   return state.live === true && state.houseRules.some((rule) => rule.automation === 'tileChoice')
 }
 
+/** A victory reached against the computer, and the turn it was reached in (`victory.ts`). */
+export interface ReachedVictory {
+  readonly playerId: string
+  readonly kind: 'tech' | 'culture' | 'economic'
+  readonly turnNumber: number
+}
+
 /** Who has confirmed a live game may start, and until when the others can. */
 export interface ReadyCheck {
   /** ISO time after which the players who did not answer lose their seats; `null` when the caller gave no time. */
@@ -1957,7 +1964,7 @@ export interface GameState {
    */
   readonly live?: boolean
   /**
-   * A game against the computer (issue #195): the first victory of any kind ends it (`settleVictory`, human 2026-12-25). Absent on
+   * A game against the computer (issue #195): a victory of any kind ends it (`settleVictory`, human 2026-12-25 and 2027-01-01). Absent on
    * a game between people, which only a military victory ends by itself.
    */
   readonly vsComputer?: boolean
@@ -1982,6 +1989,12 @@ export interface GameState {
   readonly houseRules: readonly HouseRule[]
   /** Only the explorer sees the preview. Deck identities stay on the server. */
   readonly pendingTileOffer?: import('./actions/tile-choice.js').TileOffer
+  /** The unrated game the play went on in after somebody left this one (issue #522). */
+  readonly continuedAs?: string
+  /** The finished game this one was copied from. */
+  readonly continuedFrom?: string
+  /** Against the computer: the culture, tech and economic victories reached, which decide the game when their turn is over. */
+  readonly reachedVictories?: readonly ReachedVictory[]
   /** The pairs behind the tiles placed under the tile choice rule, for Undo. Server only. */
   readonly chosenTileOffers?: readonly import('./actions/tile-choice.js').ChosenTile[]
   /** Expected play pace chosen at creation (issue #448). Public metadata only; `null` when unspecified. */
@@ -2930,6 +2943,7 @@ export interface PlayerView {
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
   /** Set only for a game against the computer (issue #195). */
+  readonly continuedAs?: string
   readonly vsComputer?: boolean
   /** Set only when its computer does not play at the normal level. */
   readonly computerLevel?: ComputerLevel
@@ -3273,6 +3287,7 @@ export function toPlayerView(
     pace: state.pace ?? null,
     ...(state.unrated === true ? { unrated: true } : {}),
     ...(state.vsComputer === true ? { vsComputer: true } : {}),
+    ...(state.continuedAs === undefined ? {} : { continuedAs: state.continuedAs }),
     ...(state.computerLevel === undefined ? {} : { computerLevel: state.computerLevel }),
     ...(state.minReputation === undefined ? {} : { minReputation: state.minReputation }),
     ...liveViewOf(state),

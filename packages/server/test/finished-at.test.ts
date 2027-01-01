@@ -88,6 +88,13 @@ describe('finishedAt in the games list', () => {
       method: 'POST', url: `/api/games/${id}/players/${playerId}/coin`, headers: bearer(token), payload: { source: 'sheet', value: 15 },
     })
     expect(won.status).toBe(200)
+    // The game is decided when the turn is over
+    const starts = open.players.find((player) => player.yourTurn)?.playerId === playerId
+    for (const phase of ['SOT', 'TRADE', 'CM', 'MOVEMENT', 'RESEARCH']) {
+      for (const seat of starts ? [token, second] : [second, token]) {
+        await inject(app, { method: 'POST', url: `/api/games/${id}/turns/done`, headers: bearer(seat), payload: { phase } })
+      }
+    }
     const game = await repo.findGame(id)
     if (game === undefined) throw new Error('the game was not saved')
     const endedAt = finishedAtOf(game)

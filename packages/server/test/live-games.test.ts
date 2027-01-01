@@ -604,3 +604,32 @@ describe('Live tile choice', () => {
     expect((await load()).pendingTileOffer).toBeUndefined()
   })
 })
+
+describe('leaving a live game: the computer takes over (issue #522)', () => {
+  it('saves an unrated game the others play on in, and moves the computer when they ask', async () => {
+    const { id, anna, bo } = await startedGame()
+    const finished = await (await post(bo, `/api/games/${id}/leave`)).json<View & { continuedAs?: string }>()
+    expect(finished.active).toBe(false)
+    expect(finished.winner).toBe('anna')
+    const next = finished.continuedAs!
+    expect((await viewOf(anna, id) as View & { continuedAs?: string }).continuedAs).toBe(next)
+
+    const game = (await repo.findGame(next))!
+    expect(game).toMatchObject({ name: 'Evening, with the computer', unrated: true, vsComputer: true, continuedFrom: id, active: true })
+    expect(game.players.map((player) => player.username).sort()).toEqual(['Computer', 'anna'])
+
+    // A live game still, so the page gets the server's time, and the clock of whoever is waited for runs
+    const seen = await viewOf(anna, next) as View & { computerToMove?: boolean }
+    expect(seen.serverNow).toBeDefined()
+    expect(seen.computerToMove).toBeDefined()
+    expect(game.clock?.running ?? null).not.toBeNull()
+
+    // The leaver is out of the new game
+    expect((await post(bo, `/api/games/${next}/computer`)).status).toBe(403)
+    const rev = game.rev
+    expect((await post(anna, `/api/games/${next}/computer`)).status).toBe(200)
+    expect((await repo.findGame(next))!.rev).toBeGreaterThan(rev)
+    // The finished game stays as it was
+    expect((await repo.findGame(id))!.active).toBe(false)
+  })
+})

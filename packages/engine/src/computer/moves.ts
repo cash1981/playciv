@@ -8,7 +8,7 @@ import { movePiece } from '../actions/board.js'
 import { discardBarbarians, drawUnitsForBattle } from '../actions/draw.js'
 import { nothingLeftInBattle } from './battle.js'
 import { chooseSocialPolicy, chooseTech, discardItem, removeSocialPolicy, revealItem, revealSocialPolicy, revealTech } from '../actions/player.js'
-import { beginExploration } from '../actions/tile-choice.js'
+import { beginExploration, chooseTile } from '../actions/tile-choice.js'
 import { travelGroup } from '../actions/travel-group.js'
 import { travelFigureCollecting } from '../actions/token-collection.js'
 import { markNoResearch, markPhasesDone, unmarkPhaseDone } from '../actions/turn.js'
@@ -49,6 +49,7 @@ export type ComputerMove =
   | ({ readonly kind: 'placeGreatPerson'; readonly pieceId: string } & Square)
   | ({ readonly kind: 'explore'; readonly pieceIds: readonly string[] } & Square)
   | ({ readonly kind: 'travel'; readonly pieceIds: readonly string[]; readonly route: readonly Cell[] } & Square)
+  | { readonly kind: 'chooseTile'; readonly offerId: number; readonly choice: 0 | 1 }
   | { readonly kind: 'research'; readonly techName: string }
   | { readonly kind: 'revealTech'; readonly techName: string }
   | { readonly kind: 'endPhase'; readonly phase: TurnPhase; readonly turnNumber: number }
@@ -109,6 +110,8 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
       return placeGreatPerson(state, who, move.pieceId, move)
     case 'reposition':
       return repositionBuiltFigure(state, { ...who, pieceId: move.pieceId, column: move.column, row: move.row })
+    case 'chooseTile':
+      return chooseTile(state, playerId, move.offerId, move.choice)
     case 'explore':
       return beginExploration(state, { ...who, pieceIds: move.pieceIds, column: move.column, row: move.row })
     case 'travel': {

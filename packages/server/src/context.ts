@@ -562,10 +562,13 @@ export const settleBlockades = (state: GameState): GameState =>
  */
 export const liveView = (state: GameState, viewerId: string): PlayerView & { readonly serverNow?: string; readonly computerToMove?: boolean } => {
   const view = toPlayerView(state, viewerId, { logLimit: LIVE_LOG_LINES })
-  // The page of the person playing the computer asks it to move (issue #195)
-  if (hasComputerSeat(state)) return { ...view, computerToMove: computerToMove(state, COMPUTER_PLAYER_ID) }
-  // A live game counts down to a deadline, so the client needs the server's clock, not the device's (issue #473)
-  return state.live === true ? { ...view, serverNow: new Date().toISOString() } : view
+  return {
+    ...view,
+    // The page of a person playing the computer asks it to move (issue #195)
+    ...(hasComputerSeat(state) ? { computerToMove: computerToMove(state, COMPUTER_PLAYER_ID) } : {}),
+    // A live game counts down to a deadline, so the client needs the server's clock, not the device's (issue #473)
+    ...(state.live === true ? { serverNow: new Date().toISOString() } : {}),
+  }
 }
 
 export type { PlayerView }

@@ -65,7 +65,9 @@ deployment reports do not establish present health.
 - Computer opponent (#195): the "Play against the computer" panel in the turn-based lobby starts an unrated 1v1 game; the engine plays the other
   seat (`packages/engine/src/computer/`) one move for each request, at the level chosen for the game (easy, normal),
   and `pnpm train:computer` tunes it. The game runs in the browser and is saved only there (#506).
-- Victories: Economic (15 coins), Tech, Culture and Military are announced; Military ends every game, the others only a game against the computer (`victory.ts`).
+- Live takeover (#522): when somebody leaves a live game the others win it, and the computer plays on in their seat in an
+  unrated copy. A kick ends the game without this.
+- Victories: Economic (15 coins), Tech, Culture and Military are announced; Military ends every game, the others only a game against the computer, when the turn is over (`victory.ts`).
 - Trade: free-text trade offers (#265); trade resets to coins at turn start for
   a player who researched, and city trade is collected once when Trade starts.
 - Cancellation (#301, #336): Twain and the culture cancellations act at once;

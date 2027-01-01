@@ -23,6 +23,7 @@ import { followLiveGame, isUrgent, LIVE_CONNECTED_MS, whenVisible } from '../lib
 import { computerGameLabel, useComputerOpponent } from '../lib/computerOpponent.js'
 import { useComputerSpeed } from '../lib/computerSpeed.js'
 import { useComputerTurn } from '../lib/computerTurn.js'
+import { useTakeover } from '../lib/takeover.js'
 import { ComputerSpeedSelect } from './ComputerSpeedSelect.js'
 import { isLocalGame } from '../lib/localGames.js'
 import { useLiveAlerts } from '../lib/liveAlerts.js'
@@ -146,6 +147,8 @@ interface Props {
   readonly onWithdrawn: () => void
   /** The game was ended by this viewer; leave the now read-only game. */
   readonly onEnded: () => void
+  /** Goes to another game: the one the computer plays on in after somebody left this one. */
+  readonly onOpenGame?: (gameId: string) => void
   /**
    * Reports Withdraw/Delete/End game for the site menu's "Game" section (issue #177);
    * `null` while there is nothing to offer yet (spectator who is not an
@@ -324,6 +327,7 @@ export function GameView({
   onSignIn,
   onDeleted,
   onWithdrawn,
+  onOpenGame,
   onEnded,
   onGameActions,
 }: Props): React.JSX.Element {
@@ -641,6 +645,8 @@ export function GameView({
   const reloadQuietly = useCallback(() => reload(true), [reload])
   const speed = useComputerSpeed()
   const computer = useComputerOpponent(view, { paused: busy, move: moveComputer, reload: reloadQuietly, pauseMs: speed.pauseMs })
+  useTakeover(view, onOpenGame)
+
   const computerPieceIds = useComputerTurn({
     gameId,
     rev: view?.rev ?? -1,
@@ -1052,6 +1058,7 @@ export function GameView({
           onExpired={onLiveExpired}
           onAnswer={onLiveAnswer}
           onKick={onLiveKick}
+          {...(onOpenGame === undefined ? {} : { onOpenGame })}
           onKickExpired={onLiveKickExpired}
         />
       )}

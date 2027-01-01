@@ -337,9 +337,12 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   game never ends by itself on it; the players name the winner.
 - **Victories** (`victory.ts`): the Economic line stays when the coins drop again or the action is undone, and reaching 15 anew
   writes another. A 15th coin that comes while a seat is empty is not announced for the player who takes the seat over. A
-  victory that ends the game is final for the players: an End battle pressed by mistake after a capital fell cannot be undone, nor,
-  against the computer, a coin typed or a marker dragged by mistake. Only an admin can change it. Not modelled:
-  the FAQ's Advanced Tiebreaker variant (finish the turn, compare Victory Scores).
+  victory that ends the game is final for the players: an End battle pressed by mistake after a capital fell cannot be undone.
+  Only an admin can change it.
+- **Advanced Tiebreaker** (FAQ 2.0 p. 6, used against the computer only): the free level III culture card at the Culture
+  Victory space is not given. A coin typed by mistake and corrected on the sheet still counts as reaching 15; a board Undo
+  or an undo vote takes it back. When the 15th coin has been spent and the action that gave it is undone afterwards, the
+  victory stays. The other way round, a player who has spent down and gained back to 15 loses it by undoing that last gain.
 - **Animal Husbandry and Biology heal:** the cap is the health the card has at its level, so a unit whose health was typed
   higher by hand is not healed, and a unit whose card was not rotated to its level is capped at the lower figure. Units
   reinforced away are no longer in play and are not healed. A used heal cannot be undone after Animal Husbandry healed a wound
@@ -368,3 +371,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 A coin marker or hut token left on the board by an earlier loot, Mysticism, Teacher use, discard or give is not removed or moved. Removing a
 stale coin marker by hand also lowers the Sheet counter, so raise it back by 1.
+
+## Computer takeover in a live game (#522)
+
+- For the rest of the turn it happens in, a square a figure left before the takeover can still refuse Communism or a
+  pull-back after a Defection in the new game.
+- If saving the new game fails (it is logged), the finished game's "Play on" leads to a game that does not exist.
+- The computer was built and trained for two players.
+- Against the computer, a 15th coin whose figure is then struck by a Defection still counts as an economic victory.

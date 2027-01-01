@@ -221,7 +221,7 @@ export interface PublicGameSummary {
 }
 
 /** `base`, or `base 2`, `base 3` …: the first that no game has. */
-function unusedName(base: string, taken: ReadonlySet<string>): string {
+export function unusedName(base: string, taken: ReadonlySet<string>): string {
   let name = base
   for (let number = 2; taken.has(name.toLowerCase()); number += 1) name = `${base} ${number}`
   return name

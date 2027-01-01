@@ -130,12 +130,19 @@ describe('a capital that holds', () => {
   })
 })
 
-describe('the first victory ends a game against the computer', () => {
+describe('a victory ends a game against the computer when the turn is over', () => {
   it('at the 15th coin: winner, log, no mail, and nothing more can be done', async () => {
     const { gameId, seats: [a, b] } = await table(true)
     const coin = (value: number) => post(a, `/api/games/${gameId}/players/${a.id}/coin`, { source: 'sheet', value })
     expect(await (await coin(14)).json()).toMatchObject({ active: true, winner: null })
-    expect(await (await coin(15)).json()).toMatchObject({ active: false, winner: 'ada' })
+    expect(await (await coin(15)).json()).toMatchObject({ active: true, winner: null })
+
+    // The seat whose turn it is ends it first
+    const order = (await repo.findGame(gameId))?.players.find((player) => player.yourTurn)?.playerId === a.id ? [a, b] : [b, a]
+    for (const phase of ['SOT', 'TRADE', 'CM', 'MOVEMENT', 'RESEARCH']) {
+      for (const seat of order) await post(seat, `/api/games/${gameId}/turns/done`, { phase })
+    }
+    expect((await repo.findGame(gameId))).toMatchObject({ active: false, winner: 'ada' })
 
     const log = await inject(app, { url: `/api/games/${gameId}/log/public`, headers: bearer(b.token) })
     expect(log.body).toContain('ada has 15 coins: an Economic victory')

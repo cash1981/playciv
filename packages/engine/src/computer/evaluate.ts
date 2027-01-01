@@ -36,7 +36,7 @@ import { tokensSeen } from './imagine.js'
 import { autoVillageOf } from '../actions/village-reward.js'
 import { bySeat, seatAfter, turnOrderOf, turnStatus } from '../turn.js'
 import { cultureMarkerOf } from '../culture-track.js'
-import { COINS_FOR_ECONOMIC_VICTORY } from '../victory.js'
+import { COINS_FOR_ECONOMIC_VICTORY, hasVictory, victoryScore } from '../victory.js'
 import { grantedTechs, openGrants } from './candidates.js'
 import { battleHandSize, battleHandSizeNow, fightersOf, strengthOf, winChance } from './battle.js'
 import type { Brought } from './battle.js'
@@ -703,6 +703,9 @@ export function gainsFromMovingFirst(state: GameState, playerId: string, map: Ma
 }
 
 const LAST_CHANCE = 3
+/** A victory that is decided when the turn is over: beyond anything a position is worth, and more with a higher score. */
+const VICTORY_REACHED = 100_000
+const PER_SCORE = 100
 
 /** The position as `playerId` sees it: their standing, the dangers between the two, and part of the opponent's standing against it. */
 export function evaluate(state: GameState, playerId: string, w: Weights, map: MapKnowledge): number {
@@ -710,6 +713,9 @@ export function evaluate(state: GameState, playerId: string, w: Weights, map: Ma
   if (player === undefined) return 0
   const turnNumber = turnStatus(state).currentTurn
   let points = standingOf(state, player, w, map, true)
+  const decided = (seat: Playerhand): number =>
+    state.vsComputer === true && hasVictory(state, seat) ? VICTORY_REACHED + PER_SCORE * victoryScore(state, seat) : 0
+  points += decided(player)
   const force = forceOf(state, player)
   for (const rival of state.players) {
     if (rival.playerId === playerId) continue
@@ -718,10 +724,11 @@ export function evaluate(state: GameState, playerId: string, w: Weights, map: Ma
     const nearness = nearnessToVictory(state, rival)
     points -= w.rival * standingOf(state, rival, w, map, false)
     points -= w.threat * nearness
+    points -= decided(rival)
     // A wonder they hold works for them: taking it out of the game is worth something in itself
     points -= w.wonder * obsoletableWondersOf(state.board, [rival], ['Ancient', 'Medieval', 'Modern']).length
     // Where the next turn may be the last one, whatever can reach them is what there is left to do
-    const urgency = victoryInReach(state, rival) ? LAST_CHANCE : 0
+    const urgency = decided(rival) > 0 || victoryInReach(state, rival) ? LAST_CHANCE : 0
     points += w.conquest * (1 + nearness + urgency) * menaceOf(state, force, theirs, w, turnNumber)
     points -= guardedFear(cultureMarkerOf(state, player)?.step ?? 0, w) * menaceOf(state, theirs, force, w, turnNumber)
   }

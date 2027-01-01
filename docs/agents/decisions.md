@@ -346,8 +346,14 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
   says so when the totals as they stand take a capital. Either combatant may press it, as in any battle.
 - **Between people, live or turn-based, the other three do not end the game or set a winner** (human, 2026-12-25): the players
   do that.
-- **Against the computer the first victory of any kind wins and ends the game** (human, 2026-12-25; `GameState.vsComputer`, see
-  "Computer opponent"). It is the base rules' own timing ("immediately wins", p. 22-23 and 26; F&F p. 6).
+- **Against the computer a victory ends the game** (human, 2026-12-25; `GameState.vsComputer`, see "Computer opponent"). A
+  military one ends it at once. The other three follow the official **Advanced Tiebreaker** (FAQ 2.0 p. 6; human,
+  2027-01-01), always on: the turn is played out, and when it is over everybody who reached one of them counts a Victory
+  Score of learned technologies, spaces advanced on the culture track, coins (also beyond 15) and wonders (obsoleted ones
+  too, not destroyed ones). The highest wins; equal scores share the victory (`winners`). A 15th coin spent again before
+  the turn is over still counts, unless an Undo took it back (`GameState.reachedVictories`). The variant's free level III
+  culture card for reaching the Culture Victory space is not given. A victory reached in a live game before the computer
+  took it over does not end the copy. `victory` and `victory-api` tests.
 - **The line that ends the game says who won and how** (human, 2026-12-26), a military victory with the loser and their
   civilization: "testspiller destroyed the capital of Computer (Romans): the military victory Ended this game". It keeps
   ending in "Ended this game", which the finish time is read from.
@@ -359,8 +365,7 @@ Source: `packages/engine/src/coins.ts`, `blockade.ts`, `combat-bonus.ts`, `city-
   Canal (FAQ p. 4) do not count. Changes made by hand count too.
 - The Economic line is a System line with the time of the action that caused it, so a cancellation neither takes it for later play
   nor for the player playing on.
-- **Several winners in one action** (techs are revealed together): the first in turn order wins (FAQ p. 2), in the order of the
-  turn the action was made in. A capital taken comes before the others in the same action: a table ruling, not in the rules.
+- A capital taken comes before the other victories of the same action: a table ruling, not in the rules.
 - Only a victory the action reached counts: one that lasts is not announced again, and an undo that puts the ended battle for a
   capital back does not win it again.
 
@@ -2017,6 +2022,16 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 - **A lost game** (human 2026-12-21): a completed kick, or leaving a started live game, ends it at once. That player loses
   and all the others win: each gets a highscore win, and in the rating they share first place with the loser behind them.
   `winners` and `forfeit` record it; `winner` holds the names joined for display. Continuing to play is a later step.
+- **The computer takes over a leaver** (human 2027-01-01, issue #522): the leaver loses and every other player wins, as
+  before, and the play goes on in a new **unrated** copy of the finished game with the computer in the leaver's seat, all
+  its cards and pieces included. The finished game keeps the result, so rating, highscore and reputation are untouched.
+  Players who see it end are taken to the copy; later it has a "Play on" button. The leaver is not in the copy. Only
+  leaving does this, not a kick, and only once: a second leaver ends the copy. 2 to 5 players, though the computer was
+  built and trained for two; it does not trade or talk. In the copy it cannot be kicked, needs no say in ending the
+  game, answers an open tile choice by taking the first tile, and moves only while a player has the page open. It plays
+  under the computer rules: a culture, tech or economic victory ends the game by itself, when the turn is over. Earlier turns and their saved
+  games stay with the finished game, so nothing from before the takeover can be cancelled in the copy. The engine,
+  `live-takeover`, `live-games`, `LivePanel` and `takeover` tests.
 - **Presence** is one row per player, written by a heartbeat every two minutes while the page is visible (each is a
   database write, and the Free plan counts them); a player counts as online for 300 seconds. "In the lobby" means on `/live` or at a live table that has not started. Signed-out visitors are
   not counted, and only the two totals are public, never names.

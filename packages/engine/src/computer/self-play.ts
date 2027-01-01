@@ -14,6 +14,8 @@ export interface SelfPlayInput {
   /** The weights of the player who created the game, and of the other. */
   readonly weights: readonly [Weights, Weights]
   readonly maxTurns: number
+  /** How many play, each seat taken by the computer; two when absent. Seats without weights of their own take the first. */
+  readonly numOfPlayers?: number
   /** The civilization of a seat, by name, for comparing weights on one; `null` or absent leaves it to the deal. */
   readonly civilizations?: readonly [string | null, string | null]
   /** Who decides for a seat; the computer with that seat's weights when absent. Lets two versions of it meet. */
@@ -25,12 +27,14 @@ export interface SelfPlayResult {
   readonly state: GameState
   readonly moves: number
   /** The seat that won, or `null` when the turn limit came first or nobody could move. */
-  readonly winner: 0 | 1 | null
+  readonly winner: number | null
   readonly turns: number
   readonly stuck: string | null
 }
 
-const SEATS = ['computer-a', 'computer-b'] as const
+const SEATS = ['computer-a', 'computer-b', 'computer-c', 'computer-d', 'computer-e'] as const
+const NAMES = ['Ada', 'Bo', 'Cy', 'Di', 'Ed'] as const
+const COLORS = ['Red', 'Blue', 'Green', 'Yellow', 'Purple'] as const
 /** Far more than a turn takes; reached only when the computer repeats itself. */
 const MOVES_PER_TURN = 400
 
@@ -38,7 +42,7 @@ const MOVES_PER_TURN = 400
 function withCivilizations(dealt: GameState, civilizations: readonly [string | null, string | null]): GameState {
   return civilizations.reduce((state, name, seat) => {
     if (name === null) return state
-    const playerId = SEATS[seat as 0 | 1]
+    const playerId = SEATS[seat]!
     const player = state.players.find((candidate) => candidate.playerId === playerId)
     const holder = state.players.find((candidate) => candidate.items.some((item) => item.kind === 'civ' && item.name === name))
     const card = [...state.items, ...(holder?.items ?? [])].find((item) => item.kind === 'civ' && item.name === name)
@@ -67,16 +71,14 @@ function withCivilizations(dealt: GameState, civilizations: readonly [string | n
   }, dealt)
 }
 
-export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide, onMove }: SelfPlayInput): SelfPlayResult {
+export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide, onMove, numOfPlayers = 2 }: SelfPlayInput): SelfPlayResult {
+  const seats = SEATS.slice(0, numOfPlayers)
   const dealt = dealStartingCivs(
     createGame({
       name: seed,
-      numOfPlayers: 2,
+      numOfPlayers,
       seed,
-      players: [
-        { playerId: SEATS[0], username: 'Ada', color: 'Red', gameCreator: true, yourTurn: true },
-        { playerId: SEATS[1], username: 'Bo', color: 'Blue' },
-      ],
+      players: seats.map((playerId, seat) => ({ playerId, username: NAMES[seat]!, color: COLORS[seat]!, ...(seat === 0 ? { gameCreator: true, yourTurn: true } : {}) })),
     }),
   )
   let state: GameState = { ...(civilizations === undefined ? dealt : withCivilizations(dealt, civilizations)), vsComputer: true }
@@ -90,7 +92,7 @@ export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide,
   }
   while (state.active && turnStatus(state).currentTurn <= maxTurns) {
     let moved = false
-    for (const [index, playerId] of SEATS.entries()) {
+    for (const [index, playerId] of seats.entries()) {
       const cancel = computerCancelOf(state, playerId)
       if (cancel !== null) {
         keep(cancelForComputer(state, playerId, cancel, saved.get(cancel.revision)).state)
@@ -98,7 +100,7 @@ export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide,
         moves++
         break
       }
-      const step = decide?.(state, index, playerId) ?? computerStep(state, playerId, undefined, weights[index])
+      const step = decide?.(state, index, playerId) ?? computerStep(state, playerId, undefined, weights[index] ?? weights[0])
       if (!step.ok) {
         stuck = JSON.stringify(step.error)
         break
@@ -114,6 +116,7 @@ export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide,
     if (moves > MOVES_PER_TURN * maxTurns) stuck = 'it never ends'
     if (stuck !== null) break
   }
-  const winner = state.winner === 'Ada' ? 0 : state.winner === 'Bo' ? 1 : null
+  const seat = NAMES.slice(0, numOfPlayers).indexOf(state.winner as (typeof NAMES)[number])
+  const winner = seat < 0 ? null : seat
   return { state, moves, winner, turns: turnStatus(state).currentTurn, stuck }
 }

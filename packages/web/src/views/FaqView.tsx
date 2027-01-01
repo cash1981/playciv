@@ -54,7 +54,7 @@ export function FaqView(): React.JSX.Element {
 
         <CollapsiblePanel id="faq-computer" title="Can I play against the computer?" defaultOpen={false}>
           <p className="faq-answer">
-            Yes. Open Turn-based games, find the <strong>Play against the computer</strong> panel, choose Easy or Normal, and press <strong>Start game</strong>. Easy looks at only some of what it could do, Normal at all of it. The game starts at once, for you alone against the computer. The first victory of any kind ends it, and it counts neither in the highscore nor in the rating.{' '}
+            Yes. Open Turn-based games, find the <strong>Play against the computer</strong> panel, choose Easy or Normal, and press <strong>Start game</strong>. Easy looks at only some of what it could do, Normal at all of it. The game starts at once, for you alone against the computer. A military victory ends it at once. After a culture, tech or economic victory the turn is played out, and among those who reached one the highest sum of techs, culture steps, coins and wonders wins; equal sums share the victory. It counts neither in the highscore nor in the rating.{' '}
             The computer thinks in your own browser and the game is saved only there; clearing the site data removes it. Under <strong>Offline play</strong> you can download the site, so those games work without a
             connection, and install it as an app.
           </p>
@@ -283,6 +283,11 @@ export function FaqView(): React.JSX.Element {
           </ul>
           <p className="faq-answer">
             Agreeing to stop a game without a winner changes nothing for anybody.
+          </p>
+          <p className="faq-answer">
+            When somebody leaves a running live game, everybody else wins it, and the computer takes the leaver&apos;s seat in
+            an unrated copy of the game so that you can play on. It thinks less than a person does, does not trade, and moves
+            only while one of you has the game open. A kick ends the game without this.
           </p>
         </CollapsiblePanel>
 

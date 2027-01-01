@@ -120,7 +120,7 @@ export function searchMove(
   const judged = (at: GameState): number =>
     at.winner === null || at.winner === undefined
       ? evaluate(at, playerId, mine, readMap(at.board))
-      : at.winner === me.username ? 1e6 : -1e6
+      : (at.winners ?? [at.winner]).includes(me.username) ? 1e6 : -1e6
 
   const root = node()
   for (let iteration = 0; iteration < budget.iterations; iteration++) {

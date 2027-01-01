@@ -15,9 +15,11 @@ import { publicTurnKey } from './turn.js'
 
 /** The computer has no account: it is renamed when the person it plays takes its name, as the names tell the two apart. */
 function withComputerName(state: GameState, usernames: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
-  const person = hasComputerSeat(state) ? state.players.find((player) => player.playerId !== COMPUTER_PLAYER_ID) : undefined
-  if (person === undefined) return usernames
-  return new Map([...usernames, [COMPUTER_PLAYER_ID, computerNameAgainst(usernames.get(person.playerId) ?? person.username)]])
+  if (!hasComputerSeat(state)) return usernames
+  const people = [...state.players, ...state.withdrawnPlayers]
+    .filter((player) => player.playerId !== COMPUTER_PLAYER_ID)
+    .map((player) => usernames.get(player.playerId) ?? player.username)
+  return new Map([...usernames, [COMPUTER_PLAYER_ID, computerNameAgainst(...people)]])
 }
 
 /** `accounts` maps player id to the account's current name. Returns `state` itself when every seat already has it. */

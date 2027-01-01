@@ -93,7 +93,13 @@ export function playBenchmarkGame(spec: GameSpec, strategies: Match<Strategy>, m
         else if (before.active && !result.value.state.active) {
           const after = result.value.state
           const victor = after.players.find(({ username }) => username === after.winner)
-          if (victor !== undefined) victoryKinds = victoriesReached(before, after, victor.playerId)
+          // Most were reached in an earlier action of the turn that just ended
+          if (victor !== undefined) {
+            victoryKinds = [...new Set([
+              ...(after.reachedVictories ?? []).filter((entry) => entry.playerId === victor.playerId).map((entry) => entry.kind),
+              ...victoriesReached(before, after, victor.playerId),
+            ])]
+          }
         }
         return result
       },
@@ -108,8 +114,8 @@ export function playBenchmarkGame(spec: GameSpec, strategies: Match<Strategy>, m
   const outcome: Outcome = stuck !== null
     ? { kind: 'stall', reason: stuck, failedSeat }
     : winner !== null
-      ? { kind: 'win', strategy: assignment[winner], victoryKinds }
-      : state.active && turns > maxTurns
+      ? { kind: 'win', strategy: assignment[winner as 0 | 1], victoryKinds }
+      : (state.active && turns > maxTurns) || state.winners !== undefined
         ? { kind: 'draw' }
         : { kind: 'stall', reason: 'game ended without a recognized winner', failedSeat: null }
   return report(state, turns, moves, outcome)

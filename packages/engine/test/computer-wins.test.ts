@@ -62,8 +62,9 @@ describe('a win that takes two moves', () => {
     expect(devoted.move).toEqual(first)
     const done = unwrap(computerStep(devoted.state, playerId, undefined, weights))
     expect(done.move).toMatchObject({ kind: 'action', action: 'cultureAdvance' })
-    expect(done.state.active).toBe(false)
-    expect(done.state.winner).toBe(findPlayer(done.state, playerId)!.username)
+    // Reached: the game is decided when the turn is over
+    expect(done.state.active).toBe(true)
+    expect(done.state.reachedVictories).toMatchObject([{ playerId, kind: 'culture' }])
   }, 60_000)
 
   it('researches Space Flight as soon as it may', () => {

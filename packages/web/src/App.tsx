@@ -312,6 +312,7 @@ export function App(): React.JSX.Element {
               onDeleted={backToGames}
               onWithdrawn={backToGames}
               onEnded={backToGames}
+              onOpenGame={openGame}
               onGameActions={setGameActions}
             />
           </LazyPage>
