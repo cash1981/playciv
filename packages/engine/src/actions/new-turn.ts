@@ -72,7 +72,10 @@ export function revealResearch(state: GameState, endingTurn: number): GameState 
   }
   // The civilizations' reveal rewards come last, with every choice face up: the Greeks count the players who do not have
   // the tech revealed, which must not depend on who sits before whom
-  for (const { playerId, techName } of revealedNow) next = applyTechRevealAbilities(next, playerId, techName)
+  revealedNow.forEach(({ playerId, techName }, index) => {
+    const notYet = revealedNow.slice(index + 1).filter((later) => later.playerId === playerId).map((later) => later.techName)
+    next = applyTechRevealAbilities(next, playerId, techName, notYet)
+  })
   return next
 }
 

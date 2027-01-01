@@ -52,11 +52,11 @@ const DEVOTE: CityActionOptions['devoteToTheArts'] = {
 const HARVEST: CityActionOptions['harvest'] = {
   status: 'ready',
   reason: 'Choose a resource.',
-  notes: ['The same resource icon cannot be harvested twice in a turn, also not by two cities. The game does not track that.'],
+  notes: ['A resource icon is harvested once a turn, also not by two cities.'],
   choices: [
-    { resource: 'incense', label: 'Incense at C3', scoutPieceId: null, available: true, unavailableReason: null },
-    { resource: 'iron', label: 'Iron at A1', scoutPieceId: null, available: false, unavailableReason: 'The market has no iron token left.' },
-    { resource: 'wheat', label: 'Wheat under a scout at E5', scoutPieceId: 'scout-1', available: true, unavailableReason: null },
+    { resource: 'incense', label: 'Incense at C3', squares: ['C3'], scoutPieceId: null, available: true, unavailableReason: null },
+    { resource: 'iron', label: 'Iron at A1', squares: ['A1'], scoutPieceId: null, available: false, unavailableReason: 'The market has no iron token left.' },
+    { resource: 'wheat', label: 'Wheat under a scout at E5', squares: ['E5'], scoutPieceId: 'scout-1', available: true, unavailableReason: null },
   ],
 }
 
@@ -263,6 +263,18 @@ describe('Harvest', () => {
     fireEvent.click(within(section).getByRole('button', { name: 'Take a second Wheat under a scout at E5' }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send).toHaveBeenCalledWith('g1', 'angkorWatHarvest', expect.any(String), 7, { cityPieceId: 'city-1', resource: 'wheat', scoutPieceId: 'scout-1' })
+  })
+
+  it('offers Angkor Wat what its own list allows, which may include a square the first harvest took', () => {
+    const taken = HARVEST.choices.map((choice) => ({ ...choice, available: false, unavailableReason: 'Already harvested this turn.' }))
+    const angkorWat = { status: 'ready' as const, reason: 'Harvest a second time with this city (Angkor Wat).', choices: HARVEST.choices }
+    // As the engine gives it: with nothing left for an ordinary harvest, that harvest is unavailable
+    const spent = { status: 'unavailable' as const, reason: 'Everything left there was harvested this turn.' }
+    renderPanel(viewOf([options({ harvest: { ...HARVEST, ...spent, choices: taken, angkorWat } })]))
+    expect(harvestButton().disabled).toBe(false)
+    fireEvent.click(harvestButton())
+    const section = screen.getByRole('region', { name: 'Angkor Wat: a second harvest' })
+    expect((within(section).getByRole('button', { name: 'Take a second Wheat under a scout at E5' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('shows Angkor Wat as used, or not at all without the wonder', () => {

@@ -436,9 +436,9 @@ export function itemImage(item: Item): string | null {
     case 'tech':
       return `${item.name}.jpg`.replace(/ /g, '')
     // The WaW social-policy files are lower case, unlike hut/village/tech
-    // artwork above. `Expansionsim` is a typo in the spreadsheet data; the
-    // file on disk is `expansionism.png`, so `tools/item-assets.ps1` copies
-    // it in twice, once under each name.
+    // artwork above. The card data once misspelt Expansionism as
+    // `Expansionsim`, and log lines saved then may still ask for that file, so
+    // `tools/item-assets.ps1` keeps a copy under both names.
     case 'socialpolicy':
       return `${item.name.toLowerCase().replace(/ /g, '')}${PNG}`
     case 'tile':

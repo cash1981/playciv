@@ -7,6 +7,7 @@
 import type { GameState, PlayerView } from '@civ/engine'
 import {
   chooseSocialPolicy,
+  revealSocialPolicy,
   countSetupTrade,
   markPhasesDone,
   placeSetupFigure,
@@ -509,6 +510,7 @@ describe('the mail in the setup stage (#374)', () => {
     }
     const policy = (await loadGame(table.gameId)).socialPolicies[0]?.name ?? ''
     state = unwrap(chooseSocialPolicy(await loadGame(table.gameId), { playerId: who.id, name: policy }))
+    state = unwrap(revealSocialPolicy(state, { playerId: who.id, name: policy }))
     state = unwrap(countSetupTrade(state, { playerId: who.id }))
     await repo.saveGame(state)
   }

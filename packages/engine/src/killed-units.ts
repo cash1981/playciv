@@ -4,8 +4,8 @@
  * saves them, or End battle is undone) leaves the pile again, and its discard line can no longer be undone by vote: the
  * card is no longer where that line put it.
  *
- * Only a player's own units are discarded: the barbarians' units stay with whoever controls them, who discards them with
- * Discard barbarians as before. A unit Florence Nightingale saved during the battle is not killed for this.
+ * Only a player's own units are discarded here: ending the battle puts the barbarians' units, killed or not, on the
+ * discard pile itself. A unit Florence Nightingale saved during the battle is not killed for this.
  */
 
 import type { ArenaUnit, Battle } from './battle.js'

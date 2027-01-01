@@ -12,6 +12,7 @@ import { GlobalSpinner } from './views/GlobalSpinner.js'
 import { SiteBackdrop } from './views/SiteBackdrop.js'
 import { ToastRegion } from './views/ToastRegion.js'
 import { UpdateBanner } from './views/UpdateBanner.js'
+import { startOffline } from './lib/offline.js'
 
 // Set the saved palette before React mounts, avoiding a dark-theme flash.
 applyTheme(storedTheme())
@@ -32,3 +33,6 @@ createRoot(container).render(
     </I18nProvider>
   </StrictMode>,
 )
+
+// Only a build has the list of files to download, and a service worker would get in the way of the development server
+if (import.meta.env.PROD) startOffline()

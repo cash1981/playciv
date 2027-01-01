@@ -30,6 +30,7 @@ import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { GameRevisionView, PlayerView } from '../lib/api.js'
 import { AssistedActionButton, isCancelTechAction, pressOnce } from './AssistedActions.js'
+import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { TechTree } from './TechTree.js'
 import type { TechTreePlacement, TechTreeTech } from './TechTree.js'
 import { ItemCard, itemImageUrl } from './ItemCard.js'
@@ -57,6 +58,8 @@ interface Props {
   readonly historical?: GameRevisionView | null
   /** Render the panel's own heading and page-level styling. The Research tab embeds only its content. */
   readonly standalone?: boolean
+  /** A panel of its own to read the pyramids in, beside the Research tab: nothing in it changes the game. */
+  readonly copy?: boolean
 }
 
 /** One player's tab: their public pyramid, and the hidden techs on the owner's. */
@@ -78,9 +81,6 @@ interface TechTab {
   readonly own: boolean
 }
 
-const tabId = (key: string): string => `techs-tab-${key}`
-const panelId = (key: string): string => `techs-panel-${key}`
-
 export function TechPanel({
   gameId,
   busy,
@@ -89,8 +89,13 @@ export function TechPanel({
   reloadCount,
   historical = null,
   standalone = false,
+  copy = false,
 }: Props): React.JSX.Element {
   const t = useT()
+  // The copy and the Research tab are on the page together, so their ids differ
+  const prefix = copy ? 'tech-copy' : 'techs'
+  const tabId = (key: string): string => `${prefix}-tab-${key}`
+  const panelId = (key: string): string => `${prefix}-panel-${key}`
   const [available, setAvailable] = useState<readonly TechItem[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [activeLevel, setActiveLevel] = useState<Level | null>(null)
@@ -125,6 +130,8 @@ export function TechPanel({
   }, [gameId])
 
   useEffect(() => {
+    // The copy offers nothing to research
+    if (copy) return
     if (historical !== null) {
       requestEpoch.current += 1
       setAvailable(historical.availableTechs)
@@ -132,7 +139,7 @@ export function TechPanel({
       return
     }
     void load()
-  }, [historical, load, reloadCount])
+  }, [copy, historical, load, reloadCount])
 
   // Test fixtures for other panels omit the board
   const porcelainOwners = activeWonderOwnerIds(view.board?.pieces ?? [], PORCELAIN_TOWER_ASSET_ID, view.blockadedPieceIds ?? [])
@@ -194,18 +201,18 @@ export function TechPanel({
   const tab = usePanelTab('techs', 'Techs', 'techs', standalone)
   const tabbed = standalone && tab.tabbed
 
-  return (
+  const content = (
     <section
       {...(tabbed ? tabPanelProps('techs', 'techs', tab.active) : {})}
-      id="techs"
+      {...(copy ? {} : { id: 'techs' })}
       className={standalone ? 'panel tech-panel' : 'tech-panel'}
-      aria-label={standalone ? undefined : 'Techs'}
+      aria-label={standalone || copy ? undefined : 'Techs'}
       tabIndex={-1}
     >
       {standalone && !tabbed && <h2>Techs</h2>}
       {loadError !== null && <div className="error">{loadError}</div>}
 
-      <Tabs
+      {!copy && <Tabs
         tabs={LEVELS.map((level) => ({ key: levelTabKey(level), label: `Level ${level}` }))}
         active={activeLevel === null ? '' : levelTabKey(activeLevel)}
         onSelect={(key) => {
@@ -215,7 +222,7 @@ export function TechPanel({
           // level has been picked.
           setActiveLevel((current) => (current === level ? null : level))
         }}
-      />
+      />}
       {activeLevel !== null && (
         <ul className="card-grid">
           {available
@@ -407,9 +414,9 @@ export function TechPanel({
               detailOpenerRef.current = opener
               setDetailTech(item)
               setDetailCanResearch(false)
-              setDetailCanRemove(active.own && historical === null)
+              setDetailCanRemove(active.own && historical === null && !copy)
             }}
-            {...(active.own
+            {...(active.own && !copy
               ? {
                   onTechSlotChange: (techName: string, slot: Level) =>
                     void run(() => api.setTechSlot(gameId, techName, slot)),
@@ -419,7 +426,7 @@ export function TechPanel({
               : {})}
           />
 
-          {active.own ? (
+          {copy ? null : active.own ? (
             <ul className="list scroll">
               {active.hiddenTechs.map((tech) => (
                 <li key={tech.id}>
@@ -469,4 +476,5 @@ export function TechPanel({
       )}
     </section>
   )
+  return copy ? <CollapsiblePanel id="tech-copy" title="Tech tree" defaultOpen>{content}</CollapsiblePanel> : content
 }

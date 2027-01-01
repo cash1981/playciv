@@ -33,7 +33,7 @@ export function TileChoiceDialog({ offer, busy, onChoose }: Props): React.JSX.El
           )
         })}
       </div>
-      <p className="muted">Costs 1 movement per figure. Closing this preview keeps the same two tiles and target.</p>
+      <p className="muted">Costs 1 movement, from one figure of a group. Closing this preview keeps the same two tiles and target.</p>
     </ChoiceDialog>
   )
 }

@@ -8,7 +8,8 @@
 
 import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
-import { endTurnState } from './EndTurn.js'
+import { askToReveal, revealPolicies } from '../lib/revealFirst.js'
+import { canChooseNoResearch, endTurnState } from './EndTurn.js'
 import type { Run } from './GameView.js'
 
 interface Props {
@@ -17,13 +18,6 @@ interface Props {
   readonly busy: boolean
   readonly readOnly: boolean
   readonly run: Run
-}
-
-/** Whether the viewer can still say "no research": Research is open and no tech was chosen in it. */
-export function canChooseNoResearch(view: PlayerView): boolean {
-  const state = endTurnState(view)
-  if (state === null || state.kind !== 'open' || state.phase !== 'RESEARCH') return false
-  return !Object.values(view.you?.researchTurns ?? {}).includes(state.turnNumber)
 }
 
 export function NoResearch({ gameId, view, busy, readOnly, run }: Props): React.JSX.Element | null {
@@ -44,7 +38,14 @@ export function NoResearch({ gameId, view, busy, readOnly, run }: Props): React.
           type="button"
           className="small"
           disabled={busy || readOnly}
-          onClick={() => void run(() => api.markDone(gameId, 'RESEARCH', state.turnNumber, true))}
+          onClick={() => {
+            const hidden = askToReveal(view, 'end your turn')
+            if (hidden === null) return
+            void run(async () => {
+              await revealPolicies(gameId, hidden)
+              return api.markDone(gameId, 'RESEARCH', state.turnNumber, true)
+            })
+          }}
         >
           No research, keep {trade} trade
         </button>

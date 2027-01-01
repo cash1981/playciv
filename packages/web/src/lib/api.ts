@@ -66,9 +66,11 @@ import type {
   TimeControl,
   Reputation,
   ReputationKind,
+  ComputerLevel,
 } from '@civ/engine'
 
 import { beginActivity } from './activity.js'
+import { isLocalPath, localSend } from './localGames.js'
 
 export type {
   ActiveTurnStatus,
@@ -368,6 +370,10 @@ export interface GameSummary {
   readonly pace?: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** Set only for a game against the computer (issue #195). */
+  readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it. */
   readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
@@ -403,6 +409,10 @@ export interface PublicGameSummary {
   readonly pace?: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** Set only for a game against the computer (issue #195). */
+  readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it. */
   readonly minReputation?: number
   /** When a finished game ended; `null` for an active game or one that ended before times were kept. */
@@ -502,6 +512,14 @@ export interface GameRevisionView extends GameRevisionSummary {
 
 /** What an action given to `run` returns when the player backed out of its question: nothing is reloaded and nothing is reported. */
 export const ACTION_CANCELLED = Symbol('action cancelled')
+
+/** The connection failed: no answer, or only part of one. A `TypeError`, as `fetch` throws, so that only this one is told apart. */
+export class NetworkError extends TypeError {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NetworkError'
+  }
+}
 
 /** An error from the server, with the engine's error code intact. */
 export class ApiError extends Error {
@@ -620,6 +638,11 @@ async function request<T>(
   }
 }
 
+/** An abort and the like stay as they are. */
+function asNetworkError(caught: unknown): never {
+  throw caught instanceof TypeError ? new NetworkError(caught.message) : caught
+}
+
 async function send<T>(
   method: 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT',
   path: string,
@@ -627,19 +650,20 @@ async function send<T>(
   attempt = 0,
 ): Promise<T> {
   const token = storedToken()
-  const response = await fetch(path, {
+  // A game on this device is answered by the worker that holds it (issue #506), in the server's own words
+  const response = isLocalPath(path) ? await localSend(method, path, body) : await fetch(path, {
     method,
     headers: {
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       ...(token !== null ? { authorization: `Bearer ${token}` } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  })
+  }).catch(asNetworkError)
   noteServerDate(response.headers?.get('date'))
 
   if (response.status === 204) return undefined as T
 
-  const text = await response.text()
+  const text = await response.text().catch(asNetworkError)
   const payload = parseBody(text)
 
   if (!response.ok) {
@@ -682,6 +706,16 @@ async function send<T>(
   return payload as T
 }
 
+/** An answer of the games on this device, for the calls that are not about one game. */
+async function readLocal<T>(response: Response): Promise<T> {
+  const payload = JSON.parse(await response.text()) as unknown
+  if (!response.ok) {
+    const { error, message } = payload as { readonly error?: string; readonly message?: string }
+    throw new ApiError(response.status, error ?? 'UNKNOWN', message ?? 'The game on this device could not be reached')
+  }
+  return payload as T
+}
+
 const get = <T>(path: string): Promise<T> => request<T>('GET', path)
 const post = <T>(path: string, body?: unknown): Promise<T> => request<T>('POST', path, body ?? {})
 const patch = <T>(path: string, body: unknown): Promise<T> => request<T>('PATCH', path, body)
@@ -708,6 +742,9 @@ export interface NewsPostDto {
   readonly markdown: string
   readonly publishedAt: string
 }
+
+/** The house rule catalog as it was last read, for a game started on this device after the connection was lost. */
+let seenCatalog: HouseRuleCatalogDto[] | undefined
 
 export const api = {
   register: (username: string, password: string, email: string, securityAnswer: string) =>
@@ -847,6 +884,43 @@ export const api = {
       ...(unrated === true ? { unrated } : {}),
       ...(minReputation === undefined ? {} : { minReputation }),
     }),
+  /** A game on this device as it is saved, in the form of the server's own data file. */
+  exportLocalGame: async (gameId: string): Promise<string> => {
+    const response = await localSend('GET', `/api/games/${gameId}/export`)
+    if (!response.ok) await readLocal(response)
+    return response.text()
+  },
+  /** The games saved in this browser. Nothing of them is on the server. */
+  localGames: async (): Promise<GameSummary[]> => readLocal<GameSummary[]>(await localSend('GET', '/api/games')),
+  /** One person against the computer (issue #195), on this device. Without a name the game is named after the player. */
+  createLocalGame: async (name: string, color: string, houseRules?: readonly HouseRuleInput[], level: ComputerLevel = 'normal') => {
+    const done = beginActivity()
+    try {
+      // The worker has only the rules the site started with: what the admin has added or changed goes with the request
+      // Without a connection, the catalog the rules were picked from
+      const catalog = houseRules?.some((rule) => 'catalogId' in rule) === true
+        ? await api.houseRuleCatalog().catch((caught: unknown) => {
+            if (seenCatalog === undefined) throw caught
+            return seenCatalog
+          })
+        : undefined
+      return await readLocal<GameSummary>(await localSend('POST', '/api/games', {
+        ...(catalog === undefined ? {} : { catalog }),
+        vsComputer: true,
+        // The game asks which civilizations to play before any card is dealt
+        askCivilizations: true,
+        ...(level === 'normal' ? {} : { computerLevel: level }),
+        ...(name.trim() === '' ? {} : { name }),
+        color,
+        ...(houseRules === undefined || houseRules.length === 0 ? {} : { houseRules }),
+      }))
+    } finally {
+      done()
+    }
+  },
+  /** Not through `post`: the player did not ask for it, so it does not bring up the "Working…" overlay. */
+  moveComputer: (gameId: string, failures: number) =>
+    send<PlayerView>('POST', `/api/games/${gameId}/computer`, failures === 0 ? {} : { failures }),
   /** Public. A name with nothing known about it is "New". */
   reputation: (usernames: readonly string[]) =>
     get<Readonly<Record<string, Reputation>>>(
@@ -868,7 +942,7 @@ export const api = {
     post<PlayerView>(`/api/games/${gameId}/end-vote`, winner === undefined ? {} : { winner }),
   answerEnd: (gameId: string, agree: boolean, winner: string | null) =>
     post<PlayerView>(`/api/games/${gameId}/end-vote/answer`, { agree, winner }),
-  houseRuleCatalog: () => get<HouseRuleCatalogDto[]>('/api/house-rules/catalog'),
+  houseRuleCatalog: async () => (seenCatalog = await get<HouseRuleCatalogDto[]>('/api/house-rules/catalog')),
   /**
    * `background` marks an auto-refresh poll: the server must not count it as the
    * player opening the game, or an open tab would re-arm their game mail.
@@ -885,6 +959,9 @@ export const api = {
   join: (gameId: string, color?: string) =>
     post<PlayerView>(`/api/games/${gameId}/join`, color === undefined ? {} : { color }),
   withdraw: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/withdraw`),
+  /** Which civilizations to play against the computer. A side left out is dealt two to choose one of, as usual. */
+  chooseCivilizations: (gameId: string, choice: { readonly own?: string; readonly computer?: string }) =>
+    post<PlayerView>(`/api/games/${gameId}/civilizations`, choice),
   endGame: (gameId: string, winner?: string) =>
     post<PlayerView>(`/api/games/${gameId}/end`, winner === undefined ? {} : { winner }),
   deleteGame: (gameId: string) => post<void>(`/api/games/${gameId}/delete`),
@@ -1246,7 +1323,15 @@ export const api = {
   passKillCancel: (gameId: string, recordId: string, rev: number) =>
     post<PlayerView>(`/api/games/${gameId}/kills/${encodeURIComponent(recordId)}/pass`, { rev }),
 
-  boardAssets: () => get<BoardAsset[]>('/api/board/assets'),
+  /** Without a connection the pieces come from the engine on this device: the list is the same. */
+  boardAssets: () =>
+    get<BoardAsset[]>('/api/board/assets').catch(async (caught: unknown) => {
+      if (caught instanceof ApiError && caught.status < 500) throw caught
+      const local = await localSend('GET', '/api/board/assets')
+      // Nobody signed in has no worker to ask, and keeps the server's own answer
+      if (!local.ok) throw caught
+      return readLocal<BoardAsset[]>(local)
+    }),
   placePiece: (gameId: string, assetId: string, x: number, y: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/pieces`, { assetId, x, y }),
   movePiece: (gameId: string, pieceId: string, x: number, y: number, snap?: boolean) =>
@@ -1302,7 +1387,7 @@ export const api = {
     }),
   chooseTile: (gameId: string, offerId: number, choice: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/tile-choice`, { offerId, choice }),
-  /** The same figures explore the fog next to their square together: one tile, 1 movement each. */
+  /** The same figures explore the fog next to their square together: one tile, 1 movement of one of them (the army first). */
   exploreGroup: (gameId: string, pieceIds: readonly string[], column: number, row: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/explore-group`, { pieceIds, column, row }),
   /** A figure the viewer's Build placed this City Management goes on another legal square of the city: no Undo, no payment, no movement. */

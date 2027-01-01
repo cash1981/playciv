@@ -2954,6 +2954,9 @@ describe('a whole round', () => {
     expect(
       (await inject(app, { method: 'POST', url: `/api/games/${gameId}/socialpolicy/choose`, headers: bearer(starter), payload: { name: policy } })).status,
     ).toBe(200)
+    expect(
+      (await inject(app, { method: 'POST', url: `/api/games/${gameId}/socialpolicies/reveal`, headers: bearer(starter), payload: { name: policy } })).status,
+    ).toBe(200)
 
     // Finish the start of turn: the turn passes to the next seat
     const ended = await inject(app, {

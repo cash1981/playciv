@@ -33,6 +33,8 @@ export const ORACLE_ASSET_ID = 'wonders/oracle'
 
 /** Whether `playerId` owns the wonder and it is not blockaded by an enemy figure. */
 export function ownsActiveWonder(state: GameState, playerId: string, assetId: string): boolean {
+  // Most questions are about a wonder the player does not own: then nothing has to be asked about the figures on the map
+  if (!state.board.pieces.some((piece) => piece.assetId === assetId && piece.category === 'wonder' && piece.ownerId === playerId)) return false
   return activeWonderOwnerIds(state.board.pieces, assetId, blockadedPieceIds(state)).has(playerId)
 }
 

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { useIsBusy } from '../lib/activity.js'
-import { ApiError } from '../lib/api.js'
+import { ApiError, NetworkError } from '../lib/api.js'
 import type { PlayerDto } from '../lib/api.js'
 import { LandingView } from './LandingView.js'
 
@@ -15,6 +15,7 @@ const apiMocks = vi.hoisted(() => ({
   sendLobbyChat: vi.fn(),
   highscore: vi.fn(async () => ({ players: [] })),
   createGame: vi.fn(async () => ({ id: 'created' })),
+  createLocalGame: vi.fn(async () => ({ id: 'against-computer' })),
   houseRuleCatalog: vi.fn(async () => [
     { id: 'c1', title: 'No Relics', description: 'Map tiles with relics are not used.' },
     { id: 'c2', title: 'Nerf Spain', description: 'Spain only gets free buildings in its capital.' },
@@ -154,6 +155,49 @@ describe('LandingView house rules (issue #402)', () => {
   it('is not offered to a signed-out visitor', () => {
     render(<LandingView player={null} onOpenGame={() => {}} onSignIn={() => {}} />)
     expect(screen.queryByRole('button', { name: /^House rules:/ })).toBeNull()
+  })
+})
+
+describe('playing against the computer (issue #195)', () => {
+  const button = () => screen.queryByRole('button', { name: 'Start game' })
+
+  it('starts a game with one press, without a name, in the chosen colour', async () => {
+    const onOpenGame = vi.fn()
+    render(<LandingView player={player} onOpenGame={onOpenGame} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Your color against the computer'), { target: { value: 'Red' } })
+    fireEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(onOpenGame).toHaveBeenCalledWith('against-computer'))
+    expect(apiMocks.createLocalGame).toHaveBeenCalledWith('', 'Red', undefined, 'normal')
+    expect(apiMocks.createGame).not.toHaveBeenCalled()
+  })
+
+  it('starts it at the chosen difficulty', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Difficulty of the computer'), { target: { value: 'easy' } })
+    fireEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(apiMocks.createLocalGame).toHaveBeenLastCalledWith('', 'Green', undefined, 'easy'))
+  })
+
+  it('sends its chosen house rules with the game', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Computer house rules:/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Nerf Spain/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done (1)' }))
+    fireEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(apiMocks.createLocalGame).toHaveBeenLastCalledWith('', 'Green', [{ catalogId: 'c2' }], 'normal'))
+  })
+
+  it('has its own house rules, apart from those of a new game', () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Computer house rules: None' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'House rules: None' })).toBeDefined()
+  })
+
+  it('is offered among the turn-based games only, and to those signed in', () => {
+    const { rerender } = render(<LandingView mode="live" player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(button()).toBeNull()
+    rerender(<LandingView player={null} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(button()).toBeNull()
   })
 })
 
@@ -490,4 +534,18 @@ it('keeps the automated Live rule in the house rules draft until Done and submit
     '', 4, 'Green', undefined, [{ automation: 'tileChoice' }, { catalogId: 'c1' }], null, true,
     { bankSeconds: 3600, incrementSeconds: 60 }))
   await waitFor(() => expect(rules().textContent).toBe('House rules: None'))
+})
+
+describe('a lobby that cannot load', () => {
+  it('says there is no connection only when the request did not get through', async () => {
+    apiMocks.publicGames.mockRejectedValueOnce(new NetworkError('Failed to fetch'))
+    render(<LandingView player={player} onOpenGame={vi.fn()} onSignIn={vi.fn()} />)
+    expect(await screen.findByText('No connection. Games on this device can still be played.')).toBeDefined()
+    cleanup()
+
+    apiMocks.publicGames.mockRejectedValueOnce(new TypeError('games is not iterable'))
+    render(<LandingView player={player} onOpenGame={vi.fn()} onSignIn={vi.fn()} />)
+    expect(await screen.findByText('games is not iterable')).toBeDefined()
+    expect(screen.queryByText('No connection. Games on this device can still be played.')).toBeNull()
+  })
 })

@@ -88,6 +88,8 @@ describe('the registry and the tech map', () => {
       'expansionism',
       'friendlyWorkers',
       'fundamentalismCulture',
+      // The Germans' free resource
+      'germanResource',
       'metalCasting',
       'militaryTradition:aircraft',
       'militaryTradition:artillery',

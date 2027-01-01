@@ -3,18 +3,23 @@
  * join, withdraw, end, chat.
  */
 
+import { COMPUTER_LEVELS, isComputerLevel } from '@civ/engine'
 import type {
+  ComputerLevel,
   GamePace,
   GameState,
   HouseRule,
   TimeControl,
 } from '@civ/engine'
 import {
+  chooseCivilizations,
   TILE_CHOICE_RULE,
   REPUTATION_MINIMUMS,
   availablePlayerColors,
   canInitiateUndo,
   counterTradeOffer,
+  COMPUTER_PLAYER_ID,
+  computerNameAgainst,
   createGame,
   createTradeOffer,
   endGame,
@@ -159,6 +164,10 @@ export interface GameSummary {
   readonly pace: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** Set only for a game against the computer (issue #195). */
+  readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it; absent when anybody may. */
   readonly minReputation?: number
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
@@ -196,6 +205,10 @@ export interface PublicGameSummary {
   readonly pace: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
+  /** Set only for a game against the computer (issue #195). */
+  readonly vsComputer?: boolean
+  /** Set only when that computer does not play at the normal level. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation a live game asks of who joins it; absent when anybody may. */
   readonly minReputation?: number
   /** When a finished game ended (see `finishedAtOf`); `null` while it is active or when no time was kept. */
@@ -209,7 +222,7 @@ export interface PublicGameSummary {
 }
 
 /** `base`, or `base 2`, `base 3` …: the first that no game has. */
-function unusedName(base: string, taken: ReadonlySet<string>): string {
+export function unusedName(base: string, taken: ReadonlySet<string>): string {
   let name = base
   for (let number = 2; taken.has(name.toLowerCase()); number += 1) name = `${base} ${number}`
   return name
@@ -274,6 +287,8 @@ function toSummary(game: GameState, viewerId: string): GameSummary {
     houseRules: game.houseRules,
     pace: game.pace ?? null,
     ...(game.unrated === true ? { unrated: true } : {}),
+    ...(game.vsComputer === true ? { vsComputer: true } : {}),
+    ...(game.computerLevel === undefined ? {} : { computerLevel: game.computerLevel }),
     ...(game.minReputation === undefined ? {} : { minReputation: game.minReputation }),
     finishedAt: finishedAtOf(game),
     ...liveSummaryOf(game),
@@ -302,6 +317,8 @@ export function toPublicSummary(game: GameState, viewerId?: string): PublicGameS
     houseRules: game.houseRules,
     pace: game.pace ?? null,
     ...(game.unrated === true ? { unrated: true } : {}),
+    ...(game.vsComputer === true ? { vsComputer: true } : {}),
+    ...(game.computerLevel === undefined ? {} : { computerLevel: game.computerLevel }),
     ...(game.minReputation === undefined ? {} : { minReputation: game.minReputation }),
     finishedAt: finishedAtOf(game),
     ...liveSummaryOf(game),
@@ -547,7 +564,13 @@ export function registerGameRoutes(app: App, context: AppContext): void {
   app.post('/api/games', auth, async (c) => {
     const body = asRecord(await c.req.json().catch(() => ({})))
     const name = requireString(body, 'name')
-    const numOfPlayers = optionalNumber(body, 'numOfPlayers') ?? 4
+    const vsComputer = body['vsComputer'] ?? false
+    if (typeof vsComputer !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'vsComputer must be true or false')
+    const computerLevel = body['computerLevel'] ?? undefined
+    if (computerLevel !== undefined && (!vsComputer || !isComputerLevel(computerLevel))) {
+      return sendError(c, 400, 'BAD_REQUEST', `computerLevel is for a game against the computer, one of ${COMPUTER_LEVELS.join(', ')}`)
+    }
+    const numOfPlayers = optionalNumber(body, 'numOfPlayers') ?? (vsComputer ? 2 : 4)
     const color = optionalString(body, 'color')
     const invitedNames = optionalStringList(body, 'invitedUsernames')
 
@@ -570,8 +593,12 @@ export function registerGameRoutes(app: App, context: AppContext): void {
 
     const live = body['live'] ?? false
     if (typeof live !== 'boolean') return sendError(c, 400, 'BAD_REQUEST', 'live must be true or false')
-    // A live table needs no name of its own (issue #473)
-    if (name === undefined && !live) return sendError(c, 400, 'BAD_REQUEST', 'name is required')
+    // One person against the computer (issue #195): there is nobody to invite or to hold to a clock
+    if (vsComputer && (numOfPlayers !== 2 || live || invitedNames !== undefined)) {
+      return sendError(c, 400, 'BAD_REQUEST', 'A game against the computer is for one player, turn-based and without invitations')
+    }
+    // A live table and a game against the computer need no name of their own (issue #473)
+    if (name === undefined && !live && !vsComputer) return sendError(c, 400, 'BAD_REQUEST', 'name is required')
     const minReputation = body['minReputation'] ?? undefined
     if (minReputation !== undefined && !live) return sendError(c, 400, 'BAD_REQUEST', 'minReputation is for live games')
     if (minReputation !== undefined && !REPUTATION_MINIMUMS.some((minimum) => minimum === minReputation)) {
@@ -618,7 +645,7 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (name !== undefined && taken.has(name.toLowerCase())) {
       return sendError(c, 409, 'GAME_EXISTS', `A game named ${name} already exists`)
     }
-    const gameName = name ?? unusedName(`${me.username.trim()}'s game`, taken)
+    const gameName = name ?? unusedName(vsComputer ? `${me.username.trim()} against the computer` : `${me.username.trim()}'s game`, taken)
 
     // Java: @Min(2) @Max(5) on CreateNewGameDTO.numOfPlayers
     const created = createGame({
@@ -633,7 +660,12 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       createdAt: new Date().toISOString(),
       houseRules,
       pace,
-      unrated,
+      // Beating the computer says nothing about how one plays other people
+      unrated: unrated || vsComputer,
+      vsComputer,
+      // The page that shows the question asks for it; anything else gets its civilization cards at once
+      askCivilizations: body['askCivilizations'] === true,
+      ...(computerLevel === undefined ? {} : { computerLevel }),
       live,
       ...(typeof minReputation === 'number' ? { minReputation } : {}),
       ...(timeControl !== undefined ? { timeControl } : {}),
@@ -653,11 +685,16 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       at: new Date().toISOString(),
     })
     if (!joined.ok) return sendEngineError(c, joined.error)
+    // The computer takes the other seat at once, which starts the game
+    const seated = vsComputer
+      ? joinGame(joined.value, { playerId: COMPUTER_PLAYER_ID, username: computerNameAgainst(me.username), at: new Date().toISOString() })
+      : joined
+    if (!seated.ok) return sendEngineError(c, seated.error)
 
     // `joinGame` is called directly rather than through `applyToGame`, so the
     // "joined / game started" log entries never pass through the stamping
     // there and would otherwise keep `createdAt: null` forever.
-    const stamped = stampLog(joined.value, new Date().toISOString())
+    const stamped = stampLog(seated.value, new Date().toISOString())
 
     const saved = await context.repo.saveGameWithRevision(
       stamped,
@@ -667,7 +704,8 @@ export function registerGameRoutes(app: App, context: AppContext): void {
     if (!saved) return sendError(c, 409, 'CONFLICT', 'Game id already exists')
     if (invitedPlayerIds !== undefined) {
       await context.notifications.playersInvited(stamped, me.username, me.id)
-    } else {
+    } else if (!vsComputer) {
+      // Nobody else can join a game against the computer, so nobody is told of it
       await context.notifications.gameCreated(stamped, me.username, me.id)
     }
     return c.json(toSummary(stamped, me.id), 201)
@@ -843,6 +881,24 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       undefined,
       { after: ({ after }) => context.notifications.playerJoined(after, me.id) },
     )
+  })
+
+  /** The person's answer to which civilizations to play against the computer. Either field may be left out. */
+  app.post('/api/games/:gameId/civilizations', auth, async (c) => {
+    const gameId = c.req.param('gameId')
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    // The question is answered once: something else than a name must not count as leaving it to the draw
+    if (['own', 'computer'].some((field) => body[field] !== undefined && typeof body[field] !== 'string')) {
+      return sendError(c, 400, 'BAD_REQUEST', 'own and computer are names of civilizations')
+    }
+    const own = optionalString(body, 'own')
+    const computer = optionalString(body, 'computer')
+    return applyToGame(context, c, gameId, (state) =>
+      chooseCivilizations(state, {
+        playerId: currentPlayer(c).id,
+        ...(own === undefined ? {} : { own }),
+        ...(computer === undefined ? {} : { computer }),
+      }))
   })
 
   app.post('/api/games/:gameId/withdraw', auth, async (c) => {

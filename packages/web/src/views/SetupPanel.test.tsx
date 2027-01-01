@@ -114,6 +114,7 @@ function viewWith(steps: readonly Step[], blocksTurn: string | null = GATE, extr
       tradeEstimate: { current: 1, cities: 3, collected: false, ceiling: 27, total: 4, set: false },
       pendingRewards: [],
       setup: { steps, blocksTurn },
+      socialPolicies: [],
       ...extra,
     },
     opponents: [],

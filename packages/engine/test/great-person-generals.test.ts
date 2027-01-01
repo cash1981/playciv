@@ -104,15 +104,15 @@ describe('Georgy Zhukov', () => {
     expect(statusOf(played, CASH1981, ZHUKOV).reason).toContain('already been played')
   })
 
-  it('owes a wound for each of the player units killed after the card was played, and none before', () => {
+  it('owes a wound for each of the player units killed in the battle, also before the card was played', () => {
     const early = kill(fight([2, 2], [2, 2]), CASH1981, 0)
     const { state, cardId } = holding(early, ZHUKOV, CASH1981)
     const played = unwrap(play(state, CASH1981, cardId))
-    expect(zhukovOwed(played.battle!, CASH1981)).toBe(0)
+    expect(zhukovOwed(played.battle!, CASH1981)).toBe(1)
     const after = kill(played, CASH1981, 1)
-    expect(zhukovOwed(after.battle!, CASH1981)).toBe(1)
-    // The opponent's dead units earn nothing
-    expect(zhukovOwed(kill(played, KARANDRAS1).battle!, CASH1981)).toBe(0)
+    expect(zhukovOwed(after.battle!, CASH1981)).toBe(2)
+    // The opponent's dead units earn nothing: still only the one for the player's own
+    expect(zhukovOwed(kill(played, KARANDRAS1).battle!, CASH1981)).toBe(1)
   })
 
   it('deals 1 wound to a living enemy unit, once for each kill', () => {
@@ -160,7 +160,7 @@ describe('Georgy Zhukov', () => {
     expect(zhukovOwed(dead.battle!, KARANDRAS1)).toBe(0)
   })
 
-  it('counts the units that were dead when he was played by id, so a taken-back kill does not hide a real one', () => {
+  it('does not count a kill that was taken back', () => {
     const early = kill(fight([2, 2], [2, 2]), CASH1981, 0)
     const { state, cardId } = holding(early, ZHUKOV, CASH1981)
     const played = unwrap(play(state, CASH1981, cardId))

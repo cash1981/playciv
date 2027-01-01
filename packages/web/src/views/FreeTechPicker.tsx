@@ -1,6 +1,6 @@
 /**
  * The popup for a free tech waiting in the Start of Turn (Rationalism, Thomas Edison, the tech exchange cards, ...): the techs
- * that fit are shown as cards, as in the Research tab; `?` on a card says what the tech does; one card is picked and Learn
+ * that fit, and that the pyramid has room for, are shown as cards, as in the Research tab; `?` on a card says what the tech does; one card is picked and Learn
  * chooses it and reveals it, which uses up a free tech that fits. A tech the player already holds hidden is offered as it is (Learn then
  * only reveals it). Nothing is sent by opening the popup; the engine decides which free tech a reveal uses up.
  */
@@ -16,7 +16,7 @@ import type { PlayerView } from '../lib/api.js'
 import { ChoiceDialog } from './ChoiceDialog.js'
 import type { Run } from './GameView.js'
 import { ItemCard } from './ItemCard.js'
-import { noRoomQuestion } from './techRoom.js'
+import { techRoomWarning } from './techRoom.js'
 import { TECH_TEXT } from './techText.js'
 
 type Grant = NonNullable<NonNullable<NonNullable<PlayerView['you']>['startOfTurn']>['techGrants']>[number]
@@ -71,7 +71,9 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
   const heldNames = new Set(held.map((tech) => tech.name))
   // The catalogue is fetched once, so a tech chosen since (from another tab) is left out by the techs the player has now
   const chosenNames = new Set((view.you?.techsChosen ?? []).map((tech) => tech.name))
-  const candidates = [...held, ...(available ?? []).filter((tech) => fits(grant, tech) && !chosenNames.has(tech.name))].sort(
+  // A free tech obeys the pyramid like any other (rulebook p. 21; Atlantis, F&F p. 9), so one with no room is not offered
+  const open = (available ?? []).filter((tech) => fits(grant, tech) && !chosenNames.has(tech.name) && techRoomWarning(view.you, tech.level) === undefined)
+  const candidates = [...held, ...open].sort(
     (a, b) => a.level - b.level || a.name.localeCompare(b.name),
   )
   const choice = candidates.find((tech) => tech.name === selected)
@@ -80,9 +82,6 @@ export function FreeTechPicker({ gameId, view, grant, busy, run, onClose }: Prop
     if (choice === undefined) return
     const name = choice.name
     const alreadyChosen = heldNames.has(name) || chosenHere.current.has(name)
-    // A tech the player already holds is on the pyramid; a new one with no room there is a warning the player may override
-    const question = alreadyChosen ? undefined : noRoomQuestion(view.you, choice)
-    if (question !== undefined && !window.confirm(question)) return
     // Choosing the tech and revealing it are two requests: the reveal is what uses up the free tech.
     // The popup stays open when one is refused (the error is shown by `run`), so the player can pick again.
     let done = false

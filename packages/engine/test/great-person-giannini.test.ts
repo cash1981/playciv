@@ -554,23 +554,27 @@ describe('A. P. Giannini: a building that replaces one', () => {
   })
 
   it('lets a building with none left in the supply replace only one of its own supply', () => {
-    // Five Libraries far away and the player's own on C2 are the six of the Library; a Granary on A2 is of another supply
-    const far = (state: GameState): GameState =>
+    // Five Libraries far away and the player's own University on C2 are the six of the Library's supply; a Granary on A2
+    // is of another supply
+    const far = (own: string) => (state: GameState): GameState =>
       Array.from({ length: 5 }, (_, index) => index).reduce(
         (next, index) => put(next, LIBRARY, 6 + index, 8),
-        put(put(state, LIBRARY, C2.column, C2.row), 'buildings/granary', A2.column, A2.row),
+        put(put(state, own, C2.column, C2.row), 'buildings/granary', A2.column, A2.row),
       )
-    const state = investedWith([], far)
+    const state = investedWith([], far(UNIVERSITY))
     expect(capitalSquares(state, LIBRARY)).toEqual([
-      expect.objectContaining({ ...C2, replaces: { assetId: LIBRARY, label: 'Library', kind: 'building' } }),
+      expect.objectContaining({ ...C2, replaces: { assetId: UNIVERSITY, label: 'University', kind: 'building' } }),
     ])
+    // With their own Library there instead, building it again would change nothing, so it is not offered
+    const same = investedWith([], far(LIBRARY))
+    expect(freeBuildingChoicesOf(same, me(same)).find((choice) => choice.assetId === LIBRARY)).toBeUndefined()
     // The other city has no Library to replace, so nothing there
     expect(freeBuildingChoicesOf(state, me(state)).find((choice) => choice.assetId === LIBRARY)?.squares).toHaveLength(1)
     // Another building is not held back by the Library's supply and still sees the squares as before
     expect(freeBuild(state, { ...firstSquare(state, LIBRARY), ...A2 }).ok).toBe(false)
     const built = unwrap(freeBuild(state, firstSquare(state, LIBRARY)))
     expect(piecesOf(built, LIBRARY)).toHaveLength(6)
-    expect(built.log.at(-1)?.publicLog).toContain('replacing the Library')
+    expect(built.log.at(-1)?.publicLog).toContain('replacing the University')
     // With the whole supply on the board and none of the player's own to replace, the building is not offered at all
     const none = investedWith(['Printing Press'], (base) =>
       Array.from({ length: 5 }, (_, index) => index).reduce((next, index) => put(next, LIBRARY, 6 + index, 8), put(base, UNIVERSITY, 11, 8)),

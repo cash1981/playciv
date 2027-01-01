@@ -105,6 +105,14 @@ export function walksOf(board: Board, pieces: ReadonlyMap<string, BoardPiece>, t
   return walks
 }
 
+/** The figures whose moves the action behind `walk` ended. A stack's first step holds them for all its figures. */
+function endedBy(board: Board, walk: Walk): ReadonlySet<string> {
+  return new Set(board.history.flatMap(({ change }, index) =>
+    change.kind === 'move' && (index === walk.index || (walk.rev !== undefined && change.rev === walk.rev))
+      ? (change.stilled ?? []).map((entry) => entry.pieceId)
+      : []))
+}
+
 /** For each figure of another player, its first walk that left `square`. */
 function leavingTargets(
   walks: readonly Walk[], pieces: ReadonlyMap<string, BoardPiece>, others: readonly PullBackPlayer[], square: Cell,
@@ -297,6 +305,9 @@ export function pullBackTo(state: GameState, baseline: GameState | undefined, re
   let next: GameState = { ...rewound, ...(state.cancellations === undefined ? {} : { cancellations: state.cancellations }) }
 
   // A figure built, or a tile explored, after the first walk is gone again: a walk that needed it cannot be made again
+  // A figure with no movement recorded since that game stands as that game has it, so any walk made again comes after its own
+  const movedSince = new Set(state.board.history.slice(baseline.board.history.length).flatMap(({ change }) =>
+    change.kind === 'move' && change.movement !== undefined ? [change.pieceId] : []))
   const failed = new Set<string>()
   const arrivals: { playerId: string; pieceId: string; historyIndex: number }[] = []
   for (const walk of walks) {
@@ -308,13 +319,16 @@ export function pullBackTo(state: GameState, baseline: GameState | undefined, re
     const end = cells.at(-1)
     if (end === undefined) continue
     const historyIndex = next.board.history.length
+    // A walk made again ends the moves it ended the first time, and that of every figure that has not moved since
+    const ended = endedBy(state.board, walk)
+    const stills = (pieceId: string): boolean => ended.has(pieceId) || !movedSince.has(pieceId)
     const input: TravelFigureInput = {
-      playerId: target.owner.playerId, pieceId: walk.pieceId, column: end.column, row: end.row, announce: false, replayed: true,
+      playerId: target.owner.playerId, pieceId: walk.pieceId, column: end.column, row: end.row, announce: false, replayed: true, stills,
       ...(walk.routed ? { route: cells } : {}), ...(at === undefined ? {} : { at }),
     }
     // A Defection strikes a figure wherever on its way it is, so there it need not be allowed to stop
     const moved = last && pieceIds !== undefined
-      ? placeWalkedFigure(next, { playerId: target.owner.playerId, pieceId: walk.pieceId, route: cells, ...(at === undefined ? {} : { at }) })
+      ? placeWalkedFigure(next, { playerId: target.owner.playerId, pieceId: walk.pieceId, route: cells, stills, ...(at === undefined ? {} : { at }) })
       : last ? walkAsFarAsSquare(next, input) : travelFigure(next, input)
     if (!moved.ok) failed.add(walk.pieceId)
     else {

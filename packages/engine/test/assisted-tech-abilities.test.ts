@@ -830,11 +830,10 @@ describe('Monarchy (Silk, City Management: obsolete a wonder, or kill a random u
     expect(findPlayer(unwrap(tryVote(used, 'req-1')), KARANDRAS1)?.government).toBe('Republic')
   })
 
-  it('may disable the player\'s own ancient wonder, but not a modern one, an unowned one or one already disabled', () => {
+  it('never disables the player\'s own wonder (human, 2026-12-26), nor a modern one, an unowned one or one already disabled', () => {
     const { state, pyramids, bigBen, stonehenge } = scene()
-    expect(wonderOf(unwrap(obsolete(state, stonehenge)), stonehenge)).toMatchObject({ ownerId: null, disabled: true })
     const market = withWonder(state, 'wonders/colossus', null)
-    for (const id of [bigBen, market.pieceId, 'nope']) refusedUntouched(market.state, { mode: 'obsolete', wonderPieceId: id })
+    for (const id of [stonehenge, bigBen, market.pieceId, 'nope']) refusedUntouched(market.state, { mode: 'obsolete', wonderPieceId: id })
     const once = unwrap(obsolete(state, pyramids))
     refusedUntouched(huts(once, 'Silk'), { mode: 'obsolete', wonderPieceId: pyramids }, 'req-2', true)
     refusedUntouched(state, { mode: 'obsolete' })
@@ -893,7 +892,9 @@ describe('Monarchy (Silk, City Management: obsolete a wonder, or kill a random u
 
   it('the button stays ready for the kill mode when no wonder can be obsoleted, and says why obsolete is not possible', () => {
     const none = ready()
-    expect(assistedAvailability(none, CASH1981, 'monarchy')).toMatchObject({ status: 'ready', warning: expect.stringContaining('No ancient wonder is owned by a player') })
+    expect(assistedAvailability(none, CASH1981, 'monarchy')).toMatchObject({ status: 'ready', warning: expect.stringContaining('No ancient wonder is owned by another player') })
+    const onlyOwn = withWonder(ready(), 'wonders/stonehenge', CASH1981).state
+    expect(assistedAvailability(onlyOwn, CASH1981, 'monarchy')).toMatchObject({ warning: expect.stringContaining('No ancient wonder') })
     expect(assistedAvailability(scene().state, CASH1981, 'monarchy')).not.toHaveProperty('warning')
     const modernOnly = withWonder(ready(), 'wonders/bigben', CASH1981).state
     expect(assistedAvailability(modernOnly, CASH1981, 'monarchy')).toMatchObject({ warning: expect.stringContaining('No ancient wonder') })
@@ -1051,11 +1052,12 @@ describe('Monarchy (Silk, City Management: obsolete a wonder, or kill a random u
   })
 
   it('is once per turn, with a confirmed repeat', () => {
-    const { state, pyramids, stonehenge } = scene()
-    const first = unwrap(obsolete(state, pyramids))
+    const { state, pyramids } = scene()
+    const colossus = withWonder(state, 'wonders/colossus', ITCHI)
+    const first = unwrap(obsolete(colossus.state, pyramids))
     const again = huts(first, 'Silk')
-    expect(refused(obsolete(again, stonehenge, 'req-2'))).toBe('ASSISTED_ACTION_REJECTED')
-    expect(unwrap(obsolete(again, stonehenge, 'req-2', true)).log.find((entry) => entry.assistedActionId === 'req-2')?.publicLog).toContain('confirmed by the player')
+    expect(refused(obsolete(again, colossus.pieceId, 'req-2'))).toBe('ASSISTED_ACTION_REJECTED')
+    expect(unwrap(obsolete(again, colossus.pieceId, 'req-2', true)).log.find((entry) => entry.assistedActionId === 'req-2')?.publicLog).toContain('confirmed by the player')
   })
 })
 

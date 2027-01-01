@@ -218,7 +218,9 @@ export function startIfAllPlayers(state: GameState): GameState {
   const order = players
     .map((player, index) => `${ORDINAL_NAMES[index] ?? ''} player is ${player.username}. `)
     .join('')
-  return dealStartingCivs(appendInfoLog(next, order))
+  const ordered = appendInfoLog(next, order)
+  // Against the computer the person may first say which civilizations to play (`chooseCivilizations` deals then)
+  return ordered.civChoiceOpen === true ? ordered : dealStartingCivs(ordered)
 }
 
 /**
@@ -295,6 +297,9 @@ export function withdrawFromGame(
   if (state.live === true && gameHasStarted(state)) {
     return err({ kind: 'LIVE_REFUSED', reason: 'You cannot leave a live game that has started.' })
   }
+
+  // The computer cannot take over as creator, and nobody can take the seat
+  if (state.vsComputer === true) return err({ kind: 'GAME_CREATOR_MUST_END_GAME', playerId })
 
   const player = findPlayer(state, playerId) as Playerhand
   let next = state

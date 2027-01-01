@@ -81,8 +81,11 @@ describe.each(['json', 'd1'] as const)('daily turn reminders: %s', (kind) => {
     await rm(directory, { recursive: true, force: true })
   })
 
-  it('sends none for a live game, which is played at the table', async () => {
-    await repo.saveGame({ ...game, live: true })
+  it.each([
+    ['a live game, which is played at the table', { live: true }],
+    ['a game against the computer, where nobody is waiting', { vsComputer: true }],
+  ])('sends none for %s', async (_kind, changes) => {
+    await repo.saveGame({ ...game, ...changes })
     await age()
     expect(await run()).toMatchObject({ checked: 0, sent: 0 })
   })

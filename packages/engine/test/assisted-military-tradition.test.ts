@@ -72,12 +72,13 @@ function ready(options: { policy?: 'revealed' | 'hidden' | 'none'; techs?: reado
   for (const techName of options.techs ?? []) {
     state = unwrap(revealTech(unwrap(chooseTech(state, { playerId: CASH1981, techName })), { playerId: CASH1981, techName }))
   }
+  // The phases are ended first: none can be ended once a policy lies face down
+  state = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'TRADE' }))
   const policy = options.policy ?? 'revealed'
   if (policy !== 'none') {
     state = unwrap(chooseSocialPolicy(state, { playerId: CASH1981, name: POLICY }))
     if (policy === 'revealed') state = unwrap(revealSocialPolicy(state, { playerId: CASH1981, name: POLICY }))
   }
-  state = unwrap(markPhasesDone(state, { playerId: CASH1981, turnNumber: 1, upToPhase: 'TRADE' }))
   return unwrap(setCityProductionOverride(state, { playerId: CASH1981, pieceId: cityOf(state).id, value: 20 }))
 }
 

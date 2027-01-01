@@ -14,6 +14,8 @@ import type { PlayerDto } from './lib/api.js'
 import { HighscoreView } from './views/HighscoreView.js'
 import { HomeView } from './views/HomeView.js'
 import { usePresence } from './lib/presence.js'
+import { setLocalPlayer } from './lib/localGames.js'
+import { rememberPlayer, rememberedPlayer } from './lib/rememberedPlayer.js'
 import { LandingView } from './views/LandingView.js'
 import { LoginView } from './views/LoginView.js'
 import { AdminView, FaqView, GameView, LazyPage, NewsView } from './views/LazyPages.js'
@@ -98,8 +100,20 @@ export function App(): React.JSX.Element {
     }
     api
       .me()
-      .then(setPlayer)
-      .catch(() => storeToken(null))
+      .then((me) => {
+        setLocalPlayer(me)
+        rememberPlayer(me)
+        setPlayer(me)
+      })
+      .catch((caught: unknown) => {
+        // Only a server that refuses the token ends the session. Without a server, as offline, the player is who they were
+        if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) {
+          setLocalPlayer(null)
+          rememberPlayer(null)
+          return storeToken(null)
+        }
+        setPlayer(rememberedPlayer())
+      })
       .finally(() => setChecking(false))
   }, [])
 
@@ -114,6 +128,8 @@ export function App(): React.JSX.Element {
   }, [])
 
   const signedIn = useCallback((signedInPlayer: PlayerDto) => {
+    setLocalPlayer(signedInPlayer)
+    rememberPlayer(signedInPlayer)
     setPlayer(signedInPlayer)
     setShowLogin(false)
   }, [])
@@ -121,6 +137,8 @@ export function App(): React.JSX.Element {
   const signOut = useCallback(() => {
     if (!confirmNavigation()) return
     storeToken(null)
+    setLocalPlayer(null)
+    rememberPlayer(null)
     setPlayer(null)
     setShowLogin(false)
     // Every other page can be read signed out, so the visitor stays on it. Admin
@@ -294,6 +312,7 @@ export function App(): React.JSX.Element {
               onDeleted={backToGames}
               onWithdrawn={backToGames}
               onEnded={backToGames}
+              onOpenGame={openGame}
               onGameActions={setGameActions}
             />
           </LazyPage>
@@ -339,7 +358,11 @@ export function App(): React.JSX.Element {
             player={player}
             theme={theme}
             onSetTheme={setTheme}
-            onUpdated={setPlayer}
+            onUpdated={(updated) => {
+              setLocalPlayer(updated)
+              rememberPlayer(updated)
+              setPlayer(updated)
+            }}
             onUnauthorized={signOut}
             onBack={backToGames}
           />

@@ -53,6 +53,13 @@
   color: var(--text);
 }
 
+.toast-computer .toast-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
 .toast-action {
   flex: none;
   padding: 0.1rem 0.6rem;

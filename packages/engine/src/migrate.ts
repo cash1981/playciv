@@ -38,6 +38,33 @@ const correctSocialPolicyFlipsides = (
       : policy,
   )
 
+/** A game dealt while the card data misspelt Expansionism keeps the misspelling in its own copy, on either side of the card. */
+const spellExpansionism = (policy: SocialPolicyItem): SocialPolicyItem => ({
+  ...policy,
+  name: policy.name === 'Expansionsim' ? 'Expansionism' : policy.name,
+  flipside: policy.flipside === 'Expansionsim' ? 'Expansionism' : policy.flipside,
+})
+
+const correctSocialPolicies = (policies: readonly SocialPolicyItem[]): readonly SocialPolicyItem[] =>
+  correctSocialPolicyFlipsides(policies).map(spellExpansionism)
+
+/**
+ * A loot taking saved before its turn was recorded counts as made in the turn the game is loaded in, so that one made just
+ * before the change can still be undone. It is settled, like any other, once that turn has passed.
+ */
+function stampLootTakings(state: GameState): GameState {
+  const unstamped = (state.lootClaims ?? []).some((claim) => claim.taken.some((taking) => taking.turnNumber === undefined))
+  if (!unstamped) return state
+  const turnNumber = turnStatus(state).currentTurn
+  return {
+    ...state,
+    lootClaims: (state.lootClaims ?? []).map((claim) => ({
+      ...claim,
+      taken: claim.taken.map((taking) => (taking.turnNumber === undefined ? { ...taking, turnNumber } : taking)),
+    })),
+  }
+}
+
 /** Everything that did not exist in some earlier version of `GameState`. */
 type MaybeOlder = Omit<
   GameState,
@@ -128,7 +155,7 @@ const withPlayerDefaults = (player: MaybeOlderPlayerhand): Playerhand => ({
   stats: normalizeStats(player.stats),
   government: player.government ?? DEFAULT_GOVERNMENT,
   pyramidPlacements: player.pyramidPlacements ?? [],
-  socialPolicies: correctSocialPolicyFlipsides(player.socialPolicies ?? []),
+  socialPolicies: correctSocialPolicies(player.socialPolicies ?? []),
   pendingRewards: player.pendingRewards ?? [],
   techGrants: player.techGrants ?? [],
   techRevealTurns: player.techRevealTurns ?? {},
@@ -423,7 +450,7 @@ export function migrateGameState(state: GameState): GameState {
             history: board.history ?? historyForImportedPieces(board.pieces),
             redo: board.redo ?? [],
           },
-    socialPolicies: correctSocialPolicyFlipsides(older.socialPolicies),
+    socialPolicies: correctSocialPolicies(older.socialPolicies),
     withdrawnPlayers: spanishWithdrawn.players,
     publicTurns: Object.fromEntries(
       Object.entries(older.publicTurns ?? {}).map(([key, turn]) => [key, migratePlayerTurn(turn)]),
@@ -461,7 +488,7 @@ export function migrateGameState(state: GameState): GameState {
   const adopted = classic ? adoptClassicGame(migrated) : migrated
   // A save from the time of disputes has `cases` and `acknowledgements`. They are dropped: a cancellation takes effect at once now.
   const stored: Partial<CancellationHistory> | undefined = adopted.cancellations
-  return { ...adopted, cancellations: {
+  return { ...stampLootTakings(adopted), cancellations: {
     floorTurn: stored?.floorTurn ?? turnStatus(adopted).currentTurn,
     sealedThrough: stored?.sealedThrough ?? 0,
     events: stored?.events ?? [],

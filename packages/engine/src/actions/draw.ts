@@ -16,6 +16,7 @@ import {
   wondersArea,
 } from '../board.js'
 import type { Rotation } from '../board.js'
+import { COMPUTER_PLAYER_ID } from '../computer/seat.js'
 import type { EngineError } from '../errors.js'
 import type { Item } from '../item.js'
 import { isUnit, itemName, revealAll } from '../item.js'
@@ -121,6 +122,8 @@ export function draw(original: GameState, input: DrawInput): DrawResult {
 function drawFromDeck(state: GameState, input: DrawInput): DrawResult {
   const found = requirePlayer(state, input.playerId)
   if (!found.ok) return found
+  // The answer deals the civilization cards: one drawn by hand before it would come on top of the one named
+  if (input.sheetName === 'CIV' && state.civChoiceOpen === true) return err({ kind: 'CIVILIZATIONS_UNANSWERED' })
   const turn = requireTurn(state, found.value, input.confirmedOutOfTurn)
   if (!turn.ok) return turn
   const player = turn.value
@@ -324,9 +327,10 @@ export const CIVS_DEALT = 2
  * hidden like any draw; choosing one (revealing it) discards the other. The deck is shuffled when the game is made, so
  * its first civ card is a random one and no randomness is used here. No turn check: the game start deals for everybody.
  */
-export function dealStartingCivs(state: GameState): GameState {
+export function dealStartingCivs(state: GameState, settled: ReadonlySet<string> = new Set()): GameState {
   let next = state
   for (const { playerId } of state.players) {
+    if (settled.has(playerId)) continue
     for (;;) {
       const player = findPlayer(next, playerId)
       if (player === undefined || player.civilization !== null) break
@@ -337,6 +341,40 @@ export function dealStartingCivs(state: GameState): GameState {
     }
   }
   return next
+}
+
+export interface ChooseCivilizationsInput {
+  /** The person answering. */
+  readonly playerId: string
+  /** The civilization they want; absent, they are dealt {@link CIVS_DEALT} to choose one of, as usual. */
+  readonly own?: string
+  /** The one the computer is to play; absent, it is dealt and chooses as usual. */
+  readonly computer?: string
+}
+
+/**
+ * Deals the civilization cards of a game against the computer once the person has said which to play (human, 2027-01-01).
+ * A seat with a civilization named gets that card alone, still hidden, and chooses it as it would any other.
+ */
+export function chooseCivilizations(state: GameState, { playerId, own, computer }: ChooseCivilizationsInput): Result<GameState, EngineError> {
+  if (state.civChoiceOpen !== true) return err({ kind: 'CIVILIZATIONS_NOT_ASKED' })
+  const person = findPlayer(state, playerId)
+  const other = state.players.find((candidate) => candidate.playerId !== playerId)
+  if (person === undefined || other === undefined || playerId === COMPUTER_PLAYER_ID) {
+    return err({ kind: 'PLAYER_NOT_FOUND', playerId })
+  }
+  const { civChoiceOpen: _answered, ...open } = state
+  let next: GameState = open
+  const settled = new Set<string>()
+  for (const [seat, name] of [[person.playerId, own], [other.playerId, computer]] as const) {
+    if (name === undefined) continue
+    const index = next.items.findIndex((item) => item.kind === 'civ' && item.name === name)
+    const holder = findPlayer(next, seat)
+    if (index < 0 || holder === undefined) return err({ kind: 'CIVILIZATION_NOT_AVAILABLE', name })
+    next = takeFromDeck(next, holder, index)
+    settled.add(seat)
+  }
+  return ok(dealStartingCivs(next, settled))
 }
 
 /**
@@ -810,31 +848,31 @@ export function discardBarbarians(state: GameState, playerId: string): DrawResul
 
   if (player.barbarians.length === 0) return ok(state)
 
+  const put = putBarbariansOnDiscard(state, player)
+  return ok({
+    ...put.state,
+    barbarianDiscards: [
+      ...(state.barbarianDiscards ?? []).filter((record) => record.playerId !== player.playerId),
+      { playerId: player.playerId, units: put.units, turnNumber: turnStatus(state).currentTurn, battleKey: barbarianBattleKey(state) },
+    ],
+  })
+}
+
+/** The player's barbarian units onto the discard pile, named in the log. Also what ending a battle against them does. */
+export function putBarbariansOnDiscard(
+  state: GameState,
+  player: Playerhand,
+): { readonly state: GameState; readonly units: readonly { readonly id: string; readonly itemNumber: number }[] } {
   const discarded = player.barbarians.map((unit) => ({ ...unit, ownerId: null }))
   const revealed = player.barbarians.map(revealAll).join(', ')
-
   const next: GameState = {
     ...withPlayer(state, { ...player, barbarians: [] }),
     discardedItems: [...state.discardedItems, ...discarded],
-    barbarianDiscards: [
-      ...(state.barbarianDiscards ?? []).filter((record) => record.playerId !== player.playerId),
-      {
-        playerId: player.playerId,
-        units: discarded.map((unit) => ({ id: unit.id, itemNumber: unit.itemNumber })),
-        turnNumber: turnStatus(state).currentTurn,
-        battleKey: barbarianBattleKey(state),
-      },
-    ],
   }
-
-  return ok(
-    appendPublicLog(
-      next,
-      player.username,
-      player.playerId,
-      ` reveals ${revealed} as barbarians`,
-    ),
-  )
+  return {
+    state: appendPublicLog(next, player.username, player.playerId, ` reveals ${revealed} as barbarians`),
+    units: discarded.map((unit) => ({ id: unit.id, itemNumber: unit.itemNumber })),
+  }
 }
 
 /** The state without the player's record of a Discard (the other players' records stay). */

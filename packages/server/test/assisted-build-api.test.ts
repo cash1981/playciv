@@ -295,13 +295,9 @@ describe('building over HTTP', () => {
     const after = await response.json<View>()
     expect(after.rev).toBe(before.rev + 1)
     expect(after.board.pieces.filter((piece) => piece.assetId === LIBRARY)).toHaveLength(1)
-    // The only square is the Library's own, which a new Library could only replace
+    // The only square is the Library's own, and building it again there would change nothing
     const city = after.you?.buildOptions?.[0]
-    const again = buildingChoices(city)
-    expect(again.map((choice) => choice.assetId)).toEqual([LIBRARY])
-    expect(again[0]?.squares).toEqual([
-      expect.objectContaining({ label: 'C2', replaces: expect.objectContaining({ assetId: LIBRARY, kind: 'building' }) }),
-    ])
+    expect(buildingChoices(city)).toEqual([])
     expect(after.assistedActions).toEqual([
       expect.objectContaining({
         id: 'req-1', kind: 'build', status: 'applied', text: `${table.starterName} built a Library in City B2 on square C2`,
@@ -395,23 +391,17 @@ describe('building over HTTP', () => {
     expect(piecesOf(await stored(table), LIBRARY)).toEqual([])
   })
 
-  it('a second build on the same square replaces the first, once the city is confirmed to act again', async () => {
+  it('refuses the same building over itself', async () => {
     const table = await buildTable('Taken', { techs: ['Writing'] })
     const rev = (await view(table.gameId, table.starter)).rev
     const first = await (await sendBuild(table, 'req-1', rev)).json<View>()
-    // The city has acted: asked, not refused for good
-    const asked = await sendBuild(table, 'req-2', first.rev)
-    expect(asked.status).toBe(409)
-    expect(piecesOf(await stored(table), LIBRARY)).toHaveLength(1)
 
-    const confirmed = await post(table.starter, `/api/games/${table.gameId}/actions`, {
-      ...buildBody(table, 'req-3', first.rev),
+    const again = await post(table.starter, `/api/games/${table.gameId}/actions`, {
+      ...buildBody(table, 'req-2', first.rev),
       confirmedRepeat: true,
     })
-    expect(confirmed.status).toBe(200)
-    const after = await confirmed.json<View>()
-    expect(after.assistedActions.at(-1)?.text).toContain('on square C2, replacing the Library')
-    // One Library still: the first was taken off and the second put in its place
+    expect(again.status).toBe(400)
+    expect(JSON.stringify(await again.json())).toContain('already has its Library')
     expect(piecesOf(await stored(table), LIBRARY)).toHaveLength(1)
   })
 

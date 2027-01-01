@@ -187,6 +187,25 @@ describe('YourCities', () => {
     expect(screen.getByRole('textbox', { name: 'Production override, City B2' })).toBeTruthy()
   })
 
+  it('says next to the name what a city has used, and whether it may still act', () => {
+    renderSection(
+      viewOf({
+        cities: [city(), second],
+        cityActions: [
+          { ...startProgram('city-1', 'Capital D5'), actedThisTurn: ['Build'] },
+          { ...startProgram('city-2', 'City B2'), actedThisTurn: ['Harvest'], extraAction: true },
+        ],
+      }),
+    )
+    expect(screen.getByText('✓ Action used: Build')).toBeTruthy()
+    expect(screen.getByText('Harvest used · extra action left')).toBeTruthy()
+  })
+
+  it('says nothing next to the name of a city that has not acted', () => {
+    renderSection(viewOf({ cities: [city()], cityActions: [startProgram('city-1', 'Capital D5')] }))
+    expect(screen.queryByText(/used/)).toBeNull()
+  })
+
   it('has no Build button without a flow', () => {
     renderSection(viewOf({ cities: [city()], buildOptions: [buildOptions('city-1', 'Capital D5')] }))
     expect(screen.queryByRole('button', { name: /^Build in/ })).toBeNull()

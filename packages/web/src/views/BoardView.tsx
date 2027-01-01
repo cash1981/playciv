@@ -184,6 +184,8 @@ interface Props {
   readonly tileChoice?: { readonly mayExplore: boolean }
   /** The player status sidebar, drawn to the right of the map (below it on a narrow screen). */
   readonly statusSidebar?: ReactNode
+  /** Pieces the computer just moved or put down, ringed so they are seen. */
+  readonly computerPieceIds?: ReadonlySet<string>
   readonly run: (action: () => Promise<PlayerView | unknown>) => Promise<void>
 }
 
@@ -462,6 +464,7 @@ export function BoardView({
   outOfTurnQuestion = null,
   tileChoice,
   statusSidebar,
+  computerPieceIds,
   run,
 }: Props): React.JSX.Element {
   const t = useT()
@@ -479,7 +482,7 @@ export function BoardView({
    * The route being previewed for a figure (issue #362): the destination tapped, the waypoints chosen and whether
    * the next tap picks another one. Nothing is sent until Move; Cancel just drops it.
    */
-  // The question a move asks with three answers (a Russian in an enemy city, an army on a village): its answer resolves the promise
+  // The question a move asks in a dialog (a Russian in an enemy city, an army on a village): its answer resolves the promise
   const [moveQuestion, setMoveQuestion] = useState<(MoveQuestion & { readonly resolve: (answer: MoveAnswer) => void }) | null>(null)
   // The board as the question saw it: a change to it while the question is open (another player moved) cancels the question, so a
   // route planned on the old board is never sent
@@ -1123,7 +1126,8 @@ export function BoardView({
     const found = new Map<string, { readonly fog: Cell; readonly from: Cell; readonly distance: number }>()
     for (const destination of selectedMovement.destinations) {
       if (destination.ends === true || destination.contact === true) continue
-      if (destination.distance + 1 > selectedMovement.remaining) continue
+      // The walk is for every figure; the exploring after it only for the one with the most left
+      if (destination.distance + 1 > (selectedMovement.payerRemaining ?? selectedMovement.remaining)) continue
       // An army on a relic is asked whether to take it: that question belongs to a move that stops there, not to a walk past
       if (board.pieces.some((piece) => {
         if (piece.category !== 'relic') return false
@@ -1266,7 +1270,7 @@ export function BoardView({
   const confirmRoute = async (): Promise<void> => {
     if (routePlan?.ok !== true || selected === null) return
     // Waypoints can lengthen the walk past what leaves 1 movement to explore with: the button says so, and so does a second tap
-    if (draft?.exploreAfter !== undefined && selectedMovement !== null && routePlan.route.length + 1 > selectedMovement.remaining) return
+    if (draft?.exploreAfter !== undefined && selectedMovement !== null && routePlan.route.length + 1 > (selectedMovement.payerRemaining ?? selectedMovement.remaining)) return
     const cell = routePlan.destination
     if (outOfTurnQuestion !== null && !window.confirm(outOfTurnQuestion)) return
     // Figures that stand together go along one route and answer the questions once; the group's army (or its first
@@ -1399,13 +1403,12 @@ export function BoardView({
       const answer = await askMove({
         title: 'Village',
         text:
-          `${who} ends its move on a village on ${cell.label}. Fight the barbarians for it: the battle starts at once, and if you win you are offered ` +
-          'the village with the army still on the square. Just move: the village stays. Cancel: nothing moves.',
+          `${who} ends its move on a village on ${cell.label}, so the barbarians must be fought for it: the battle starts at once, and if you win ` +
+          'you are offered the village with the army still on the square. Cancel: nothing moves.',
         okLabel: 'Fight the barbarians',
-        otherLabel: 'Just move there',
       })
-      if (answer === 'cancel') return
-      fightsForVillage = answer === 'ok'
+      if (answer !== 'ok') return
+      fightsForVillage = true
     }
     const collectToken =
       !fightsForVillage &&
@@ -1432,7 +1435,7 @@ export function BoardView({
           : api.travelFigure(gameId, mover.id, cell.column, cell.row, disband, collect, fight, routePlan.route)
     if (fightsForVillage) {
       // The battle exists once the move is done: bring the Battle panel (the arena) into view. The engine
-      // ignores the fight on a contested square or while a battle is active, so only a started battle scrolls.
+      // ignores the fight on a contested square, so only a started battle scrolls.
       void run(async () => {
         const result = await travel(true, false)
         if (result.battle != null && result.battle.id !== battleId) revealPanel('battle')
@@ -2054,7 +2057,7 @@ export function BoardView({
                     <Fragment key={piece.id}>
                       <img
                         data-piece-id={piece.id}
-                        className={`board-piece${piece.category === 'relic' ? ' board-piece-relic' : ''}${crossed ? ' board-piece-blockaded' : ''}${piece.id === selectedId ? ' selected' : ''}${grouped && piece.id !== selectedId && groupMembers.some((member) => member.id === piece.id) ? ' board-piece-grouped' : ''}${stepping?.glide === true ? ' board-piece-stepping' : ''}`}
+                        className={`board-piece${piece.category === 'relic' ? ' board-piece-relic' : ''}${crossed ? ' board-piece-blockaded' : ''}${piece.id === selectedId ? ' selected' : ''}${grouped && piece.id !== selectedId && groupMembers.some((member) => member.id === piece.id) ? ' board-piece-grouped' : ''}${stepping?.glide === true ? ' board-piece-stepping' : ''}${computerPieceIds?.has(piece.id) === true ? ' board-piece-computer' : ''}`}
                         src={assetUrl(piece.path)}
                         alt={blockaded ? `${piece.label}, blockaded` : disabledWonder ? `${piece.label}, disabled` : piece.label}
                         title={`${piece.label} · ${locationOf(board, areas, piece)}${blockaded ? ' · Blockaded by an enemy figure' : disabledWonder ? ' · Disabled' : ''}`}
@@ -2231,7 +2234,7 @@ export function BoardView({
                       if (outOfTurnQuestion !== null && !window.confirm(outOfTurnQuestion)) return
                       if (
                         !window.confirm(
-                          `Spend 1 movement${grouped ? ' with each figure of the group' : ''} to explore ${cell.label}?${tileChoice === undefined ? ' The next map tile is drawn and placed there.' : ''}`,
+                          `Spend 1 movement${grouped ? ' of one figure (the army if it can)' : ''} to explore ${cell.label}?${tileChoice === undefined ? ' The next map tile is drawn and placed there.' : ''}`,
                         )
                       ) {
                         return
@@ -2410,7 +2413,7 @@ export function BoardView({
                   busy ||
                   readOnly ||
                   routePlan?.ok !== true ||
-                  (draft.exploreAfter !== undefined && routePlan.route.length + 1 > selectedMovement.remaining)
+                  (draft.exploreAfter !== undefined && routePlan.route.length + 1 > (selectedMovement.payerRemaining ?? selectedMovement.remaining))
                 }
                 onClick={() => void confirmRoute()}
               >
@@ -2517,7 +2520,10 @@ export function BoardView({
                       {selectedMovement.explore.length > 0 && ' It can still explore the squares marked Explore.'}
                     </span>
                   ) : selectedMovement.remaining === 0 ? (
-                    <span>Travel speed {selectedMovement.speed}. This figure cannot move.</span>
+                    <span>
+                      Travel speed {selectedMovement.speed}. {grouped ? 'These figures cannot move together.' : 'This figure cannot move.'}
+                      {selectedMovement.explore.length > 0 && ' It can still explore the squares marked Explore.'}
+                    </span>
                   ) : (
                     <span>
                       Travel speed {selectedMovement.speed}

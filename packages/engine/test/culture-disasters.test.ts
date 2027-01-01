@@ -12,8 +12,8 @@ import { performAssistedAction } from '../src/assisted.js'
 import { playableCardsOf } from '../src/assisted-cards.js'
 import { findBoardAsset, piecesAtStep, slotOrigin } from '../src/board.js'
 import type { BoardPiece } from '../src/board.js'
-import { mapCellOf } from '../src/blockade.js'
-import { applyCancellation } from '../src/cancellation.js'
+import { cityFootprintsOf, mapCellOf } from '../src/blockade.js'
+import { applyCancellation, cancellationView } from '../src/cancellation.js'
 import { squareCentre } from '../src/build-options.js'
 import { unwrap, unwrapErr } from '../src/result.js'
 import type { GameState } from '../src/state.js'
@@ -313,6 +313,68 @@ describe('Drought', () => {
     const cancelled = unwrap(applyCancellation(played, { playerId: D, requestId: 'cancel', command: { logId, itemId: joust.itemId } }, baseline))
     expect(tokens(cancelled)).toHaveLength(0)
     expect(terrainOfSpot(cancelled, GRASS)).toBe('grassland')
+  })
+
+  describe('Bread and Circuses, which stops what lands on a square of its holder’s cities', () => {
+    /** D plays Blue with a city on the tile and holds the card; A holds the Drought. */
+    function cityScene() {
+      const blue = { ...scene(), players: scene().players.map((p) => (p.playerId === D ? { ...p, color: 'Blue' as const } : p)) }
+      const bread = withCardInHand(put(blue, 'cities/bluecity2', GRASS).state, 'Bread and Circuses', D)
+      const card = withCard(bread.state, 'Drought')
+      const mine = cityFootprintsOf(card.state, 'blue').flatMap((city) => city.outskirts)
+      const squares = squaresOf(card.state, card.itemId)
+      const within = (square: { column: number; row: number }) => mine.some((m) => m.column === square.column && m.row === square.row)
+      return {
+        baseline: card.state,
+        bread: bread.itemId,
+        drought: card.itemId,
+        inside: squares.find(within)!,
+        outside: squares.find((square) => !within(square))!,
+      }
+    }
+    const targetsOf = (state: GameState, itemId: string) =>
+      cancellationView(state, D).responseCards.find((c) => c.itemId === itemId)?.targets ?? []
+
+    it('is offered against a Drought in one of them, and takes the token off again', () => {
+      const { baseline, bread, drought, inside } = cityScene()
+      const played = unwrap(play(baseline, drought, inside, 'target'))
+      const logId = targetsOf(played, bread)[0]?.logId
+      expect(logId).toBe(played.assistedActions.find((record) => record.id === 'target')?.logId)
+      const cancelled = unwrap(applyCancellation(played, { playerId: D, requestId: 'cancel', command: { logId: logId!, itemId: bread } }, baseline))
+      expect(tokens(cancelled)).toHaveLength(0)
+    })
+
+    it('is still offered when the city has gone since the card was played', () => {
+      const { baseline, bread, drought, inside } = cityScene()
+      const played = unwrap(play(baseline, drought, inside))
+      const city = played.board.pieces.find((piece) => piece.category === 'city')!
+      expect(targetsOf(unwrap(removePiece(played, { playerId: A, pieceId: city.id })), bread)).toHaveLength(1)
+    })
+
+    it('is offered against a Flooding on the city’s own square', () => {
+      const { baseline, bread } = cityScene()
+      const card = withCard(baseline, 'Flooding')
+      expect(targetsOf(unwrap(play(card.state, card.itemId, cellOf(card.state, GRASS))), bread)).toHaveLength(1)
+    })
+
+    it('is not offered against one outside them', () => {
+      const { baseline, bread, drought, outside } = cityScene()
+      expect(targetsOf(unwrap(play(baseline, drought, outside)), bread)).toEqual([])
+    })
+
+    it('is offered for a play recorded before the cities were noted, by the cities on the board', () => {
+      const { baseline, bread, drought, inside } = cityScene()
+      const played = unwrap(play(baseline, drought, inside))
+      const old: GameState = {
+        ...played,
+        assistedActions: played.assistedActions.map((record) => {
+          if (record.effect.kind !== 'playCard' || record.effect.disaster === undefined) return record
+          const { cityColors: _, ...disaster } = record.effect.disaster
+          return { ...record, effect: { ...record.effect, disaster } }
+        }),
+      }
+      expect(targetsOf(old, bread)).toHaveLength(1)
+    })
   })
 
   it('blocks the undo when the token has been taken off by hand, and says why', () => {

@@ -36,7 +36,7 @@ describe('the End battle question', () => {
   it('does not call it a victory when the barbarians win at a capital (Roaming Horde)', () => {
     const horde = attacker(20, { kind: 'barbarians', label: 'Barbarians' })
     expect(endBattleQuestion([horde, defender], city('cities/bluecapital2'))).toBe(
-      "End the battle? The battlehand, killed units included, is revealed in the log, and the killed units' cards are discarded.",
+      "End the battle? The battlehand, killed units included, is revealed in the log, and the killed units' cards and the barbarians are discarded.",
     )
   })
 })

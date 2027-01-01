@@ -88,12 +88,19 @@ describe('finishedAt in the games list', () => {
       method: 'POST', url: `/api/games/${id}/players/${playerId}/coin`, headers: bearer(token), payload: { source: 'sheet', value: 15 },
     })
     expect(won.status).toBe(200)
+    // The game is decided when the turn is over
+    const starts = open.players.find((player) => player.yourTurn)?.playerId === playerId
+    for (const phase of ['SOT', 'TRADE', 'CM', 'MOVEMENT', 'RESEARCH']) {
+      for (const seat of starts ? [token, second] : [second, token]) {
+        await inject(app, { method: 'POST', url: `/api/games/${id}/turns/done`, headers: bearer(seat), payload: { phase } })
+      }
+    }
     const game = await repo.findGame(id)
     if (game === undefined) throw new Error('the game was not saved')
     const endedAt = finishedAtOf(game)
     expect(endedAt).toEqual(expect.any(String))
     const line = game.log.at(-1)!
-    expect(line.publicLog).toBe('System: The victory Ended this game')
+    expect(line.publicLog).toBe('System: victor has 15 coins: the economic victory Ended this game')
     const again = { ...line, publicLog: 'System: admin Ended this game', createdAt: '2099-01-01T00:00:00.000Z' }
     expect(finishedAtOf({ ...game, log: [...game.log, again] })).toBe(endedAt)
   })

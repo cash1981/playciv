@@ -25,7 +25,7 @@ import { put } from './sot-fixture.js'
 const CITY = 'cities/redcity2'
 const AT = '2026-12-11T10:00:00.000Z'
 
-// The four physical cards of the catalogue: Rationalism/Patronage, Natural/Organized Religion, Expansionsim/Urban Development
+// The four physical cards of the catalogue: Rationalism/Patronage, Natural/Organized Religion, Expansionism/Urban Development
 // (sic: the spelling of the data) and Pacifism/Military Tradition.
 
 interface Options {
@@ -45,11 +45,12 @@ function scene(options: Options): { readonly state: GameState; readonly itemId: 
   const cities = options.cities ?? Math.max(1, options.policies.length)
   for (let index = 0; index < cities; index += 1) state = put(state, A, CITY, 1 + index * 3, 1)
   if (options.government !== undefined) state = withPlayer(state, { ...player(state), government: options.government })
+  // The phases are ended first: none can be ended once a policy lies face down
+  state = unwrap(markPhasesDone(state, { playerId: A, turnNumber: 1, upToPhase: options.phase === 'MOVEMENT' ? 'CM' : 'TRADE' }))
   for (const name of options.policies) {
     state = unwrap(chooseSocialPolicy(state, { playerId: A, name }))
     if (options.revealed?.includes(name) === true) state = unwrap(revealSocialPolicy(state, { playerId: A, name }))
   }
-  state = unwrap(markPhasesDone(state, { playerId: A, turnNumber: 1, upToPhase: options.phase === 'MOVEMENT' ? 'CM' : 'TRADE' }))
   return withCardInHand(state, options.card ?? 'Migrants', A)
 }
 
@@ -100,10 +101,10 @@ describe('what the card offers', () => {
     const card = cardOf(state, itemId)
     expect(card?.status).toBe('ready')
     expect(card?.policySwitch?.max).toBe(1)
-    // The reverse side first, then both sides of the card not in use at all (Expansionsim/Urban Development and Pacifism/Military Tradition)
+    // The reverse side first, then both sides of the card not in use at all (Expansionism/Urban Development and Pacifism/Military Tradition)
     expect(card?.policySwitch?.held).toEqual([
-      { name: 'Rationalism', hidden: true, replacements: ['Patronage', 'Expansionsim', 'Pacifism', 'Urban Development', 'Military Tradition'] },
-      { name: 'Natural Religion', hidden: false, replacements: ['Organized Religion', 'Expansionsim', 'Pacifism', 'Urban Development', 'Military Tradition'] },
+      { name: 'Rationalism', hidden: true, replacements: ['Patronage', 'Expansionism', 'Pacifism', 'Urban Development', 'Military Tradition'] },
+      { name: 'Natural Religion', hidden: false, replacements: ['Organized Religion', 'Expansionism', 'Pacifism', 'Urban Development', 'Military Tradition'] },
     ])
     expect(card?.automatic).toContain('switches one of your social policies')
     expect(card?.mapMove ?? null).toBeNull()
@@ -194,13 +195,13 @@ describe('the switch', () => {
 
   it('with all four cards held only flips are possible', () => {
     // Four cities, all four cards held: only flips are possible
-    const { state, itemId } = scene({ policies: ['Rationalism', 'Natural Religion', 'Expansionsim', 'Pacifism'], card: 'Immigrants' })
+    const { state, itemId } = scene({ policies: ['Rationalism', 'Natural Religion', 'Expansionism', 'Pacifism'], card: 'Immigrants' })
     expect(cardOf(state, itemId)?.policySwitch?.held.map((held) => held.replacements)).toEqual([['Patronage'], ['Organized Religion'], ['Urban Development'], ['Military Tradition']])
     const done = unwrap(
       play(state, itemId, [
         { from: 'Rationalism', to: 'Patronage' },
         { from: 'Natural Religion', to: 'Organized Religion' },
-        { from: 'Expansionsim', to: 'Urban Development' },
+        { from: 'Expansionism', to: 'Urban Development' },
       ]),
     )
     expect(names(done).sort()).toEqual(['Organized Religion', 'Pacifism', 'Patronage', 'Urban Development'])
@@ -333,7 +334,7 @@ describe('the policies that do something when they come or go', () => {
 
 describe('hidden information', () => {
   it('an opponent sees neither the hidden policies before the play nor more than the switch afterwards', () => {
-    const { state, itemId } = scene({ policies: ['Rationalism', 'Pacifism', 'Expansionsim'], revealed: ['Expansionsim'], card: 'Colonists' })
+    const { state, itemId } = scene({ policies: ['Rationalism', 'Pacifism', 'Expansionism'], revealed: ['Expansionism'], card: 'Colonists' })
     // What B can learn about A: the opponents, the log and the action records (B's own action list names every policy as not adopted)
     const seenBy = (view: ReturnType<typeof toPlayerView>): string => JSON.stringify({ opponents: view.opponents, log: view.log, assistedActions: view.assistedActions })
     const before = seenBy(toPlayerView(state, B))
@@ -351,7 +352,7 @@ describe('hidden information', () => {
     expect(lines).toContain('Patronage')
     expect(lines).not.toContain('Pacifism')
     expect(seenBy(after)).not.toContain('Pacifism')
-    expect(after.opponents.find((opponent) => opponent.playerId === A)?.revealedSocialPolicies.map((policy) => policy.name).sort()).toEqual(['Expansionsim', 'Patronage'])
+    expect(after.opponents.find((opponent) => opponent.playerId === A)?.revealedSocialPolicies.map((policy) => policy.name).sort()).toEqual(['Expansionism', 'Patronage'])
     expect(after.opponents.find((opponent) => opponent.playerId === A)?.numberOfSocialPolicies).toBe(3)
     // The record's own contents (the old items) are never projected
     expect(JSON.stringify(after.assistedActions)).not.toContain('itemNumber')

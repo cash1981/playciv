@@ -370,8 +370,9 @@ describe('the Chinese after a battle', () => {
     state = unwrap(killArenaUnit(state, { playerId: KARANDRAS1, arenaUnitId: mine.id }))
     state = unwrap(killArenaUnit(state, { playerId: CASH1981, arenaUnitId: theirs.id }))
     const byController = unwrap(endBattleAction(state, { playerId: KARANDRAS1 }))
-    // A killed barbarian stays with its controller, for Discard barbarians
-    expect(me(byController, KARANDRAS1).barbarians.some((unit) => unit.id === barbarian.id)).toBe(true)
+    // The barbarians, the killed one too, are discarded with the battle
+    expect(me(byController, KARANDRAS1).barbarians).toEqual([])
+    expect(byController.discardedItems.some((item) => item.id === barbarian.id)).toBe(true)
     expect(me(unwrap(save(byController, mine.id))).items.some((item) => item.id === own.id)).toBe(true)
   })
 

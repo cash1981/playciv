@@ -21,7 +21,7 @@ export const SOCIAL_POLICIES: readonly SocialPolicyDefinition[] = [
   },
   {
     // Intentional spelling: saved games, tests and itemImage() ('expansionsim.png') rely on it.
-    name: 'Expansionsim',
+    name: 'Expansionism',
     description: 'Start of turn: Gain 1 trade for each of your cities and 1 trade for each of your city-states.',
     flipside: 'Urban Development',
   },
@@ -43,7 +43,7 @@ export const SOCIAL_POLICIES: readonly SocialPolicyDefinition[] = [
   {
     name: 'Urban Development',
     description: 'Each of your cities with at least 2 different building and/or wonder tiles in your outskirts produce an extra 3 production and generates an extra 2 culture when devotes to the arts.',
-    flipside: 'Expansionsim',
+    flipside: 'Expansionism',
   },
   {
     name: 'Military Tradition',

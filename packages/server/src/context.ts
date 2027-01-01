@@ -4,7 +4,7 @@
  */
 
 import type { EngineError, GameState, PlayerView, Playerhand } from '@civ/engine'
-import { breaksTileOffer, completeKick, expireTradeOffers, kickIsOverdue, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, renameSeats, settleVictory, tickClock, toPlayerView } from '@civ/engine'
+import { COMPUTER_PLAYER_ID, breaksTileOffer, completeKick, computerToMove, expireTradeOffers, hasComputerSeat, kickIsOverdue, reconcileGreatPersonBlockades, reconcileHenryFordMovement, reconcilePyramidsBlockade, renameSeats, settleVictory, tickClock, toPlayerView } from '@civ/engine'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
@@ -19,7 +19,7 @@ import type { GameRevision, MailProvider, Repository, StoredPlayer } from './sto
 
 export interface AppContext {
   readonly repo: Repository
-  readonly tokens: TokenSigner
+  readonly tokens: Pick<TokenSigner, 'sign' | 'verify'>
   /** Signs the password-reset links (issue #37); a key separate from `tokens`. */
   readonly resetTokens: ResetTokenSigner
   readonly notifications: Notifications
@@ -560,10 +560,15 @@ export const settleBlockades = (state: GameState): GameState =>
  * The player's view for a live game response: `toPlayerView` with a bounded `log`. The state is already reconciled when it comes
  * from an action; the GET routes settle it first (`settleBlockades`).
  */
-export const liveView = (state: GameState, viewerId: string): PlayerView & { readonly serverNow?: string } => {
+export const liveView = (state: GameState, viewerId: string): PlayerView & { readonly serverNow?: string; readonly computerToMove?: boolean } => {
   const view = toPlayerView(state, viewerId, { logLimit: LIVE_LOG_LINES })
-  // A live game counts down to a deadline, so the client needs the server's clock, not the device's (issue #473)
-  return state.live === true ? { ...view, serverNow: new Date().toISOString() } : view
+  return {
+    ...view,
+    // The page of a person playing the computer asks it to move (issue #195)
+    ...(hasComputerSeat(state) ? { computerToMove: computerToMove(state, COMPUTER_PLAYER_ID) } : {}),
+    // A live game counts down to a deadline, so the client needs the server's clock, not the device's (issue #473)
+    ...(state.live === true ? { serverNow: new Date().toISOString() } : {}),
+  }
 }
 
 export type { PlayerView }

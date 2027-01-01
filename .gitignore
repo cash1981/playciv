@@ -19,6 +19,9 @@ coverage/
 # Lokal spilltilstand fra @civ/server
 /packages/server/data/
 
+# Training of the computer opponent in progress
+/packages/engine/.computer-training.json*
+
 # Generert D1-import fra mongodump-en (issue #72). Inneholder brukerdata.
 /dump.sql
 /packages/server/dump.sql

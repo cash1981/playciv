@@ -5,13 +5,16 @@
  */
 
 import { KICK_SECONDS, timeLeftMs, waitingOn } from '../clock.js'
+import { COMPUTER_PLAYER_ID, hasComputerSeat } from '../computer/seat.js'
+import { renameSeats } from '../rename-seats.js'
 import type { EngineError } from '../errors.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import { appendInfoLog, appendPublicLog } from '../log.js'
 import type { EndVote, GameState, Playerhand } from '../state.js'
 import { findPlayer, findPlayerByUsername } from '../state.js'
-import { gameHasStarted } from '../turn.js'
+import { gameHasStarted, turnStatus } from '../turn.js'
+import { standingVictories } from '../victory.js'
 import { startIfAllPlayers, withdrawFromGame } from './game.js'
 
 type LiveResult = Result<GameState, EngineError>
@@ -128,7 +131,8 @@ export function refusePlayer(state: GameState, input: RefusePlayerInput): LiveRe
 
 /** Ends the game once every player in it has agreed; until then the state is returned as it is. */
 function settle(state: GameState, vote: EndVote): LiveResult {
-  if (!state.players.every((player) => vote.agreedPlayerIds.includes(player.playerId))) {
+  // The computer has no say in ending a game it took over (issue #522)
+  if (!state.players.every((player) => player.playerId === COMPUTER_PLAYER_ID || vote.agreedPlayerIds.includes(player.playerId))) {
     return ok({ ...state, endVote: vote })
   }
   const named = vote.winner === null ? state : appendInfoLog(state, `${vote.winner} won the game! Congratulations!`)
@@ -213,6 +217,72 @@ function forfeit(state: GameState, loser: Playerhand, reason: 'kick' | 'left', a
   })
 }
 
+/**
+ * The game that goes on after somebody left it (issue #522): a copy of the finished one, as it stood, with the computer in
+ * the leaver's seat. The finished game keeps the result; this one is unrated. Earlier turns stay in the finished game, so
+ * nothing from before can be cancelled here.
+ */
+export function continueWithComputer(finished: GameState, input: { readonly gameId: string; readonly name: string }): LiveResult {
+  const forfeited = finished.forfeit
+  if (finished.active || finished.live !== true || forfeited?.reason !== 'left') return refuse('Nobody left this live game.')
+  // A second leaver ends it: there is one computer seat
+  if (hasComputerSeat(finished)) return refuse('The computer already has a seat in this game.')
+  const { forfeit: _forfeit, winners: _winners, pendingTileOffer: offer, continuedAs: _continuedAs, ...rest } = finished
+  const seated = replaced(rest, forfeited.playerId, COMPUTER_PLAYER_ID) as GameState
+  const game: GameState = {
+    ...seated,
+    // The leaver's note and address are theirs, not the computer's
+    players: seated.players.map((player) => (player.playerId === COMPUTER_PLAYER_ID ? { ...player, email: null, gamenote: null } : player)),
+    // The phases that have given their time are written with the id in front, so the computer is not given them again
+    ...(seated.clock === undefined
+      ? {}
+      : {
+          clock: {
+            ...seated.clock,
+            credited: seated.clock.credited.map((key) =>
+              key.startsWith(`${forfeited.playerId}:`) ? `${COMPUTER_PLAYER_ID}${key.slice(forfeited.playerId.length)}` : key),
+          },
+        }),
+    // An offer of two tiles made to the leaver is dropped with it; somebody else's stands
+    ...(offer === undefined || offer.playerId === forfeited.playerId ? {} : { pendingTileOffer: offer }),
+    id: input.gameId,
+    name: input.name,
+    rev: 0,
+    active: true,
+    winner: null,
+    unrated: true,
+    vsComputer: true,
+    continuedFrom: finished.id,
+    readyCheck: null,
+    endVote: null,
+    kick: null,
+    calledOffKick: null,
+    endedBattle: null,
+    cancellations: { floorTurn: turnStatus(finished).currentTurn, sealedThrough: finished.log.length, events: [], requests: [] },
+  }
+  if (game.players.every((player) => player.playerId === COMPUTER_PLAYER_ID)) return refuse('There is nobody left to play.')
+  // Gives the computer its name
+  const renamed = renameSeats(game, new Map())
+  const started = appendInfoLog(renamed, `${forfeited.username} left: the computer plays their seat from here. This game is unrated`)
+  // A victory one of those left had already reached counts from here: the game ends when this turn is over. The leaver's
+  // own does not pass to the computer
+  const reached = standingVictories(started).filter((entry) => entry.playerId !== COMPUTER_PLAYER_ID)
+  if (reached.length === 0) return ok(started)
+  const announced = reached.reduce((next, { playerId, kind }) => appendInfoLog(
+    next,
+    `${findPlayer(next, playerId)?.username ?? playerId} had already reached ${kind === 'economic' ? 'an economic' : `a ${kind}`} victory. The game ends when this turn is over`,
+  ), started)
+  return ok({ ...announced, reachedVictories: reached })
+}
+
+/** `value` with every string and key that is exactly `from` written as `to`. Account ids are long random strings. */
+function replaced(value: unknown, from: string, to: string): unknown {
+  if (value === from) return to
+  if (Array.isArray(value)) return value.map((item) => replaced(item, from, to))
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key === from ? to : key, replaced(item, from, to)]))
+}
+
 export interface KickInput {
   readonly playerId: string
   readonly at: string
@@ -228,6 +298,8 @@ export function startKick(state: GameState, input: KickInput): LiveResult {
   const waiting = waitingOn(state)
   if (waiting === null) return refuse('The game is not waiting for anybody.')
   if (waiting.playerId === input.playerId) return refuse('The game is waiting for you.')
+  // It moves only while somebody has the page open, and there is nobody to remove
+  if (waiting.playerId === COMPUTER_PLAYER_ID) return refuse('The computer cannot be kicked.')
   const target = findPlayer(state, waiting.playerId)
   if (target === undefined) return refuse('The game is not waiting for anybody.')
   if (timeLeftMs(state.clock, target.playerId, input.at) > 0) return refuse(`${target.username} still has time left.`)
@@ -262,9 +334,12 @@ export function completeKick(state: GameState, input: { readonly at: string }): 
 }
 
 /** Leaving a started live game loses it. */
-export function leaveLiveGame(state: GameState, input: KickInput): LiveResult {
+export function leaveLiveGame(state: GameState, input: KickInput & { readonly continueAs?: string }): LiveResult {
   const member = liveMember(state, input.playerId)
   if (!member.ok) return member
   if (!gameHasStarted(state)) return refuse('The game has not started: withdraw from it instead.')
-  return forfeit(state, member.value, 'left', input.at)
+  const left = forfeit(state, member.value, 'left', input.at)
+  // Where the play goes on (`continueWithComputer`), said by the finished game so that those left are taken there
+  if (!left.ok || input.continueAs === undefined || hasComputerSeat(state)) return left
+  return ok({ ...left.value, continuedAs: input.continueAs })
 }

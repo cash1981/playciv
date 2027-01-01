@@ -10,7 +10,7 @@ import type { GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useT } from '../i18n/index.js'
 import { useActivity } from '../lib/activity.js'
-import { api } from '../lib/api.js'
+import { NetworkError, api } from '../lib/api.js'
 import { whenVisible } from '../lib/polling.js'
 import type { ChatMessageDto, PlayerDto, PublicGameSummary } from '../lib/api.js'
 import { GameList } from './GameList.js'
@@ -23,6 +23,9 @@ import { LobbyChat } from './LobbyChat.js'
 import { PaceIcon } from './PaceBadge.js'
 import { TIME_PRESETS, timeControlLabel } from './timeControl.js'
 import './LandingView.css'
+import { ComputerGamePanel } from './ComputerGamePanel.js'
+import { DeviceGames } from './DeviceGames.js'
+import { OfflinePanel } from './OfflinePanel.js'
 
 interface Props {
   readonly player: PlayerDto | null
@@ -89,7 +92,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
       setError(null)
     } catch (caught) {
       if (viewerRef.current !== askedAs) return
-      setError(errorMessage(caught))
+      // A lost connection, and not a fault of the page's own that happens to be a TypeError
+      setError(caught instanceof NetworkError ? 'No connection. Games on this device can still be played.' : errorMessage(caught))
     }
   }, [])
 
@@ -200,6 +204,9 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
           live={live}
         />
       </section>
+
+      {player !== null && !live && <DeviceGames playerId={player.id} onOpenGame={onOpenGame} />}
+      {player !== null && !live && <OfflinePanel />}
 
       {player !== null && (
         <section className="panel">
@@ -409,6 +416,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
           )}
         </section>
       )}
+
+      {player !== null && !live && <ComputerGamePanel busy={busy} run={run} onOpenGame={onOpenGame} />}
 
       {!live && <HighscoreView />}
 

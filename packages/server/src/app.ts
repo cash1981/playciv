@@ -18,6 +18,7 @@ import { registerAuthRoutes } from './routes/auth.js'
 import { registerAdminRoutes } from './routes/admin.js'
 import { registerArenaRoutes } from './routes/arena.js'
 import { registerBoardRoutes } from './routes/board.js'
+import { registerComputerRoutes } from './routes/computer.js'
 import { registerGameRoutes } from './routes/games.js'
 import { registerNotificationRoutes } from './routes/notifications.js'
 import { registerPlayRoutes } from './routes/play.js'
@@ -30,6 +31,8 @@ import type { MailProvider, Repository } from './store/types.js'
 export interface CreateAppOptions {
   readonly repo: Repository
   readonly tokenSecret: string
+  /** Who reads the session tokens. The server signs them with `tokenSecret`; the app in a browser has no one to sign for. */
+  readonly tokens?: AppContext['tokens']
   readonly logger?: boolean
   /** Origins the client may call from. `true` lets everything through. */
   readonly corsOrigin?: string | string[] | true
@@ -91,7 +94,7 @@ export function createApp(options: CreateAppOptions): App {
   const appOrigin = (options.appOrigin ?? DEFAULT_APP_ORIGIN).replace(/\/+$/, '')
   const context: AppContext = {
     repo: options.repo,
-    tokens: new TokenSigner(options.tokenSecret),
+    tokens: options.tokens ?? new TokenSigner(options.tokenSecret),
     resetTokens: new ResetTokenSigner(options.tokenSecret),
     notifications: createNotifications({
       repo: options.repo,
@@ -121,6 +124,7 @@ export function createApp(options: CreateAppOptions): App {
   registerPlayRoutes(app, context)
   registerArenaRoutes(app, context)
   registerBoardRoutes(app, context)
+  registerComputerRoutes(app, context)
   registerPublicRoutes(app, context)
   registerLiveRoutes(app, context)
   registerReputationRoutes(app, context)

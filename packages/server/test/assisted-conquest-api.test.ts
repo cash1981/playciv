@@ -19,7 +19,6 @@ import {
   drawUnitsForBattle,
   findBoardAsset,
   findPlayer,
-  initiateBattle,
   leaderAssetId,
   killArenaUnit,
   mapTokensOf,
@@ -148,22 +147,21 @@ const stored = async (table: Table): Promise<GameState> => {
   return state
 }
 
-/** The army marches onto the village over HTTP, then the battle against the barbarians is set up with the other side wiped out. */
-async function marchAndFight(table: Table, fightVillage = false): Promise<void> {
+/** The army marches onto the village over HTTP and fights for it: the battle is set up with the other side wiped out. */
+async function marchAndFight(table: Table): Promise<void> {
   const marched = await post(table.starter, `/api/games/${table.gameId}/board/pieces/${table.armyId}/travel`, {
     column: 2,
     row: 1,
-    ...(fightVillage ? { fightVillage } : {}),
+    fightVillage: true,
   })
   expect(marched.status).toBe(200)
   let state = await stored(table)
   expect(state.pendingConquests).toHaveLength(1)
   // The fight for the village started the battle with the move itself
-  expect(state.battle !== null).toBe(fightVillage)
+  expect(state.battle).not.toBeNull()
   let next = state
   for (let i = 0; i < 2; i++) next = unwrap(draw(next, { playerId: table.starterId, sheetName: 'INFANTRY', confirmedOutOfTurn: true }))
   next = unwrap(drawUnitsForBattle(next, { playerId: table.starterId, numberOfDraws: 2 }))
-  if (next.battle === null) next = unwrap(initiateBattle(next, { initiatorId: table.starterId, opponentId: 'barbarians' }))
   const controller = next.battle?.defender.playerId ?? ''
   for (const [index, unit] of (findPlayer(next, table.starterId)?.battlehand ?? []).entries()) {
     next = unwrap(placeUnitInArena(next, { playerId: table.starterId, unitId: unit.id, side: 'attacker', position: index, attack: 1, health: 3 }))
@@ -191,9 +189,9 @@ const claimBody = (offerId: string, accept: unknown, requestId: string, rev: num
 })
 
 /** A table where the battle has been won and ended, with the offer open. */
-async function offered(name: string, civ = 'Chinese', leaderStep?: number, fightVillage = false): Promise<{ table: Table; offerId: string }> {
+async function offered(name: string, civ = 'Chinese', leaderStep?: number): Promise<{ table: Table; offerId: string }> {
   const table = await buildTable(name, civ, leaderStep)
-  await marchAndFight(table, fightVillage)
+  await marchAndFight(table)
   expect((await endBattle(table)).status).toBe(200)
   const offerId = (await view(table.gameId, table.starter)).you?.conquestOffers?.[0]?.id
   if (offerId === undefined) throw new Error('no offer was made')
@@ -409,7 +407,7 @@ describe('fighting for a village over HTTP', () => {
   })
 
   it('offers a civ without an extra the village after the win, takes it on accept and puts it back on the vote', async () => {
-    const { table, offerId } = await offered('Fight-japanese', 'Japanese', undefined, true)
+    const { table, offerId } = await offered('Fight-japanese', 'Japanese')
     const before = await view(table.gameId, table.starter)
     expect(before.you?.conquestOffers?.[0]).toMatchObject({ civ: 'Japanese', kind: 'village', villageGone: false })
     expect((await post(table.starter, `/api/games/${table.gameId}/actions`, claimBody(offerId, true, 'claim-1', before.rev))).status).toBe(200)
@@ -429,7 +427,7 @@ describe('fighting for a village over HTTP', () => {
   })
 
   it('refuses the take-back with a 409 and the reason while the village card is not in the hand', async () => {
-    const { table, offerId } = await offered('Fight-gone', 'Japanese', undefined, true)
+    const { table, offerId } = await offered('Fight-gone', 'Japanese')
     const rev = (await view(table.gameId, table.starter)).rev
     expect((await post(table.starter, `/api/games/${table.gameId}/actions`, claimBody(offerId, true, 'claim-1', rev))).status).toBe(200)
     const taken = await stored(table)

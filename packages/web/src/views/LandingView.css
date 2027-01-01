@@ -6,6 +6,10 @@
   gap: 0.6rem;
 }
 
+.play-computer {
+  margin-bottom: 0.9rem;
+}
+
 .pace-control {
   display: inline-flex;
   align-items: center;
@@ -127,4 +131,12 @@ label.inline-label.private-game-label {
 .time-control label.inline-label input {
   width: 5.5rem;
   margin: 0;
+}
+
+.device-games {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
 }

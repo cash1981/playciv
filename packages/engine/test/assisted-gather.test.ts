@@ -533,7 +533,7 @@ describe('Urban Development', () => {
   })
 
   it('does not count the flipside of the card, Expansionism', () => {
-    const state = unwrap(chooseSocialPolicy(twoBuildings(), { playerId: CASH1981, name: 'Expansionsim' }))
+    const state = unwrap(chooseSocialPolicy(twoBuildings(), { playerId: CASH1981, name: 'Expansionism' }))
     expect(urban(state).culture).toBe(1 + 2 + 1)
   })
 

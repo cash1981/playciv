@@ -86,7 +86,9 @@ vi.mock('./SocialPolicyPanel.js', () => ({ SocialPolicyPanel: ({ readOnly }: { r
   <section data-readonly={String(readOnly)}><h2>Social policy</h2></section>
 ) }))
 vi.mock('./CoinsPanel.js', () => ({ CoinsPanel: () => <section><h2>Coins</h2></section> }))
-vi.mock('./TechPanel.js', () => ({ TechPanel: ({ standalone }: { standalone?: boolean }) => (
+vi.mock('./TechPanel.js', () => ({ TechPanel: ({ standalone, copy }: { standalone?: boolean; copy?: boolean }) => copy === true ? (
+    <section aria-label="Tech tree copy" />
+  ) : (
     <section aria-label="Techs">{standalone === true && <h2>Techs</h2>}</section>
   ) }))
 vi.mock('./WondersPanel.js', () => ({ WondersPanel: () => <section><h2>Wonders</h2></section> }))
@@ -895,7 +897,9 @@ describe('primary game panel order', () => {
         availableActions: [{ action: 'cultureAdvance', label: 'Culture', status: 'ready', reason: 'Ready' }],
       },
     }))
-    // Only the Research tab holds it, and that tab is not open by default.
+    // A player reads the pyramids in a copy of their own, without opening Research
+    expect(screen.getByRole('region', { name: 'Tech tree copy' })).toBeTruthy()
+    // Only the Research tab holds the one to research in, and that tab is not open by default.
     expect(screen.queryByRole('region', { name: 'Techs' })).toBeNull()
     fireEvent.click(screen.getByRole('tab', { name: /^Research/ }))
     expect(screen.getAllByRole('region', { name: 'Techs' })).toHaveLength(1)
@@ -1026,6 +1030,53 @@ describe('primary game panel order', () => {
       expect((screen.getByRole('button', { name: 'Draw battlehand' }) as HTMLButtonElement).disabled).toBe(false)
     } finally {
       localStorage.removeItem('civ.panel.battle')
+    }
+  })
+
+  it('opens Your hand when a civilization waits to be chosen, also if it was collapsed before', async () => {
+    localStorage.setItem('civ.panel.hand', 'false')
+    const hand = (): HTMLElement => document.getElementById('hand-content') as HTMLElement
+    const you = (items: readonly unknown[]) => ({ you: { playerId: 'p1', username: 'viewer', items, pendingRewards: [] } })
+    try {
+      const first = await renderOrder(orderView(you([])))
+      expect(hand().hidden).toBe(true)
+      first.unmount()
+      await renderOrder(orderView(you([{ id: 'c1', kind: 'civ', name: 'Romans', sheetName: 'CIV', hidden: true, ownerId: 'p1', startingTech: { kind: 'tech', name: 'Code of Laws' } }])))
+      await waitFor(() => expect(hand().hidden).toBe(false))
+    } finally {
+      localStorage.removeItem('civ.panel.hand')
+    }
+  })
+
+  it('takes the tab to Your hand when a civilization waits to be chosen', async () => {
+    localStorage.setItem('civ.display', JSON.stringify({ panelLayout: 'tabs' }))
+    localStorage.setItem('civ.panel-tab', 'draw')
+    const civ = { id: 'c1', kind: 'civ', name: 'Romans', sheetName: 'CIV', hidden: true, ownerId: 'p1', startingTech: { kind: 'tech', name: 'Code of Laws' } }
+    try {
+      // Not `renderOrder`: with tabs the other panels' headings are hidden
+      vi.spyOn(api, 'game').mockResolvedValue(orderView({ you: { playerId: 'p1', username: 'viewer', items: [civ], pendingRewards: [] } }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      render(<GameView gameId="game-1" player={{ username: 'viewer' } as unknown as PlayerDto} onUnauthorized={vi.fn()} onDeleted={vi.fn()} onWithdrawn={vi.fn()} onEnded={vi.fn()} />)
+      await waitFor(() => expect(document.getElementById('hand-tab')?.getAttribute('aria-selected')).toBe('true'))
+    } finally {
+      localStorage.removeItem('civ.display')
+      localStorage.removeItem('civ.panel-tab')
+    }
+  })
+
+  it('explains where a game on this device is saved, and says nothing about a hosted one', async () => {
+    const help = { name: 'Help: Where this game is saved' }
+    const hosted = await renderOrder(orderView({ vsComputer: true }))
+    expect(screen.queryByRole('button', help)).toBeNull()
+    hosted.unmount()
+    localStorage.setItem('playciv.localGames', JSON.stringify(['game-1']))
+    try {
+      // Its requests go to the worker, which is not here: the game is answered by the same stub
+      await renderOrder(orderView({ vsComputer: true }))
+      fireEvent.click(screen.getByRole('button', help))
+      expect(screen.getByText(/saved only on this device/)).toBeTruthy()
+    } finally {
+      localStorage.removeItem('playciv.localGames')
     }
   })
 
@@ -1719,6 +1770,15 @@ describe('HandItem: place a Great Person in the tech pyramid (#168 follow-up)', 
     expect(screen.queryByRole('button', { name: 'Place in tech pyramid' })).toBeNull()
   })
 
+  it('has no Use button for him, although the card can be used', () => {
+    const playable = { itemId: 'gp-newton', name: 'Sir Isaac Newton', kind: 'greatPerson', status: 'ready', timings: ['RESEARCH'], discards: false }
+    const view = { you: { playerId: 'me', items: [newton], playableCards: [playable] } } as unknown as PlayerView
+    render(<HandItem item={newton} gameId="g" busy={false} run={run} opponents={[]} view={view} playable={playable as never} />)
+
+    expect(screen.queryByRole('button', { name: /^Use/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Place in tech pyramid' })).toBeTruthy()
+  })
+
   it('calls placeGreatPersonInPyramid with the item id and the chosen row', () => {
     const place = vi.spyOn(api, 'placeGreatPersonInPyramid').mockResolvedValue({} as PlayerView)
     render(<HandItem item={newton} gameId="game-1" busy={false} run={run} opponents={[]} />)
@@ -1911,7 +1971,7 @@ describe('the game page (issue #215)', () => {
     overrides: Record<string, unknown> = {},
     youOverrides: Record<string, unknown> = {},
   ): PlayerView => {
-    const you = chatSeat('Alice', 1, { color: 'Red', ...youOverrides })
+    const you = chatSeat('Alice', 1, { color: 'Red', socialPolicies: [], ...youOverrides })
     const bob = chatSeat('Bob', 2, { color: 'Blue' })
     return {
       ...headerView(you, [bob], upUsername),

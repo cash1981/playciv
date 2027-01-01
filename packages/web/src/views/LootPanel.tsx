@@ -9,6 +9,7 @@ import { COIN_SOURCES } from '@civ/engine'
 import type { LootableCoinSource } from '@civ/engine'
 
 import { api } from '../lib/api.js'
+import { currentPhaseOf } from './PhaseTabs.js'
 import type { LootClaimSummary, LootCultureLevel, LootEffect, LootEffectKind, PlayerView } from '../lib/api.js'
 import { DigitInput } from './DigitInput.js'
 import type { Run } from './GameView.js'
@@ -224,7 +225,10 @@ export function LootPanel({
   readonly noticesOnly?: boolean
   readonly run: Run
 }): React.JSX.Element | null {
-  const own = noticesOnly ? [] : (view.you?.lootClaims ?? []).filter((claim) => claim.open || claim.taken.length > 0)
+  // Used-up loot keeps its Undo last until the viewer's Movement is over; taken after that, until the next turn
+  const phase = currentPhaseOf(view)
+  const moved = view.activeTurn != null && (phase === 'RESEARCH' || phase === null)
+  const own = noticesOnly ? [] : (view.you?.lootClaims ?? []).filter((claim) => claim.open || (claim.taken.length > 0 && (!moved || claim.taken.some((taking) => taking.afterMovement === true))))
   const viewerId = view.you?.playerId
   const others = (view.lootClaims ?? []).filter((claim) => claim.winnerId !== viewerId && claim.remaining > 0)
   if (own.length === 0 && others.length === 0) return null

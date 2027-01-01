@@ -25,6 +25,7 @@ import type { TurnPhase } from '@civ/engine'
 import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
 import type { PlayerView } from '../lib/api.js'
+import { askToReveal, revealPolicies } from '../lib/revealFirst.js'
 import { pressOnce } from './AssistedActions.js'
 import type { Run } from './GameView.js'
 import { earliestOthers } from './turnFocus.js'
@@ -60,6 +61,13 @@ export function reopenPhase(view: PlayerView, state: EndTurnState): TurnPhase | 
   const done = view.you?.playerTurns?.find((turn) => turn.turnNumber === state.turnNumber)?.done
   const before = state.kind === 'open' ? TURN_PHASES.slice(0, TURN_PHASES.indexOf(state.phase)) : TURN_PHASES
   return [...before].reverse().find((phase) => done?.[phase] === true) ?? null
+}
+
+/** Whether the viewer can still say "no research": Research is open and no tech was chosen in it. */
+export function canChooseNoResearch(view: PlayerView): boolean {
+  const state = endTurnState(view)
+  if (state === null || state.kind !== 'open' || state.phase !== 'RESEARCH') return false
+  return !Object.values(view.you?.researchTurns ?? {}).includes(state.turnNumber)
 }
 
 /** The phases the viewer ended after the one they have open, in the same turn. */
@@ -187,14 +195,20 @@ export function EndTurn({ gameId, view, busy, readOnly, run, onSetupTab = false 
           // Starts with the visible text (WCAG 2.5.3, Label in Name)
           aria-label="End turn: pass the turn on without finishing setup"
           title="End turn: pass the turn on without finishing setup"
-          onClick={() =>
+          onClick={() => {
+            const hidden = askToReveal(view, 'end your turn')
+            if (hidden === null) return
             void pressOnce(
               `${gameId}:${view.you?.playerId ?? ''}:setup:pass`,
               run,
-              (requestId) => api.setupPass(gameId, requestId, view.rev),
+              async (requestId) => {
+                // Revealing moves the revision on, and the pass names the one it saw
+                const revealed = await revealPolicies(gameId, hidden)
+                return api.setupPass(gameId, requestId, revealed?.rev ?? view.rev)
+              },
               view,
             )
-          }
+          }}
         >
           {t('General.Button.EndTurn')}
         </button>
@@ -227,7 +241,17 @@ export function EndTurn({ gameId, view, busy, readOnly, run, onSetupTab = false 
         aria-label={`End turn: mark ${capitalized(label)} as done`}
         title={setupGate ?? `End turn: mark ${capitalized(label)} as done`}
         aria-describedby={setupGate === null ? undefined : setupGateId}
-        onClick={() => void run(() => api.markDone(gameId, state.phase, state.turnNumber))}
+        onClick={() => {
+          const hidden = askToReveal(view, 'end your turn')
+          if (hidden === null) return
+          // Ending Research with nothing chosen is easy to do by mistake. A yes is "no research", and the log says so
+          const noResearch = canChooseNoResearch(view)
+          if (noResearch && !window.confirm(`You have not researched a tech this turn. Do you really want to end without researching and keep your ${view.you?.stats?.trade ?? 0} trade?`)) return
+          void run(async () => {
+            await revealPolicies(gameId, hidden)
+            return api.markDone(gameId, state.phase, state.turnNumber, ...(noResearch ? [true] : []))
+          })
+        }}
       >
         {t('General.Button.EndTurn')}
       </button>

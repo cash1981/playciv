@@ -49,8 +49,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     free-building credit counts every tile explored, including ones the players later move or remove by hand.
   - A great person drawn by hand in the Draw panel, or gained outside an assisted action, gives the Greeks and Aztecs nothing
     extra: the player draws the units by hand. A free Aztec unit drawn before its Great Person was undone stays in the hand.
-- **Killed units and the Chinese save:** End battle discards only the players' killed units; killed barbarians are still
-  discarded by hand with Discard barbarians. The Chinese save has no undo of its own (only Undo end battle, by the player who
+- **Killed units and the Chinese save:** End battle discards the players' killed units and every barbarian unit of the
+  battle. The Chinese save has no undo of its own (only Undo end battle, by the player who
   ended the battle), and its window closes when the next battle starts.
 - **Conquests:** the offer (a village for every civ, with the Roman free advance or the Chinese 3 culture; a city for the
   Romans) comes from a heuristic, not from a conquest the game knows: an own army ended its last qualifying move on a village
@@ -61,8 +61,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     changes owner is not modelled.
   - Only each player's last qualifying move is pending. A board Undo of that move leaves it in place; it counts only while the
     army stands on the recorded square, and a newer move or the next battle replaces or uses it up.
-  - The village fight question is asked by the web client from what it sees; when the engine ignores it (another player's
-    figures on the square, a battle already active) the army just moves.
+  - The village fight question is asked by the web client from what it sees. With another player's figures on the square the
+    engine starts the battle against them instead; with a battle already on it refuses the move.
 - **Legacy board layouts:** pre-shape three- and five-player saves that already hold pieces keep 16×16 rectangular slots; only
   an empty three-player board moves into the pyramid. On the legacy five-player rectangle, player 5 shares player 1's starting
   corner. `engine/test/board.test.ts` pins this; reshaping would move existing pieces.
@@ -96,8 +96,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   before and asks nothing. Taking the action back alone uses the undo vote's reversal, so what that refuses (see the
   per-card undo limits) falls back to the full rewind without a question.
 - Only structured assisted city actions, culture events and resource abilities can be selected for cancellation. Abilities
-  without records and unstructured square/building targets stay manual; Bread and Circuses does not infer targeting from a
-  card's owner.
+  without records stay manual; Bread and Circuses does not infer targeting from a card's owner.
 - Reaction choices show the current hand; the server also checks historical availability on submission. King is tested only
   against the saved state just before the cancellation he undoes.
 - Only recorded abilities that spent a resource can be selected (a note-only or free ability cannot). A Spy that is only a
@@ -176,6 +175,33 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - The front page and the live lobby parse the full state of each running live game on every refresh, and index every active
   game to count the turn-based ones.
 
+## Computer opponent
+
+- **It plays only while the person has the game open:** there is no job behind it.
+- **Offline play is a download the player asks for** (#506), about 83 MB, without the rulebooks. It needs a sign-in
+  first. A game on this device is only in that browser and for the account that started it, with no notifications and no
+  cancelling across devices. The whole game is saved after each move, which grows with it. A new deploy is fetched the next
+  time the site is opened with a connection. It has not been tried on a real phone.
+- **CPU time on Cloudflare:** on a laptop an easy decision takes about 2 ms, and 95% under 20 ms (2026-12-26). Normal looks
+  ahead and averaged 73 ms, with the slowest at 1.5 seconds (six games, one at a time, 2026-12-30). The Workers Free plan
+  allows 10 ms for each request, so there many moves fail and are made with less thought, and the computer plays worse. The
+  Paid plan has room enough.
+- **At the same moment:** when the person acts while the computer moves (only possible while both have something to do), one of the
+  two is refused. The page asks the person to do it again.
+- One person against one computer. It does not trade or talk, and leaves some tech abilities alone (`LEFT_ALONE` in
+  `candidates.ts`).
+- **A free tech given late is lost to it:** it reopens Start of Turn only while in Trade with its collected trade unspent.
+- **Its cards are played by simple rules:** the first target worth it is taken, with no waiting for a better one. After a
+  Sabotage it gets away only as far as it sees itself in danger.
+- It looks only a few moves ahead: within its phase, and into its next one as if the opponent did nothing in between. As a
+  reply it sees only what enemy armies can reach and win, not the rest of the opponent's turn. It has no plan against a
+  culture or tech victory beyond attacking.
+- **The tree search (`search.ts`) is a prototype:** it does not decide battles, setup or choices, and no level uses it.
+- **Unmeasured:** time per decision on the Workers Paid plan and in a browser, and play against a person.
+- **The advice's strength is unmeasured:** no finished match shows that the computer with it beats the computer without it.
+- **Advice it cannot show to work:** games against itself end in a military victory, so what it was told about culture, coins and
+  defence has not been measured. A third city needs Irrigation, a level 2 tech, so it is hardly ever founded in turn 3.
+
 ## Scope
 
 - No tournaments or websockets; refresh polls.
@@ -219,9 +245,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Free-unit cards and Gustavus Adolphus undo:** a draw that had to reshuffle a unit discard pile into an empty deck is not reversed by an
   undo, so those discards stay in the deck.
 - **Culture event cards (#352):**
-  - Roaming Horde: the card player's barbarians are discarded by hand ("Discard barbarians") and the battle result is taken by
+  - Roaming Horde: the battle result is taken by
     hand; a conquest pending from an earlier move is not used up by a Horde battle. Its undo does not reverse a reshuffle of the
     barbarian discard pile. Undoing Barbarian Encampment is not refused because of a Horde that used its village.
+  - The Indians: abilities take a resource card as Incense, but playing such a card from the hand by itself offers only the
+    resources printed on it.
   - A Gift from Afar given as a resource: its undo checks that the coin marker is still in the recipient's area, not that the
     recipient's Coins counter still holds it (Mother Teresa moves counters, not markers). No United Nations consent is asked when
     the recipient holds that card, and Mass Media's shield does not cover a card paid as a resource. A boost paid with a Gift
@@ -310,9 +338,12 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   game never ends by itself on it; the players name the winner.
 - **Victories** (`victory.ts`): the Economic line stays when the coins drop again or the action is undone, and reaching 15 anew
   writes another. A 15th coin that comes while a seat is empty is not announced for the player who takes the seat over. A
-  victory that ends the game is final for the players: an End battle pressed by mistake after a capital fell cannot be undone, nor,
-  against the computer, a coin typed or a marker dragged by mistake. Only an admin can change it. Not modelled:
-  the FAQ's Advanced Tiebreaker variant (finish the turn, compare Victory Scores).
+  victory that ends the game is final for the players: an End battle pressed by mistake after a capital fell cannot be undone.
+  Only an admin can change it.
+- **Advanced Tiebreaker** (FAQ 2.0 p. 6, used against the computer only): the free level III culture card at the Culture
+  Victory space is not given. A coin typed by mistake and corrected on the sheet still counts as reaching 15; a board Undo
+  or an undo vote takes it back. When the 15th coin has been spent and the action that gave it is undone afterwards, the
+  victory stays. The other way round, a player who has spent down and gained back to 15 loses it by undoing that last gain.
 - **Animal Husbandry and Biology heal:** the cap is the health the card has at its level, so a unit whose health was typed
   higher by hand is not healed, and a unit whose card was not rotated to its level is capped at the lower figure. Units
   reinforced away are no longer in play and are not healed. A used heal cannot be undone after Animal Husbandry healed a wound
@@ -341,3 +372,11 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 
 A coin marker or hut token left on the board by an earlier loot, Mysticism, Teacher use, discard or give is not removed or moved. Removing a
 stale coin marker by hand also lowers the Sheet counter, so raise it back by 1.
+
+## Computer takeover in a live game (#522)
+
+- For the rest of the turn it happens in, a square a figure left before the takeover can still refuse Communism or a
+  pull-back after a Defection in the new game.
+- If saving the new game fails (it is logged), the finished game's "Play on" leads to a game that does not exist.
+- The computer was built and trained for two players.
+- Against the computer, a 15th coin whose figure is then struck by a Defection still counts as an economic victory.

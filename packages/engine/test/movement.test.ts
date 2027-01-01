@@ -1229,3 +1229,59 @@ describe('figures arriving on a stack and moving as a group', () => {
   })
 
 })
+
+describe('a figure moves in one go (human, 2026-12-26)', () => {
+  const cell = (column: number, row: number) => ({ column, row })
+  const fast = (state: GameState): GameState =>
+    withPlayer(state, { ...playerOf(state), stats: { ...playerOf(state).stats, mvmt: '3' } })
+  const stack = (): GameState => fast(place(place(game(), 'figures/redarmy', 1, 1), 'figures/redscout', 1, 1))
+  const named = (state: GameState, assetId: string): BoardPiece =>
+    state.board.pieces.find((piece) => piece.assetId === assetId) as BoardPiece
+  const walk = (state: GameState, assetId: string, to: ReturnType<typeof cell>): GameState =>
+    unwrap(travelFigure(state, { playerId: CASH1981, pieceId: named(state, assetId).id, ...to, route: [to] }))
+  const spent = (state: GameState, assetId: string) => {
+    const movement = movementOf(named(state, assetId), 1)
+    return movement === null ? null : [movement.used, movement.locked]
+  }
+
+  it('lets the same figure walk on, as often as it has movement for', () => {
+    const twice = walk(walk(stack(), 'figures/redarmy', cell(2, 1)), 'figures/redarmy', cell(2, 2))
+    expect(spent(twice, 'figures/redarmy')).toEqual([2, false])
+  })
+
+  it('takes away what it had left once another figure moves, and one Undo gives it back', () => {
+    const army = walk(stack(), 'figures/redarmy', cell(2, 1))
+    const both = walk(army, 'figures/redscout', cell(2, 1))
+    expect(spent(both, 'figures/redarmy')).toEqual([1, true])
+    expect(spent(both, 'figures/redscout')).toEqual([1, false])
+    const again = unwrapErr(travelFigure(both, { playerId: CASH1981, pieceId: named(both, 'figures/redarmy').id, column: 2, row: 2, route: [cell(2, 2)] }))
+    expect(again.kind).toBe('FIGURE_MOVE_ILLEGAL')
+
+    const undone = unwrap(undoLastBoardChange(both, CASH1981))
+    expect(spent(undone, 'figures/redarmy')).toEqual([1, false])
+    expect(spent(undone, 'figures/redscout')).toBeNull()
+    expect(spent(unwrap(redoLastBoardChange(undone, CASH1981)), 'figures/redarmy')).toEqual([1, true])
+  })
+
+  it('lets a stack walk together, and ends the move of the one left behind when another walks on alone', () => {
+    const base = stack()
+    const ids = [named(base, 'figures/redarmy').id, named(base, 'figures/redscout').id]
+    const together = unwrap(travelGroup(base, { playerId: CASH1981, pieceIds: ids, column: 2, row: 1, route: [cell(2, 1)] }))
+    expect(spent(together, 'figures/redarmy')).toEqual([1, false])
+    expect(spent(together, 'figures/redscout')).toEqual([1, false])
+    const onwards = unwrap(travelGroup(together, { playerId: CASH1981, pieceIds: ids, column: 2, row: 2, route: [cell(2, 2)] }))
+    expect(spent(onwards, 'figures/redscout')).toEqual([2, false])
+    const alone = walk(together, 'figures/redarmy', cell(2, 2))
+    expect(spent(alone, 'figures/redscout')).toEqual([1, true])
+  })
+
+  it("leaves another player's figures alone", () => {
+    const base = place(stack(), 'figures/bluearmy', 3, 3, KARANDRAS1)
+    const blue = named(base, 'figures/bluearmy')
+    const theirs: GameState = {
+      ...base,
+      board: { ...base.board, pieces: base.board.pieces.map((piece) => (piece.id === blue.id ? { ...piece, movement: { turn: 1, used: 1, locked: false } } : piece)) },
+    }
+    expect(spent(walk(theirs, 'figures/redarmy', cell(2, 1)), 'figures/bluearmy')).toEqual([1, false])
+  })
+})

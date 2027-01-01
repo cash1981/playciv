@@ -132,28 +132,29 @@ describe('the Germans and techs that upgrade or unlock a unit', () => {
     const removed = unwrap(removeTech(discarded, { playerId: CASH1981, techName: 'Chivalry' }))
     expect(lines(removed).some((line) => line.includes('could no longer be returned'))).toBe(true)
     // What stays is the record that the reward was paid, with no culture and no card
-    expect(removed.techRevealEffects).toEqual([{ playerId: CASH1981, techName: 'Chivalry', culture: 0, units: [], paid: true }])
+    expect(removed.techRevealEffects).toEqual([{ playerId: CASH1981, techName: 'Chivalry', culture: 0, units: [], paid: true, resourcesOwed: 1 }])
   })
 
   it('pay no second unit when the tech is removed, chosen and revealed again after the card left the hand', () => {
     const revealed = learn(germans(), 'Chivalry')
     const discarded = discardUnits(revealed)
     const removed = remove(discarded, 'Chivalry')
-    expect(paidRecords(removed, 'Chivalry')).toEqual([{ playerId: CASH1981, techName: 'Chivalry', culture: 0, units: [], paid: true }])
+    expect(paidRecords(removed, 'Chivalry')).toEqual([{ playerId: CASH1981, techName: 'Chivalry', culture: 0, units: [], paid: true, resourcesOwed: 1 }])
     const deckBefore = removed.items.filter((item) => item.sheetName === 'MOUNTED').length
     const again = learn(removed, 'Chivalry')
     expect(units(again)).toHaveLength(0)
     expect(again.items.filter((item) => item.sheetName === 'MOUNTED')).toHaveLength(deckBefore)
-    expect(alreadyPaid(again)).toEqual(['cash1981 gets nothing for Chivalry as the Germans: the ability was already paid when the tech was revealed before'])
-    // The resource reminder is not repeated, and the record is still there, once
+    expect(lines(again)).toContain('cash1981 may still take one resource from the market as the Germans (Chivalry); the rest of the ability was paid before')
+    // The first reminder is not repeated, and the paid record is still there, once, beside what is still owed
     expect(lines(again).filter((line) => line.includes('may take one resource'))).toHaveLength(1)
     expect(paidRecords(again, 'Chivalry')).toHaveLength(1)
-    expect(again.techRevealEffects).toHaveLength(1)
+    expect(again.techRevealEffects).toHaveLength(2)
     // Removing it once more keeps the record, and so does revealing it a third time
     const third = learn(remove(again, 'Chivalry'), 'Chivalry')
     expect(units(third)).toHaveLength(0)
     expect(paidRecords(third, 'Chivalry')).toHaveLength(1)
-    expect(alreadyPaid(third)).toHaveLength(2)
+    expect(alreadyPaid(third)).toHaveLength(0)
+    expect(third.techRevealEffects?.reduce((sum, effect) => sum + (effect.resourcesOwed ?? 0), 0)).toBe(1)
     // A paid record is for this tech only
     expect(units(learn(removed, 'Gunpowder'))).toHaveLength(1)
   })
@@ -169,7 +170,7 @@ describe('the Germans and techs that upgrade or unlock a unit', () => {
     const removed = remove(one, 'Logistics')
     expect(units(removed)).toHaveLength(0)
     expect(paidRecords(removed, 'Logistics')).toHaveLength(1)
-    expect(lines(removed).some((line) => line.includes('took back 2 of 3 free units') && line.includes('it is not paid again if the tech is revealed again'))).toBe(true)
+    expect(lines(removed).some((line) => line.includes('took back 2 of 3 free units') && line.includes('only the resources not had are offered again if the tech is revealed again'))).toBe(true)
     expect(units(learn(removed, 'Logistics'))).toHaveLength(0)
   })
 
@@ -198,7 +199,8 @@ describe('the Germans and techs that upgrade or unlock a unit', () => {
     const gone = remove(discardUnits(second), 'Chivalry')
     const third = learn(gone, 'Chivalry')
     expect(units(third)).toHaveLength(0)
-    expect(alreadyPaid(third)).toHaveLength(1)
+    // Only the resource it never took is still to come
+    expect(lines(third).at(-1)).toContain('may still take one resource')
     expect(paidRecords(third, 'Chivalry')).toHaveLength(1)
   })
 

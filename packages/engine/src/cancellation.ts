@@ -12,6 +12,7 @@ import { itemPaymentIds, joinList, kremlinItemChoices, paymentFailureText, spend
 import type { ResourcePaymentChoice, SpendChoice } from './assisted-resources.js'
 import { GIFT_CARD, giftRecipientName, giftRecipientsOf } from './culture-gift.js'
 import { isGreatPersonBlockaded, pieceColorOf } from './blockade.js'
+import { cityColorsAt } from './culture-disasters.js'
 import { reconcileGreatPersonBlockades } from './great-person-blockade.js'
 import type { EngineError } from './errors.js'
 import { itemName } from './item.js'
@@ -125,7 +126,8 @@ export function availableReactionCard(state: GameState, playerId: string, itemId
 /**
  * What a reaction (a card or a tech, by name) may cancel among the recorded actions. Twain: another player's city
  * action, culture event or resource ability. Writing: another player's city action. A culture event is stopped by
- * Jousting Tourney, Primetime TV and Civil Service, and by Bread and Circuses when it is aimed at the canceller. A
+ * Jousting Tourney, Primetime TV and Civil Service, and by Bread and Circuses when it is aimed at the canceller, their
+ * figures, or a square or building of their cities. A
  * resource ability (an ability of a tech that spent a resource) is stopped by Primetime TV and Mass Media, and, when a
  * culture card paid it (A Gift from Afar, A Generous Gift, A Princely Gift: the card is what is cancelled), by Jousting
  * Tourney and Civil Service. Bread and Circuses stops an ability only when A Gift from Afar paid it and its coin went to
@@ -146,6 +148,9 @@ function canCancel(name: string, record: AssistedActionRecord, playerId: string,
     if (record.effect.targets.includes(playerId)) return true
     const color = state.players.find((p) => p.playerId === playerId)?.color?.toLowerCase()
     if (color === undefined) return false
+    // "Any square or building in one of your cities": a disaster token names no player, only its square
+    const disaster = record.effect.disaster
+    if (disaster !== undefined) return (disaster.cityColors ?? cityColorsAt(state, disaster.square)).includes(color)
     // The owners as they stood when the card moved them; a record from before that was kept falls back to the board
     const owners = record.effect.cardMove?.owners
     if (owners !== undefined) return owners.includes(color)

@@ -67,7 +67,7 @@ const inDiscard = (state: GameState, name: string): boolean =>
 const handHut = (state: GameState, name: string): boolean =>
   player(state).items.some((item) => item.kind === 'hut' && item.name === name && !item.used)
 
-const NO_WONDER_WARNING = 'No ancient or medieval wonder is owned by a player, so there is none to obsolete.'
+const NO_WONDER_WARNING = 'No other player owns an ancient or medieval wonder, so there is none to obsolete.'
 const GENEROUS = 'A Generous Gift'
 const PRINCELY = 'A Princely Gift'
 const AFAR = 'A Gift from Afar'

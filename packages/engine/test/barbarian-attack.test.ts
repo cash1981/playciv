@@ -82,7 +82,9 @@ function march(): GameState {
   const scene = put(put(base, CASH1981, 'figures/redarmy', 2, 2), CASH1981, 'resources/village', 2, 1)
   const army = scene.board.pieces.find((piece) => piece.assetId === 'figures/redarmy')
   if (army === undefined) throw new Error('no army')
-  return unwrap(travelFigureCollecting(scene, { playerId: CASH1981, pieceId: army.id, column: 2, row: 1 }))
+  const moved = unwrap(travelFigureCollecting(scene, { playerId: CASH1981, pieceId: army.id, column: 2, row: 1, fightVillage: true }))
+  // The fight for the village is taken back (its barbarians with it), so the horde is the only battle here
+  return { ...scene, board: moved.board, pendingConquests: moved.pendingConquests ?? [] }
 }
 
 const coins = (state: GameState, playerId: string): number => findPlayer(state, playerId)?.stats.coinSources.codeOfLaws ?? 0
@@ -262,6 +264,19 @@ describe('the barbarians attack: the arena', () => {
     expect(unwrapErr(endBattleTurn(state, { playerId: ITCHI })).kind).toBe('NOT_IN_THIS_BATTLE')
   })
 
+  it('does not hand the turn to barbarians who have played all their units, so the other side plays the rest', () => {
+    let state = unwrap(endBattleTurn(horde(firstCivGame()), { playerId: KARANDRAS1 }))
+    barbariansOf(state).forEach((_, index) => {
+      state = placeBarbarian(state, index, index)
+      state = unwrap(endBattleTurn(state, { playerId: CASH1981 }))
+      expect(state.battle?.turn).toBe('defender')
+      state = unwrap(endBattleTurn(state, { playerId: KARANDRAS1 }))
+    })
+    // The third barbarian is down: the target's turn does not pass any more
+    expect(state.battle?.turn).toBe('defender')
+    expect(unwrap(endBattleTurn(state, { playerId: KARANDRAS1 })).battle?.turn).toBe('defender')
+  })
+
   it('lets the controller move, return and edit the barbarian units, and the target cannot move them', () => {
     let state = placeBarbarian(horde(firstCivGame()), 0, 0)
     const id = state.battle?.arena[0]?.id ?? ''
@@ -340,21 +355,13 @@ describe('the barbarians attack: the end', () => {
     expect(second.endedBattle?.codeOfLawsCoin).toBeUndefined()
   })
 
-  it('does not discard the barbarian units: the controller does, with Discard barbarians, and may then start another horde', () => {
+  it('discards the barbarian units with the battle, and another horde may then be started', () => {
     const ended = unwrap(endBattleAction(targetLeading(), { playerId: CASH1981 }))
-    const barbarians = barbariansOf(ended)
-    expect(barbarians).toHaveLength(3)
-    expect(barbarians.every((unit) => !unit.inBattle)).toBe(true)
-    // The killed barbarian unit stays with its controller: nothing went to the pile with End battle
-    expect(ended.discardedItems).toHaveLength(targetLeading().discardedItems.length)
+    expect(barbariansOf(ended)).toEqual([])
+    expect(ended.discardedItems).toHaveLength(targetLeading().discardedItems.length + 3)
     // The target's unit lived and is back in their hand, free again
     expect(findPlayer(ended, KARANDRAS1)?.battlehand.every((unit) => !unit.inBattle)).toBe(true)
-
-    expect(unwrapErr(initiateBarbarianAttack(ended, { controllerId: CASH1981, targetId: KARANDRAS1, rank: 2, openingTurn: 'defender', publicLine: LINE })).kind).toBe('BARBARIANS_NOT_DISCARDED')
-    const discarded = unwrap(discardBarbarians(ended, CASH1981))
-    expect(barbariansOf(discarded)).toEqual([])
-    expect(discarded.discardedItems).toHaveLength(ended.discardedItems.length + 3)
-    expect(horde(discarded).battle).not.toBeNull()
+    expect(horde(ended).battle).not.toBeNull()
   })
 
   it('is taken back by Undo end battle, the coin and the locked barbarian cards included', () => {

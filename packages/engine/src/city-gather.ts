@@ -31,8 +31,9 @@ import { wonderCultureOf } from './wonder-data.js'
 const URBAN_DEVELOPMENT = 'Urban Development'
 /** What Urban Development adds to a city that has the buildings it asks for. */
 const URBAN_DEVELOPMENT_CULTURE = 2
+export const URBAN_DEVELOPMENT_PRODUCTION = 3
 /** How many different buildings or wonders in the outskirts Urban Development asks for. */
-const URBAN_DEVELOPMENT_TILES = 2
+export const URBAN_DEVELOPMENT_TILES = 2
 /** The civilization whose cities produce 1 extra culture for each square with a resource in the outskirts when devoted. */
 const INDIANS = 'Indians'
 
@@ -72,7 +73,9 @@ export interface HarvestChoiceView {
   readonly label: string
   /** The scout whose square it is; `null` for a resource in the outskirts. */
   readonly scoutPieceId: string | null
-  /** Whether the market still has a token of it. */
+  /** The squares whose icon this choice would harvest: one of them is used up. */
+  readonly squares: readonly string[]
+  /** Whether it can be taken: the market has a token, and in the city's options an icon is left this turn. */
   readonly available: boolean
   /** Why not, when it is not available. */
   readonly unavailableReason: string | null
@@ -180,6 +183,26 @@ const sourceLabel = (reading: SquareReading): string =>
 const listSquares = (squares: readonly string[]): string =>
   squares.length <= 1 ? squares.join('') : `${squares.slice(0, -1).join(', ')} and ${squares.at(-1) ?? ''}`
 
+/** Whether Urban Development is in effect for a player: revealed, and not switched off by Anarchy (human). */
+export const hasUrbanDevelopment = (player: Playerhand): boolean =>
+  player.government !== 'Anarchy' && player.socialPolicies.some((policy) => policy.name === URBAN_DEVELOPMENT && !policy.hidden)
+
+/**
+ * The different buildings and wonders Urban Development counts for a city, by asset id: those in its outskirts, on a
+ * square it uses. A blockaded square and one a scout sends to another city are not used.
+ */
+export function urbanTilesOf(state: GameState, player: Playerhand, footprint: CityFootprintView): ReadonlyMap<string, string> {
+  const elsewhere = scoutDestinationsOf(state, player).filter((assignment) => assignment.cityPieceId !== footprint.piece.id)
+  const tiles = new Map<string, string>()
+  for (const cell of footprint.outskirts) {
+    if (!isMapCell(state.board, cell.column, cell.row) || footprint.hasEnemyFigureAt(cell)) continue
+    if (elsewhere.some((assignment) => sameCell(assignment, cell))) continue
+    const { tile } = readSquare(state, cell, undefined)
+    if (tile !== null) tiles.set(tile.assetId, tile.name)
+  }
+  return tiles
+}
+
 /**
  * What one of the player's cities can gather. Outskirts squares that an enemy figure
  * stands in give nothing (base rules p. 27); a scout gathers from its own square even if
@@ -215,11 +238,11 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
   const parts: CultureShare[] = [{ label: isMetropolis ? 'The metropolis itself' : 'The city itself', amount: isMetropolis ? 2 : 1 }]
   const notes: string[] = []
   const blockadedWithIcons: string[] = []
-  const urbanTiles = new Map<string, string>()
   const resourceSquares: string[] = []
   const unknown: string[] = []
   const coveredResources: string[] = []
   const found = new Map<ResourceKind, string[]>()
+  const foundSquares = new Map<ResourceKind, string[]>()
   const sentTo = new Map(scoutDestinationsOf(state, player).map((assignment) => [assignment.scoutPieceId, assignment]))
   const sentAway: string[] = []
   const sentAwayBy = new Set<string>()
@@ -240,13 +263,13 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
       continue
     }
     if (!reading.known) unknown.push(reading.label)
-    if (reading.tile !== null) urbanTiles.set(reading.tile.assetId, reading.tile.name)
     if (reading.culture > 0) parts.push({ label: `${sourceLabel(reading)} at ${reading.label}`, amount: reading.culture })
     if (reading.coveredResource !== null) coveredResources.push(`${resourceName(reading.coveredResource)} at ${reading.label}`)
     if (reading.resources.length > 0) resourceSquares.push(reading.label)
     for (const resource of reading.resources) {
       const square = reading.covered === 'city-state' ? `${reading.label} (${reading.source})` : reading.label
       found.set(resource, [...(found.get(resource) ?? []), square])
+      foundSquares.set(resource, [...(foundSquares.get(resource) ?? []), reading.label])
     }
   }
 
@@ -266,7 +289,8 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
   if (player.civilization?.name === INDIANS && resourceSquares.length > 0) {
     parts.push({ label: `Indians: resources at ${listSquares(resourceSquares)}`, amount: resourceSquares.length })
   }
-  if (player.socialPolicies.some((policy) => policy.name === URBAN_DEVELOPMENT && !policy.hidden) && player.government !== 'Anarchy') {
+  if (hasUrbanDevelopment(player)) {
+    const urbanTiles = urbanTilesOf(state, player, footprint)
     if (urbanTiles.size >= URBAN_DEVELOPMENT_TILES) {
       parts.push({ label: `${URBAN_DEVELOPMENT} (${listSquares([...urbanTiles.values()])})`, amount: URBAN_DEVELOPMENT_CULTURE })
     } else {
@@ -317,6 +341,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
         resource,
         label: `${resourceName(resource)} under ${army ? 'an army' : 'a scout'} at ${reading.label}${marker ? ` (${marker.label})` : ''}`,
         scoutPieceId: piece.id,
+        squares: [reading.label],
         available: true,
         unavailableReason: null,
       })
@@ -343,6 +368,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
           resource,
           label: `${resourceName(resource)} at ${listSquares(squares)}`,
           scoutPieceId: null,
+          squares: foundSquares.get(resource) ?? [],
           available: true,
           unavailableReason: null,
         },
@@ -359,7 +385,7 @@ export function cityGatheringOf(state: GameState, player: Playerhand, footprint:
   if (coveredResources.length > 0) {
     harvestNotes.push(`${listSquares(coveredResources)} ${coveredResources.length === 1 ? 'is' : 'are'} covered by a building, wonder, Great Person or disaster token and cannot be harvested.`)
   }
-  harvestNotes.push('The same resource icon cannot be harvested twice in a turn, also not by two cities. The game does not track that.')
+  harvestNotes.push('A resource icon is harvested once a turn, also not by two cities. Only an extra action (Ada Lovelace, Supply Drop) or Angkor Wat takes one again.')
 
   return {
     devote: {

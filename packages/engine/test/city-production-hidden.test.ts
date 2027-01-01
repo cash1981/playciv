@@ -123,7 +123,7 @@ describe('city production and hidden information', () => {
       })),
     }
     const city = cityProductionsOf(state, cash(state))[0]
-    // Military Science with 9 coins is +3 and Susan B. Anthony +2. Urban Development is only a note.
+    // Military Science with 9 coins is +3 and Susan B. Anthony +2. Urban Development adds nothing without two buildings.
     expect(city?.estimate).toBe(7 + 3 + 2)
     expect(city?.notes.some((note) => note.includes('Urban Development'))).toBe(true)
   })

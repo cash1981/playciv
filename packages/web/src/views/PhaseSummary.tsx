@@ -202,6 +202,13 @@ export function goToPanel(key: string, open = false, automatic = false): void {
   scrollToPanel(key, open)
 }
 
+/** Brings a panel into view without moving the page: its tab is selected, or it is opened if it was collapsed. */
+export function showPanel(key: string): void {
+  if (selectPanelTab(key)) return
+  const panel = findPanel(key)
+  if (panel !== null && panel.focus.getAttribute('aria-expanded') === 'false') panel.focus.click()
+}
+
 /** The DOM id of one card in the viewer's hand. */
 export const handItemId = (itemId: string): string => `hand-item-${itemId}`
 
@@ -293,7 +300,8 @@ export function PageShortcuts({ actions }: { readonly actions: boolean }): React
           key={shortcut.key}
           type="button"
           className="small"
-          onClick={() => goToPanel(shortcut.key)}
+          // With Your actions on the page the pyramids are read in their own panel, not in its Research tab
+          onClick={() => (shortcut.key === 'techs' && document.getElementById('tech-copy-content') !== null ? goToPanel('tech-copy', true) : goToPanel(shortcut.key))}
         >
           {shortcut.label}
         </button>

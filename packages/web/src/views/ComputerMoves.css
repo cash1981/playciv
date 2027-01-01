@@ -1,0 +1,32 @@
+.computer-speed {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* The log above the board keeps one height */
+.log-top ul.log {
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+/* A piece the computer moved or put down */
+.board-piece.board-piece-computer {
+  outline: 3px solid #ffd23f;
+  outline-offset: 2px;
+  border-radius: 4px;
+  animation: board-piece-computer 1.2s ease-in-out infinite;
+}
+
+@keyframes board-piece-computer {
+  50% {
+    outline-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-piece.board-piece-computer {
+    animation: none;
+  }
+}

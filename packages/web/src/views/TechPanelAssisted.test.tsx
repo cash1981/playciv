@@ -767,19 +767,20 @@ describe('the tech resource abilities in the tech dialog (issue #327, slice 2)',
       wonder('w3', 'wonders/bigben', 'Big Ben', 'p2'),
       wonder('w4', 'wonders/colossus', 'The Colossus', null),
       wonder('w5', 'wonders/oracle', 'The Oracle', 'p2', true),
+      wonder('w6', 'wonders/hanginggardens', 'The Hanging Gardens', 'p2'),
     ]
 
-    it('offers both choices when both can be done: obsolete lists the ancient wonders a player owns, not modern, unowned or disabled ones', async () => {
+    it('offers both choices when both can be done: obsolete lists the ancient wonders an opponent owns, not the own, modern, unowned or disabled ones', async () => {
       const send = await open('Monarchy', 'monarchy', { pieces: WONDERS })
       expect(screen.getAllByRole('radio').map((radio) => radio.closest('label')?.textContent?.trim())).toEqual(['Obsolete an ancient wonder', 'Kill a random unit'])
       expect((screen.getByLabelText(/Obsolete an ancient wonder/) as HTMLInputElement).checked).toBe(true)
       expect(screen.queryByLabelText('Player')).toBeNull()
-      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['The Pyramids (Karandras1)', 'Stonehenge (cash1981)'])
-      fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w2' } })
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['The Pyramids (Karandras1)', 'The Hanging Gardens (Karandras1)'])
+      fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w6' } })
       expect(send).not.toHaveBeenCalled()
-      expect(summary()).toBe('Obsolete Stonehenge')
+      expect(summary()).toBe('Obsolete The Hanging Gardens')
       ok()
-      expect(send.mock.calls[0]?.[4]).toEqual({ mode: 'obsolete', wonderPieceId: 'w2' })
+      expect(send.mock.calls[0]?.[4]).toEqual({ mode: 'obsolete', wonderPieceId: 'w6' })
     })
 
     it('does not offer to obsolete a wonder when no ancient wonder is owned: only the kill choice is shown', async () => {
@@ -798,6 +799,7 @@ describe('the tech resource abilities in the tech dialog (issue #327, slice 2)',
     it('opens nothing, and says why, when there is no wonder to obsolete and no unit to kill', async () => {
       const send = await open('Monarchy', 'monarchy', { pieces: [WONDERS[2]!, WONDERS[3]!], opponents: [rival('p3', 'Itchi', 0, {})] })
       expect(screen.getAllByRole('dialog')).toHaveLength(1)
+      expect(screen.getByRole('dialog').textContent).toContain('No ancient wonder is owned by another player')
       expect(screen.getByRole('dialog').textContent).toContain('Monarchy has nothing to act on')
       expect(send).not.toHaveBeenCalled()
     })
@@ -809,7 +811,7 @@ describe('the tech resource abilities in the tech dialog (issue #327, slice 2)',
       const { rerender } = render(<TechPanel gameId="game-1" busy={false} run={run} view={first} reloadCount={0} />)
       fireEvent.click(await screen.findByText('Monarchy'))
       fireEvent.click(screen.getByRole('button', { name: /^Use Monarchy/ }))
-      fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w2' } })
+      fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w6' } })
       rerender(<TechPanel gameId="game-1" busy={false} run={run} view={abilityView('Monarchy', 'monarchy', { pieces: [WONDERS[0]!] })} reloadCount={0} />)
       expect((screen.getByLabelText('Wonder') as HTMLSelectElement).value).toBe('w1')
       expect(summary()).toBe('Obsolete The Pyramids')
@@ -1079,6 +1081,10 @@ describe('Gunpowder obsolete or destroy in the tech dialog (issue #327)', () => 
     wonder('w3', 'wonders/bigben', 'Big Ben', 'p2'),
     wonder('w4', 'wonders/colossus', 'The Colossus', null),
     wonder('w5', 'wonders/oracle', 'The Oracle', 'p2', true),
+    wonder('w6', 'wonders/stonehenge', 'Stonehenge', 'p2'),
+    // The viewer's own city and the building in its outskirts
+    { id: 'c2', assetId: 'cities/redcity2', category: 'city', label: 'Red city', ...at(2, 12) },
+    building('b3', 'buildings/temple', 'Temple', 3, 12),
   ]
   const viewWith = (pieces: readonly object[], status = 'ready'): PlayerView => {
     const base = viewOf([tech('Gunpowder', 3)])
@@ -1099,21 +1105,21 @@ describe('Gunpowder obsolete or destroy in the tech dialog (issue #327)', () => 
     return { send, ...utils }
   }
 
-  it('opens on obsolete when a wonder can be chosen, lists ancient and medieval wonders a player owns, and sends the piece with the two resources', async () => {
+  it('opens on obsolete when a wonder can be chosen, lists ancient and medieval wonders another player owns, and sends the piece with the two resources', async () => {
     const { send } = await open(viewWith(PIECES))
     expect((screen.getByLabelText(/Obsolete an ancient or medieval wonder/) as HTMLInputElement).checked).toBe(true)
-    // Not the modern Big Ben, the unowned Colossus or the disabled Oracle
+    // Not the viewer's own Machu Pichu, the modern Big Ben, the unowned Colossus or the disabled Oracle
     expect(screen.getAllByRole('option').filter((option) => option.closest('select')?.getAttribute('aria-label') === 'Wonder').map((option) => option.textContent)).toEqual([
       'The Pyramids (Karandras1)',
-      'Machu Pichu (cash1981)',
+      'Stonehenge (Karandras1)',
     ])
-    fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w2' } })
+    fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w6' } })
     expect(send).not.toHaveBeenCalled()
     ok()
-    expect(send.mock.calls[0]?.slice(1, 5)).toEqual(['gunpowder', expect.any(String), 7, { ...namedPayment('Iron', 'Wheat'), mode: 'obsolete', wonderPieceId: 'w2' }])
+    expect(send.mock.calls[0]?.slice(1, 5)).toEqual(['gunpowder', expect.any(String), 7, { ...namedPayment('Iron', 'Wheat'), mode: 'obsolete', wonderPieceId: 'w6' }])
   })
 
-  it('the destroy mode lists every building on a map square with its square and whose outskirts, and sends the piece', async () => {
+  it('the destroy mode lists every building but the viewer\u2019s own, with its square and whose outskirts, and sends the piece', async () => {
     const { send } = await open(viewWith(PIECES))
     fireEvent.click(screen.getByLabelText(/Destroy a building/))
     expect(screen.getAllByRole('option').filter((option) => option.closest('select')?.getAttribute('aria-label') === 'Building').map((option) => option.textContent)).toEqual([
@@ -1153,8 +1159,8 @@ describe('Gunpowder obsolete or destroy in the tech dialog (issue #327)', () => 
 
   it('the wonder or building that was picked is gone: the one shown is the one sent', async () => {
     const { send, rerender } = await open(viewWith(PIECES))
-    fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w2' } })
-    rerender(<TechPanel gameId="game-1" busy={false} run={run} view={viewWith(PIECES.filter((entry) => (entry as { id: string }).id !== 'w2'))} reloadCount={0} />)
+    fireEvent.change(screen.getByLabelText('Wonder'), { target: { value: 'w6' } })
+    rerender(<TechPanel gameId="game-1" busy={false} run={run} view={viewWith(PIECES.filter((entry) => (entry as { id: string }).id !== 'w6'))} reloadCount={0} />)
     expect((screen.getByLabelText('Wonder') as HTMLSelectElement).value).toBe('w1')
     ok()
     expect(send.mock.calls[0]?.[4]).toEqual({ ...namedPayment('Iron', 'Wheat'), mode: 'obsolete', wonderPieceId: 'w1' })

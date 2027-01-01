@@ -235,6 +235,9 @@ importers:
       '@civ/engine':
         specifier: workspace:*
         version: link:../engine
+      '@civ/server':
+        specifier: workspace:*
+        version: link:../server
       '@milkdown/crepe':
         specifier: ^7.22.1
         version: 7.22.1(patch_hash=d27dfd4a7c40c43d58497c31bcb0ccdb93defe5fcbb1b55fc1249e73bb2cd518)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.4)(supports-color@10.2.2)(typescript@5.9.3)

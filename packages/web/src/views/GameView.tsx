@@ -20,6 +20,12 @@ import { useActivity } from '../lib/activity.js'
 import { ACTION_CANCELLED, ApiError, api } from '../lib/api.js'
 import { useInLiveLobby } from '../lib/presence.js'
 import { followLiveGame, isUrgent, LIVE_CONNECTED_MS, whenVisible } from '../lib/polling.js'
+import { computerGameLabel, useComputerOpponent } from '../lib/computerOpponent.js'
+import { useComputerSpeed } from '../lib/computerSpeed.js'
+import { useComputerTurn } from '../lib/computerTurn.js'
+import { useTakeover } from '../lib/takeover.js'
+import { ComputerSpeedSelect } from './ComputerSpeedSelect.js'
+import { isLocalGame } from '../lib/localGames.js'
 import { useLiveAlerts } from '../lib/liveAlerts.js'
 import { LivePanel } from './LivePanel.js'
 import type { DrawToken, GameRevisionSummary, GameRevisionView, PlayerDto, PlayerView } from '../lib/api.js'
@@ -42,13 +48,14 @@ import { ItemCard } from './ItemCard.js'
 import { LogPanel } from './LogPanel.js'
 import type { GameMenuActions } from './Navigation.js'
 import { OpponentHandPanel } from './OpponentHandPanel.js'
-import { PageShortcuts, PhaseSummary, handItemId } from './PhaseSummary.js'
+import { PageShortcuts, PhaseSummary, handItemId, showPanel } from './PhaseSummary.js'
 import { PhaseActionsPanel, currentPhaseOf, notYourTurnQuestion } from './PhaseTabs.js'
 import { PlayerStatusSidebar } from './PlayerStatusSidebar.js'
 import { MapPickerContext } from './mapPick.js'
 import { useAgricultureAutoOpen } from './useAgricultureAutoOpen.js'
 import { useOpenCivChoice } from './useOpenCivChoice.js'
 import type { CardRoutePreview, MapPicker, MapPickRequest } from './mapPick.js'
+import { NEWTON, PlaceGreatPersonControl } from './PlaceGreatPersonControl.js'
 import { PlayCardControl } from './PlayableCards.js'
 import { RevealedPanel } from './RevealedPanel.js'
 import { SocialPolicyPanel } from './SocialPolicyPanel.js'
@@ -56,9 +63,12 @@ import { WondersPanel } from './WondersPanel.js'
 import { TechPanel } from './TechPanel.js'
 import { focusPlayer } from './turnFocus.js'
 import { AutoRefreshSwitch } from './AutoRefresh.js'
+import { SaveGameButton } from './SaveGameButton.js'
+import { HelpHint } from './HelpHint.js'
 import { AlertSoundSwitch } from './AlertSoundSwitch.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
+import { CivilizationQuestion } from './CivilizationQuestion.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { HouseRulesPanel } from './HouseRulesView.js'
 import { PaceBadge } from './PaceBadge.js'
@@ -126,6 +136,9 @@ function PlayerChips({ player }: { readonly player: Seat }): React.JSX.Element |
   )
 }
 
+/** One array for a game that is not loaded, so nothing looks as if it changed. */
+const NO_PIECES: PlayerView['board']['pieces'] = []
+
 interface Props {
   readonly gameId: string
   /** `null` for a spectator watching without an account (issue #81). */
@@ -136,6 +149,8 @@ interface Props {
   readonly onWithdrawn: () => void
   /** The game was ended by this viewer; leave the now read-only game. */
   readonly onEnded: () => void
+  /** Goes to another game: the one the computer plays on in after somebody left this one. */
+  readonly onOpenGame?: (gameId: string) => void
   /**
    * Reports Withdraw/Delete/End game for the site menu's "Game" section (issue #177);
    * `null` while there is nothing to offer yet (spectator who is not an
@@ -314,6 +329,7 @@ export function GameView({
   onSignIn,
   onDeleted,
   onWithdrawn,
+  onOpenGame,
   onEnded,
   onGameActions,
 }: Props): React.JSX.Element {
@@ -605,9 +621,13 @@ export function GameView({
         if (isUnauthorized(caught) && player !== null) return onUnauthorized()
         // On conflict: reload so rev is fresh before the next action
         if (caught instanceof ApiError && caught.status === 409) {
+          const atTheTime = liveRevisionRef.current
           await reload()
           // The table turning out to be gone is all there is to say
           if (activeSessionRef.current !== sessionKey || tableClosedRef.current) return
+          if (viewRef.current?.vsComputer === true && liveRevisionRef.current > atTheTime) {
+            return setError('The computer moved at the same moment. Please do that again.')
+          }
         }
         if (!tableGone(caught)) setError(errorMessage(caught))
       } finally {
@@ -621,6 +641,22 @@ export function GameView({
     },
     [gameId, reload, onUnauthorized, player, sessionKey, tableGone],
   )
+
+  // A game against the computer goes on for as long as this page is open (issue #195)
+  const moveComputer = useCallback(async (tooMuch: number) => (await api.moveComputer(gameId, tooMuch)).rev, [gameId])
+  const reloadQuietly = useCallback(() => reload(true), [reload])
+  const speed = useComputerSpeed()
+  const computer = useComputerOpponent(view, { paused: busy, move: moveComputer, reload: reloadQuietly, pauseMs: speed.pauseMs })
+  useTakeover(view, onOpenGame)
+
+  const computerPieceIds = useComputerTurn({
+    gameId,
+    rev: view?.rev ?? -1,
+    pieces: view?.board.pieces ?? NO_PIECES,
+    revisions,
+    playing: computer.playing,
+    toastMs: speed.toastMs,
+  })
 
   const onLiveReady = useCallback(() => {
     void run(() => retryOnConflict(() => api.readyUp(gameId)), { playsOn: false })
@@ -927,7 +963,21 @@ export function GameView({
           </h1>
           <span className="muted" style={{ fontSize: '0.9rem' }}>{displayedView.name}</span>
           {isGamePace(displayedView.pace) && <PaceBadge pace={displayedView.pace} />}
-          {displayedView.unrated === true && <span className="tag">Unrated</span>}
+          {displayedView.vsComputer === true
+            ? <span className="tag" role="status">{computer.playing ? 'The computer is playing …' : (isLocalGame(gameId) ? 'On this device · ' : '') + computerGameLabel(displayedView.computerLevel)}</span>
+            : displayedView.unrated === true && <span className="tag">Unrated</span>}
+          {displayedView.vsComputer === true && isLocalGame(gameId) && (
+            <HelpHint label="Where this game is saved">
+              <p>This game runs in your browser and is saved only on this device.</p>
+              <p>
+                You will not find it on another device or in another browser, also when you sign in with the same account.
+                Clearing the site data removes it.
+              </p>
+            </HelpHint>
+          )}
+          {computer.stopped && (
+            <button type="button" className="small info" onClick={computer.retry}>Let the computer try again</button>
+          )}
           {ended && displayedView.winner !== null && <span className="tag">ended</span>}
           <span style={{ flex: 1 }} />
           {view?.live === true && view.active && view.you !== null && <AlertSoundSwitch />}
@@ -962,6 +1012,8 @@ export function GameView({
               Sign in to join
             </button>
           )}
+          {isLocalGame(gameId) && <SaveGameButton gameId={gameId} />}
+          {displayedView.vsComputer === true && !ended && <ComputerSpeedSelect />}
           {/* A shortcut to the menu's End game: players missed it in the hamburger menu. */}
           {menuActions !== null && menuActions.canEnd && (
             <button
@@ -997,6 +1049,10 @@ export function GameView({
         <PageShortcuts actions={hasActionsPanel(displayedView)} />
       </div>
 
+      {!replaying && view?.civChoice !== undefined && (
+        <CivilizationQuestion gameId={gameId} civilizations={view.civChoice.civilizations} busy={busy} run={run} />
+      )}
+
       {!replaying && (
         <LivePanel
           view={view}
@@ -1008,11 +1064,16 @@ export function GameView({
           onExpired={onLiveExpired}
           onAnswer={onLiveAnswer}
           onKick={onLiveKick}
+          {...(onOpenGame === undefined ? {} : { onOpenGame })}
           onKickExpired={onLiveKickExpired}
         />
       )}
 
+      {/* A game against the computer has its log here, with the replay buttons in it (issue #512) */}
+      {(() => {
+        const bar = (
       <GlobalReplayBar
+        inLog={displayedView.vsComputer === true}
         revisions={revisions}
         selectedRevision={selectedRevision}
         busy={busy}
@@ -1027,7 +1088,20 @@ export function GameView({
             setBusy(false)
           })()
         }}
-      />
+      />)
+        return displayedView.vsComputer !== true ? bar : (
+          <LogPanel
+            gameId={gameId}
+            busy={busy || locked}
+            readOnly={replaying || locked}
+            run={run}
+            reloadCount={reloadCount}
+            historical={historical}
+            view={displayedView}
+            controls={bar}
+          />
+        )
+      })()}
 
       {/* The page runs: header and summary, the board, Your actions (End turn, the card
           buttons, a waiting choice and the viewer's own cities), Your cards, then the
@@ -1082,6 +1156,7 @@ export function GameView({
         outOfTurnQuestion={notYourTurnQuestion(displayedView)}
         {...(usesTileChoice({ ...displayedView, houseRules: displayedView.houseRules ?? [] }) ? { tileChoice: { mayExplore: isOwnMovement(displayedView) } } : {})}
         {...(pickSquares === undefined ? {} : { pickSquares })}
+        {...(replaying ? {} : { computerPieceIds })}
         statusSidebar={
           <PlayerStatusSidebar
             gameId={gameId}
@@ -1107,8 +1182,12 @@ export function GameView({
 
       <PanelStack>
         {/* Your cards sit directly under Your actions; the log and the revealed feed are last. */}
-        <HandPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} />
+        <HandPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} replaying={replaying} />
         <DrawPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} />
+        {/* The pyramids to read, without going to Research; research itself stays there */}
+        {hasActionsPanel(displayedView) && (
+          <TechPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} reloadCount={reloadCount} historical={historical} copy />
+        )}
         {/* The tech content lives in the Research tab of Your actions. A viewer without
             that panel (a spectator, or a player with nothing to act on) still gets the
             public tech pyramids here, as a panel with its own heading. */}
@@ -1165,15 +1244,17 @@ export function GameView({
           readOnly={displayedView.you === null || replaying || locked}
           run={run}
         />
-        <LogPanel
-          gameId={gameId}
-          busy={busy || locked}
-          readOnly={replaying || locked}
-          run={run}
-          reloadCount={reloadCount}
-          historical={historical}
-          view={displayedView}
-        />
+        {displayedView.vsComputer !== true && (
+          <LogPanel
+            gameId={gameId}
+            busy={busy || locked}
+            readOnly={replaying || locked}
+            run={run}
+            reloadCount={reloadCount}
+            historical={historical}
+            view={displayedView}
+          />
+        )}
         <RevealedPanel gameId={gameId} reloadCount={reloadCount} historical={historical} />
       </PanelStack>
       </>
@@ -1209,7 +1290,10 @@ export function GlobalReplayBar({
   busy,
   onRevision,
   onLive,
+  inLog = false,
 }: {
+  /** Inside the log, which shows the lines itself: only the buttons. */
+  readonly inLog?: boolean
   readonly revisions: readonly GameRevisionSummary[]
   readonly selectedRevision: number | null
   readonly busy: boolean
@@ -1227,7 +1311,7 @@ export function GlobalReplayBar({
   const canGoForward = selectedRevision !== null && selectedIndex >= 0 && selectedIndex < revisions.length - 1
 
   return (
-    <div className="panel replay-bar global-replay-bar" aria-label="Game revision history">
+    <div className={inLog ? 'replay-bar' : 'panel replay-bar global-replay-bar'} aria-label="Game revision history">
       <button
         className="small"
         disabled={busy || !canGoBack}
@@ -1260,10 +1344,12 @@ export function GlobalReplayBar({
           </>
         )}
       {hasNewer && <span className="tag revealed">Newer revisions available</span>}
-      <span className="muted replay-what">
-        {winnerLine ?? current?.publicDescription ?? ''}
-        {current !== undefined && winnerLine === null && ` — ${current.actor.username}`}
-      </span>
+      {!inLog && (
+        <span className="muted replay-what">
+          {winnerLine ?? current?.publicDescription ?? ''}
+          {current !== undefined && winnerLine === null && ` — ${current.actor.username}`}
+        </span>
+      )}
     </div>
   )
 }
@@ -1443,7 +1529,7 @@ function DrawPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
  * beside it. Issue #190 grouped the Revealed/Discarded panel instead of this
  * one; the human asked for that to be reverted and the grouping moved here.
  */
-function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
+function HandPanel({ gameId, busy, run, view, replaying }: PanelProps & { readonly replaying: boolean }): React.JSX.Element {
   const items = view.you?.items ?? []
   const opponents = view.opponents
   const blockadedTypes = view.you?.blockadedGreatPersonTypes ?? []
@@ -1451,6 +1537,15 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
     (item) => item.kind === 'cultureI' || item.kind === 'cultureII' || item.kind === 'cultureIII',
   ).length
   const cultureSize = view.you?.stats?.cultureHandSize
+  // A civilization to choose is in the hand: show it, whatever tab or collapsed state was left from an earlier game.
+  // Not for an earlier revision being looked at, where nothing can be chosen
+  const choosingCiv = !replaying && items.some((item) => item.kind === 'civ')
+  useEffect(() => {
+    if (!choosingCiv) return undefined
+    // The tabs register after the first render
+    const timer = window.setTimeout(() => showPanel('hand'), 0)
+    return () => window.clearTimeout(timer)
+  }, [choosingCiv])
 
   return (
     <CollapsiblePanel id="hand" title={`Your hand (${items.length})`} defaultOpen>
@@ -1503,7 +1598,8 @@ export function endBattleQuestion(
   pieces: readonly { readonly id: string; readonly assetId: string }[],
 ): string {
   const both = summaries.filter((side) => side.kind === 'player').length === 2
-  const cards = `${both ? 'Both battlehands, killed units included, are' : 'The battlehand, killed units included, is'} revealed in the log, and the killed units' cards are discarded.`
+  const barbarians = summaries.some((side) => side.kind === 'barbarians')
+  const cards = `${both ? 'Both battlehands, killed units included, are' : 'The battlehand, killed units included, is'} revealed in the log, and the killed units' cards${barbarians ? ' and the barbarians' : ''} are discarded.`
   const winner = battleWinner(summaries)
   const defence = summaries.find((side) => side.side === 'defender')?.cityDefence ?? null
   const city = defence === null ? undefined : pieces.find((piece) => piece.id === defence.cityPieceId)
@@ -1654,59 +1750,13 @@ export function HandItem({
         run={run}
         opponents={opponents}
       />
-      {item.kind === 'greatperson' && item.name === 'Sir Isaac Newton' && (
-        <PlaceGreatPersonControl item={item} gameId={gameId} busy={busy} run={run} />
+      {item.kind === 'greatperson' && item.name === NEWTON && (
+        <PlaceGreatPersonControl itemId={item.id} name={item.name} gameId={gameId} busy={busy} run={run} />
       )}
-      {playable !== undefined && view !== undefined && (
+      {playable !== undefined && view !== undefined && playable.name !== NEWTON && (
         <PlayCardControl card={playable} gameId={gameId} view={view} busy={busy} run={run} />
       )}
     </ItemCard>
-  )
-}
-
-/**
- * "Place in tech pyramid" — Sir Isaac Newton's printed effect: *"Before
- * researching, you may place this card facedown in your tech pyramid as a
- * blank tech card of level IV or less. It remains in your tech pyramid for
- * the rest of the game, even if Newton dies."* New in this port, no
- * old-system equivalent — see the pyramid-reposition task brief. Deliberately
- * unvalidated: any pyramid row 1-5 is accepted, not just "level IV or less".
- */
-function PlaceGreatPersonControl({
-  item,
-  gameId,
-  busy,
-  run,
-}: {
-  readonly item: Item
-  readonly gameId: string
-  readonly busy: boolean
-  readonly run: Run
-}): React.JSX.Element {
-  const [slot, setSlot] = useState<1 | 2 | 3 | 4 | 5>(1)
-
-  return (
-    <span className="row">
-      <select
-        aria-label={`Pyramid row for ${itemName(item)}`}
-        value={slot}
-        disabled={busy}
-        onChange={(event) => setSlot(Number(event.target.value) as 1 | 2 | 3 | 4 | 5)}
-      >
-        {[1, 2, 3, 4, 5].map((level) => (
-          <option key={level} value={level}>
-            Row {level}
-          </option>
-        ))}
-      </select>
-      <button
-        className="small"
-        disabled={busy}
-        onClick={() => void run(() => api.placeGreatPersonInPyramid(gameId, item.id, slot))}
-      >
-        Place in tech pyramid
-      </button>
-    </span>
   )
 }
 
@@ -2317,7 +2367,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               <button
                 className="small danger"
                 disabled={busy || noMutations}
-                title="Ends the battle, shows the battlehands in the log and discards the killed units' cards"
+                title="Ends the battle, shows the battlehands in the log and discards the killed units' cards and any barbarians"
                 onClick={() => {
                   if (!window.confirm(endBattleQuestion(battleSummary, view.board.pieces))) return
                   void runBattleAction(() => api.endBattleArena(gameId, rev))

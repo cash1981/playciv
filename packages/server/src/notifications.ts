@@ -282,6 +282,9 @@ export interface Notifications {
   releaseStuckQueuedRecipients(): Promise<ReleaseStuckResult>
 }
 
+/** A live game is played at the table (issue #473), and a game against the computer waits for nobody else (issue #195). */
+const sendsNoMail = (game: GameState): boolean => game.live === true || game.vsComputer === true
+
 export function createNotifications(config: NotificationsConfig): Notifications {
   const { repo, mailer } = config
   const appOrigin = (config.appOrigin ?? DEFAULT_APP_ORIGIN).replace(/\/+$/, '')
@@ -344,8 +347,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     body: string,
     held = false,
   ): Promise<void> {
-    // A live game sends no game mail at all
-    if (game.live === true) return
+    if (sendsNoMail(game)) return
     for (const player of game.players) {
       if (!include(player)) continue
       await notify(player.playerId, subject, body, held ? game.id : undefined)
@@ -603,8 +605,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     },
 
     async turnHolderChanged(before: GameState, after: GameState, actorId?: string): Promise<void> {
-      // A live game is played at the table: its page says whose turn it is (issue #473)
-      if (after.live === true) return
+      if (sendsNoMail(after)) return
       // The action that passed the turn on can win the game: then nobody is asked to play
       if (!after.active) return
       const holder = turnHolder(after)
@@ -627,7 +628,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     },
 
     async battleTurnChanged(after: GameState, endedByPlayerId: string): Promise<void> {
-      if (after.live === true) return
+      if (sendsNoMail(after)) return
       const battle = after.battle
       if (battle === null) return
       const recipientId = battle[battle.turn].playerId
@@ -645,8 +646,7 @@ export function createNotifications(config: NotificationsConfig): Notifications 
     async killVotesOpened(before: GameState, after: GameState, actorId: string): Promise<void> {
       // Every question is one of an assisted action, so most writes stop here
       if (before.assistedActions === after.assistedActions) return
-      // At a live table the page asks: no game mail (issue #473)
-      if (after.live === true || !after.active) return
+      if (sendsNoMail(after) || !after.active) return
       for (const { playerId } of after.players) {
         if (playerId === actorId) continue
         const known = new Set(pendingKillsView(before, playerId).filter((kill) => kill.yours).map((kill) => kill.recordId))

@@ -3,23 +3,49 @@
  * shows.
  */
 
-import { answerEndGame, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, refusePlayer, renameSeats, startKick } from '@civ/engine'
+import { answerEndGame, continueWithComputer, expireReadyCheck, leaveLiveGame, markReady, proposeEndGame, refusePlayer, renameSeats, startKick, tickClock } from '@civ/engine'
 import type { EngineError, GameState } from '@civ/engine'
 import type { Context } from 'hono'
 
 import type { App } from '../app.js'
+import { newId } from '../auth.js'
 import {
-  applyToGame, asRecord, authenticateOptionallyWith, authenticateWith, completeOverdueKick, currentPlayer, optionalString,
+  applyToGame, asRecord, authenticateOptionallyWith, authenticateWith, completeOverdueKick, createGameRevision, currentPlayer,
+  optionalString, stampLog,
 } from '../context.js'
 import type { AppContext, Variables } from '../context.js'
 import { sendError } from '../errors.js'
 import type { PresencePlace } from '../store/types.js'
-import { toPublicSummary, winnerDescription } from './games.js'
+import { toPublicSummary, unusedName, winnerDescription } from './games.js'
 
 /** The client sends a heartbeat every two minutes; two missed ones and the player no longer counts as online. */
 export const PRESENCE_WINDOW_MS = 300_000
 
 type Action = (state: GameState) => { ok: true; value: GameState } | { ok: false; error: EngineError }
+
+/**
+ * Saves the game the others play on in, with the computer in the leaver's seat (issue #522). The result is already saved
+ * and stands whatever happens here, so nothing thrown may fail the leave.
+ */
+async function continueAfterLeaving(context: AppContext, c: Context<{ Variables: Variables }>, finished: GameState): Promise<void> {
+  if (finished.continuedAs === undefined) return
+  try {
+    const taken = new Set((await context.repo.allGames()).map((game) => game.name.toLowerCase()))
+    const made = continueWithComputer(finished, {
+      gameId: finished.continuedAs,
+      name: unusedName(`${finished.name}, with the computer`, taken),
+    })
+    if (!made.ok) throw new Error(JSON.stringify(made.error))
+    const now = new Date().toISOString()
+    // Its clock starts here: ending the finished game stopped it
+    const game = tickClock(stampLog({ ...made.value, createdAt: now }, now), now)
+    const saved = await context.repo.saveGameWithRevision(
+      game, createGameRevision(finished, game, currentPlayer(c), now, 'The computer took over'), null)
+    if (!saved) throw new Error(`A game with id ${game.id} already exists`)
+  } catch (error) {
+    console.error('The computer could not take over', finished.id, error)
+  }
+}
 
 export function registerLiveRoutes(app: App, context: AppContext): void {
   const auth = authenticateWith(context)
@@ -88,10 +114,14 @@ export function registerLiveRoutes(app: App, context: AppContext): void {
 
   app.post('/api/games/:gameId/leave', auth, async (c) => {
     const playerId = currentPlayer(c).id
+    // Made here, so that the finished game can say where the play goes on
+    const continueAs = newId()
     return applyToGame(context, c, c.req.param('gameId'),
-      (state) => leaveLiveGame(state, { playerId, at: new Date().toISOString() }), undefined, {
+      (state) => leaveLiveGame(state, { playerId, at: new Date().toISOString(), continueAs }), undefined, {
         after: async ({ before, after }) => {
-          if (before.active && !after.active) await context.notifications.gameEnded(after)
+          if (!before.active || after.active) return
+          await continueAfterLeaving(context, c, after)
+          await context.notifications.gameEnded(after)
         },
       })
   })

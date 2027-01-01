@@ -10,6 +10,7 @@
 import { DEFAULT_TIME_CONTROL, newClock } from './clock.js'
 import type { TimeControl } from './clock.js'
 
+import type { ComputerLevel } from './computer/level.js'
 import { createBoardForPlayers, tileAssetIdForNumber } from './board.js'
 import { CITY_STATES } from './data/city-states.js'
 import { CULTURE_CARDS } from './data/culture-cards.js'
@@ -152,6 +153,12 @@ export interface CreateGameOptions {
   readonly timeControl?: TimeControl
   /** A game that counts nowhere in the highscore. Rated when left out. */
   readonly unrated?: boolean
+  /** A game against the computer (issue #195). It takes its seat by `joinGame`, like anybody. */
+  readonly vsComputer?: boolean
+  /** Against the computer: ask the person which civilizations to play before any card is dealt. */
+  readonly askCivilizations?: boolean
+  /** How hard the computer plays; normal when left out. Only a game against it keeps one. */
+  readonly computerLevel?: ComputerLevel
   /** The reputation needed to join; only a live game keeps it. */
   readonly minReputation?: number
 }
@@ -266,6 +273,9 @@ export function createGame(options: CreateGameOptions): GameState {
     houseRules: options.houseRules ?? [],
     pace: options.pace ?? null,
     ...(options.unrated === true ? { unrated: true } : {}),
+    ...(options.vsComputer === true ? { vsComputer: true } : {}),
+    ...(options.vsComputer === true && options.askCivilizations === true ? { civChoiceOpen: true as const } : {}),
+    ...(options.vsComputer === true && options.computerLevel !== undefined && options.computerLevel !== 'normal' ? { computerLevel: options.computerLevel } : {}),
     ...(options.live === true
       ? { live: true, clock: newClock(options.timeControl ?? DEFAULT_TIME_CONTROL) }
       : {}),

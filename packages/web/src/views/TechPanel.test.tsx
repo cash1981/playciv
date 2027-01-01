@@ -762,3 +762,19 @@ describe('TechPanel picker', () => {
     expect(screen.getByRole('dialog').textContent).toContain('Writing — Level 1')
   })
 })
+
+describe('the read-only Tech tree panel', () => {
+  it('shows the pyramids in a panel that can be minimized, with nothing that changes the game', () => {
+    const available = vi.spyOn(api, 'availableTechs').mockResolvedValue([])
+    const { container } = render(
+      <TechPanel gameId="game-1" busy={false} run={run} view={view([tech('Pottery', true)], [opponent('p2', 'rival')])} reloadCount={0} copy />,
+    )
+    expect(screen.getByRole('button', { name: /Tech tree/ }).getAttribute('aria-expanded')).toBe('true')
+    expect(tabNames()).toEqual(['cash1981', 'rival'])
+    expect(container.textContent).toContain('Pottery')
+    expect(screen.queryByRole('button', { name: 'Reveal now' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Level 1' })).toBeNull()
+    expect(container.querySelector('#techs')).toBeNull()
+    expect(available).not.toHaveBeenCalled()
+  })
+})

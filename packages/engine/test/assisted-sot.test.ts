@@ -90,7 +90,7 @@ describe('the gate every Start of Turn action passes', () => {
 
 describe('Expansionism', () => {
   it('gives 1 trade for each city and each city-state you control', () => {
-    let state = sotTurn({ policies: ['Expansionsim'], trade: 4 })
+    let state = sotTurn({ policies: ['Expansionism'], trade: 4 })
     state = put(state, CASH1981, 'cities/redcapital2', 3, 3)
     state = put(state, CASH1981, 'cities/redcity2', 9, 9)
     state = put(state, CASH1981, 'city-states/cs1', 5, 5)
@@ -102,7 +102,7 @@ describe('Expansionism', () => {
   })
 
   it('does not count a city-state with only an enemy figure on it, nor a city of another colour', () => {
-    let state = sotTurn({ policies: ['Expansionsim'] })
+    let state = sotTurn({ policies: ['Expansionism'] })
     state = put(state, CASH1981, 'cities/redcapital2', 3, 3)
     state = put(state, KARANDRAS1, 'cities/bluecapital2', 12, 12)
     state = put(state, CASH1981, 'city-states/cs2', 5, 5)
@@ -111,7 +111,7 @@ describe('Expansionism', () => {
   })
 
   it('is once per turn, and a confirmed repeat is refused', () => {
-    const state = unwrap(act(sotTurn({ policies: ['Expansionsim'] }), 'expansionism', 'req-1'))
+    const state = unwrap(act(sotTurn({ policies: ['Expansionism'] }), 'expansionism', 'req-1'))
     expect(status(state, 'expansionism').status).toBe('used')
     expect(toPlayerView(state, CASH1981).you?.availableActions.find((action) => action.action === 'expansionism')).toMatchObject({
       status: 'used',
@@ -139,7 +139,7 @@ describe('Expansionism', () => {
   })
 
   it('takes the trade off again when undone by the vote, and frees the use', () => {
-    const base = put(sotTurn({ policies: ['Expansionsim'], trade: 2 }), CASH1981, 'cities/redcapital2', 3, 3)
+    const base = put(sotTurn({ policies: ['Expansionism'], trade: 2 }), CASH1981, 'cities/redcapital2', 3, 3)
     const state = unwrap(act(base, 'expansionism', 'req-1'))
     expect(me(state).stats.trade).toBe(3)
     const undone = undoByVote(state, 'req-1')

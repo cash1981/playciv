@@ -29,6 +29,7 @@ export const PANEL_TAB_ORDER: readonly string[] = [
   'hand',
   'draw',
   'techs',
+  'tech-copy',
   'chat-orders',
   'opponent-hands',
   'battle',

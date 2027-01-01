@@ -224,10 +224,10 @@ describe('CityCard, Communism (#494)', () => {
 
   it('says that a lower number set by hand is not used, and still shows the doubled figure', () => {
     renderCards([
-      city({ pieceId: 'city-2', label: 'City B2', override: 3, communism, buildingProgram: true, withBuildingProgram: 16 }),
+      city({ pieceId: 'city-2', label: 'City B2', override: 3, communism, buildingProgram: true, withBuildingProgram: 18 }),
     ])
     expect(figure()).toContain('the 3 set by hand here is lower and not used')
-    expect(screen.getByText('Building Program in place: 16 if this city produces now')).toBeTruthy()
+    expect(screen.getByText('Building Program in place: 18 if this city produces now')).toBeTruthy()
   })
 })
 

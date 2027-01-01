@@ -15,6 +15,7 @@ import { countLinesIn } from './assisted-culture.js'
 import { wonderBlock } from './assisted-wonder-free.js'
 import { areaAt, areaSlotRegion, playerAreas } from './board.js'
 import { cityActionsOf } from './city-actions.js'
+import type { HarvestChoiceView } from './city-gather.js'
 import type { EngineError } from './errors.js'
 import { appendLog } from './log.js'
 import { err, ok } from './result.js'
@@ -31,10 +32,12 @@ export const ANGKOR_WAT_KEY = 'wonder:angkorwat'
 export interface AngkorWatOption {
   readonly status: 'ready' | 'used' | 'unavailable'
   readonly reason: string
+  /** What the second harvest can take, after a first one this turn: it may share that one's square. */
+  readonly choices?: readonly HarvestChoiceView[]
 }
 
 /** The latest applied harvest of the city this turn: the first of the two, or `undefined`. */
-function harvestOfThisTurn(state: GameState, player: Playerhand, cityPieceId: string): AssistedActionRecord | undefined {
+export function harvestOfThisTurn(state: GameState, player: Playerhand, cityPieceId: string): AssistedActionRecord | undefined {
   const turn = turnStatus(state).currentTurn
   return state.assistedActions.filter(
     (record) =>
@@ -130,7 +133,7 @@ export const angkorWatHarvest: AssistedActionDefinition = {
     if (first === undefined) {
       return err(failed(`Harvest with ${city.label} first; Angkor Wat gives it a second harvest in the same action.`))
     }
-    const choice = city.harvest.choices.find(
+    const choice = (city.harvest.angkorWat?.choices ?? city.harvest.choices).find(
       (candidate) => candidate.resource === resource && candidate.scoutPieceId === (scoutPieceId ?? null),
     )
     if (choice === undefined) {
@@ -178,6 +181,7 @@ export const angkorWatHarvest: AssistedActionDefinition = {
         resource,
         pieceId: entry.change.piece.id,
         historyId: entry.id,
+        squares: choice.squares,
         pairedWith: first.id,
       },
       logId: lastLogId(logged),

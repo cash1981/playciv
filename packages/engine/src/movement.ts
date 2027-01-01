@@ -75,11 +75,19 @@ export interface FigureMovementOptions {
    * it has none left or a card has locked it. Exploring does not move or lock the figure.
    */
   readonly explore: readonly MovementDestination[]
+  /** For a group only: the most movement any one of them has left, when one of them may pay for exploring after a walk. */
+  readonly payerRemaining?: number
 }
 
 /** The turn value bookkeeping for a piece, or `null` when it has none. */
 export const movementOf = (piece: BoardPiece, turnNumber: number): PieceMovement | null =>
   piece.movement?.turn === turnNumber ? piece.movement : null
+
+/** Why a figure that is locked for the turn may not move. */
+export const lockedReason = (label: string, movement: PieceMovement): string =>
+  movement.endedByAnother === true
+    ? `${label} stopped when another of your figures moved. Undo that move to move it again.`
+    : `${label} has no movement left this turn. Undo a move on the board to move it again.`
 
 /** The total of a Movement expression such as `3+1`. */
 export function movementTotal(expression: string): number {
@@ -331,11 +339,15 @@ export function figureMovementOptions(
   const speed = travelSpeedOf(player, piece, turnNumber)
   const remaining = Math.max(0, speed - used)
   const squareLocked = lockedCells.some((cell) => keyOf(cell) === keyOf(start))
+  const rules = figureRulesOf(board, player, piece, lockedCells, forbiddenCells)
+  // Exploring costs 1. From water it may not end its move in (Navigation, England) the figure also has to get back to land
+  const water = waterRulesOf(player)
+  const atSea = water.cross && !water.end && isWaterForMovement(board, start, metropolisSquares(board))
   // A lock (a move that ended on a hut, village or enemy, a spent allowance, Galileo, Steam Power) means no more
   // movement this turn, and exploring is movement.
   const cardLocked = saved?.locked === true
   const explore: MovementDestination[] =
-    remaining >= 1 && !cardLocked
+    remaining >= 1 && !cardLocked && (!atSea || rules.getsAshore(start, remaining))
       ? exploreTargetsFrom(board, start).map((cell) => ({
           ...cell,
           label: `${columnLabel(cell.column)}${cell.row + 1}`,
@@ -345,7 +357,6 @@ export function figureMovementOptions(
   if (squareLocked) return { speed, used, remaining, locked, squareLocked: true, destinations: [], explore }
   if (locked || remaining === 0) return { speed, used, remaining, locked, destinations: [], explore }
 
-  const rules = figureRulesOf(board, player, piece, lockedCells, forbiddenCells)
   const distances = new Map<string, number>([[keyOf(start), 0]])
   const queue: Cell[] = [start]
   const destinations: MovementDestination[] = []
@@ -384,6 +395,8 @@ interface FigureRules {
   readonly canLeave: (cell: Cell) => boolean
   /** The destination the figure may end its move on after `distance` squares, or `undefined` when it may not end there. */
   readonly endingAt: (cell: Cell, distance: number, remaining: number) => MovementDestination | undefined
+  /** Whether a figure with `movement` left in water could explore from there and still walk to land it may end on. */
+  readonly getsAshore: (from: Cell, movement: number) => boolean
 }
 
 function figureRulesOf(
@@ -419,7 +432,13 @@ function figureRulesOf(
   const sacrificeKeys = russian ? cityKeys : new Set<string>()
   const scoutForbidden = attacker ? new Set<string>() : new Set([...scoutForbiddenSquares(board, player), ...(russian ? [] : cityKeys)])
 
-  return {
+  // Where the figure stands now: it may always go back there, since leaving it made room
+  const home: Cell = {
+    column: Math.floor((piece.x + piece.width / 2) / board.squareSize),
+    row: Math.floor((piece.y + piece.height / 2 - mapTop(board)) / board.squareSize),
+  }
+
+  const rules: FigureRules = {
     canEnter: (next) => {
       if (!isMapCell(board, next.column, next.row)) return false
       // A scout never attacks, so it does not enter another player's square at all without Flight.
@@ -446,9 +465,9 @@ function figureRulesOf(
     },
     endingAt: (cell, distance, remaining) => {
       // A figure that may only cross water (Navigation, England) still stops in it next to fog, to open the tile there, but only
-      // with movement left to explore with (1); the next move takes it out to land.
+      // with movement left to explore with and then to get back to land.
       const mayEndHere = isWaterForMovement(board, cell, bridges)
-        ? water.end || (distance < remaining && exploreTargetsFrom(board, cell).length > 0)
+        ? water.end || (exploreTargetsFrom(board, cell).length > 0 && rules.getsAshore(cell, remaining - distance))
         : true
       const key = keyOf(cell)
       if (
@@ -469,7 +488,28 @@ function figureRulesOf(
         ...(occupancy.foreign.has(key) || resourceStops.has(key) || cityKeys.has(key) ? { ends: true } : {}),
       }
     },
+    getsAshore: (from, movement) => {
+      const seen = new Set([keyOf(from)])
+      let edge: readonly Cell[] = [from]
+      // 1 is for the exploration itself; the tile it will open is not known, so only land that is there now counts
+      for (let steps = 1; steps <= movement - 1 && edge.length > 0; steps += 1) {
+        const further: Cell[] = []
+        for (const cell of edge) {
+          if (steps > 1 && !rules.canLeave(cell)) continue
+          for (const next of neighboursOf(cell)) {
+            const isHome = keyOf(next) === keyOf(home)
+            if (seen.has(keyOf(next)) || !(isHome || rules.canEnter(next))) continue
+            seen.add(keyOf(next))
+            if (!isWaterForMovement(board, next, bridges) && (isHome || rules.endingAt(next, steps, movement) !== undefined)) return true
+            further.push(next)
+          }
+        }
+        edge = further
+      }
+      return false
+    },
   }
+  return rules
 }
 
 /** The result of checking or planning a route: the full square list and where it ends, or why it is not legal. */
@@ -499,9 +539,7 @@ function travelBlock(
   if (lockedCells.some((cell) => keyOf(cell) === keyOf(start))) {
     return `${piece.label} is locked on ${labelOf(start)} and may not leave its square this turn.`
   }
-  if (saved?.locked === true) {
-    return `${piece.label} has no movement left this turn. Undo a move on the board to move it again.`
-  }
+  if (saved?.locked === true) return lockedReason(piece.label, saved)
   const remaining = Math.max(0, travelSpeedOf(player, piece, turnNumber) - (saved?.used ?? 0))
   if (remaining === 0) return `${piece.label} has no movement left this turn.`
   return { start, remaining }
@@ -635,6 +673,15 @@ function shortestLeg(
 }
 
 /**
+ * Whether the player's figures are on water they may cross but not end a move in (Navigation, England): each of them then
+ * has to keep the movement to get back to land, so all of them must be able to explore from there, not only the one that pays.
+ */
+export function mustGetAshore(board: Board, player: MovementPlayer, cell: Cell): boolean {
+  const water = waterRulesOf(player)
+  return water.cross && !water.end && isWaterForMovement(board, cell, metropolisSquares(board))
+}
+
+/**
  * What a group of the player's figures on one square can do together, for the preview: the squares every one of them
  * can reach (the farthest of their distances), the least movement left and the lowest speed. A square that ends the
  * move of any one of them ends the group's move. `null` when the figures are not all the player's own, not on one
@@ -679,13 +726,17 @@ export function groupMovementOptions(
     const contact = matches.some((match) => match?.contact === true)
     return [{ ...destination, distance, ...(ends ? { ends: true } : {}), ...(contact ? { contact: true } : {}) }]
   })
-  const exploring = (options[0] as FigureMovementOptions).explore.filter((cell) =>
-    options.every((other) => other.explore.some((candidate) => candidate.column === cell.column && candidate.row === cell.row)),
-  )
+  // Exploring takes the movement of one figure only, so one that can is enough
+  const atSea = mustGetAshore(board, player, start)
+  const exploring = options.flatMap((entry) => entry.explore).filter((cell, index, all) => {
+    const same = (candidate: Cell): boolean => candidate.column === cell.column && candidate.row === cell.row
+    return all.findIndex(same) === index && (!atSea || options.every((other) => other.explore.some(same)))
+  })
   return {
     speed: Math.min(...options.map((entry) => entry.speed)),
     used: Math.max(...options.map((entry) => entry.used)),
     remaining,
+    ...(atSea ? {} : { payerRemaining: Math.max(...options.map((entry) => (entry.locked ? 0 : entry.remaining))) }),
     locked: options.some((entry) => entry.locked),
     ...(options.some((entry) => entry.squareLocked === true) ? { squareLocked: true } : {}),
     destinations: options.some((entry) => entry.locked || entry.squareLocked === true) ? [] : destinations,

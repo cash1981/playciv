@@ -25,7 +25,7 @@ import { figureBelongsTo } from '../movement.js'
 import { mapTokensOf } from '../zheng-he.js'
 import { armyContactOpponent, removePiece, tagStartedBattle, travelFigure } from './board.js'
 import { collectMapToken } from './collect-token.js'
-import { conquestCivOf, pendingConquestOf, withPendingConquest } from '../conquest.js'
+import { pendingConquestOf, withPendingConquest } from '../conquest.js'
 import { enemyCityCentredAt, figureKindOf } from '../disband.js'
 import { initiateBattle } from './arena.js'
 import { killScoutsAlone } from '../loot-board.js'
@@ -35,9 +35,10 @@ export interface TravelCollectingInput extends TravelFigureInput {
   /** The player agreed to draw the hut or village the figure ends on. Without it the token stays where it is. */
   readonly collectToken?: boolean
   /**
-   * An army that ends on a village fights the barbarians for it: the battle starts after the move and the token is never
-   * collected by the move (the village is got from the conquest offer after a won battle, `conquest.ts`). Ignored for a scout,
-   * a disbanding move, a square with another player's figures, a square without a village and while a battle is active.
+   * The player takes the fight for the village the army ends on: the battle starts after the move and the token is never
+   * collected by the move (the village is got from the conquest offer after a won battle, `conquest.ts`). Such a move is
+   * refused without it (`mustFightForVillage`). Ignored for a scout, a disbanding move, a square with another player's
+   * figures, a square without a village and while a battle is active.
    */
   readonly fightVillage?: boolean
   /**
@@ -112,17 +113,22 @@ function travelAndSettle(state: GameState, input: TravelCollectingInput): Result
     return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: "A scout does not enter another player's city: only a Russian scout does, to be sacrificed there for a tech." })
   }
   const fights = fightsForVillage(state, input)
+  if (!fights && mustFightForVillage(state, input)) {
+    return err({
+      kind: 'FIGURE_MOVE_ILLEGAL',
+      reason: state.battle === null
+        ? 'An army that ends on a village must fight the barbarians for it.'
+        : 'An army that ends on a village must fight the barbarians for it. End the battle that is on first.',
+    })
+  }
   const historyBefore = state.board.history.length
   const moved = travelAndCollect(state, fights ? { ...input, collectToken: false } : input)
   if (!moved.ok || input.disband === true) return moved
   // Judged on the board before the move: a village token that was collected on it is gone from the square now
   const conquest = pendingConquestOf(state, input.playerId, input.pieceId, { column: input.column, row: input.row })
-  // A village drawn on the move is nothing left to offer, unless the civ has an extra reward (Roman advance, Chinese culture)
+  // A village drawn on the move (only the Zulu do that) leaves nothing to offer
   const drawn = conquest?.kind === 'village' && !villageTokenAt(moved.value, input)
-  const recorded =
-    conquest === undefined || (drawn && conquestCivOf(findPlayer(state, input.playerId)) === undefined)
-      ? moved.value
-      : withPendingConquest(moved.value, conquest)
+  const recorded = conquest === undefined || drawn ? moved.value : withPendingConquest(moved.value, conquest)
   if (!fights) {
     // An army that has ended its move on another player's figures is in a battle with them, started at once
     const opponentId = input.noContactBattle === true ? undefined : contactBattleOpponent(state, recorded, input)
@@ -137,7 +143,8 @@ function travelAndSettle(state: GameState, input: TravelCollectingInput): Result
     return started.ok && started.value.battle !== null ? ok(tagStartedBattle(started.value, recorded.endedBattle, input.pieceId)) : ok(recorded)
   }
   // The army stands on the village: the fight for it starts at once, against the barbarians
-  return initiateBattle(recorded, { initiatorId: input.playerId, opponentId: 'barbarians' })
+  const fought = initiateBattle(recorded, { initiatorId: input.playerId, opponentId: 'barbarians' })
+  return fought.ok ? ok(tagStartedBattle(fought.value, recorded.endedBattle, input.pieceId)) : fought
 }
 
 /**
@@ -186,6 +193,20 @@ function contactBattleOpponent(before: GameState, moved: GameState, input: Trave
   if (input.disband === true || before.battle !== null) return undefined
   // Scouts are killed and taken without a battle (human, 2026-12-09), so they never start one
   return armyContactOpponent(moved, input.pieceId, input.playerId)
+}
+
+/**
+ * Whether this move ends an army on a village it has to fight for (human, 2026-12-26): every army but the Zulu's, who
+ * draw villages free (ruling 113). Not a disbanding move, nor a square with another player's figures. A move marked
+ * `noContactBattle` starts no fight either: the other figures of a group, whose lead army answers for it, and a card that
+ * makes a figure walk only as far as a square, which leaves a village where it is (`pull-back.ts`).
+ */
+function mustFightForVillage(state: GameState, input: TravelCollectingInput): boolean {
+  if (input.disband === true || input.noContactBattle === true) return false
+  const mover = state.board.pieces.find((piece) => piece.id === input.pieceId)
+  if (mover === undefined || figureKindOf(mover) !== 'army') return false
+  if (findPlayer(state, input.playerId)?.civilization?.name === 'Zulu') return false
+  return villageTokenAt(state, input) && !contested(state, input)
 }
 
 /** Whether this move is an army's fight for the village it ends on (`fightVillage`). */

@@ -559,8 +559,9 @@ function PlanBar({ gameId, playerId, view, plan, flow, busy, run }: PlanBarProps
       confirm()
     }
   }, [immediate, pickedKey])
-  // A piece on the map shows Confirm for a square once it has one, except while the tap's own request is out
-  const showConfirm = !placed || (pickedKey !== null && !(sending && autoSent === pickedKey))
+  // A piece on the map shows Confirm for a square once it has one, except while the tap's own request is out.
+  // A build that plays a card or uses a boost shows it from the start, greyed out until a square is picked.
+  const showConfirm = !placed || sources || (pickedKey !== null && !(sending && autoSent === pickedKey))
 
   return (
     <div ref={ref} className="build-bar" role="group" aria-label="Build" tabIndex={-1}>
@@ -588,7 +589,7 @@ function PlanBar({ gameId, playerId, view, plan, flow, busy, run }: PlanBarProps
             <>A private card is drawn, nothing is placed on the map.</>
           )
         ) : target === null ? (
-          <>Tap a highlighted square on the board to place it.</>
+          <>Tap a highlighted square on the board{sources ? ', then Confirm.' : ' to place it.'}</>
         ) : (
           <>
             Square <strong>{target.label}</strong>.{sending ? ' Placing it.' : ''}

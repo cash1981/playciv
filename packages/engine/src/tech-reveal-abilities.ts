@@ -2,27 +2,29 @@
  * What a civilization gets when its player first reveals a tech (the one place every tech gain funnels through:
  * `revealTech`). The starting tech is set at the civ reveal and never comes here ("after setup").
  *
- * - Germans: for each unit type the tech upgrades or unlocks, one free unit card of that type, and one resource of
- *   their choice from the market. The resource is taken from the market by hand, as every token is, so it only
- *   gets a public reminder line and nothing to undo.
+ * - Germans: for each unit type the tech upgrades or unlocks, one free unit card of that type. For each type it really
+ *   raises, also one resource of their choice from the market, recorded as owed and taken with a button
+ *   (`assisted-germans.ts`).
  * - Greeks: 1 culture for each other player who does not have the tech revealed. Only what is public counts: a hidden
  *   choice of another player is not counted, so the amount never tells whether they are researching the same tech (the
  *   Greeks may get one more than the card says when another player chose the tech and has not revealed it yet).
  *
  * Every effect is kept in `techRevealEffects` (server only) so that taking the tech back takes them back. The reward is
  * paid once per reveal chain: when a take-back cannot recover all of it (culture that is spent, a unit card that left
- * the hand) a `paid` record stays, and revealing the tech again pays nothing more. A complete take-back leaves no
- * record, so the next reveal pays again.
+ * the hand) a `paid` record stays, and revealing the tech again pays nothing more than the Germans' resources they do not
+ * have. A complete take-back leaves no record, so the next reveal pays again.
  */
 
 import { drawCandidates, shuffleSheetTwice } from './assisted-culture.js'
-import { UNIT_LEVEL_TECHS } from './build-item.js'
+import { markFollowsCard } from './actions/board.js'
+import { UNIT_LEVEL_TECHS, unitLevelFromTechs } from './build-item.js'
 import type { UnitType } from './build-item.js'
 import { unitSheetOf } from './build-options.js'
 import { deckWith } from './item-number.js'
 import { isUnit, itemName } from './item.js'
 import type { Item } from './item.js'
 import { appendLog, appendPublicLog } from './log.js'
+import { returnToMarket } from './market-resources.js'
 import { SHEET_LABEL } from './sheet-name.js'
 import type { GameState, TechRevealEffect } from './state.js'
 import { findPlayer, withPlayer } from './state.js'
@@ -38,18 +40,40 @@ export function unitTypesOfTech(techName: string): readonly UnitType[] {
   return techName === 'Flight' ? [...types, 'aircraft'] : types
 }
 
+/** The unit types `techName` really raises for a player who had the techs in `before`: Flight unlocks aircraft. */
+function unitTypesUpgradedBy(techName: string, before: readonly string[]): readonly UnitType[] {
+  return unitTypesOfTech(techName).filter(
+    (type) => type === 'aircraft' || (UNIT_LEVEL_TECHS[type][techName] ?? 1) > unitLevelFromTechs(type, before),
+  )
+}
+
 /** Whether the player's reward for the tech stays paid: an earlier take-back could not recover all of it (see `undoTechRevealAbilities`). */
 const isPaid = (state: GameState, playerId: string, techName: string): boolean =>
   (state.techRevealEffects ?? []).some((effect) => effect.paid === true && effect.playerId === playerId && effect.techName === techName)
 
-/** Applies the civilization's effect of the first reveal of `techName`. */
-export function applyTechRevealAbilities(state: GameState, playerId: string, techName: string): GameState {
+/**
+ * Applies the civilization's effect of the first reveal of `techName`. `notYet` names techs shown at the same time that
+ * come after it, so they do not count as techs the player already had.
+ */
+export function applyTechRevealAbilities(state: GameState, playerId: string, techName: string, notYet: readonly string[] = []): GameState {
   const player = findPlayer(state, playerId)
   if (player === undefined) return state
   const civ = player.civilization?.name
   if (civ !== GREEKS && civ !== GERMANS) return state
   // An earlier take-back could not recover all of the reward: it was paid once and stays paid
   if (isPaid(state, playerId, techName)) {
+    // Resources the Germans never took are still theirs to take
+    const untaken = (state.techRevealEffects ?? []).find(
+      (effect) => effect.paid === true && effect.playerId === playerId && effect.techName === techName && (effect.resourcesOwed ?? 0) > 0)
+    if (untaken !== undefined) {
+      const { resourcesOwed = 0, ...record } = untaken
+      const moved = { ...state, techRevealEffects: (state.techRevealEffects ?? []).map((effect) => (effect === untaken ? record : effect)) }
+      const many = resourcesOwed === 1 ? 'one resource' : `${resourcesOwed} resources`
+      return recorded(
+        appendPublicLog(moved, player.username, player.playerId, `may still take ${many} from the market as the Germans (${techName}); the rest of the ability was paid before`),
+        { playerId, techName, culture: 0, units: [], resourcesOwed },
+      )
+    }
     return appendPublicLog(state, player.username, player.playerId, `gets nothing for ${techName} as the ${civ}: the ability was already paid when the tech was revealed before`)
   }
   let next = state
@@ -93,8 +117,14 @@ export function applyTechRevealAbilities(state: GameState, playerId: string, tec
       })
       units.push({ itemId: card.id, sheetName })
     }
-    next = appendPublicLog(next, player.username, player.playerId, `may take one resource of their choice from the market as the Germans (${techName})`)
-    return recorded(next, { playerId, techName, culture: 0, units })
+    // One resource for each unit type the tech really upgrades (a free unit comes for every type it lists)
+    const before = player.techsChosen.filter((tech) => tech.hidden === false && tech.name !== techName && !notYet.includes(tech.name)).map((tech) => tech.name)
+    const resources = unitTypesUpgradedBy(techName, before).length
+    if (resources > 0) {
+      const many = resources === 1 ? 'one resource' : `${resources} resources`
+      next = appendPublicLog(next, player.username, player.playerId, `may take ${many} of their choice from the market as the Germans (${techName})`)
+    }
+    return recorded(next, { playerId, techName, culture: 0, units, ...(resources > 0 ? { resourcesOwed: resources } : {}) })
   }
   return state
 }
@@ -111,7 +141,7 @@ const recorded = (state: GameState, effect: TechRevealEffect): GameState => ({
  * taken back: a gain that is spent, or a card that has left the hand, stays.
  *
  * When not everything could be taken back, a `paid` record is left: the reward was paid once, so revealing the tech again
- * pays nothing more (otherwise the player could farm it by spending the gain and removing the tech). A `paid` record is
+ * pays nothing more, apart from free resources that were never taken (otherwise the player could farm it by spending the gain and removing the tech). A `paid` record is
  * never removed by a later take-back. A complete take-back leaves no record, so the next reveal pays again.
  */
 export function undoTechRevealAbilities(state: GameState, playerId: string, techName: string): GameState {
@@ -123,7 +153,22 @@ export function undoTechRevealAbilities(state: GameState, playerId: string, tech
   }
   const said: string[] = []
   let complete = true
+  const paidBefore = isPaid(state, playerId, techName)
+  // Free resources not had: those never taken and those given back now
+  let untaken = 0
   for (const effect of effects) {
+    untaken += effect.resourcesOwed ?? 0
+    // The free resources go back too, each that is still there
+    for (const token of effect.resourceTokens ?? []) {
+      const returned = returnToMarket(next, playerId, [token], null)
+      if (typeof returned === 'string') complete = false
+      else {
+        untaken += 1
+        // Not the board Undo's to bring home: the reward would be had again with the tech
+        next = markFollowsCard(next, returned, [token.historyId])
+        said.push(`took back the free ${token.resource}`)
+      }
+    }
     const holder = findPlayer(next, playerId)
     if (holder === undefined) continue
     const wanted = new Set(effect.units.map((unit) => unit.itemId))
@@ -162,8 +207,15 @@ export function undoTechRevealAbilities(state: GameState, playerId: string, tech
     }
   }
   const owner = findPlayer(next, playerId)
-  if (!complete && !isPaid(next, playerId, techName)) {
-    next = recorded(next, { playerId, techName, culture: 0, units: [], paid: true })
+  const owedLater = untaken > 0 ? { resourcesOwed: untaken } : {}
+  if (!complete && !paidBefore) {
+    next = recorded(next, { playerId, techName, culture: 0, units: [], paid: true, ...owedLater })
+  } else if (paidBefore) {
+    next = {
+      ...next,
+      techRevealEffects: (next.techRevealEffects ?? []).map((effect) =>
+        effect.paid === true && effect.playerId === playerId && effect.techName === techName ? { ...effect, ...owedLater } : effect),
+    }
   }
   return owner === undefined || said.length === 0
     ? next
@@ -171,6 +223,6 @@ export function undoTechRevealAbilities(state: GameState, playerId: string, tech
         next,
         owner.username,
         owner.playerId,
-        `${said.join(' and ')}: the ${owner.civilization?.name ?? 'civilization'} ability for ${techName} goes with the tech${complete ? '' : ' (it is not paid again if the tech is revealed again)'}`,
+        `${said.join(' and ')}: the ${owner.civilization?.name ?? 'civilization'} ability for ${techName} goes with the tech${complete ? '' : ` (${untaken > 0 ? 'only the resources not had are offered again' : 'it is not paid again'} if the tech is revealed again)`}`,
       )
 }

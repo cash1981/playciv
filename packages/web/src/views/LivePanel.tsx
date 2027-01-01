@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import type { PlayerView } from '@civ/engine'
 
 import { useReputations } from '../lib/reputation.js'
+import { useSavedTakeover } from '../lib/takeover.js'
 import { ReputationBadge } from './ReputationBadge.js'
 import { formatClock, timeControlLabel } from './timeControl.js'
 import './LivePanel.css'
@@ -34,6 +35,8 @@ interface Props {
   readonly onAnswer: (agree: boolean, winner: string | null) => void
   readonly onKick: () => void
   readonly onKickExpired: () => void
+  /** Opens the game the computer plays on in, after somebody left this one. */
+  readonly onOpenGame?: (gameId: string) => void
 }
 
 /** The server's time, ticking, so a device clock that is off does not matter. */
@@ -64,7 +67,7 @@ const secondsTo = (deadline: string, now: number): number =>
   Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000))
 
 export function LivePanel({
-  view, skewMs, signedIn, busy, onReady, onRefuse, onExpired, onAnswer, onKick, onKickExpired,
+  view, skewMs, signedIn, busy, onReady, onRefuse, onExpired, onAnswer, onKick, onKickExpired, onOpenGame,
 }: Props): React.JSX.Element | null {
   const check = view.readyCheck ?? null
   const kick = view.kick ?? null
@@ -82,6 +85,7 @@ export function LivePanel({
     ? [...(view.you === null ? [] : [view.you.username]), ...view.opponents.map((other) => other.username)]
     : []
   const reputations = useReputations(seated)
+  const next = useSavedTakeover(view)
 
   if (view.live !== true) return null
 
@@ -94,6 +98,12 @@ export function LivePanel({
           {lost.reason === 'kick' ? `${lost.username} was kicked: the time ran out.` : `${lost.username} left the game.`}
           {' '}Everybody else won.
         </p>
+        {next !== null && onOpenGame !== undefined && (
+          <>
+            <p>The computer has taken their seat in an unrated game that goes on from here.</p>
+            <button type="button" onClick={() => onOpenGame(next)}>Play on</button>
+          </>
+        )}
       </section>
     )
   }

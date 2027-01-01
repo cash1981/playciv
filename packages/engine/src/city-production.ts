@@ -25,6 +25,7 @@ import { CITY_STATE_ICONS } from './city-state.js'
 import { coinSourcesOf, totalCoins } from './coins.js'
 import { blockingCells, blocksEmptySquare, isEmptySquare } from './empty-square.js'
 import { capitalOf, figuresOnMap, scoutDestinationsOf } from './sot.js'
+import { URBAN_DEVELOPMENT_PRODUCTION, URBAN_DEVELOPMENT_TILES, hasUrbanDevelopment, urbanTilesOf } from './city-gather.js'
 import { turnStatus } from './turn.js'
 import type { GameState, Playerhand } from './state.js'
 import { disasterAt, terrainAt } from './terrain.js'
@@ -118,7 +119,8 @@ export interface CityProduction {
   readonly estimate: number
   /**
    * What the city produces when it builds with the Building Program (Wisdom and
-   * Warfare p. 7): the outskirts doubled, the modifiers not. `null` without the marker.
+   * Warfare p. 7): the outskirts doubled, the modifiers not; under Communism the shared figure doubled.
+   * `null` without the marker.
    */
   readonly withBuildingProgram: number | null
   /** The number the players typed in, or `null`. */
@@ -380,26 +382,25 @@ export function usesOwnOverride(city: CityProduction): boolean {
 }
 
 /**
- * Communism (Wisdom and Warfare government card): every city generates from its outskirts what the most productive
- * one does. The modifiers are the same for every city, so the totals are compared, and a number set by hand is that
- * city's total. One-turn boosts, the caravan and the Building Program stay with their own city; the Building Program
- * doubles the shared outskirts.
+ * Communism (Wisdom and Warfare government card): every city produces what the most productive one does. The highest
+ * total counts, Urban Development included, and no city adds anything to it but its one-turn boost. The Building
+ * Program doubles that shared figure, never a city's own outskirts (both the human's rulings). A number set by hand is
+ * that city's total. One-turn boosts, the caravan and the Building Program marker stay with their own city.
  */
-function shareProduction(cities: readonly CityProduction[], modifierTotal: number): readonly CityProduction[] {
-  const totalOf = (city: CityProduction): number => city.override ?? city.outskirts + modifierTotal
+function shareProduction(cities: readonly CityProduction[]): readonly CityProduction[] {
+  const totalOf = (city: CityProduction): number => city.override ?? city.estimate - city.boost
   // On a tie a counted figure is preferred, so typing the number a city already shares changes nothing
   const best = cities.reduce((top, city) =>
     totalOf(city) > totalOf(top) || (totalOf(city) === totalOf(top) && top.override !== null && city.override === null) ? city : top,
   )
   const amount = totalOf(best)
   const communism: SharedProduction = { amount, pieceId: best.pieceId, label: best.label, setByHand: best.override !== null }
-  const doubled = amount + Math.max(amount - modifierTotal, 0)
   return cities.map((city) => ({
     ...city,
     communism,
     estimate: amount + city.boost,
     effective: amount + city.boost,
-    withBuildingProgram: city.buildingProgram ? doubled + city.boost : null,
+    withBuildingProgram: city.buildingProgram ? amount * 2 + city.boost : null,
   }))
 }
 
@@ -427,9 +428,6 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
 
   // Notes about the player rather than a city, repeated on each city.
   const playerNotes: string[] = []
-  if (player.socialPolicies.some((policy) => policy.name === 'Urban Development' && !policy.hidden)) {
-    playerNotes.push('Urban Development is revealed. Its extra production is not counted.')
-  }
   // The Wonders sheet says “the outskirts of your cities”. Check placement once for the owner.
   const lighthousePieces = board.pieces.filter(
     (piece) => piece.assetId === GREAT_LIGHTHOUSE_ASSET_ID && piece.ownerId === player.playerId,
@@ -628,7 +626,18 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
     const outskirtsTotal = detail.reduce((total, entry) => total + entry.amount, 0)
     const boosts = productionBoostsOf(state, player, piece.id)
     const boost = boosts.reduce((total, entry) => total + entry.amount, 0)
-    const estimate = outskirtsTotal + modifierTotal + boost
+    // Urban Development adds to the city that meets it, so it is worked out here and not with the player's modifiers
+    const urban: CityModifier[] = []
+    const urbanUnmet: string[] = []
+    if (hasUrbanDevelopment(player)) {
+      if (urbanTilesOf(state, player, footprint).size >= URBAN_DEVELOPMENT_TILES) {
+        urban.push({ label: 'Urban Development', amount: URBAN_DEVELOPMENT_PRODUCTION, applied: true, note: null })
+      } else {
+        urbanUnmet.push(`Urban Development needs ${URBAN_DEVELOPMENT_TILES} different buildings or wonders in the outskirts, which this city does not have.`)
+      }
+    }
+    const flat = modifierTotal + urban.reduce((total, entry) => total + entry.amount, 0)
+    const estimate = outskirtsTotal + flat + boost
     const buildingProgram = buildingProgramCells.some((marker) => centers.some((centre) => sameCell(centre, marker)))
     const override = piece.productionOverride ?? null
     const caravan = cityMarkerOf(board, piece, CARAVAN_ASSET_ID) !== undefined
@@ -658,7 +667,7 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
           : `${listSquares(sharedSquares)} also belong to another of your cities. They count for each city.`,
       )
     }
-    notes.push(...playerNotes)
+    notes.push(...urbanUnmet, ...playerNotes)
 
     const tradeNotes = [
       'Not a complete count: trade from governments, techs, social policies, wonders other than The Great Lighthouse, Great Person card abilities and event cards is not counted here. The trade track limit applies at collection.',
@@ -714,20 +723,17 @@ export function cityProductionsOf(state: GameState, player: Playerhand): readonl
       label: cityLabels.get(piece.id) ?? `${kindOf(piece)} ${squareOf(board, piece) ?? ''}`.trim(),
       outskirts: outskirtsTotal,
       outskirtsDetail: detail,
-      modifiers:
-        boosts.length === 0
-          ? modifiers
-          : [...modifiers, ...boosts.map((entry): CityModifier => ({ label: entry.tech, amount: entry.amount, applied: true, note: 'This turn only.' }))],
+      modifiers: [...modifiers, ...urban, ...boosts.map((entry): CityModifier => ({ label: entry.tech, amount: entry.amount, applied: true, note: 'This turn only.' }))],
       buildingProgram,
       caravan,
       boost,
       estimate,
-      withBuildingProgram: buildingProgram ? outskirtsTotal * 2 + modifierTotal + boost : null,
+      withBuildingProgram: buildingProgram ? outskirtsTotal * 2 + flat + boost : null,
       override,
       effective: override === null ? estimate : override + boost,
       notes,
       trade: { outskirts: tradeOutskirts, detail: tradeDetail, notes: tradeNotes },
     }
   })
-  return player.government === 'Communism' ? shareProduction(cities, modifierTotal) : cities
+  return player.government === 'Communism' ? shareProduction(cities) : cities
 }

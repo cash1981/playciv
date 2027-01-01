@@ -94,7 +94,7 @@ function sotWith(overrides: Partial<StartOfTurn> = {}): StartOfTurn {
 }
 
 const viewOf = (sot: StartOfTurn | null): PlayerView =>
-  ({ rev: 6, activeTurn: { turnNumber: 1, waitingFor: [] }, you: { playerId: 'me', username: 'Alice', civilization: { name: 'Romans' }, startOfTurn: sot }, opponents: [] }) as unknown as PlayerView
+  ({ rev: 6, activeTurn: { turnNumber: 1, waitingFor: [] }, you: { playerId: 'me', username: 'Alice', civilization: { name: 'Romans' }, startOfTurn: sot, techsChosen: [], pyramidPlacements: [] }, opponents: [] }) as unknown as PlayerView
 
 const run: Run = async (action) => {
   await action()

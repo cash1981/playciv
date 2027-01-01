@@ -52,11 +52,11 @@ const policy = (
 const CATALOGUE: readonly SocialPolicyItem[] = [
   policy('Rationalism', 'Patronage'),
   policy('Natural Religion', 'Organized Religion'),
-  policy('Expansionsim', 'Urban Development'),
+  policy('Expansionism', 'Urban Development'),
   policy('Pacifism', 'Military Tradition'),
   policy('Patronage', 'Rationalism'),
   policy('Organized Religion', 'Natural Religion'),
-  policy('Urban Development', 'Expansionsim'),
+  policy('Urban Development', 'Expansionism'),
   policy('Military Tradition', 'Pacifism'),
 ]
 
@@ -285,7 +285,7 @@ describe('SocialPolicyPanel availability', () => {
       ['choose a card …', false],
       ['Rationalism — already chosen', true],
       ['Natural Religion', false],
-      ['Expansionsim', false],
+      ['Expansionism', false],
       ['Pacifism', false],
       ['Patronage — flipside of Rationalism', true],
       ['Organized Religion', false],

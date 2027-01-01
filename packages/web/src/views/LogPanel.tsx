@@ -35,6 +35,11 @@ interface Props {
   readonly readOnly?: boolean
   /** The viewer's projection; its cancellation data drives the cancel mode (a cancellation card, or King). */
   readonly view?: PlayerView
+  /**
+   * Back, Forward and Live, when the log stands above the board in their place, as in a game against the computer (#512). The
+   * lines then scroll in a box of one height, so the board does not move down the page.
+   */
+  readonly controls?: React.ReactNode
 }
 
 type Tab = 'public' | 'private'
@@ -44,7 +49,7 @@ const KILLS_ID = 'kill-votes'
 /** Log lines per page; the server sends one page at a time (#410). */
 export const LOG_PAGE_SIZE = 30
 
-export function LogPanel({ gameId, busy, run, reloadCount, historical = null, readOnly = false, view }: Props): React.JSX.Element {
+export function LogPanel({ gameId, busy, run, reloadCount, historical = null, readOnly = false, view, controls }: Props): React.JSX.Element {
   const t = useT()
   const [tab, setTab] = useState<Tab>('public')
   const [publicLog, setPublicLog] = useState<readonly LogEntryDto[]>([])
@@ -174,7 +179,8 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
   }, [page, pageCount, tab])
 
   return (
-    <CollapsiblePanel id="log" title={t('Game.Panel.Log')} defaultOpen>
+    <CollapsiblePanel id="log" title={t('Game.Panel.Log')} defaultOpen {...(controls === undefined ? {} : { className: 'log-top' })}>
+      {controls}
       {loadError !== null && <div className="error">{loadError}</div>}
 
       <div className="row">
@@ -271,7 +277,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
           <KillCancelPrompt gameId={gameId} view={view} busy={busy} readOnly={readOnly || historical !== null} run={run} />
         </div>
       )}
-      <h3 id={VOTES_ID} style={{ marginTop: '1rem' }}>Undo waiting for your vote</h3>
+      {(controls === undefined || pending.length > 0) && <h3 id={VOTES_ID} style={{ marginTop: '1rem' }}>Undo waiting for your vote</h3>}
       <ul className={pending.length > 0 ? 'list vote-needed' : 'list'}>
         {pending.map((undo) => (
           <li key={undo.id} style={{ display: 'block' }}>
@@ -298,7 +304,7 @@ export function LogPanel({ gameId, busy, run, reloadCount, historical = null, re
             </div>
           </li>
         ))}
-        {pending.length === 0 && <li className="muted">None.</li>}
+        {pending.length === 0 && controls === undefined && <li className="muted">None.</li>}
       </ul>
     </CollapsiblePanel>
   )

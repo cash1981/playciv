@@ -135,9 +135,9 @@ describe('Gunpowder: obsolete an ancient or medieval wonder', () => {
     }
   })
 
-  it('may obsolete the player\'s own wonder', () => {
+  it('refuses the player\'s own wonder, with nothing spent', () => {
     const state = scene()
-    expect(pieceOf(unwrap(obsolete(state, idOf(state, 'wonders/stonehenge'))), idOf(state, 'wonders/stonehenge'))).toMatchObject({ ownerId: null, disabled: true })
+    refusedUntouched(state, { resources, mode: 'obsolete', wonderPieceId: idOf(state, 'wonders/stonehenge') })
   })
 
   it('refuses a modern wonder, an unowned one, a disabled one, a building and a malformed payload, with nothing spent', () => {
@@ -211,9 +211,8 @@ describe('Gunpowder: destroy a building', () => {
     // A replay shows the building gone, one step back shows it
     expect(piecesAtStep(used.board.history, used.board.history.length).some((piece) => piece.id === id)).toBe(false)
     expect(piecesAtStep(used.board.history, used.board.history.length - 1).some((piece) => piece.id === id)).toBe(true)
-    // The player's own building may be chosen too
-    const own = unwrap(destroy(state, idOf(state, 'buildings/market')))
-    expect(own.log.find((entry) => entry.assistedActionId === 'req-1')?.publicLog).toContain("destroying Market on C2 (in cash1981's outskirts)")
+    // The player's own building is never a target
+    refusedUntouched(state, { resources, mode: 'destroy', buildingPieceId: idOf(state, 'buildings/market') })
   })
 
   it('names a building outside every outskirts, or in those of two colours, as having no single owner', () => {
@@ -299,11 +298,21 @@ describe('Gunpowder: availability', () => {
     refusedUntouched(bare(), { resources, mode: 'destroy', buildingPieceId: 'x' })
   })
 
+  it('is not usable when only the player\'s own wonder and building are there', () => {
+    const state = scene()
+    const own = new Set(['wonders/stonehenge', 'buildings/market'])
+    const onlyOwn = {
+      ...state,
+      board: { ...state.board, pieces: state.board.pieces.filter((piece) => (piece.category !== 'building' && piece.category !== 'wonder') || own.has(piece.assetId)) },
+    }
+    expect(assistedAvailability(onlyOwn, CASH1981, 'gunpowder')).toMatchObject({ status: 'unavailable', reason: expect.stringContaining('nothing to do') })
+  })
+
   it('stays ready with one of the two possible and says which is not', () => {
     const noWonder = { ...scene(), board: { ...scene().board, pieces: scene().board.pieces.filter((piece) => piece.category !== 'wonder') } }
-    expect(assistedAvailability(noWonder, CASH1981, 'gunpowder')).toMatchObject({ status: 'ready', warning: 'No ancient or medieval wonder is owned by a player, so there is none to obsolete.' })
+    expect(assistedAvailability(noWonder, CASH1981, 'gunpowder')).toMatchObject({ status: 'ready', warning: 'No other player owns an ancient or medieval wonder, so there is none to obsolete.' })
     const noBuilding = { ...scene(), board: { ...scene().board, pieces: scene().board.pieces.filter((piece) => piece.category !== 'building') } }
-    expect(assistedAvailability(noBuilding, CASH1981, 'gunpowder')).toMatchObject({ status: 'ready', warning: 'No building stands on the map, so there is none to destroy.' })
+    expect(assistedAvailability(noBuilding, CASH1981, 'gunpowder')).toMatchObject({ status: 'ready', warning: 'No building but your own stands on the map, so there is none to destroy.' })
     expect(assistedAvailability(scene(), CASH1981, 'gunpowder')).not.toHaveProperty('warning')
   })
 })

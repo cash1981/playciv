@@ -2338,10 +2338,13 @@ describe('BoardView mobile placement', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: /Route 2 armies to C2, 1 square/ }))[0] as HTMLElement)
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
     expect(await screen.findByText(/ends its move on a village/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Just move there' }))
+    // There is no moving onto a village without fighting for it
+    expect(screen.queryByRole('button', { name: 'Just move there' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Fight the barbarians' }))
     await waitFor(() => expect(group).toHaveBeenCalledTimes(1))
     const [, ids] = group.mock.calls[0] as unknown as [string, string[]]
     expect(ids).toEqual(['army-1', 'army-2'])
+    expect(group.mock.calls[0]?.[5]).toMatchObject({ collectToken: false, fightVillage: true })
     expect(travel).not.toHaveBeenCalled()
     expect(confirm).not.toHaveBeenCalled()
   })
@@ -2954,9 +2957,10 @@ describe('BoardView mobile placement', () => {
   it.each([
     // [figure, civilization, answer, the question asked, the call, a battle after the move, Battle panel opened]
     ['figures/redarmy', null, true, 'Fight the barbarians for it?', ['game', 'army-1', 2, 1, false, false, true, [{ column: 2, row: 1 }]], true, 1],
-    // The engine ignored the fight (another player's figures, a battle already active): no scroll to an empty arena
+    // No battle came of the move (another player's figures): no scroll to an empty arena
     ['figures/redarmy', null, true, 'Fight the barbarians for it?', ['game', 'army-1', 2, 1, false, false, true, [{ column: 2, row: 1 }]], false, 0],
-    ['figures/redarmy', null, false, 'Fight the barbarians for it?', ['game', 'army-1', 2, 1, false, false, false, [{ column: 2, row: 1 }]], false, 0],
+    // Cancelled: the army does not go onto the village at all
+    ['figures/redarmy', null, false, 'Fight the barbarians for it?', null, false, 0],
     ['figures/redarmy', 'Zulu', true, 'Draw the village now?', ['game', 'army-1', 2, 1, false, true, false, [{ column: 2, row: 1 }]], false, 0],
     ['figures/redarmy', 'Zulu', false, 'Draw the village now?', ['game', 'army-1', 2, 1, false, false, false, [{ column: 2, row: 1 }]], false, 0],
   ] as const)('asks an army to fight for a village and a Zulu army to draw it: %s, %s, answer %s (case %#)', async (figureId, civilization, answer, question, call, battleAfter, opened) => {
@@ -3022,14 +3026,21 @@ describe('BoardView mobile placement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
 
     if (question.startsWith('Fight')) {
-      // An army is asked in a dialog with three answers, not with a confirm
+      // An army is asked in a dialog, not with a confirm
       expect(confirm).not.toHaveBeenCalled()
-      fireEvent.click(await screen.findByRole('button', { name: answer ? 'Fight the barbarians' : 'Just move there' }))
+      // The route bar has a Cancel of its own: the one in the question is meant
+      const dialog = within(await screen.findByRole('dialog'))
+      fireEvent.click(dialog.getByRole('button', { name: answer ? 'Fight the barbarians' : 'Cancel' }))
     } else {
       expect(confirm).toHaveBeenCalledTimes(1)
       expect(confirm).toHaveBeenCalledWith(expect.stringContaining(question))
     }
-    await waitFor(() => expect(travel).toHaveBeenCalledWith(...call))
+    if (call === null) {
+      // The question is closed, and what would follow the answer has had its turn to run, before looking
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+      expect(travel).not.toHaveBeenCalled()
+    } else await waitFor(() => expect(travel).toHaveBeenCalledWith(...call))
     // Only the fight question for an army asks anything about the battle; nothing is ever sent as a draw together with it
     expect(travel.mock.calls.some((args) => args[5] === true && args[6] === true)).toBe(false)
     await waitFor(() => expect(toggled).toHaveBeenCalledTimes(opened))

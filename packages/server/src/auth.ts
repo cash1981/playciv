@@ -152,12 +152,18 @@ const RESET_KEY_LABEL = 'password-reset'
  * as the user. `ttlMs` defaults to one hour.
  */
 export class ResetTokenSigner {
-  private readonly key: string
+  private readonly secret: string
   private readonly ttlMs: number
+  private derived: string | undefined
 
   constructor(secret: string, ttlMs = 60 * 60 * 1000) {
-    this.key = createHmac('sha256', secret).update(RESET_KEY_LABEL).digest('hex')
+    this.secret = secret
     this.ttlMs = ttlMs
+  }
+
+  /** Derived when first needed: the app in a browser has no reset links and no way to hash. */
+  private get key(): string {
+    return (this.derived ??= createHmac('sha256', this.secret).update(RESET_KEY_LABEL).digest('hex'))
   }
 
   sign(

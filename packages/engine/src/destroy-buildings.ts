@@ -1,7 +1,8 @@
 /**
  * Gunpowder's `destroy` (issue #327): "destroy a building of your choice". The building is really removed from the board. Which
  * buildings may be chosen, from the public board alone (like `atomic-theory.ts`), so the browser lists what the engine accepts:
- * any building piece on a map square, whoever's, the player's own included. Not a wonder and not a city: their pieces have their
+ * any building piece on a map square, whoever's (Gunpowder itself leaves out the player's own, `gunpowderTargetsOf`). Not a
+ * wonder and not a city: their pieces have their
  * own categories. The owner is the colour of the one city whose outskirts hold the square (`pieceCityOwnerColor`); a building
  * outside every outskirts, or in those of two colours, has none.
  */

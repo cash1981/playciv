@@ -65,6 +65,7 @@ function viewIn(
       pendingRewards: [],
       techsChosen: [],
       pyramidPlacements: [],
+      socialPolicies: [],
       ...extra,
     },
     activeTurn: {

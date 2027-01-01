@@ -41,6 +41,7 @@ import { CancellationCardControl } from './CancellationCardControl.js'
 import type { PlayerView } from '../lib/api.js'
 import { pressOnce } from './AssistedActions.js'
 import type { Run } from './GameView.js'
+import { NEWTON, PlaceGreatPersonControl } from './PlaceGreatPersonControl.js'
 import { ChoiceDialog } from './ChoiceDialog.js'
 import { ActionCardThumb } from './ActionCardThumb.js'
 import { cultureLevelOf } from './ItemCard.js'
@@ -1825,14 +1826,18 @@ export function PlayableCardList({
             </button>{' '}
             <span className="tag">{timingLabel(card.timings)}</span>
             {level !== null && <> <span className="tag">Level {level}</span></>}
-            <PlayCardControl
-              card={card}
-              gameId={gameId}
-              view={view}
-              busy={busy}
-              readOnly={readOnly}
-              run={card.anyPlayersMovement === true ? offTurnRun : run}
-            />
+            {card.name === NEWTON ? (
+              <PlaceGreatPersonControl itemId={card.itemId} name={card.name} gameId={gameId} busy={busy || readOnly} run={run} />
+            ) : (
+              <PlayCardControl
+                card={card}
+                gameId={gameId}
+                view={view}
+                busy={busy}
+                readOnly={readOnly}
+                run={card.anyPlayersMovement === true ? offTurnRun : run}
+              />
+            )}
             </div>
           </li>
           )

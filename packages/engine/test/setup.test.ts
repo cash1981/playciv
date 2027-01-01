@@ -116,7 +116,9 @@ const firstPolicy = (state: GameState): string => {
   if (policy === undefined) throw new Error('no social policies')
   return policy.name
 }
-const withPolicy = (state: GameState, name = firstPolicy(state)): GameState => unwrap(chooseSocialPolicy(state, { playerId: CASH1981, name }))
+/** Chosen and revealed, as a policy is: one still face down holds the setup and every phase (`social-policy-reveal.test.ts`). */
+const withPolicy = (state: GameState, name = firstPolicy(state)): GameState =>
+  unwrap(revealSocialPolicy(unwrap(chooseSocialPolicy(state, { playerId: CASH1981, name })), { playerId: CASH1981, name }))
 
 /** A second policy that is neither the first one nor its flipside (the French start with two). */
 const secondPolicy = (state: GameState): string => {
@@ -608,7 +610,7 @@ describe('step 4: the American great person', () => {
     expect(stepOf(base, 'greatPerson')).toMatchObject({ status: 'blocked' })
     expect(stepOf(base, 'greatPerson').reason).toContain('Choose your social policy first')
     expect(kindOf(greatPerson(base))).toBe('ASSISTED_ACTION_REJECTED')
-    const hidden = withPolicy(base)
+    const hidden = unwrap(chooseSocialPolicy(base, { playerId: CASH1981, name: firstPolicy(base) }))
     expect(stepOf(hidden, 'greatPerson').reason).toContain('Reveal your social policy first')
     expect(JSON.stringify(unwrapErr(greatPerson(hidden)))).toContain('Reveal your social policy first')
     expect(cardsOf(hidden)).toEqual([])
@@ -1002,6 +1004,14 @@ function completedGame(civ = 'Germans'): GameState {
 describe('Finish setup', () => {
   const finish = (state: GameState, playerId = CASH1981) => finishSetupStep(state, { playerId, at: AT })
   const setupLines = (state: GameState) => state.log.filter((entry) => entry.logType === 'SETUP' && entry.publicLog === 'cash1981 finished setup')
+
+  it('is refused with every step done while the policy is still face down', () => {
+    const placed = withFigures(withCapital(revealed('Germans')))
+    const hidden = unwrap(chooseSocialPolicy(placed, { playerId: CASH1981, name: firstPolicy(placed) }))
+    const counted = unwrap(countSetupTrade(hidden, { playerId: CASH1981, at: AT }))
+    expect(kindOf(finish(counted))).toBe('SOCIAL_POLICY_HIDDEN')
+    expect(finish(unwrap(revealSocialPolicy(counted, { playerId: CASH1981, name: firstPolicy(counted) }))).ok).toBe(true)
+  })
 
   it('is refused while a step is missing, with the gate reason, and changes nothing', () => {
     const state = withCapital(revealed('Germans'))
