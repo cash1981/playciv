@@ -62,7 +62,7 @@ deployment reports do not establish present health.
   ready check, a vote to end, clocks, kick and leaving (all others win). Sound and tab alerts, changes pushed over a WebSocket, and a reputation percentage a table can ask a minimum of. Needs migrations `0010_presence.sql` and `0011_reputation.sql`. An unstarted table idle for an hour is deleted (ten-minute cron).
 - Unrated games: chosen at creation, counted nowhere in the highscore.
 - Expected pace (#448): optional creation-time play pace (Relaxed, Moderate, Fast, or unset), shown as unit-ring icons in the lobby Rules column, Join dialog, and game header.
-- Computer opponent (#195): the "Play against the computer" panel in the turn-based lobby starts an unrated 1v1 game; the engine plays the other
+- Computer opponent (#195): the "Play against the computer" panel in the turn-based lobby starts an unrated 1v1 game, which first asks which civilizations to play; the engine plays the other
   seat (`packages/engine/src/computer/`) one move for each request, at the level chosen for the game (easy, normal),
   and `pnpm train:computer` tunes it. The game runs in the browser and is saved only there (#506).
 - Live takeover (#522): when somebody leaves a live game the others win it, and the computer plays on in their seat in an
