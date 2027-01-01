@@ -226,7 +226,7 @@ function pay(state: GameState, player: Playerhand, payment: Payment, payload: Pa
   }
   if (payment.kind === 'each') {
     const each = spendEachResource(state, player.playerId, payment.kinds, at, payments)
-    return each.ok ? ok(each.value) : err(blocked('needs-resource', paymentFailureText(state, player.playerId, payments, missingEachText(each.error.missing), payment.kinds)))
+    return each.ok ? ok(each.value) : err(blocked('needs-resource', paymentFailureText(state, player.playerId, payments, missingEachText(state, player.playerId, each.error.missing), payment.kinds)))
   }
   const names = namedResources(payload, payment.count)
   if (!names.ok) return err(blocked('unavailable', names.error))

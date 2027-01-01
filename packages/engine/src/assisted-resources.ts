@@ -82,20 +82,23 @@ const isGift = (item: Item): boolean => itemName(item) === GIFT_CARD
 const cardCanPay = (resource: string): boolean =>
   RESOURCE_CARD_NAMES.some((name) => cardPlayRuleOf(name).resources.some((allowed) => normalize(allowed) === normalize(resource)))
 
+/** The same for this player: the Indians may spend a card played as another resource as one of theirs. */
+const cardCanPayFor = (state: GameState, playerId: string, resource: string): boolean =>
+  cardCanPay(resource) || indianResource(state, playerId, resource) !== undefined
+
 /** What a warning says of A Gift from Afar: its coin token needs a recipient, chosen in the payment choice. */
 const AFAR_NOTE = 'choose who receives its coin token in the payment choice'
 const noteOf = (name: string): string => (name === AFAR ? AFAR_NOTE : '')
 
 /**
- * The culture cards in the player's hand that can be played as `resource`: cards that
- * is not used, is not still a candidate of a pending reward (those are not the player's yet) and whose play rule
- * list the resource. The card with the fewest allowed resources is played first, so A Princely Gift, the only
+ * The culture cards in the player's hand that can be played as `resource`: those that are not used, are not still a
+ * candidate of a pending reward (those are not the player's yet) and whose play rule lists the resource (`null`: any resource at all). The card with the fewest allowed resources is played first, so A Princely Gift, the only
  * Uranium card, is kept for last; ties go to the first in hand order. `gifts`: 'skip' leaves A Gift from Afar out (an
  * automatic payment has no recipient to give it to); 'last' lists it after every other card (an availability check that
  * falls back to it); 'include' lists it by the same order as the others (the explicit choices).
  */
-function resourceCards(player: Playerhand, resource: string, gifts: GiftMode = 'include'): readonly Item[] {
-  const wanted = normalize(resource)
+function resourceCards(player: Playerhand, resource: string | null, gifts: GiftMode = 'include'): readonly Item[] {
+  const wanted = resource === null ? null : normalize(resource)
   const waiting = waitingCardIds(player)
   const allowed = (item: Item): readonly string[] => cardPlayRuleOf(itemName(item)).resources
   const candidates = player.items.filter(
@@ -105,7 +108,7 @@ function resourceCards(player: Playerhand, resource: string, gifts: GiftMode = '
       !item.used &&
       !waiting.has(item.id) &&
       (gifts !== 'skip' || !isGift(item)) &&
-      allowed(item).some((name) => normalize(name) === wanted),
+      allowed(item).some((name) => wanted === null || normalize(name) === wanted),
   )
   return candidates.sort((a, b) => (gifts === 'last' ? Number(isGift(a)) - Number(isGift(b)) : 0) || allowed(a).length - allowed(b).length)
 }
@@ -132,10 +135,15 @@ function physicalPayments(state: GameState, playerId: string, resource: string, 
       ? [{ kind: 'piece', resource, piece }]
       : [],
   )
-  // With nobody else in the game there is no one to receive the coin, so the Gift cannot be played at all
-  const mode: GiftMode = gifts !== 'skip' && giftRecipientsOf(state, playerId).length === 0 ? 'skip' : gifts
-  const cards: SpentResource[] = tokensOnly ? [] : resourceCards(player, resource, mode).map((card) => ({ kind: 'card', resource, itemId: card.id }))
+  const cards = tokensOnly ? [] : cardPayments(state, player, resource, resource, gifts)
   return [...held, ...pieces, ...cards]
+}
+
+/** The cards in hand that can be played as `playable` (`null`: as anything), each as a payment of `resource`. */
+function cardPayments(state: GameState, player: Playerhand, playable: string | null, resource: string, gifts: GiftMode): readonly SpentResource[] {
+  // With nobody else in the game there is no one to receive the coin, so the Gift cannot be played at all
+  const mode: GiftMode = gifts !== 'skip' && giftRecipientsOf(state, player.playerId).length === 0 ? 'skip' : gifts
+  return resourceCards(player, playable, mode).map((card) => ({ kind: 'card', resource, itemId: card.id }))
 }
 
 /**
@@ -158,21 +166,40 @@ export function findResourcePayment(
 
   const curieSubstitute = resource === 'Uranium' ? player.curieSubstitute ?? undefined : undefined
   const paid = curieSubstitute ?? resource
-  // A token of the resource, then (the Indians) a token of another resource, and only then a culture card, which is lost
+  // A token of the resource, then (the Indians) a token of another resource, and only then a culture card, which is lost:
+  // one that can be played as the resource, then (the Indians) one played as something else
+  const indian = curieSubstitute === undefined && wildcard
+  const gifts: GiftMode = scratchGift === undefined ? 'skip' : 'last'
   const payment =
     physicalPayments(state, playerId, paid, true)[0] ??
-    (curieSubstitute === undefined && wildcard ? indianPayments(state, playerId, resource)[0] : undefined) ??
-    (tokensOnly ? undefined : physicalPayments(state, playerId, paid, false, scratchGift === undefined ? 'skip' : 'last')[0])
+    (indian ? indianPayments(state, playerId, resource)[0] : undefined) ??
+    (tokensOnly ? undefined : physicalPayments(state, playerId, paid, false, gifts)[0] ??
+      (indian ? indianCardPayments(state, playerId, resource, gifts)[0] : undefined))
   return payment === undefined ? undefined : { ...payment, ...(curieSubstitute === undefined ? {} : { curieSubstitute }) }
 }
 
 /** The resources the Indians may spend any resource as (civilization card); Spy and Uranium requests are not covered. */
 const INDIAN_RESOURCES: readonly string[] = ['Incense', 'Iron', 'Silk', 'Wheat']
 
-/** The tokens an Indian player may spend as `resource` although they are another resource: never a card, which pays by its own rule. */
+/** `resource` as the Indians' ability names it, or nothing: another civilization, or a Spy or Uranium. */
+function indianResource(state: GameState, playerId: string, resource: string): string | undefined {
+  if (playerOf(state, playerId)?.civilization?.name !== 'Indians') return undefined
+  return INDIAN_RESOURCES.find((name) => normalize(name) === normalize(resource))
+}
+
+/**
+ * The culture cards an Indian player may spend as `resource` whatever they can be played as: a card played as a resource
+ * is a resource spent (FAQ 2.0), so Incense too, which no card names.
+ */
+function indianCardPayments(state: GameState, playerId: string, resource: string, gifts: GiftMode): readonly SpentResource[] {
+  const player = playerOf(state, playerId)
+  const wanted = indianResource(state, playerId, resource)
+  return player === undefined || wanted === undefined ? [] : cardPayments(state, player, null, wanted, gifts)
+}
+
+/** The tokens an Indian player may spend as `resource` although they are another resource. */
 function indianPayments(state: GameState, playerId: string, resource: string): readonly SpentResource[] {
-  if (playerOf(state, playerId)?.civilization?.name !== 'Indians') return []
-  const wanted = INDIAN_RESOURCES.find((name) => normalize(name) === normalize(resource))
+  const wanted = indianResource(state, playerId, resource)
   if (wanted === undefined) return []
   return ANY_RESOURCES.filter((other) => normalize(other) !== normalize(wanted)).flatMap((other) =>
     physicalPayments(state, playerId, other, true).flatMap((payment): SpentResource[] =>
@@ -186,7 +213,8 @@ const paymentId = (payment: SpentResource): string => payment.kind === 'piece' ?
 /** Explicit choices retain normal Uranium options as well as the armed, one-shot substitutes. */
 function selectablePayments(state: GameState, playerId: string, resource: string, wildcard = true): readonly SpentResource[] {
   const direct = physicalPayments(state, playerId, resource, false)
-  const normal = [...direct, ...(wildcard ? indianPayments(state, playerId, resource) : []).filter((payment) => !direct.some((other) => other.kind === payment.kind && paymentId(other) === paymentId(payment)))]
+  const indian = wildcard ? [...indianPayments(state, playerId, resource), ...indianCardPayments(state, playerId, resource, 'include')] : []
+  const normal = [...direct, ...indian.filter((payment) => !direct.some((other) => other.kind === payment.kind && paymentId(other) === paymentId(payment)))]
   const substitute = resource === 'Uranium' ? playerOf(state, playerId)?.curieSubstitute : undefined
   if (substitute === undefined || substitute === null) return normal
   // A card that can pay Uranium directly needs no substitution. Its wire choice is the same either way.
@@ -364,7 +392,7 @@ export function resourceAvailability(state: GameState, playerId: string, resourc
     return blocked(
       'needs-resource',
       `You need ${article} ${resource} token: a ${resource} hut or village in your hand or a ${resource} piece in your player area` +
-        (cardCanPay(resource) ? ', or a culture card that can be played as that resource.' : '.'),
+        (cardCanPayFor(state, playerId, resource) ? ', or a culture card that can be played as that resource.' : '.'),
     )
   }
   if (payment.kind !== 'card' && payment.asResource !== undefined) {
@@ -945,7 +973,7 @@ export function spendAnyResources(
 
 /**
  * Automatically pays one resource of each of the `kinds`: a token of the kind first (a hut/village, then a piece
- * in the player's area), else a culture card that can be played as that kind (`resourceCards`: the fewest-allowed card
+ * in the player's area), else a culture card that can be played as that kind (the Indians: any resource card) (`resourceCards`: the fewest-allowed card
  * first, each card at most once, so several cards may be used when the player holds several). A token of another kind never
  * stands in, except for the Indians, whose token of another kind pays a kind that has no token of its own, before any card.
  * `missing` lists every kind neither can pay, and nothing is spent then.
@@ -982,9 +1010,9 @@ export function spendEachResource(
   return ok({ state: current, spent, said })
 }
 
-/** What the player lacks for {@link spendEachResource}, in words: Incense can never be a card. */
-export function missingEachText(missing: readonly string[]): string {
-  const noCard = missing.filter((kind) => !cardCanPay(kind))
+/** What the player lacks for {@link spendEachResource}, in words: only the Indians have a card for Incense. */
+export function missingEachText(state: GameState, playerId: string, missing: readonly string[]): string {
+  const noCard = missing.filter((kind) => !cardCanPayFor(state, playerId, kind))
   return (
     `You lack ${joinList(missing)}: each needs a resource token (a hut or village in your hand or a piece in your player area) or a culture card that can be played as it.` +
     (noCard.length === 0 ? '' : ` No culture card can be played as ${joinList(noCard)}, so ${noCard.length === 1 ? 'a token is' : 'tokens are'} always needed.`)
@@ -999,7 +1027,7 @@ export function eachResourceAvailability(state: GameState, playerId: string, kin
   // A Gift from Afar only when tokens and the other cards cannot pay: it needs a recipient, so it is checked with a placeholder
   const paid = spendEachResource(state, playerId, kinds)
   const withGift = paid.ok ? paid : spendEachResource(state, playerId, kinds, undefined, undefined, placeholderRecipient(state, playerId))
-  return withGift.ok ? paidAvailability(state, playerId, withGift.value.spent) : blocked('needs-resource', missingEachText(withGift.error.missing))
+  return withGift.ok ? paidAvailability(state, playerId, withGift.value.spent) : blocked('needs-resource', missingEachText(state, playerId, withGift.error.missing))
 }
 
 /** Puts back every token of {@link spendAnyResources}, the last paid first. */

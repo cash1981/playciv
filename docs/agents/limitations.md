@@ -96,8 +96,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   before and asks nothing. Taking the action back alone uses the undo vote's reversal, so what that refuses (see the
   per-card undo limits) falls back to the full rewind without a question.
 - Only structured assisted city actions, culture events and resource abilities can be selected for cancellation. Abilities
-  without records and unstructured square/building targets stay manual; Bread and Circuses does not infer targeting from a
-  card's owner.
+  without records stay manual; Bread and Circuses does not infer targeting from a card's owner.
 - Reaction choices show the current hand; the server also checks historical availability on submission. King is tested only
   against the saved state just before the cancellation he undoes.
 - Only recorded abilities that spent a resource can be selected (a note-only or free ability cannot). A Spy that is only a
@@ -249,6 +248,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
   - Roaming Horde: the battle result is taken by
     hand; a conquest pending from an earlier move is not used up by a Horde battle. Its undo does not reverse a reshuffle of the
     barbarian discard pile. Undoing Barbarian Encampment is not refused because of a Horde that used its village.
+  - The Indians: abilities take a resource card as Incense, but playing such a card from the hand by itself offers only the
+    resources printed on it.
   - A Gift from Afar given as a resource: its undo checks that the coin marker is still in the recipient's area, not that the
     recipient's Coins counter still holds it (Mother Teresa moves counters, not markers). No United Nations consent is asked when
     the recipient holds that card, and Mass Media's shield does not cover a card paid as a resource. A boost paid with a Gift

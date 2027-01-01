@@ -25,6 +25,8 @@ Source: `packages/engine/src/`, `packages/server/src/app.ts`, `packages/server/s
 - **Log paging** (#410): live game responses carry only the newest 30 log lines (`log`, which the page does not read), replays keep their full logs; `/log/public` and `/log/private` return one page (`?page=&size=`, default 30, newest first, with the total) when `page` is given, otherwise the whole list. The Log panel pages on the server.
 - Only owners receive private hands, notes and logs; opponents see counts, card numbers and revealed information.
 - Great Person placement exposes an anonymous slot, not the card name.
+- Sir Isaac Newton has no Use button: the row choice and "Place in tech pyramid" stand in its place, in the hand and in
+  the cards that can be played.
 - **Numbers, levels and images on face-down cards** (human, 2026-12-24; #520): "Other players' hands" writes each card's
   item number under it (or on the striped card where no artwork is set), and a culture card's level (1 to 3). For hidden
   cards, the view carries only public card-back / marker metadata (`OpaquePlayerhand.handCards`: `category`, `itemNumber`,
@@ -396,8 +398,10 @@ Printed texts are in `packages/engine/src/data/`.
   and is refused once the discarded card has left the deck again or the owner has left.
 
 - **Cards:** Twain targets another player's city action or culture event; Jousting Tourney and Primetime TV target culture
-  events; Bread and Circuses needs actual targeting of its holder or a recorded moved figure of theirs (targeting a
-  cancellation card does not target its owner). Unstructured square and building targets stay manual.
+  events; Bread and Circuses needs actual targeting of its holder, a recorded moved figure of theirs, or a
+  Drought, Deforestation or Flooding token on a square of one of their cities, centre or outskirts, as the card says
+  (targeting a cancellation card does not target its owner). The cities are noted when the card is played; a play from
+  before that is judged by the cities on the board.
 - **Techs** (human): Writing (city action), Civil Service (culture event) and Mass Media (resource ability) cancel like
   Twain but pay with a Spy: a hand token or a culture card playable as one, never a board piece. The tech must be revealed
   and unused this turn, and the Spy held both before the target and now. They are usable in any open phase although
@@ -638,7 +642,8 @@ rule.
   - A culture card counts as a resource (human): with no token, a hand card whose rule lists the resource (A Gift from Afar,
     A Generous Gift, A Princely Gift) is played as it and discarded, and the action warns which card it will play. The card
     allowing the fewest resources goes first, keeping A Princely Gift, the only Uranium card, for last. A pending reward
-    candidate never pays. A Gift from Afar needs a recipient, see below.
+    candidate never pays. A Gift from Afar needs a recipient, see below. The Indians pay Incense, Iron, Silk or Wheat with
+    any of these cards (see their ability).
   - Explicit payments (human): one shared selector offers only the viewer's own usable tokens, pieces and cards, and each
     physical payment counts once. Server and engine validate the complete payment and use exactly those choices; callers
     without explicit payments keep the automatic token-first order. Choices are private to the viewer.
@@ -1029,7 +1034,9 @@ pieces already on a saved board keep their order.
 **Marker placement** (#474): every way of gaining a Great Person puts its marker in the player's area, the Draw button
 included (undoing that draw takes the marker back). A page that sees a new marker appear in its player's own area
 highlights the outskirts squares it may go on and moves it to the picked one; "Keep in player area" leaves it. A marker the
-player put there by hand, or one returned from the map, is not offered.
+player put there by hand, or one returned from the map, is not offered that way. While its owner is in Start of Turn, the
+Start of turn tab lists every marker in their area with a button that does the same offer. The computer puts its own back
+at its Start of Turn, on an empty square only.
 
 - **Archimedes:** after every player finished Research, 3 culture per tech researched that turn that no other player has
   revealed. Hidden research is ignored so the public total cannot reveal it.
@@ -1534,8 +1541,9 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   spent stays spent with its culture. Taking a token off the board by hand, a hut used as a hut and coin investments are not
   spends.
 - **Indians:** the capital is a metropolis placed in setup. A token of any other resource pays a request for Incense, Iron,
-  Silk or Wheat, after the real resource and before a culture card (a card is lost, a token is not); Spy and Uranium
-  requests get no wildcard.
+  Silk or Wheat, after the real resource and before a culture card (a card is lost, a token is not). A culture card that
+  can be played as a resource pays any of the four too, Incense included: FAQ 2.0 counts such a card as spending a
+  resource for the ability. Spy and Uranium requests get no wildcard.
 - **Americans:** the free Great Person is drawn in setup.
 - **Egyptians' free build** (FAQ, rulings 80, 81, 164): once per turn in City Management, a free unlocked building or City
   Walls. It takes the city's action and the Building Program marker but uses no production, trade or caravan, is never split
@@ -1709,7 +1717,8 @@ A second action asks first and the engine refuses it without that confirmation. 
   offered, as it changes nothing (human 2026-12-26); the basic or upgraded form of the same supply still replaces it.
 - **A Great Person replaces, not covers** (p. 18, the human's choice): placed on a building or wonder it removes it, also
   when dropped by hand in the placer's outskirts (never another player's wonder; destroying a wonder is confirmed first). A
-  replaced Great Person waits in the player area in reserve, without effect, to be placed again by hand at a start of turn.
+  replaced Great Person waits in the player area in reserve, without effect,
+to be placed again by hand at a start of turn (the Start of turn tab has a button for it, see Marker placement).
   A building dropped by hand on a Great Person is not automated.
 - The vote undo and take-back restore the replaced piece exactly; board Undo cannot undo the removal alone. Known gap: a
   take-back restores the old piece even if another was placed there by hand since.

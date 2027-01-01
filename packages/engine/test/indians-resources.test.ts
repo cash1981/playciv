@@ -82,6 +82,62 @@ describe('the Indians and resources', () => {
     expect(labels.sort()).toEqual(['Silk (player area)', 'Wheat (player area)'])
   })
 
+  it('play a culture card as Incense, which no card names, once no token can stand in', () => {
+    const state = withCardInHand(withCivilization(firstCivGame(), 'Indians'), 'A Generous Gift').state
+    expect(findResourcePayment(state, CASH1981, 'Incense')).toMatchObject({ kind: 'card', resource: 'Incense' })
+    expect(resourcePaymentOptions(state, CASH1981, ['Incense']).map((option) => option.label)).toEqual(['A Generous Gift (as Incense)'])
+    expect(resourceAvailability(state, CASH1981, 'Incense').status).toBe('ready')
+    const spent = unwrap(spendResource(state, CASH1981, 'Incense'))
+    expect(spent.said).toContain('played A Generous Gift')
+    expect(spent.said).toContain('as Incense')
+    const player = spent.state.players.find((candidate) => candidate.playerId === CASH1981)!
+    expect(player.items.some((item) => item.id === (spent.spent.kind === 'card' ? spent.spent.itemId : ''))).toBe(false)
+  })
+
+  it('offer the card beside a token for Incense, and the token goes first', () => {
+    const state = withCardInHand(withToken('Indians', 'resources/silk'), 'A Generous Gift').state
+    expect(resourcePaymentOptions(state, CASH1981, ['Incense']).map((option) => option.label)).toEqual([
+      'Silk (player area) (as Incense)',
+      'A Generous Gift (as Incense)',
+    ])
+    expect(findResourcePayment(state, CASH1981, 'Incense')).toMatchObject({ kind: 'piece' })
+  })
+
+  it('spend one card once when it pays Incense among one of each', () => {
+    const tokens = withPieceInArea(withPieceInArea(withToken('Indians', 'resources/iron'), 'resources/silk').state, 'resources/wheat').state
+    const state = withCardInHand(tokens, 'A Generous Gift').state
+    const paid = unwrap(spendEachResource(state, CASH1981, ['Incense', 'Iron', 'Silk', 'Wheat']))
+    expect(paid.spent.filter((payment) => payment.kind === 'card')).toMatchObject([{ resource: 'Incense' }])
+    // With a token short, the one card cannot cover two kinds
+    const short = withCardInHand(withPieceInArea(withToken('Indians', 'resources/iron'), 'resources/silk').state, 'A Generous Gift').state
+    expect(unwrapErr(spendEachResource(short, CASH1981, ['Incense', 'Iron', 'Silk', 'Wheat'])).missing).toHaveLength(1)
+  })
+
+  it('give a card spent as Incense back on undo, and let the same card be chosen again', () => {
+    const state = withCardInHand(withCivilization(firstCivGame(), 'Indians'), 'A Generous Gift').state
+    const spent = unwrap(spendResource(state, CASH1981, 'Incense'))
+    const player = spent.state.players.find((candidate) => candidate.playerId === CASH1981)!
+    const back = unwrap(returnResource(spent.state, player, spent.spent, null))
+    const id = spent.spent.kind === 'card' ? spent.spent.itemId : ''
+    expect(unwrap(spendResource(back, CASH1981, 'Incense', undefined, false, { resource: 'Incense', kind: 'card', id })).spent).toMatchObject({ itemId: id })
+  })
+
+  it('never play A Gift from Afar as Incense without someone to receive its coin', () => {
+    const { state, itemId } = withCardInHand(withCivilization(firstCivGame(), 'Indians'), 'A Gift from Afar')
+    expect(findResourcePayment(state, CASH1981, 'Incense')).toBeUndefined()
+    const choice = { resource: 'Incense', kind: 'card' as const, id: itemId }
+    expect(unwrapErr(spendResource(state, CASH1981, 'Incense', undefined, false, choice))).toBe('NO_RESOURCE')
+    const giftTo = resourcePaymentOptions(state, CASH1981, ['Incense'])[0]!.giftRecipients![0]!.playerId
+    expect(unwrap(spendResource(state, CASH1981, 'Incense', undefined, false, { ...choice, giftTo })).spent).toMatchObject({ gift: { toId: giftTo } })
+  })
+
+  it('give no other civilization a card as Incense, and no card as Uranium', () => {
+    const romans = withCardInHand(withCivilization(firstCivGame(), 'Romans'), 'A Generous Gift').state
+    expect(findResourcePayment(romans, CASH1981, 'Incense')).toBeUndefined()
+    const indians = withCardInHand(withCivilization(firstCivGame(), 'Indians'), 'A Generous Gift').state
+    expect(findResourcePayment(indians, CASH1981, 'Uranium')).toBeUndefined()
+  })
+
   it('give nothing to another civilization', () => {
     expect(findResourcePayment(withToken('Romans', 'resources/silk'), CASH1981, 'Iron')).toBeUndefined()
   })

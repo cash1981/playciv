@@ -2467,3 +2467,16 @@ describe('Roaming Horde', () => {
     expect(send.mock.calls[0]?.[4]).toEqual({ itemId: 'c1', targets: [], consents: ['bob'], horde: { column: 3, row: 1, ownerId: 'bob', kind: 'army' } })
   })
 })
+
+describe('Sir Isaac Newton in the cards you can play', () => {
+  it('is placed in a pyramid row, with no Use button', () => {
+    const place = vi.spyOn(api, 'placeGreatPersonInPyramid').mockResolvedValue({} as PlayerView)
+    const newton = card({ itemId: 'gp-newton', name: 'Sir Isaac Newton', kind: 'greatPerson', timings: ['RESEARCH'], discards: false })
+    render(<PlayableCardList gameId="g1" view={viewWith([newton])} phase="RESEARCH" busy={false} readOnly={false} run={run} />)
+
+    expect(screen.queryByRole('button', { name: /^Use/ })).toBeNull()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Pyramid row for Sir Isaac Newton' }), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Place in tech pyramid' }))
+    expect(place).toHaveBeenCalledWith('g1', 'gp-newton', 3)
+  })
+})

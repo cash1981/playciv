@@ -1088,6 +1088,8 @@ export type AssistedEffect =
         readonly pieceId: string
         readonly historyId: string
         readonly square: { readonly column: number; readonly row: number; readonly label: string }
+        /** Who had the square in a city then, by colour (lowercase): Bread and Circuses. */
+        readonly cityColors?: readonly string[]
       }
       /** Barbarian Encampment: the village token put on the map, so an undo takes off exactly this one. */
       readonly encampment?: {

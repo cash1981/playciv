@@ -30,6 +30,7 @@ import { ChineseSavePrompt } from './ChineseSavePrompt.js'
 import { BarbarianPrompt } from './BarbarianPrompt.js'
 import { ConquestPrompt } from './ConquestPrompt.js'
 import { EndTurn } from './EndTurn.js'
+import { GreatPersonReserve } from './GreatPersonReserve.js'
 import { FreeTechPicker } from './FreeTechPicker.js'
 import type { Run } from './GameView.js'
 import { KillCancelPrompt } from './KillCancelPrompt.js'
@@ -416,7 +417,10 @@ function PhaseBody({
         }}
       />
       {phase === 'SOT' && (
-        <StartOfTurnChoices gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+        <>
+          <GreatPersonReserve gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} interrupted={build?.plan != null} />
+          <StartOfTurnChoices gameId={gameId} view={view} busy={busy} readOnly={readOnly} run={run} />
+        </>
       )}
       <PlayableCardList
         phase={phase}

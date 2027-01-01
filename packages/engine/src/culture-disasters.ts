@@ -18,7 +18,7 @@
  * or removed. The engine lists the legal squares and checks the chosen one again on submit.
  */
 
-import { mapCellOf } from './blockade.js'
+import { cityFootprintsOf, mapCellOf } from './blockade.js'
 import type { Cell } from './blockade.js'
 import { blockingCells } from './empty-square.js'
 import { isMapCell, findBoardAsset } from './board.js'
@@ -59,6 +59,19 @@ export interface DisasterEffect {
   readonly pieceId: string
   readonly historyId: string
   readonly square: DisasterSquare
+  /**
+   * The colours (lowercase) of those in one of whose cities the square lay then: Bread and Circuses. Not on a record
+   * from before this was kept.
+   */
+  readonly cityColors?: readonly string[]
+}
+
+/** The colours (lowercase) of those with this square in one of their cities, its centre or its outskirts. */
+export function cityColorsAt(state: Pick<GameState, 'board' | 'players'>, cell: Cell): readonly string[] {
+  const colors = [...new Set(state.players.flatMap((player) => (player.color === null ? [] : [player.color.toLowerCase()])))]
+  return colors.filter((color) =>
+    cityFootprintsOf(state, color).some((city) =>
+      [...city.centers, ...city.outskirts].some((square) => square.column === cell.column && square.row === cell.row)))
 }
 
 const HUT_AND_VILLAGE: ReadonlySet<string> = new Set(['resources/hut', 'resources/village'])
@@ -184,7 +197,7 @@ export function applyDisaster(
   const where = squareLabel(cell)
   return ok({
     state: placed,
-    effect: { pieceId: entry.change.piece.id, historyId: entry.id, square: { ...cell, label: where } },
+    effect: { pieceId: entry.change.piece.id, historyId: entry.id, square: { ...cell, label: where }, cityColors: cityColorsAt(state, cell) },
     said: `, placing a disaster token on ${where}, which is now ${spec.assetId === 'disasters/drought' ? 'a desert' : spec.assetId === 'disasters/water' ? 'a water' : 'a grassland'} square`,
   })
 }

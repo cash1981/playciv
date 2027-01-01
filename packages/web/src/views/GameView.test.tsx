@@ -1770,6 +1770,15 @@ describe('HandItem: place a Great Person in the tech pyramid (#168 follow-up)', 
     expect(screen.queryByRole('button', { name: 'Place in tech pyramid' })).toBeNull()
   })
 
+  it('has no Use button for him, although the card can be used', () => {
+    const playable = { itemId: 'gp-newton', name: 'Sir Isaac Newton', kind: 'greatPerson', status: 'ready', timings: ['RESEARCH'], discards: false }
+    const view = { you: { playerId: 'me', items: [newton], playableCards: [playable] } } as unknown as PlayerView
+    render(<HandItem item={newton} gameId="g" busy={false} run={run} opponents={[]} view={view} playable={playable as never} />)
+
+    expect(screen.queryByRole('button', { name: /^Use/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Place in tech pyramid' })).toBeTruthy()
+  })
+
   it('calls placeGreatPersonInPyramid with the item id and the chosen row', () => {
     const place = vi.spyOn(api, 'placeGreatPersonInPyramid').mockResolvedValue({} as PlayerView)
     render(<HandItem item={newton} gameId="game-1" busy={false} run={run} opponents={[]} />)
