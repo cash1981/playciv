@@ -1382,7 +1382,7 @@ export const api = {
     }),
   chooseTile: (gameId: string, offerId: number, choice: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/tile-choice`, { offerId, choice }),
-  /** The same figures explore the fog next to their square together: one tile, 1 movement each. */
+  /** The same figures explore the fog next to their square together: one tile, 1 movement of one of them (the army first). */
   exploreGroup: (gameId: string, pieceIds: readonly string[], column: number, row: number) =>
     post<PlayerView>(`/api/games/${gameId}/board/explore-group`, { pieceIds, column, row }),
   /** A figure the viewer's Build placed this City Management goes on another legal square of the city: no Undo, no payment, no movement. */

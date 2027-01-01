@@ -12,8 +12,9 @@ import { SQUARE_SIZE, findBoardAsset, mapTop } from '../src/board.js'
 import type { BoardPiece } from '../src/board.js'
 import { tileTokenSquares } from '../src/tile-icons.js'
 import { isExploredCell, isUnexploredCell } from '../src/explore.js'
-import { figureMovementOptions, movementOf } from '../src/movement.js'
+import { figureMovementOptions, groupMovementOptions, movementOf } from '../src/movement.js'
 import { unwrap, unwrapErr } from '../src/result.js'
+import { findPlayer } from '../src/state.js'
 import type { GameState, Playerhand } from '../src/state.js'
 
 import { TILE_CHOICE_RULE, beginExploration, breaksTileOffer, chooseTile, undoBoardChange } from '../src/actions/tile-choice.js'
@@ -314,6 +315,21 @@ describe('Navigation and fog', () => {
     expect(offersD1(deep('5', 1))).toBe(true)
   })
 
+  it('refuses a group in water it may not end on unless every figure can still get back to land', () => {
+    const one = crossing('3', 'Navigation', 3, 0)
+    const two = place(one, 'figures/redscout', 3, 0)
+    const figures = (state: GameState): BoardPiece[] => state.board.pieces.filter((piece) => piece.category === 'figure')
+    const tired: GameState = { ...two, board: { ...two.board, pieces: two.board.pieces.map((piece) =>
+      (piece.assetId.endsWith('scout') ? { ...piece, movement: { turn: 1, used: 3, locked: false } } : piece)) } }
+    const explore = (state: GameState) => exploreGroup(state, { playerId: CASH1981, pieceIds: figures(state).map((piece) => piece.id), column: 4, row: 0 })
+    const offered = (state: GameState) => groupMovementOptions(state.board, findPlayer(state, CASH1981)!, figures(state), 1)?.explore ?? []
+
+    expect(explore(two).ok).toBe(true)
+    expect(offered(two)).toContainEqual(expect.objectContaining({ column: 4, row: 0 }))
+    expect(unwrapErr(explore(tired)).kind).toBe('FIGURE_MOVE_ILLEGAL')
+    expect(offered(tired)).toEqual([])
+  })
+
   it('lets one movement do on land, and in water where the figure may end its move', () => {
     expect(optionsOf(crossing('1', 'Sailing', 3, 0)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 0 }))
     expect(optionsOf(crossing('1', 'Navigation', 3, 1)).explore).toContainEqual(expect.objectContaining({ column: 4, row: 1 }))
@@ -321,41 +337,64 @@ describe('Navigation and fog', () => {
 })
 
 describe('exploring as a group', () => {
-  it('draws one tile, charges every figure 1 movement and is taken back by one Undo', () => {
-    const state = place(place(withStartTile(game()), 'figures/redarmy', 3, 1), 'figures/redscout', 3, 1)
-    const ids = state.board.pieces.filter((piece) => piece.category === 'figure').map((piece) => piece.id)
-    const explored = unwrap(exploreGroup(state, { playerId: CASH1981, pieceIds: ids, column: 4, row: 1 }))
+  /** An army and a scout on D2, the scout first on the board and in the group, with `used` movement already spent. */
+  const pair = (used: { army?: number; scout?: number } = {}) => {
+    const placed = place(place(withStartTile(game()), 'figures/redscout', 3, 1), 'figures/redarmy', 3, 1)
+    const state: GameState = {
+      ...placed,
+      board: { ...placed.board, pieces: placed.board.pieces.map((piece) => {
+        const spent = piece.assetId.endsWith('army') ? used.army : piece.assetId.endsWith('scout') ? used.scout : undefined
+        return spent === undefined ? piece : { ...piece, movement: { turn: 1, used: spent, locked: false } }
+      }) },
+    }
+    const idOf = (kind: string): string => state.board.pieces.find((piece) => piece.assetId.endsWith(kind))!.id
+    return { state, army: idOf('army'), scout: idOf('scout') }
+  }
+  const usedBy = (state: GameState, id: string): number =>
+    movementOf(state.board.pieces.find((piece) => piece.id === id) as BoardPiece, 1)?.used ?? 0
+
+  it('draws one tile, charges 1 movement to the army alone and is taken back by one Undo', () => {
+    const { state, army, scout } = pair()
+    const explored = unwrap(exploreGroup(state, { playerId: CASH1981, pieceIds: [scout, army], column: 4, row: 1 }))
 
     expect(tilesOn(explored)).toBe(tilesOn(state) + 1)
-    for (const id of ids) {
-      expect(movementOf(explored.board.pieces.find((piece) => piece.id === id) as BoardPiece, 1)).toMatchObject({ used: 1, locked: false })
-    }
+    expect(usedBy(explored, army)).toBe(1)
+    expect(usedBy(explored, scout)).toBe(0)
     // The group's line comes first, before the tile's own line, and the last entry counts both
     const lines = explored.log.map((line) => line.publicLog)
-    expect(lines).toContain('cash1981 explored E2 with Red army and Red scout on D2 (1 movement each)')
-    expect(lines.indexOf('cash1981 explored E2 with Red army and Red scout on D2 (1 movement each)')).toBeLessThan(lines.findIndex((line) => line.includes('drew')))
+    const said = 'cash1981 explored E2 with Red scout and Red army on D2 (1 movement, from Red army)'
+    expect(lines).toContain(said)
+    expect(lines.indexOf(said)).toBeLessThan(lines.findIndex((line) => line.includes('drew')))
     expect(explored.board.history.at(-1)?.logLength).toBe(explored.log.length)
 
     const undone = unwrap(undoLastBoardChange(explored, CASH1981))
     expect(tilesOn(undone)).toBe(tilesOn(state))
+    expect(usedBy(undone, army)).toBe(0)
     // One Redo brings the whole group exploration back, or none of it
     const redone = unwrap(redoLastBoardChange(undone, CASH1981))
     expect(tilesOn(redone)).toBe(tilesOn(state) + 1)
-    for (const id of ids) {
-      expect(movementOf(redone.board.pieces.find((piece) => piece.id === id) as BoardPiece, 1)).toMatchObject({ used: 1 })
-    }
+    expect(usedBy(redone, army)).toBe(1)
+    expect(usedBy(redone, scout)).toBe(0)
     expect(redone.board.redo).toHaveLength(0)
-    for (const id of ids) {
-      expect(movementOf(undone.board.pieces.find((piece) => piece.id === id) as BoardPiece, 1)).toBeNull()
-    }
   })
 
-  it('refuses when one figure of the group cannot explore, changing nothing', () => {
-    const state = place(place(withStartTile(game()), 'figures/redarmy', 3, 1), 'figures/redscout', 3, 1)
-    const ids = state.board.pieces.filter((piece) => piece.category === 'figure').map((piece) => piece.id)
+  it('lets the other figure pay when the army has no movement left', () => {
+    const { state, army, scout } = pair({ army: 9 })
+    const explored = unwrap(exploreGroup(state, { playerId: CASH1981, pieceIds: [army, scout], column: 4, row: 1 }))
+    expect(usedBy(explored, scout)).toBe(1)
+    expect(usedBy(explored, army)).toBe(9)
+    const pieces = state.board.pieces.filter((piece) => piece.category === 'figure')
+    expect(groupMovementOptions(state.board, findPlayer(state, CASH1981)!, pieces, 1)?.explore)
+      .toContainEqual(expect.objectContaining({ column: 4, row: 1 }))
+  })
+
+  it('refuses when no figure of the group can explore, changing nothing', () => {
+    const { state, army, scout } = pair()
     // One figure alone is not a group; fog that is not next to the square is refused
-    expect(unwrapErr(exploreGroup(state, { playerId: CASH1981, pieceIds: [ids[0] as string], column: 4, row: 1 })).kind).toBe('FIGURE_MOVE_ILLEGAL')
-    expect(unwrapErr(exploreGroup(state, { playerId: CASH1981, pieceIds: ids, column: 6, row: 6 })).kind).toBe('FIGURE_MOVE_ILLEGAL')
+    expect(unwrapErr(exploreGroup(state, { playerId: CASH1981, pieceIds: [army], column: 4, row: 1 })).kind).toBe('FIGURE_MOVE_ILLEGAL')
+    expect(unwrapErr(exploreGroup(state, { playerId: CASH1981, pieceIds: [army, scout], column: 6, row: 6 })).kind).toBe('FIGURE_MOVE_ILLEGAL')
+    const spent = pair({ army: 9, scout: 9 })
+    expect(unwrapErr(exploreGroup(spent.state, { playerId: CASH1981, pieceIds: [spent.army, spent.scout], column: 4, row: 1 })).kind).toBe('FIGURE_MOVE_ILLEGAL')
   })
 })
 
@@ -391,7 +430,7 @@ describe('tile choice', () => {
     expect(draw(offered, { playerId: CASH1981, sheetName: 'TILES' }).ok).toBe(false)
   })
 
-  it.each([0, 1])('places option %i once, preserves other decks, charges the group and reopens the same pair on Undo', choice => {
+  it.each([0, 1])('places option %i once, preserves other decks, charges the army alone and reopens the same pair on Undo', choice => {
     const { state, input } = setup()
     const offered = unwrap(beginExploration(state, input))
     const tiles = state.items.filter(item => item.sheetName === 'TILES')
@@ -405,7 +444,7 @@ describe('tile choice', () => {
     expect(after).toEqual(expect.arrayContaining(rest))
     expect(after).not.toEqual(rest)
     expect(picked.items.filter(i => i.sheetName !== 'TILES')).toEqual(state.items.filter(i => i.sheetName !== 'TILES'))
-    for (const id of input.pieceIds) expect(picked.board.pieces.find(p => p.id === id)?.movement?.used).toBe(1)
+    expect(input.pieceIds.map(id => picked.board.pieces.find(p => p.id === id)?.movement?.used)).toEqual([1, undefined])
     expect(chooseTile(picked, CASH1981, state.rev, choice).ok).toBe(false)
     const undone = unwrap(undoBoardChange({ ...picked, rev: picked.rev + 1 }, CASH1981))
     expect(undone.pendingTileOffer?.ids).toEqual(offered.pendingTileOffer?.ids)

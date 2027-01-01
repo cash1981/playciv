@@ -1,9 +1,9 @@
 /**
  * Figures standing on one square travel or explore together (issue #362).
  *
- * A group is a convenience, not a new rule: every figure is checked and charged exactly as it would be alone, with its
- * own speed, so the slowest sets what the group can do. The move is all or nothing, and everything it makes on the board
- * is one group, so a single Undo takes it all back and a single Redo brings it again (`tagBoardGroup`). The public log
+ * A group is a convenience, not a new rule: every figure that moves is checked and charged exactly as it would be alone,
+ * with its own speed, so the slowest sets how far the group can go (exploring is charged to one of them only). The move
+ * is all or nothing, and everything it makes on the board is one group, so a single Undo takes it all back and a single Redo brings it again (`tagBoardGroup`). The public log
  * has one line naming every figure. A hut, village, relic, another player's figures or a city centre to disband in are
  * handled as for one figure: the group ends its move there, and the token, relic or village fight is done once, by the
  * group's army (or its first figure when it has none).
@@ -14,17 +14,17 @@ import { mapCellOf } from '../blockade.js'
 import type { Cell } from '../blockade.js'
 import { communismLocksOf } from '../communism.js'
 import { findPiece, locationOf } from '../board.js'
-import type { BoardPiece, PieceMovement } from '../board.js'
+import type { BoardPiece } from '../board.js'
 import type { EngineError } from '../errors.js'
 import { stackingLimitOf } from '../great-person-effects.js'
-import { figureBelongsTo, figureMovementOptions, movementOf, occupancyOf } from '../movement.js'
+import { figureBelongsTo, figureMovementOptions, mustGetAshore, occupancyOf } from '../movement.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { GameState } from '../state.js'
 import { findPlayer, hasUserAccess } from '../state.js'
 import { turnStatus } from '../turn.js'
 import { appendLog } from '../log.js'
-import { areasFor, moveFigureWithMovementUnchecked, squareName, tagBoardGroup } from './board.js'
+import { areasFor, squareName, tagBoardGroup } from './board.js'
 import { exploreSquare } from './explore.js'
 import { travelFigureCollecting } from './token-collection.js'
 
@@ -146,8 +146,8 @@ export function travelGroup(state: GameState, input: TravelGroupInput): Result<G
 }
 
 /**
- * The group explores the fog next to its square: one tile is drawn, and every figure of the group spends 1 movement,
- * since they go together. Each must be free to explore, so one that cannot refuses the whole thing.
+ * The group explores the fog next to its square. Discovering a tile costs one square of movement of one figure (the
+ * rulebook), so only one of them pays: the army if it can, else the first that can. The others keep their movement.
  */
 export function exploreGroup(state: GameState, input: ExploreGroupInput): Result<GameState, EngineError> {
   const grouped = groupOf(state, input.playerId, input.pieceIds)
@@ -162,19 +162,22 @@ export function exploreGroup(state: GameState, input: ExploreGroupInput): Result
   }
   const locks = communismLocksOf(state)
   const forbidden = brandenburgForbiddenFor(state, input.playerId)
-  for (const piece of pieces) {
+  const able = pieces.filter((piece) => {
     const options = figureMovementOptions(state.board, movementPlayer, piece, turnNumber, locks, forbidden)
-    if (options === null || !options.explore.some((cell) => cell.column === input.column && cell.row === input.row)) {
-      return refuse(`${piece.label} cannot explore ${squareName(input)}: it has no movement left (from water, also enough to get back to land), or the square is not next to the group.`)
-    }
+    return options !== null && options.explore.some((cell) => cell.column === input.column && cell.row === input.row)
+  })
+  const start = mapCellOf(state.board, pieces[0] as BoardPiece)
+  const everyone = start !== null && mustGetAshore(state.board, movementPlayer, start)
+  const payer = able.find((piece) => piece.assetId.endsWith('army')) ?? able[0]
+  if (payer === undefined || (everyone && able.length < pieces.length)) {
+    return refuse(`These figures cannot explore ${squareName(input)}: no movement left (from water, every figure also needs enough to get back to land), or the square is not next to them.`)
   }
-  const lead = pieces[0] as BoardPiece
-  const from = locationOf(state.board, areasFor(state), lead)
+  const from = locationOf(state.board, areasFor(state), payer)
   const historyBefore = state.board.history.length
-  const said = `explored ${squareName(input)} with ${namesOf(pieces.map((piece) => piece.label))} on ${from} (1 movement each)`
+  const said = `explored ${squareName(input)} with ${namesOf(pieces.map((piece) => piece.label))} on ${from} (1 movement, from ${payer.label})`
   const explored = exploreSquare(announceGroup(state, input.playerId, said, input.at), {
     playerId: input.playerId,
-    pieceId: lead.id,
+    pieceId: payer.id,
     column: input.column,
     row: input.row,
     announce: false,
@@ -182,29 +185,5 @@ export function exploreGroup(state: GameState, input: ExploreGroupInput): Result
     ...(input.at === undefined ? {} : { at: input.at }),
   })
   if (!explored.ok) return explored
-  let current = explored.value
-  for (const piece of pieces.slice(1)) {
-    const standing = findPiece(current.board, piece.id)
-    if (standing === undefined) return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: piece.id })
-    const saved = movementOf(standing, turnNumber)
-    const movement: PieceMovement = {
-      turn: turnNumber,
-      used: (saved?.used ?? 0) + 1,
-      locked: saved?.locked ?? false,
-      ...(saved?.reason === undefined ? {} : { reason: saved.reason }),
-    }
-    const spent = moveFigureWithMovementUnchecked(current, {
-      playerId: input.playerId,
-      pieceId: standing.id,
-      x: standing.x,
-      y: standing.y,
-      movementFrom: standing.movement ?? null,
-      movementTo: movement,
-      description: `spent 1 movement with ${standing.label} exploring ${squareName(input)}`,
-      ...(input.at === undefined ? {} : { at: input.at }),
-    })
-    if (spent === undefined) return err({ kind: 'BOARD_PIECE_NOT_FOUND', pieceId: piece.id })
-    current = spent
-  }
-  return ok(tagBoardGroup(withLogCounted(current), historyBefore))
+  return ok(tagBoardGroup(withLogCounted(explored.value), historyBefore))
 }

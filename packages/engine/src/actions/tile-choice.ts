@@ -14,7 +14,7 @@ import type { ExploreGroupInput } from './travel-group.js'
 export const TILE_CHOICE_RULE = {
   automation: 'tileChoice',
   title: 'Every exploration: choose 1 of 2 tiles',
-  description: 'Each time you explore, privately choose one of two tiles. The other is shuffled back. Each figure spends 1 movement. Undo brings back the same two tiles. If only one tile remains, it is placed automatically.',
+  description: 'Each time you explore, privately choose one of two tiles. The other is shuffled back. Exploring costs 1 movement, from one figure of a group. Undo brings back the same two tiles. If only one tile remains, it is placed automatically.',
 } as const
 
 export interface TileOffer {

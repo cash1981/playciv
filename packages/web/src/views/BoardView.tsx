@@ -1126,7 +1126,8 @@ export function BoardView({
     const found = new Map<string, { readonly fog: Cell; readonly from: Cell; readonly distance: number }>()
     for (const destination of selectedMovement.destinations) {
       if (destination.ends === true || destination.contact === true) continue
-      if (destination.distance + 1 > selectedMovement.remaining) continue
+      // The walk is for every figure; the exploring after it only for the one with the most left
+      if (destination.distance + 1 > (selectedMovement.payerRemaining ?? selectedMovement.remaining)) continue
       // An army on a relic is asked whether to take it: that question belongs to a move that stops there, not to a walk past
       if (board.pieces.some((piece) => {
         if (piece.category !== 'relic') return false
@@ -1269,7 +1270,7 @@ export function BoardView({
   const confirmRoute = async (): Promise<void> => {
     if (routePlan?.ok !== true || selected === null) return
     // Waypoints can lengthen the walk past what leaves 1 movement to explore with: the button says so, and so does a second tap
-    if (draft?.exploreAfter !== undefined && selectedMovement !== null && routePlan.route.length + 1 > selectedMovement.remaining) return
+    if (draft?.exploreAfter !== undefined && selectedMovement !== null && routePlan.route.length + 1 > (selectedMovement.payerRemaining ?? selectedMovement.remaining)) return
     const cell = routePlan.destination
     if (outOfTurnQuestion !== null && !window.confirm(outOfTurnQuestion)) return
     // Figures that stand together go along one route and answer the questions once; the group's army (or its first
@@ -2233,7 +2234,7 @@ export function BoardView({
                       if (outOfTurnQuestion !== null && !window.confirm(outOfTurnQuestion)) return
                       if (
                         !window.confirm(
-                          `Spend 1 movement${grouped ? ' with each figure of the group' : ''} to explore ${cell.label}?${tileChoice === undefined ? ' The next map tile is drawn and placed there.' : ''}`,
+                          `Spend 1 movement${grouped ? ' of one figure (the army if it can)' : ''} to explore ${cell.label}?${tileChoice === undefined ? ' The next map tile is drawn and placed there.' : ''}`,
                         )
                       ) {
                         return
@@ -2412,7 +2413,7 @@ export function BoardView({
                   busy ||
                   readOnly ||
                   routePlan?.ok !== true ||
-                  (draft.exploreAfter !== undefined && routePlan.route.length + 1 > selectedMovement.remaining)
+                  (draft.exploreAfter !== undefined && routePlan.route.length + 1 > (selectedMovement.payerRemaining ?? selectedMovement.remaining))
                 }
                 onClick={() => void confirmRoute()}
               >
@@ -2519,7 +2520,10 @@ export function BoardView({
                       {selectedMovement.explore.length > 0 && ' It can still explore the squares marked Explore.'}
                     </span>
                   ) : selectedMovement.remaining === 0 ? (
-                    <span>Travel speed {selectedMovement.speed}. This figure cannot move.</span>
+                    <span>
+                      Travel speed {selectedMovement.speed}. {grouped ? 'These figures cannot move together.' : 'This figure cannot move.'}
+                      {selectedMovement.explore.length > 0 && ' It can still explore the squares marked Explore.'}
+                    </span>
                   ) : (
                     <span>
                       Travel speed {selectedMovement.speed}

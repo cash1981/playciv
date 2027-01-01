@@ -212,7 +212,7 @@ export function registerBoardRoutes(app: App, context: AppContext): void {
     )
   })
 
-  /** The same figures uncover the fog next to their square together: one tile, 1 movement each. Body: `{ pieceIds, column, row }`. */
+  /** The same figures uncover the fog next to their square together: one tile, 1 movement of one of them. Body: `{ pieceIds, column, row }`. */
   app.post('/api/games/:gameId/board/explore-group', auth, async (c) => {
     const gameId = c.req.param('gameId')
     const body = asRecord(await c.req.json().catch(() => ({})))

@@ -75,6 +75,8 @@ export interface FigureMovementOptions {
    * it has none left or a card has locked it. Exploring does not move or lock the figure.
    */
   readonly explore: readonly MovementDestination[]
+  /** For a group only: the most movement any one of them has left, when one of them may pay for exploring after a walk. */
+  readonly payerRemaining?: number
 }
 
 /** The turn value bookkeeping for a piece, or `null` when it has none. */
@@ -671,6 +673,15 @@ function shortestLeg(
 }
 
 /**
+ * Whether the player's figures are on water they may cross but not end a move in (Navigation, England): each of them then
+ * has to keep the movement to get back to land, so all of them must be able to explore from there, not only the one that pays.
+ */
+export function mustGetAshore(board: Board, player: MovementPlayer, cell: Cell): boolean {
+  const water = waterRulesOf(player)
+  return water.cross && !water.end && isWaterForMovement(board, cell, metropolisSquares(board))
+}
+
+/**
  * What a group of the player's figures on one square can do together, for the preview: the squares every one of them
  * can reach (the farthest of their distances), the least movement left and the lowest speed. A square that ends the
  * move of any one of them ends the group's move. `null` when the figures are not all the player's own, not on one
@@ -715,13 +726,17 @@ export function groupMovementOptions(
     const contact = matches.some((match) => match?.contact === true)
     return [{ ...destination, distance, ...(ends ? { ends: true } : {}), ...(contact ? { contact: true } : {}) }]
   })
-  const exploring = (options[0] as FigureMovementOptions).explore.filter((cell) =>
-    options.every((other) => other.explore.some((candidate) => candidate.column === cell.column && candidate.row === cell.row)),
-  )
+  // Exploring takes the movement of one figure only, so one that can is enough
+  const atSea = mustGetAshore(board, player, start)
+  const exploring = options.flatMap((entry) => entry.explore).filter((cell, index, all) => {
+    const same = (candidate: Cell): boolean => candidate.column === cell.column && candidate.row === cell.row
+    return all.findIndex(same) === index && (!atSea || options.every((other) => other.explore.some(same)))
+  })
   return {
     speed: Math.min(...options.map((entry) => entry.speed)),
     used: Math.max(...options.map((entry) => entry.used)),
     remaining,
+    ...(atSea ? {} : { payerRemaining: Math.max(...options.map((entry) => (entry.locked ? 0 : entry.remaining))) }),
     locked: options.some((entry) => entry.locked),
     ...(options.some((entry) => entry.squareLocked === true) ? { squareLocked: true } : {}),
     destinations: options.some((entry) => entry.locked || entry.squareLocked === true) ? [] : destinations,

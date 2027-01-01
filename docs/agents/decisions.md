@@ -1162,8 +1162,10 @@ its lead army is on the square. The board Undo of the move calls the battle off 
     together or under one another are reachable on a touch screen.
   - On an own city centre the whole group may disband, army first, so a mixed group leaves a fortification (the
     orchestrator's tie-break, not yet confirmed by the human).
-  - Exploring as a group draws one tile and every figure spends 1 movement (human). One public line names every figure; one
-    Undo or Redo takes the whole group.
+  - Exploring as a group draws one tile and only one figure spends 1 movement (human, 2027-01-01, as the rulebook has it;
+    it replaces an earlier ruling that charged every figure): the army if it can, else another. The figure that should open
+    instead is picked by moving it alone. From water the figures may not end on, each of them must still be able to get back
+    to land. One public line names every figure and the one that paid; one Undo or Redo takes the whole group.
 - **Route playback** (#362): when a newer board arrives each recorded route is walked square by square before figures rest.
   Display only; undo and jumps back never animate, and it is off for `prefers-reduced-motion`. It plays the newest 4 route
   moves (a group the cutoff falls in plays whole); figures of a group keep their slot in every square they pass, so they stay
@@ -1190,7 +1192,7 @@ its lead army is on the square. The board Undo of the move calls the battle off 
 - **Tile choice (Live opt-in):** a built-in automated house rule (#497), off by default. Text alone never enables it.
   Each player privately sees two tiles on every legal Explore in Movement, even with another figure in the same phase.
   The saved offer fixes the figures, destination and rotation. Only the explorer sees it, even after reload. Confirmation applies
-  the ordinary exploration once, charges each figure once and shuffles only the remaining tiles, including the rejected one.
+  the ordinary exploration once, charges the movement once and shuffles only the remaining tiles, including the rejected one.
   With one tile left, place it normally. Board Undo takes the whole exploration back and reopens the choice between the
   same two tiles (human), so a pair cannot be rerolled; it is refused once that choice could no longer be made. Each
   reply names the offer revision so a stale click cannot place a later tile. Manual tile draws cannot bypass the choice. While somebody chooses, the explorer may not change the board; others may, unless it would
