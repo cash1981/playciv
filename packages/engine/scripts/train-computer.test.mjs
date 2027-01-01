@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, vi } from 'vitest'
 
-import { CIVILIZATION_LIMITS, TIERS, adjusted, civilizationParameters, exam, main, matchup, rivalOf } from './train-computer.mjs'
+import { CIVILIZATION_LIMITS, TIERS, adjusted, civilizationParameters, exam, main, matchup, rivalOf, untrained } from './train-computer.mjs'
 
 const candidate = Symbol('candidate')
 const saved = Symbol('saved')
@@ -128,3 +128,10 @@ test('civilizations only meet others of their tier', async () => {
     }
   }
 }, 60_000)
+
+test('what no training found stays when the trained numbers of a civilization are dropped', () => {
+  const opening = { capitalTrade: 4, policy: 'Rationalism' }
+  expect(untrained({ opening, scale: { coin: 2 }, techs: { Pottery: 3 }, policies: { Pacifism: 1 } })).toEqual({ opening })
+  expect(untrained({ scale: { coin: 2 } })).toEqual({})
+  expect(untrained(undefined)).toEqual({})
+})

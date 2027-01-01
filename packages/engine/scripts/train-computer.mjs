@@ -27,7 +27,7 @@
  * With --civilizations the numbers stay as they are, and what is tried for one civilization at a time is a factor on some of
  * them, and points added to what each tech and social policy is worth (`data/computer-civilizations.json`). Both are kept
  * within limits, so a civilization never becomes a different player altogether. Both games of a pair are then the same game, with the same player holding that
- * civilization, played once with each version. First the saved adjustment is checked against none and dropped if none does
+ * civilization, played once with each version. First the saved adjustment is checked against the numbers without training and dropped if those do
  * better; then the same trying and exam as above.
  */
 
@@ -325,6 +325,12 @@ export const civilizationParameters = (techNames, policyNames) => [
   ...policyNames.map((name) => ['policies', name]),
 ]
 
+/** What a civilization's adjustment says that no training found, as an opening: training neither changes nor removes it. */
+export function untrained(adjustment) {
+  const { scale: _scale, techs: _techs, policies: _policies, ...rest } = adjustment ?? {}
+  return rest
+}
+
 /**
  * `adjustment` with each parameter moved by so many steps, within `CIVILIZATION_LIMITS`. A factor left at 1 and points too
  * small to matter are not written. What it says beside these (an opening, governments) is kept.
@@ -342,8 +348,7 @@ export function adjusted(adjustment, parameters, steps) {
     else tables[table][name] = written
   })
   const kept = Object.entries(tables).filter(([, table]) => Object.keys(table).length > 0)
-  const { scale: _scale, techs: _techs, policies: _policies, ...rest } = adjustment ?? {}
-  return { ...rest, ...Object.fromEntries(kept) }
+  return { ...untrained(adjustment), ...Object.fromEntries(kept) }
 }
 
 async function trainCivilization(players, base, saved, civilization, parameters, timeLeft) {
@@ -351,15 +356,17 @@ async function trainCivilization(players, base, saved, civilization, parameters,
   const pair = () => civilizationPair(civilization, { ...base, civilizations: saved })
   const examine = (a, b, pairs) => exam(players, withOwn(a), withOwn(b), { pairs, play: pair(), timeLeft })
 
-  if (hasSome(saved[civilization])) {
-    const result = await examine(saved[civilization], {}, CIVILIZATION_CHECK)
+  const byHand = untrained(saved[civilization])
+  if (JSON.stringify(saved[civilization] ?? {}) !== JSON.stringify(byHand)) {
+    const result = await examine(saved[civilization], byHand, CIVILIZATION_CHECK)
     if (result.verdict === 'invalid') return reportInvalid(`${civilization}, the check`, result)
     const kept = result.share >= 0.5
     if (!kept && result.games > 0) {
-      delete saved[civilization]
+      if (hasSome(byHand)) saved[civilization] = byHand
+      else delete saved[civilization]
       writeJson(CIVILIZATIONS_FILE, saved)
     }
-    say(`${civilization}: the saved adjustment scored ${percent(result.share)} against none in ${result.games} games, so it is ${kept ? 'kept' : 'dropped'}.`)
+    say(`${civilization}: the saved adjustment scored ${percent(result.share)} against the numbers without training in ${result.games} games, so it is ${kept ? 'kept' : 'dropped'}.`)
   }
 
   let steps = parameters.map(() => 0)

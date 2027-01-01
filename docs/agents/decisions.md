@@ -2148,7 +2148,8 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   is run by `benchmark:computer --a search`. It gets into a level only when it is shown to play better: on 42 games it won
   20 against the raider and normal 21, at many times the thinking time.
 - **Training per civilization** adjusts a factor on the plain numbers and points on each tech and social policy, within a
-  factor of 0.5 to 2 and 12 points (2026-12-30).
+  factor of 0.5 to 2 and 12 points (2026-12-30). What no training found, as the Greek opening, stays when a civilization's
+  trained numbers are checked and dropped: the check compares the numbers with and without it (2026-12-31).
 - **Expansionism** was spelled `Expansionsim` in the card data until 2026-12-30. `migrate.ts` corrects a saved game's copy.
 - **It follows a player's advice** (human, 2026-12-26; `strategy.ts`): trade early (a capital with 3, then Agriculture and its
   metropolis, else Expansionism or Organized Religion), a second city in turn 2 and a third in turn 3, Irrigation as the first
