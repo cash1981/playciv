@@ -14,4 +14,4 @@ Added by the human the same day: against the computer a culture, tech or economi
 over, by the Advanced Tiebreaker (FAQ 2.0 p. 6). See "Victories" in `decisions.md`.
 
 Done when tests cover the engine copy, the server route and the page's move to the copy, computer-only games with 3 to 5
-players finish, and a review finds nothing above a nit. Delivered on `computer-live-takeover`.
+players finish, and a review finds nothing above a nit. Delivered in PR 507.
