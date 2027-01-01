@@ -48,6 +48,7 @@ function viewIn(turn: ActiveTurnStatus | null, extra: Record<string, unknown> = 
       techsChosen: [],
       pyramidPlacements: [],
       availableActions: [],
+      socialPolicies: [],
     },
     opponents: [],
     activeTurn: turn,
@@ -454,7 +455,7 @@ describe('Reopen in Your actions', () => {
 describe('No research (#414)', () => {
   const researchView = (extra: Record<string, unknown> = {}): PlayerView =>
     viewIn(activeTurn(4, [alice('RESEARCH')]), {
-      you: { playerId: 'me', username: 'Alice', stats: { trade: 12 }, researchTurns: {}, techsChosen: [], availableActions: [], ...extra },
+      you: { playerId: 'me', username: 'Alice', stats: { trade: 12 }, researchTurns: {}, techsChosen: [], availableActions: [], socialPolicies: [], ...extra },
     })
 
   it('ends Research in one press and says how much trade is kept', async () => {

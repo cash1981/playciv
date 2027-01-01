@@ -2190,6 +2190,8 @@ export interface EndedBattle {
   readonly killedDiscarded?: readonly DiscardedKilledCard[]
   /** The battlehands this end revealed and emptied (the living units, in order), so an undo gives them back. */
   readonly emptiedBattlehands?: readonly EmptiedBattlehand[]
+  /** The barbarian units this end put on the discard pile, so an undo gives them back to who played them. */
+  readonly barbariansDiscarded?: { readonly playerId: string; readonly units: readonly { readonly id: string; readonly itemNumber: number }[] }
   /** The players whose killed units a Reveal battlehand has named, or who drew a new battlehand since: those cards are not listed again (#415). */
   readonly killedRevealed?: readonly string[]
   /**
@@ -2942,8 +2944,9 @@ export interface PlayerView {
   readonly pace: GamePace | null
   /** Set only for a game that counts nowhere in the highscore. */
   readonly unrated?: boolean
-  /** Set only for a game against the computer (issue #195). */
+  /** The unrated game the play went on in after somebody left this one (issue #522). */
   readonly continuedAs?: string
+  /** Set only for a game against the computer (issue #195). */
   readonly vsComputer?: boolean
   /** Set only when its computer does not play at the normal level. */
   readonly computerLevel?: ComputerLevel

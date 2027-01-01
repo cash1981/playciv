@@ -16,12 +16,12 @@ import { appendPrivatePublicLog, appendPublicLog, itemNumberText } from '../log.
 import { nextId } from '../random.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
-import type { EmptiedBattlehand, GameState, Playerhand } from '../state.js'
+import type { EmptiedBattlehand, EndedBattle, GameState, Playerhand } from '../state.js'
 import { battleSummaries, battleWinner, findPlayer, withPlayer } from '../state.js'
 import type { ArenaFaceOff, ArenaRefight, ArenaUnit, ArenaVitals, Battle, BattleSide, BattleSideId } from '../battle.js'
 import { barbarianSideControlledBy, barbarianSideOf } from '../battle.js'
 import { cityCenterCells, pieceColorOf } from '../blockade.js'
-import { battlehandRevealText, drawBarbarians } from './draw.js'
+import { battlehandRevealText, drawBarbarians, putBarbariansOnDiscard } from './draw.js'
 import { removePiece } from './board.js'
 import { placeBack } from '../assisted-core.js'
 import { cityMarkerMayReturn } from '../disband.js'
@@ -280,8 +280,8 @@ export interface InitiateBarbarianAttackInput {
  * Starts a battle where the barbarians ATTACK and a player defends (Roaming Horde, Wisdom and Warfare). The controller
  * draws three barbarian units (`drawBarbarians`, rank II through `Battle.barbarianRank`) and plays them for the attacker
  * side; the target is the defender and places like in any battle. Who may open is the caller's ruling (`openingTurn`).
- * No loot is taken and the end follows the ordinary battle end: the units are not discarded automatically (the controller
- * uses Discard barbarians), a tie goes to the defender, and Code of Laws is the target's if they win.
+ * No loot is taken and the end follows the ordinary battle end: the barbarians are discarded with it, a tie goes to the
+ * defender, and Code of Laws is the target's if they win.
  *
  * The lines of the draw are not written: the one `publicLine` tells the table. Errors: a battle is active
  * (`BATTLE_ALREADY_ACTIVE`), controller and target are the same player (`CANNOT_BATTLE_YOURSELF`), either is not in the
@@ -1228,12 +1228,6 @@ function announcePlacements(state: GameState, playerId: string): GameState {
   }
 }
 
-/**
- * Flips the battle turn to the other side.
- *
- * Advisory: not enforced server-side, consistent with the general approach in
- * this codebase (see docs/agents/decisions.md).
- */
 /** Whether `side` is barbarians who have played every unit they drew. A player side may still act without units. */
 function barbariansPlayedOut(state: GameState, battle: Battle, side: BattleSideId): boolean {
   if (battle[side].kind !== 'barbarians') return false
@@ -1241,6 +1235,12 @@ function barbariansPlayedOut(state: GameState, battle: Battle, side: BattleSideI
   return units.length > 0 && units.every((unit) => unit.inBattle)
 }
 
+/**
+ * Flips the battle turn to the other side.
+ *
+ * Advisory: not enforced server-side, consistent with the general approach in
+ * this codebase (see docs/agents/decisions.md).
+ */
 export function endBattleTurn(
   state: GameState,
   input: EndBattleTurnInput,
@@ -1575,6 +1575,8 @@ export interface EndBattleInput {
  *     that to the players; the human asked for it to be automatic in #373.
  *   - The units left in each player's battlehand, named in the log, leave it
  *     and turn face up in the hand.
+ *   - The barbarian units, killed or not, go to the discard pile, named in the
+ *     log (the human asked for it to be automatic).
  *   - Sets `battle` to null.
  *
  * If no battle is active, falls back to the original `endBattle` behaviour in
@@ -1735,6 +1737,16 @@ export function endBattleAction(
     })
   }
 
+  // The barbarians are not anybody's units: all of them go to the discard pile with the battle
+  let barbariansDiscarded: EndedBattle['barbariansDiscarded']
+  const barbarianSide = [battle.attacker, battle.defender].find((side) => side.kind === 'barbarians')
+  const controller = barbarianSide === undefined ? undefined : findPlayer(nextState, barbarianSide.playerId)
+  if (controller !== undefined && controller.barbarians.length > 0) {
+    const put = putBarbariansOnDiscard(nextState, controller)
+    nextState = put.state
+    barbariansDiscarded = { playerId: controller.playerId, units: put.units }
+  }
+
   // The Romans' and the Chinese's conquests (civ cards): a won battle for the village or city their army stands on makes an
   // offer they answer later; the pending conquests of the combatants are used up whatever the outcome
   const settled = settleConquests(nextState, battle, outcome?.winner.side ?? null)
@@ -1816,6 +1828,7 @@ export function endBattleAction(
       ...(aztecs === undefined ? {} : { aztecs }),
       ...(killed.discarded.length === 0 ? {} : { killedDiscarded: killed.discarded }),
       ...(emptiedBattlehands.length === 0 ? {} : { emptiedBattlehands }),
+      ...(barbariansDiscarded === undefined ? {} : { barbariansDiscarded }),
       // The killed units were named above, so a later Reveal battlehand does not list them again
       ...(shownBattlehands.length === 0 ? {} : { killedRevealed: shownBattlehands }),
       ...(settled.conquest === undefined ? {} : { conquest: settled.conquest }),
@@ -1963,6 +1976,28 @@ export function undoEndBattle(
     nextState = withPlayer(nextState, { ...owner, items, battlehand })
   }
   for (const record of [...(ended.killedDiscarded ?? [])].reverse()) nextState = restoreKilledCard(nextState, record)
+  // The barbarians come back from the discard pile; one that has left it (reshuffled) is skipped. Ones drawn since are
+  // replaced, as a battlehand is: they were not this battle's
+  let barbariansBack = false
+  let replacedBarbarians = false
+  const discardedBarbarians = ended.barbariansDiscarded
+  const theirs = discardedBarbarians === undefined ? undefined : findPlayer(nextState, discardedBarbarians.playerId)
+  if (discardedBarbarians !== undefined && theirs !== undefined) {
+    const taken = discardedBarbarians.units.flatMap(({ id, itemNumber }) => {
+      const card = nextState.discardedItems.find((item) => item.id === id && item.itemNumber === itemNumber)
+      return card !== undefined && isUnit(card) ? [{ ...card, ownerId: theirs.playerId }] : []
+    })
+    if (taken.length > 0) {
+      replacedBarbarians = theirs.barbarians.length > 0
+      if (replacedBarbarians) nextState = putBarbariansOnDiscard(nextState, theirs).state
+      const ids = new Set(taken.map((unit) => unit.id))
+      nextState = {
+        ...withPlayer(nextState, { ...findPlayer(nextState, theirs.playerId)!, barbarians: taken }),
+        discardedItems: nextState.discardedItems.filter((item) => !ids.has(item.id)),
+      }
+      barbariansBack = true
+    }
+  }
   for (const arenaUnit of [...battle.arena, ...battle.departedUnits]) {
     const ownerSide =
       arenaUnit.side === 'attacker' ? battle.attacker : battle.defender
@@ -2015,7 +2050,7 @@ export function undoEndBattle(
     nextState,
     player.username,
     player.playerId,
-    `undoes ending the battle${putBackText}${ended.militaryVictory === undefined ? '' : ', and the military victory is withdrawn'}${coinBack ? ' and takes the Code of Laws coin off' : ''}${aztecNote}${killedBack.length === 0 ? '' : `, and ${killedBack.length === 1 ? 'the killed unit goes' : `the ${killedBack.length} killed units go`} back to the hand`}${replacedDraw ? ', and the battlehand drawn since is replaced by the one from the battle' : ''}${ended.chineseSaved === undefined ? '' : ', and the saved Chinese unit is killed again'}${(ended.conquest?.offerIds.length ?? 0) === 0 ? '' : ', and the conquest offer is withdrawn'}`,
+    `undoes ending the battle${putBackText}${ended.militaryVictory === undefined ? '' : ', and the military victory is withdrawn'}${coinBack ? ' and takes the Code of Laws coin off' : ''}${aztecNote}${killedBack.length === 0 ? '' : `, and ${killedBack.length === 1 ? 'the killed unit goes' : `the ${killedBack.length} killed units go`} back to the hand`}${barbariansBack ? `, and the barbarians are taken back off the discard pile${replacedBarbarians ? ', replacing those drawn since' : ''}` : ''}${replacedDraw ? ', and the battlehand drawn since is replaced by the one from the battle' : ''}${ended.chineseSaved === undefined ? '' : ', and the saved Chinese unit is killed again'}${(ended.conquest?.offerIds.length ?? 0) === 0 ? '' : ', and the conquest offer is withdrawn'}`,
   )
 
   return ok({ ...nextState, battle, endedBattle: null })

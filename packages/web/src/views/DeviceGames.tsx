@@ -23,6 +23,7 @@ export function DeviceGames({ playerId, onOpenGame }: Props): React.JSX.Element 
     if (typeof Worker === 'undefined' || typeof indexedDB === 'undefined') return
     try {
       setGames(await api.localGames())
+      setError(null)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'The games on this device could not be read')
     }

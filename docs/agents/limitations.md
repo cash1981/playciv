@@ -49,8 +49,8 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
     free-building credit counts every tile explored, including ones the players later move or remove by hand.
   - A great person drawn by hand in the Draw panel, or gained outside an assisted action, gives the Greeks and Aztecs nothing
     extra: the player draws the units by hand. A free Aztec unit drawn before its Great Person was undone stays in the hand.
-- **Killed units and the Chinese save:** End battle discards only the players' killed units; killed barbarians are still
-  discarded by hand with Discard barbarians. The Chinese save has no undo of its own (only Undo end battle, by the player who
+- **Killed units and the Chinese save:** End battle discards the players' killed units and every barbarian unit of the
+  battle. The Chinese save has no undo of its own (only Undo end battle, by the player who
   ended the battle), and its window closes when the next battle starts.
 - **Conquests:** the offer (a village for every civ, with the Roman free advance or the Chinese 3 culture; a city for the
   Romans) comes from a heuristic, not from a conquest the game knows: an own army ended its last qualifying move on a village
@@ -246,7 +246,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - **Free-unit cards and Gustavus Adolphus undo:** a draw that had to reshuffle a unit discard pile into an empty deck is not reversed by an
   undo, so those discards stay in the deck.
 - **Culture event cards (#352):**
-  - Roaming Horde: the card player's barbarians are discarded by hand ("Discard barbarians") and the battle result is taken by
+  - Roaming Horde: the battle result is taken by
     hand; a conquest pending from an earlier move is not used up by a Horde battle. Its undo does not reverse a reshuffle of the
     barbarian discard pile. Undoing Barbarian Encampment is not refused because of a Horde that used its village.
   - A Gift from Afar given as a resource: its undo checks that the coin marker is still in the recipient's area, not that the

@@ -484,7 +484,8 @@ Source: `packages/engine/src/cancellation.ts`, `twain.ts`, `assisted-core.ts`, `
 - **Arena placement** (#409): a unit from the hand goes only on the player's own row (a barbarian unit on the barbarians' row); a drop on the other row is ignored and the row does not light up.
 - **End battle reveals the battlehands** (#415, human): End battle asks first, then writes one public line per player combatant naming the whole battlehand, the killed units too (they are still in the hand until their cards are discarded), before the "ends the battle" line. The units named then leave the battlehand and turn face up in the hand, as with Reveal battlehand (the human, 2026-12-20), so there is nothing left to reveal and a new battle needs a new battlehand. Undo of End battle gives the battlehand back, face down as before, replacing one drawn since. Either combatant may end the battle; a third player may not. The reveal lines stay if End battle is undone.
 - Kills are reversible flags during the battle. End battle discards the cards of the players' killed units, unless saved,
-  each with a public discard line (human, #373). Killed barbarians stay with their controller (Discard barbarians). Loot
+  each with a public discard line (human, #373). All barbarian units of the battle, killed or not, go to the discard pile
+  too, named in the log (human 2027-01-01); Undo end battle takes them back, replacing ones drawn since. Loot
   and the loser's figures follow the end of the battle (see "Loot").
 - Undo end battle returns those cards to their former places, locked, and supersedes their discard lines; a card that came
   back after End battle (the Chinese, Nightingale) supersedes its line too, so a vote undo cannot return it twice. Only the
@@ -781,8 +782,8 @@ rulebook p. 12–14 and 26–27, W&W p. 9–10, F&F p. 8–13, FAQ 2.0 and the c
     places first, except against a walled city, where the card's player does (ruling 292); a city target gets its defence bonus
     (`Battle.defendedCityId`). No loot. Code of Laws goes to the target who wins or ties (the defender wins ties), never to the
     barbarians (existing end-battle code). A horde battle neither uses up nor offers a village conquest (a pending Roman or
-    Chinese conquest of the target stays). Killing the army or razing the city, and discarding the killed barbarians (Discard
-    barbarians), stay by hand. One public line names owner and square; the reshuffle or substitution lines of the barbarian draw
+    Chinese conquest of the target stays). Killing the army or razing the city stays by hand; the barbarians are discarded by End
+    battle. One public line names owner and square; the reshuffle or substitution lines of the barbarian draw
     stay public. Undo vote: only while the battle is exactly as the card opened it (nothing placed or edited) and the three
     barbarian cards are still in the hand; they return to their decks with new item numbers and the decks are shuffled twice, and
     an ended battle that the card had closed is restored. A cancel card rewinds from the saved revision and renumbers them too.
@@ -963,7 +964,7 @@ not part of Start of Turn).
   lifts the steps that depend on it. Setup only moves or undoes a capital it placed itself.
 - **Figures:** one army and one scout on legal squares of the capital's outskirts; the Russians and Spanish place their
   white figure.
-- **Social policy:** one, two for the French (see Social policy slots). A French player who finished setup with one policy
+- **Social policy:** one, two for the French (see Social policy slots), chosen and revealed. A French player who finished setup with one policy
   is not reopened.
 - **Great person (Americans):** a random draw of 1, or 2 with a revealed Organized Religion, keep one. It needs a policy and
   none hidden, since the draw count must not leak a hidden policy. The public line names no card. Undo is the vote, never
@@ -1003,6 +1004,10 @@ the pick after a new city and a limit. Rule: W&W p. 10, "Social Policies".
   existed keeps that floor). A manual city, a conquest, a nuke or an undo moves the maximum with no bookkeeping.
 - **Enforced on choosing only:** removing is unchanged, so a switch is remove then choose. Anarchy keeps the policies
   (rulings 389-390), and they still count.
+- **Revealed when chosen** (human 2027-01-01): while a player holds a policy face down, no phase of theirs can be ended
+  (End turn and No research) and setup can be neither finished nor passed on (`SOCIAL_POLICY_HIDDEN`, 409). The page says
+  so before sending, and on OK reveals it and goes on. The computer chooses and reveals as one move. A game saved with a hidden policy
+  meets the same question at its next End turn. Source also `actions/turn.ts`, `social-policy-reveal.test.ts`.
 - **Over the cap is shown, not enforced:** after a city is lost the rulebook has the player return a policy of their choice;
   the panel says so and choosing is blocked until they do.
 - The viewer's slot counts are private; opponents keep only the number of policies. The page scrolls to the panel when a new
@@ -1570,6 +1575,7 @@ records an agreement only, and players settle with the existing trade controls.
 
 - **Automatic Research reveal** (#414, human): when the last player ends Research and the next turn starts, every tech chosen in that Research is revealed at once, in seat order, with no manual reveal. The reveal counts in the ending turn (so a government unlock stays direct in the next Start of Turn), spends no free-tech grant, and Archimedes pays after all reveals, so a tech two players researched together pays neither, and the Germans' and Greeks' reveal rewards come after every choice is face up, so the Greeks' count does not depend on seats. A Research reopened and ended again after the next turn started still reveals its choices (no second roll-over). Only choices made in Research are revealed this way; a free tech learned in Start of Turn still needs Reveal. A hidden tech chosen earlier or learned in Start of Turn is not touched. The reveal is final: un-marking Research afterwards does not hide a tech again, since the turn has already started.
 - **No research** (#414, human): the first thing in the Research tab is a choice between learning a tech and a "No research, keep N trade" button. It logs publicly "Turn N - X chose no research and retains N trade" and ends the viewer's Research in the same step, so End turn is not needed; Reopen Research takes it back. It shows only while Research is the viewer's open phase and no tech is chosen this turn; the engine (`markNoResearch`) refuses it after a choice or while an earlier phase is open. The hidden-tech list says that revealing is not needed (the Reveal button reads "Reveal now").
+- **End turn with nothing researched** (human 2027-01-01): End turn in Research with no tech chosen this turn asks "do you really want to end without researching and keep your N trade?". OK ends it as No research, with that log line; Cancel does nothing. Only the page asks; the engine still lets Research end without either.
 
 **Trade number.** The Trade tab and Status share one value; Status is the master. The engine sets it at the rules' moments:
 
@@ -2029,7 +2035,10 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
   leaving does this, not a kick, and only once: a second leaver ends the copy. 2 to 5 players, though the computer was
   built and trained for two; it does not trade or talk. In the copy it cannot be kicked, needs no say in ending the
   game, answers an open tile choice by taking the first tile, and moves only while a player has the page open. It plays
-  under the computer rules: a culture, tech or economic victory ends the game by itself, when the turn is over. Earlier turns and their saved
+  under the computer rules: a culture, tech or economic victory ends the game by itself, when the turn is over. One that
+  somebody still there had already reached in the live game counts in the copy: the current turn is played out and the
+  winner decided then; the leaver's own does not pass to the computer, which reaches it itself if it loses and regains it (a 15th coin, say). "Play on" is offered only once the copy is found, so
+  a copy that failed to save gives no dead button. Earlier turns and their saved
   games stay with the finished game, so nothing from before the takeover can be cancelled in the copy. The engine,
   `live-takeover`, `live-games`, `LivePanel` and `takeover` tests.
 - **Presence** is one row per player, written by a heartbeat every two minutes while the page is visible (each is a

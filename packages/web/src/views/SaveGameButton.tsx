@@ -12,8 +12,13 @@ function saveFile(name: string, text: string): void {
   const link = document.createElement('a')
   link.href = url
   link.download = name
+  // Some browsers start the download only after this returns, and want the link on the page
+  document.body.append(link)
   link.click()
-  URL.revokeObjectURL(url)
+  setTimeout(() => {
+    link.remove()
+    URL.revokeObjectURL(url)
+  }, 1000)
 }
 
 export function SaveGameButton({ gameId }: { readonly gameId: string }): React.JSX.Element {

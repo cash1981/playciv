@@ -50,7 +50,7 @@ import { occupancyOf } from './movement.js'
 import { err, ok } from './result.js'
 import type { Result } from './result.js'
 import { capitalOf } from './sot.js'
-import { startingSocialPolicies } from './social-policy-slots.js'
+import { startingSocialPolicies, unrevealedPolicies } from './social-policy-slots.js'
 import type { AssistedActionRecord, GameState, PlayerSetup, Playerhand, SetupPlacement } from './state.js'
 import { tradeAroundCitiesOf } from './trade-collection.js'
 
@@ -558,7 +558,9 @@ export function setupViewOf(state: GameState, player: Playerhand): SetupView | n
   // 3. Social policy (one; the French also have their extra one)
   const policies = player.socialPolicies.length
   const startingPolicies = startingSocialPolicies(player)
-  const policiesDone = policies >= startingPolicies
+  const policiesChosen = policies >= startingPolicies
+  const policiesHidden = unrevealedPolicies(player).length > 0
+  const policiesDone = policiesChosen && !policiesHidden
   steps.push({
     id: 'policy',
     label: 'Social policy',
@@ -567,7 +569,9 @@ export function setupViewOf(state: GameState, player: Playerhand): SetupView | n
       ? startingPolicies === 1
         ? 'You have a social policy.'
         : `You have your ${startingPolicies} social policies.`
-      : startingPolicies === 1
+      : policiesChosen
+        ? `Reveal your social ${policies === 1 ? 'policy' : 'policies'} in the Social policy panel: setup is not over until then.`
+        : startingPolicies === 1
         ? 'Choose your starting social policy in the Social policy panel.'
         : `Choose your starting social policies in the Social policy panel (${policies} of ${startingPolicies}; the French have one more).`,
     squares: [],
@@ -1148,6 +1152,8 @@ export function finishSetupStep(state: GameState, input: SetupAtInput): ActionRe
   if (!access.ok) return access
   const reason = setupGateOf(state, access.value.player)
   if (reason !== undefined) return err(refuse('finish', reason))
+  const hidden = unrevealedPolicies(access.value.player)
+  if (hidden.length > 0) return err({ kind: 'SOCIAL_POLICY_HIDDEN', names: hidden })
   return ok(finishSetup(state, input.playerId, input.at))
 }
 
@@ -1161,6 +1167,8 @@ export function passSetup(state: GameState, input: SetupAtInput): ActionResult {
   if (!access.ok) return access
   const { player, setup } = access.value
   if (setup.passed === true) return ok(state)
+  const hidden = unrevealedPolicies(player)
+  if (hidden.length > 0) return err({ kind: 'SOCIAL_POLICY_HIDDEN', names: hidden })
   const stored = withPlayerHand(state, { ...player, setup: { ...setup, passed: true } })
   return ok(
     appendLog(stored, {

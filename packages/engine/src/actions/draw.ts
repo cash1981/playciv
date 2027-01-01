@@ -810,31 +810,31 @@ export function discardBarbarians(state: GameState, playerId: string): DrawResul
 
   if (player.barbarians.length === 0) return ok(state)
 
+  const put = putBarbariansOnDiscard(state, player)
+  return ok({
+    ...put.state,
+    barbarianDiscards: [
+      ...(state.barbarianDiscards ?? []).filter((record) => record.playerId !== player.playerId),
+      { playerId: player.playerId, units: put.units, turnNumber: turnStatus(state).currentTurn, battleKey: barbarianBattleKey(state) },
+    ],
+  })
+}
+
+/** The player's barbarian units onto the discard pile, named in the log. Also what ending a battle against them does. */
+export function putBarbariansOnDiscard(
+  state: GameState,
+  player: Playerhand,
+): { readonly state: GameState; readonly units: readonly { readonly id: string; readonly itemNumber: number }[] } {
   const discarded = player.barbarians.map((unit) => ({ ...unit, ownerId: null }))
   const revealed = player.barbarians.map(revealAll).join(', ')
-
   const next: GameState = {
     ...withPlayer(state, { ...player, barbarians: [] }),
     discardedItems: [...state.discardedItems, ...discarded],
-    barbarianDiscards: [
-      ...(state.barbarianDiscards ?? []).filter((record) => record.playerId !== player.playerId),
-      {
-        playerId: player.playerId,
-        units: discarded.map((unit) => ({ id: unit.id, itemNumber: unit.itemNumber })),
-        turnNumber: turnStatus(state).currentTurn,
-        battleKey: barbarianBattleKey(state),
-      },
-    ],
   }
-
-  return ok(
-    appendPublicLog(
-      next,
-      player.username,
-      player.playerId,
-      ` reveals ${revealed} as barbarians`,
-    ),
-  )
+  return {
+    state: appendPublicLog(next, player.username, player.playerId, ` reveals ${revealed} as barbarians`),
+    units: discarded.map((unit) => ({ id: unit.id, itemNumber: unit.itemNumber })),
+  }
 }
 
 /** The state without the player's record of a Discard (the other players' records stay). */

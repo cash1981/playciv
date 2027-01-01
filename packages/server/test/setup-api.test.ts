@@ -290,6 +290,11 @@ describe('the gate on turns/done', () => {
     expect((await post(t.starter, `/api/games/${t.gameId}/socialpolicy/choose`, { name: policy })).status).toBe(200)
     v = await view(t.gameId, t.starter)
     expect(v.you?.setup?.blocksTurn).toBeNull()
+    // Chosen but face down: Start of Turn still waits for the reveal
+    const held = await post(t.starter, `/api/games/${t.gameId}/turns/done`, { phase: 'SOT', turnNumber: 1 })
+    expect(held.status).toBe(409)
+    expect(await held.text()).toContain('is not revealed')
+    expect((await post(t.starter, `/api/games/${t.gameId}/socialpolicies/reveal`, { name: policy })).status).toBe(200)
 
     const done = await post(t.starter, `/api/games/${t.gameId}/turns/done`, { phase: 'SOT', turnNumber: 1 })
     expect(done.status).toBe(200)
@@ -320,6 +325,7 @@ async function completeSetup(t: Awaited<ReturnType<typeof table>>): Promise<void
   await post(t.starter, setupUrl(t.gameId), { step: 'trade' })
   const policy = (await repo.findGame(t.gameId))?.socialPolicies[0]?.name
   expect((await post(t.starter, `/api/games/${t.gameId}/socialpolicy/choose`, { name: policy })).status).toBe(200)
+  expect((await post(t.starter, `/api/games/${t.gameId}/socialpolicies/reveal`, { name: policy })).status).toBe(200)
 }
 
 describe('Finish setup and passing the turn on (#374)', () => {

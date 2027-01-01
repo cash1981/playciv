@@ -38,6 +38,21 @@ const HAS_REACHED: Readonly<Record<Exclude<VictoryKind, 'military'>, (state: Gam
   economic: (state, player) => coinsOf(state, player) >= COINS_FOR_ECONOMIC_VICTORY,
 }
 
+/**
+ * The culture, tech and economic victories that stand now, as if reached in the current turn: for a game between people that
+ * is copied to be played on against the computer, where they count from then on.
+ */
+export function standingVictories(state: GameState): readonly ReachedVictory[] {
+  const turnNumber = turnStatus(state).currentTurn
+  return turnOrderOf(state).flatMap(({ playerId }) => {
+    const player = findPlayer(state, playerId)
+    if (player === undefined) return []
+    return (['tech', 'culture', 'economic'] as const)
+      .filter((kind) => HAS_REACHED[kind](state, player))
+      .map((kind) => ({ playerId, kind, turnNumber }))
+  })
+}
+
 /** The player's own standing is a victory now, or they reached one this turn (`reachedVictories`). */
 export function hasVictory(state: GameState, player: Playerhand): boolean {
   return (state.reachedVictories ?? []).some((entry) => entry.playerId === player.playerId) ||

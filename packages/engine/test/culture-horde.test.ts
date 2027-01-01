@@ -755,8 +755,8 @@ describe('a battle opened by Roaming Horde from start to end', () => {
     expect(coins(won, RED)).toBe(1)
     expect(coins(won, BLUE)).toBe(0)
     expect(won.log.some((entry) => entry.publicLog.includes('cash1981 gains a coin on Code of Laws for winning'))).toBe(true)
-    // The target's killed unit is not the issue here; the controller's units stay with them (Discard barbarians)
-    expect(barbariansOf(won)).toHaveLength(3)
+    // The barbarians are discarded with the battle
+    expect(barbariansOf(won)).toHaveLength(0)
 
     // Barbarians win: the target has no unit, the barbarians have one
     state = withTech(withTech(scene(), RED, 'Code of Laws'), BLUE, 'Code of Laws')

@@ -93,8 +93,11 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
       return placeSetupWonder(state, { ...who, column: move.column, row: move.row })
     case 'setupTrade':
       return countSetupTrade(state, who)
-    case 'choosePolicy':
-      return chooseSocialPolicy(state, { playerId, name: move.name })
+    // Chosen and revealed as one move: no phase ends while one is face down, and what revealing does is part of what it weighs
+    case 'choosePolicy': {
+      const chosen = chooseSocialPolicy(state, { playerId, name: move.name })
+      return chosen.ok ? revealSocialPolicy(chosen.value, { playerId, name: move.name }) : chosen
+    }
     case 'revealPolicy':
       return revealSocialPolicy(state, { playerId, name: move.name })
     case 'returnPolicy':

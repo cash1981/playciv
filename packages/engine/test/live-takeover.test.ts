@@ -116,6 +116,20 @@ describe('leaving a live game', () => {
     expect(game.cancellations!.sealedThrough).toBe(finished.log.length)
   })
 
+  it('counts a victory somebody still there had already reached, once the turn is over', () => {
+    const finished = left(3)
+    const rich = (state: GameState, playerId: string): GameState => ({
+      ...state,
+      players: state.players.map((player) => (player.playerId === playerId ? { ...player, stats: { ...player.stats, coinSources: { ...player.stats.coinSources, sheet: 15 } } } : player)),
+    })
+    const game = unwrap(continueWithComputer(rich(finished, 'id-anna'), { gameId: 'next', name: 'x' }))
+    expect(game.active).toBe(true)
+    expect(game.reachedVictories).toEqual([{ playerId: 'id-anna', kind: 'economic', turnNumber: 1 }])
+    expect(game.log.at(-1)!.publicLog).toContain('anna had already reached an economic victory. The game ends when this turn is over')
+    // The leaver's own does not become the computer's
+    expect(unwrap(continueWithComputer(rich(finished, 'id-bo'), { gameId: 'next', name: 'x' }))).not.toHaveProperty('reachedVictories')
+  })
+
   it('refuses a game that is still on', () => {
     expect(continueWithComputer(started(3), { gameId: 'next', name: 'x' }).ok).toBe(false)
   })

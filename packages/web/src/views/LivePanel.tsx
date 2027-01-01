@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import type { PlayerView } from '@civ/engine'
 
 import { useReputations } from '../lib/reputation.js'
-import { takeoverOf } from '../lib/takeover.js'
+import { useSavedTakeover } from '../lib/takeover.js'
 import { ReputationBadge } from './ReputationBadge.js'
 import { formatClock, timeControlLabel } from './timeControl.js'
 import './LivePanel.css'
@@ -85,13 +85,13 @@ export function LivePanel({
     ? [...(view.you === null ? [] : [view.you.username]), ...view.opponents.map((other) => other.username)]
     : []
   const reputations = useReputations(seated)
+  const next = useSavedTakeover(view)
 
   if (view.live !== true) return null
 
   if (!view.active) {
     const lost = view.forfeit
     if (lost === undefined) return null
-    const next = takeoverOf(view)
     return (
       <section className="panel live-panel" aria-label="How the game ended">
         <p>

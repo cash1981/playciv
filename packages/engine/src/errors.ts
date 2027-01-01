@@ -65,6 +65,8 @@ export type EngineError =
   | { readonly kind: 'SETUP_REFUSED'; readonly step: string; readonly reason: string }
   /** Start of Turn cannot be marked done until the player has finished setup; `reason` names what is missing (issue #374) */
   | { readonly kind: 'SETUP_INCOMPLETE'; readonly reason: string }
+  /** A chosen social policy is still face down: it is revealed before a phase is ended or setup is finished or passed. */
+  | { readonly kind: 'SOCIAL_POLICY_HIDDEN'; readonly names: readonly string[] }
   /** "No research" is refused: a tech is already chosen this turn, or an earlier phase is still open (#414). */
   | { readonly kind: 'NO_RESEARCH_REFUSED'; readonly reason: string }
   /** A research is refused: one tech is already researched this turn, or the trade is too low (#461). */
@@ -278,6 +280,8 @@ export function describeError(error: EngineError): string {
       return error.reason
     case 'SETUP_INCOMPLETE':
       return error.reason
+    case 'SOCIAL_POLICY_HIDDEN':
+      return `Your social policy ${error.names.join(' and ')} is not revealed. You have to reveal it before you can end your turn`
     case 'NO_RESEARCH_REFUSED':
       return error.reason
     case 'RESEARCH_REFUSED':

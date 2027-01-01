@@ -355,21 +355,13 @@ describe('the barbarians attack: the end', () => {
     expect(second.endedBattle?.codeOfLawsCoin).toBeUndefined()
   })
 
-  it('does not discard the barbarian units: the controller does, with Discard barbarians, and may then start another horde', () => {
+  it('discards the barbarian units with the battle, and another horde may then be started', () => {
     const ended = unwrap(endBattleAction(targetLeading(), { playerId: CASH1981 }))
-    const barbarians = barbariansOf(ended)
-    expect(barbarians).toHaveLength(3)
-    expect(barbarians.every((unit) => !unit.inBattle)).toBe(true)
-    // The killed barbarian unit stays with its controller: nothing went to the pile with End battle
-    expect(ended.discardedItems).toHaveLength(targetLeading().discardedItems.length)
+    expect(barbariansOf(ended)).toEqual([])
+    expect(ended.discardedItems).toHaveLength(targetLeading().discardedItems.length + 3)
     // The target's unit lived and is back in their hand, free again
     expect(findPlayer(ended, KARANDRAS1)?.battlehand.every((unit) => !unit.inBattle)).toBe(true)
-
-    expect(unwrapErr(initiateBarbarianAttack(ended, { controllerId: CASH1981, targetId: KARANDRAS1, rank: 2, openingTurn: 'defender', publicLine: LINE })).kind).toBe('BARBARIANS_NOT_DISCARDED')
-    const discarded = unwrap(discardBarbarians(ended, CASH1981))
-    expect(barbariansOf(discarded)).toEqual([])
-    expect(discarded.discardedItems).toHaveLength(ended.discardedItems.length + 3)
-    expect(horde(discarded).battle).not.toBeNull()
+    expect(horde(ended).battle).not.toBeNull()
   })
 
   it('is taken back by Undo end battle, the coin and the locked barbarian cards included', () => {

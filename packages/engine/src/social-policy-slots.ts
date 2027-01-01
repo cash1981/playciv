@@ -8,6 +8,7 @@
  */
 
 import { ownCityPieces } from './city-founding.js'
+import type { SocialPolicyItem } from './item.js'
 import type { GameState, Playerhand } from './state.js'
 
 const FRENCH = 'French'
@@ -35,6 +36,13 @@ export function socialPolicyMaximumOf(state: GameState, player: Playerhand): num
 
 /** The policies a player adopts in setup: one, and one more for the French. */
 export const startingSocialPolicies = (player: Playerhand): number => (player.civilization?.name === FRENCH ? 2 : 1)
+
+/**
+ * The adopted policies still face down. A policy is revealed when it is chosen, so no phase is ended, and setup is neither
+ * finished nor passed, while there is one.
+ */
+export const unrevealedPolicies = (player: { readonly socialPolicies: readonly Pick<SocialPolicyItem, 'name' | 'hidden'>[] }): readonly string[] =>
+  player.socialPolicies.filter((policy) => policy.hidden).map((policy) => policy.name)
 
 export function socialPolicySlots(state: GameState, player: Playerhand): SocialPolicySlots {
   const maximum = socialPolicyMaximumOf(state, player)

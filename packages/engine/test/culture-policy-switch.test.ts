@@ -45,11 +45,12 @@ function scene(options: Options): { readonly state: GameState; readonly itemId: 
   const cities = options.cities ?? Math.max(1, options.policies.length)
   for (let index = 0; index < cities; index += 1) state = put(state, A, CITY, 1 + index * 3, 1)
   if (options.government !== undefined) state = withPlayer(state, { ...player(state), government: options.government })
+  // The phases are ended first: none can be ended once a policy lies face down
+  state = unwrap(markPhasesDone(state, { playerId: A, turnNumber: 1, upToPhase: options.phase === 'MOVEMENT' ? 'CM' : 'TRADE' }))
   for (const name of options.policies) {
     state = unwrap(chooseSocialPolicy(state, { playerId: A, name }))
     if (options.revealed?.includes(name) === true) state = unwrap(revealSocialPolicy(state, { playerId: A, name }))
   }
-  state = unwrap(markPhasesDone(state, { playerId: A, turnNumber: 1, upToPhase: options.phase === 'MOVEMENT' ? 'CM' : 'TRADE' }))
   return withCardInHand(state, options.card ?? 'Migrants', A)
 }
 

@@ -14,6 +14,7 @@ import { appendInfoLog, appendPublicLog } from '../log.js'
 import type { EndVote, GameState, Playerhand } from '../state.js'
 import { findPlayer, findPlayerByUsername } from '../state.js'
 import { gameHasStarted, turnStatus } from '../turn.js'
+import { standingVictories } from '../victory.js'
 import { startIfAllPlayers, withdrawFromGame } from './game.js'
 
 type LiveResult = Result<GameState, EngineError>
@@ -262,7 +263,16 @@ export function continueWithComputer(finished: GameState, input: { readonly game
   if (game.players.every((player) => player.playerId === COMPUTER_PLAYER_ID)) return refuse('There is nobody left to play.')
   // Gives the computer its name
   const renamed = renameSeats(game, new Map())
-  return ok(appendInfoLog(renamed, `${forfeited.username} left: the computer plays their seat from here. This game is unrated`))
+  const started = appendInfoLog(renamed, `${forfeited.username} left: the computer plays their seat from here. This game is unrated`)
+  // A victory one of those left had already reached counts from here: the game ends when this turn is over. The leaver's
+  // own does not pass to the computer
+  const reached = standingVictories(started).filter((entry) => entry.playerId !== COMPUTER_PLAYER_ID)
+  if (reached.length === 0) return ok(started)
+  const announced = reached.reduce((next, { playerId, kind }) => appendInfoLog(
+    next,
+    `${findPlayer(next, playerId)?.username ?? playerId} had already reached ${kind === 'economic' ? 'an economic' : `a ${kind}`} victory. The game ends when this turn is over`,
+  ), started)
+  return ok({ ...announced, reachedVictories: reached })
 }
 
 /** `value` with every string and key that is exactly `from` written as `to`. Account ids are long random strings. */

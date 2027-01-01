@@ -914,7 +914,7 @@ describe('endBattleAction', () => {
     expect(logEntry.publicLog).toContain('Karandras1 won with 3 HP vs 3 HP')
   })
 
-  it('returns a killed barbarian unit to the barbarian list too, clearing inBattle', () => {
+  it('discards a killed barbarian unit with the other barbarians', () => {
     let state = unwrap(
       initiateBattle(firstCivGame(), { initiatorId: CASH1981, opponentId: 'barbarians' }),
     )
@@ -937,10 +937,8 @@ describe('endBattleAction', () => {
 
     state = unwrap(endBattleAction(state, { playerId: controllerId }))
 
-    const controller = findPlayer(state, controllerId)!
-    const barbarianAfter = controller.barbarians.find((u) => u.id === barbarianUnit.id)
-    expect(barbarianAfter?.inBattle).toBe(false)
-    expect(state.discardedItems.some((it) => it.id === barbarianUnit.id)).toBe(false)
+    expect(findPlayer(state, controllerId)!.barbarians).toEqual([])
+    expect(state.discardedItems.some((it) => it.id === barbarianUnit.id)).toBe(true)
   })
 
   it('rejects a non-participant trying to end an active battle', () => {
@@ -2139,7 +2137,7 @@ describe('undoEndBattle', () => {
     )
     const before = state
     state = unwrap(endBattleAction(state, { playerId: controllerId }))
-    expect(findPlayer(state, controllerId)!.barbarians.find((u) => u.id === barbarian.id)?.inBattle).toBe(false)
+    expect(findPlayer(state, controllerId)!.barbarians).toEqual([])
 
     // The barbarian controller ended it, so only they may undo it
     expect(unwrapErr(undoEndBattle(state, { playerId: CASH1981 })).kind).toBe('NOT_IN_THIS_BATTLE')

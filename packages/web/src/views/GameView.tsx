@@ -1592,7 +1592,8 @@ export function endBattleQuestion(
   pieces: readonly { readonly id: string; readonly assetId: string }[],
 ): string {
   const both = summaries.filter((side) => side.kind === 'player').length === 2
-  const cards = `${both ? 'Both battlehands, killed units included, are' : 'The battlehand, killed units included, is'} revealed in the log, and the killed units' cards are discarded.`
+  const barbarians = summaries.some((side) => side.kind === 'barbarians')
+  const cards = `${both ? 'Both battlehands, killed units included, are' : 'The battlehand, killed units included, is'} revealed in the log, and the killed units' cards${barbarians ? ' and the barbarians' : ''} are discarded.`
   const winner = battleWinner(summaries)
   const defence = summaries.find((side) => side.side === 'defender')?.cityDefence ?? null
   const city = defence === null ? undefined : pieces.find((piece) => piece.id === defence.cityPieceId)
@@ -2406,7 +2407,7 @@ export function BattlePanel({ gameId, busy, run, view, readOnly = false }: Battl
               <button
                 className="small danger"
                 disabled={busy || noMutations}
-                title="Ends the battle, shows the battlehands in the log and discards the killed units' cards"
+                title="Ends the battle, shows the battlehands in the log and discards the killed units' cards and any barbarians"
                 onClick={() => {
                   if (!window.confirm(endBattleQuestion(battleSummary, view.board.pieces))) return
                   void runBattleAction(() => api.endBattleArena(gameId, rev))

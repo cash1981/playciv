@@ -35,7 +35,7 @@ import { figureBelongsTo, groupMovementOptions, planGroupRoute, planRoute, figur
 import type { MovementPlayer } from '../movement.js'
 import { researchRefusalsOf } from '../actions/player.js'
 import { grantUsableIn, openPhaseOf } from '../sot.js'
-import { socialPolicySlots } from '../social-policy-slots.js'
+import { socialPolicySlots, unrevealedPolicies } from '../social-policy-slots.js'
 import { setupViewOf } from '../setup.js'
 import { findPlayer } from '../state.js'
 import type { AssistedActionKind, FreeBuildingChoice, GameState, Playerhand, TechGrant } from '../state.js'
@@ -180,6 +180,9 @@ function greatPersonMoves(state: GameState, player: Playerhand): readonly Comput
 
 /** Choices the computer has open, which come before anything else: each list holds the possible answers to the first one. */
 export function openChoices(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  // A policy it has chosen is revealed at once: no phase ends while one is face down
+  const [hidden] = unrevealedPolicies(player)
+  if (hidden !== undefined) return [{ kind: 'revealPolicy', name: hidden }]
   const reward = livePendingRewards(player)[0]
   if (reward !== undefined) return preferredOf(state, player, reward.candidateIds).map((itemId) => action('chooseReward', { rewardId: reward.id, itemId }))
   const markers = greatPersonMoves(state, player)

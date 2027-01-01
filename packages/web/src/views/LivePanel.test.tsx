@@ -107,15 +107,27 @@ describe('LivePanel (issue #473)', () => {
     expect(screen.getByLabelText('How the game ended').textContent).toBe('bo left the game. Everybody else won.')
   })
 
-  it('offers those still there to play on with the computer, not the one who left (issue #522)', () => {
+  it('offers those still there to play on with the computer, not the one who left (issue #522)', async () => {
+    const look = vi.spyOn(api, 'gameRev').mockResolvedValue({ rev: 0 } as never)
     const forfeit = { reason: 'left', username: 'bo' }
     const open = vi.fn()
     const finished = { active: false, started: true, forfeit, continuedAs: 'next' }
     const { rerender } = render(<LivePanel view={view(finished)} signedIn busy={false} {...handlers()} onOpenGame={open} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Play on' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Play on' }))
     expect(open).toHaveBeenCalledWith('next')
     rerender(<LivePanel view={view({ ...finished, you: { username: 'bo' } })} signedIn busy={false} {...handlers()} onOpenGame={open} />)
     expect(screen.queryByRole('button', { name: 'Play on' })).toBeNull()
+    look.mockRestore()
+  })
+
+  it('offers no Play on when the takeover game was never saved', async () => {
+    const look = vi.spyOn(api, 'gameRev').mockRejectedValue(new Error('not found'))
+    const finished = { active: false, started: true, forfeit: { reason: 'left', username: 'bo' }, continuedAs: 'next' }
+    render(<LivePanel view={view(finished)} signedIn busy={false} {...handlers()} onOpenGame={vi.fn()} />)
+    await act(async () => {})
+    expect(look).toHaveBeenCalledWith('next')
+    expect(screen.queryByRole('button', { name: 'Play on' })).toBeNull()
+    look.mockRestore()
   })
 
   it('shows reputation until the game starts, and not on the clocks', async () => {

@@ -1962,7 +1962,7 @@ describe('the game page (issue #215)', () => {
     overrides: Record<string, unknown> = {},
     youOverrides: Record<string, unknown> = {},
   ): PlayerView => {
-    const you = chatSeat('Alice', 1, { color: 'Red', ...youOverrides })
+    const you = chatSeat('Alice', 1, { color: 'Red', socialPolicies: [], ...youOverrides })
     const bob = chatSeat('Bob', 2, { color: 'Blue' })
     return {
       ...headerView(you, [bob], upUsername),

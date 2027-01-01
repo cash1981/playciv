@@ -15,11 +15,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-import { squareLabel } from '@civ/engine'
+import { squareLabel, unrevealedPolicies } from '@civ/engine'
 import type { GrowDirection } from '@civ/engine'
 
 import { useT } from '../i18n/index.js'
 import { api } from '../lib/api.js'
+import { askToReveal, revealPolicies } from '../lib/revealFirst.js'
 import type { PlayerView, SetupRequestBody } from '../lib/api.js'
 import { pressOnce } from './AssistedActions.js'
 import type { PickableSquare } from './BoardView.js'
@@ -301,7 +302,7 @@ export function SetupPanel({ gameId, view, busy, readOnly, run }: Props): React.
       case 'policy':
         return (
           <button type="button" className="small" onClick={() => goToPanel('social-policy', true)}>
-            {step.status === 'done' ? 'Show social policy' : 'Choose in Social policy'}
+            {step.status === 'done' ? 'Show social policy' : hiddenPolicy ? 'Reveal in Social policy' : 'Choose in Social policy'}
           </button>
         )
       case 'greatPerson':
@@ -353,15 +354,32 @@ export function SetupPanel({ gameId, view, busy, readOnly, run }: Props): React.
   )
 
   const finish = (): void => {
-    setSending(true)
     const seen = latest.current.view
-    void pressOnce(`${gameId}:${playerId}:setup:finish`, run, (requestId) => api.setupFinish(gameId, requestId, seen.rev), seen).then(() => setSending(false))
+    const hidden = askToReveal(seen, 'finish setup')
+    if (hidden === null) return
+    setSending(true)
+    void pressOnce(
+      `${gameId}:${playerId}:setup:finish`,
+      run,
+      async (requestId) => {
+        // Revealing moves the revision on, and the finish names the one it saw
+        const revealed = await revealPolicies(gameId, hidden)
+        return api.setupFinish(gameId, requestId, revealed?.rev ?? seen.rev)
+      },
+      seen,
+    ).then(() => setSending(false))
   }
+  // A policy chosen and still face down: setup can be finished, after the question whether to reveal it
+  const hiddenPolicy = unrevealedPolicies(you).length > 0
 
   return (
     <section className="setup-panel" aria-label="Setup">
       {setup.blocksTurn === null ? (
-        <p className="setup-summary muted">Setup is complete. Press Finish setup to close it; until then you can still move or take back a step.</p>
+        <p className="setup-summary muted">
+          {hiddenPolicy
+            ? 'Reveal your social policy, then press Finish setup to close the setup.'
+            : 'Setup is complete. Press Finish setup to close it; until then you can still move or take back a step.'}
+        </p>
       ) : (
         <p role="status" className="assisted-warning setup-summary">
           {setup.blocksTurn}
