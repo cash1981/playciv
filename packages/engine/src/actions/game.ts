@@ -218,7 +218,9 @@ export function startIfAllPlayers(state: GameState): GameState {
   const order = players
     .map((player, index) => `${ORDINAL_NAMES[index] ?? ''} player is ${player.username}. `)
     .join('')
-  return dealStartingCivs(appendInfoLog(next, order))
+  const ordered = appendInfoLog(next, order)
+  // Against the computer the person may first say which civilizations to play (`chooseCivilizations` deals then)
+  return ordered.civChoiceOpen === true ? ordered : dealStartingCivs(ordered)
 }
 
 /**

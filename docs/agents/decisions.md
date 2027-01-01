@@ -2234,6 +2234,22 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   builds none, nor takes a free one from the Hanging Gardens or, when something else is offered, from Friendly Barbarians. The
   exception the human named, a scout for a resource or for production, is not made: it could not protect one. Not building one
   won 213 to 187 on 400 deals, a margin luck could give; building as before built one in 315 of 350 such games.
+- **Against an opponent racing to a culture or economic victory it goes after them** (the human, 2027-01-01, after winning on
+  culture without being attacked): from 7 culture steps or coins on, their figures outside their cities become targets for
+  the loot (`raid`; no attack on them had been seen when this was made, and self-play rarely reaches a culture race), and
+  units and combat bonus count for more (`arm`). A first marker on the Military-Industrial Complex counts although the
+  bonus starts at two, and no marker goes on an investment card that can use no more while another can (a fourth coin went
+  on Infrastructure). A city with under 4 production from the terrain of its outskirts counts for less, as a site and once
+  founded (`weakCity`). Each weight at 0 switches its piece off. Devoting to the arts is not marked down: its cities
+  devoted when they could afford nothing else.
+- **It invests in a set order and hunts figures** (the human, 2027-01-01): the Military-Industrial Complex and Endowment
+  for the Arts first (`arts` says what a marker on the latter counts as), then Public Education, and Infrastructure only when
+  nothing else can use a marker. Any opponent's figures outside their cities draw its armies when it would likely win
+  (`attrit`), racing or not: the units they lose make their cities easier to take.
+- **A new game against it asks which civilizations to play** (the human, 2027-01-01): the computer's and the person's own,
+  each either named or left to the usual draw of two. No civilization card is dealt and the computer does not move until
+  the answer (`askCivilizations`, which the page sends; `chooseCivilizations`). A named civilization is dealt alone and
+  still chosen by its seat, and the two cannot be the same.
 - **It learns only when it is trained**, never from games people play. `pnpm train:computer [minutes]` nudges all the numbers
   of `data/computer-weights.json` at once in paired self-play, and writes the file only when the new version beats the saved one in
   a separate match, with at least 100 seat-swapped pairs counted and no dispatched game stuck. The statistical threshold is

@@ -134,6 +134,12 @@ export type EngineError =
   | { readonly kind: 'NOTHING_TO_REDO_ON_BOARD' }
   /** The game has not started: there is no player to the left of the caller yet (barbarians) */
   | { readonly kind: 'GAME_NOT_STARTED' }
+  /** The civilizations of a game against the computer were chosen already, or were never asked about */
+  | { readonly kind: 'CIVILIZATIONS_NOT_ASKED' }
+  /** A civilization card cannot be drawn while that question is open */
+  | { readonly kind: 'CIVILIZATIONS_UNANSWERED' }
+  /** The civilization asked for is not in the game, or both seats asked for the same one */
+  | { readonly kind: 'CIVILIZATION_NOT_AVAILABLE'; readonly name: string }
   /** Java has no equivalent — `setPlayerStat` (issue #43) got a key outside `PlayerStats` */
   | { readonly kind: 'UNKNOWN_STAT'; readonly stat: string }
   /** `setPlayerStat` (issue #197) was asked to set a stat the engine calculates (Combat) */
@@ -350,6 +356,12 @@ export function describeError(error: EngineError): string {
       return 'There is no undone board change to redo'
     case 'GAME_NOT_STARTED':
       return 'The game has not started yet'
+    case 'CIVILIZATIONS_UNANSWERED':
+      return 'Choose the civilizations of this game first'
+    case 'CIVILIZATIONS_NOT_ASKED':
+      return 'The civilizations of this game are settled already'
+    case 'CIVILIZATION_NOT_AVAILABLE':
+      return `${error.name} cannot be chosen: pick a civilization in the game, and not the same one for both`
     case 'UNKNOWN_STAT':
       return `Unknown player stat: ${error.stat}`
     case 'STAT_NOT_EDITABLE':

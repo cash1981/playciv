@@ -37,6 +37,11 @@
   "techPath": 4.61,
   "lootRisk": 0.516,
   "techFirst": 0.794,
+  "raid": 0.6,
+  "arm": 1,
+  "weakCity": 0.5,
+  "attrit": 0.15,
+  "arts": 4.5,
   "guard": 0.327,
   "techs": {
     "Code of Laws": 6.5,

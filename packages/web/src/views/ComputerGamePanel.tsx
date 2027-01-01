@@ -36,8 +36,8 @@ export function ComputerGamePanel({ busy, run, onOpenGame }: Props): React.JSX.E
   return (
     <CollapsiblePanel id="computer-game" title="Play against the computer" defaultOpen>
       <p className="muted">
-        The game starts at once and does not count in the highscore. It is saved only on this device, in this browser:
-        clearing the site data removes it.
+        The game starts at once, asks which civilizations to play, and does not count in the highscore. It is saved only on
+        this device, in this browser: clearing the site data removes it.
       </p>
       <div className="row play-computer">
         <select aria-label="Your color against the computer" value={color} onChange={(event) => setColor(event.target.value)}>

@@ -34,11 +34,11 @@ import { marketKinds } from '../market-resources.js'
 import { figureBelongsTo, groupMovementOptions, planGroupRoute, planRoute, figureMovementOptions } from '../movement.js'
 import type { MovementPlayer } from '../movement.js'
 import { researchRefusalsOf } from '../actions/player.js'
-import { grantUsableIn, openPhaseOf } from '../sot.js'
+import { INVESTMENT_CARDS, grantUsableIn, openPhaseOf } from '../sot.js'
 import { socialPolicySlots, unrevealedPolicies } from '../social-policy-slots.js'
 import { setupViewOf } from '../setup.js'
 import { findPlayer } from '../state.js'
-import type { AssistedActionKind, FreeBuildingChoice, GameState, Playerhand, TechGrant } from '../state.js'
+import type { AssistedActionKind, FreeBuildingChoice, GameState, InvestmentCard, Playerhand, TechGrant } from '../state.js'
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
 import { resourceName } from '../tile-icons.js'
 import { turnHolder, turnStatus } from '../turn.js'
@@ -390,6 +390,23 @@ function resourcePayments(state: GameState, player: Playerhand, count: number): 
   return names.length < count ? [] : [names.slice(0, count)]
 }
 
+/**
+ * The investment cards from the best down (human, 2027-01-01): the Military-Industrial Complex and Endowment for the Arts,
+ * then Public Education, which needs three markers before it gives anything, and Infrastructure last.
+ */
+const INVESTMENT_RANKS: readonly (readonly InvestmentCard[])[] = [['mic', 'efta'], ['pe'], ['infra']]
+
+/** The cards of the best rank that can still use a marker; all of them when none can. */
+function investmentsWanted<T extends { readonly key: InvestmentCard }>(player: Playerhand, cards: readonly T[]): readonly T[] {
+  const open = (card: T): boolean =>
+    player.stats[card.key] < Math.max(...(INVESTMENT_CARDS.find((info) => info.key === card.key)?.thresholds ?? [0]))
+  for (const rank of INVESTMENT_RANKS) {
+    const wanted = cards.filter((card) => rank.includes(card.key) && open(card))
+    if (wanted.length > 0) return wanted
+  }
+  return cards
+}
+
 function startOfTurnMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
   const moves: ComputerMove[] = [...policyMoves(state, player)]
   for (const figure of foundingFiguresOf(state, player)) {
@@ -398,7 +415,8 @@ function startOfTurnMoves(state: GameState, player: Playerhand): readonly Comput
   const view = startOfTurnViewOf(state, player)
   for (const option of view.government.options) moves.push(action('switchGovernment', { government: option.government }))
   if (view.invest.coins.length > 0) {
-    for (const coin of view.invest.coins) for (const card of view.invest.cards) moves.push(action('invest', { source: coin.key, card: card.key }))
+    const cards = investmentsWanted(player, view.invest.cards)
+    for (const coin of view.invest.coins) for (const card of cards) moves.push(action('invest', { source: coin.key, card: card.key }))
   }
   for (const city of view.feudalism?.cities ?? []) {
     for (const choice of city.choices) if (choice.available) moves.push(action('feudalismHarvest', { cityPieceId: city.pieceId, resource: choice.resource }))

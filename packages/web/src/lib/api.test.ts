@@ -616,6 +616,6 @@ describe('without a connection', () => {
       return { status: 201, text: JSON.stringify({ id: 'here' }) }
     })
     await expect(api.createLocalGame('', 'Red', [{ catalogId: 'c1' }])).resolves.toMatchObject({ id: 'here' })
-    expect(asked[0]).toMatchObject({ catalog, houseRules: [{ catalogId: 'c1' }] })
+    expect(asked[0]).toMatchObject({ catalog, houseRules: [{ catalogId: 'c1' }], askCivilizations: true })
   })
 })

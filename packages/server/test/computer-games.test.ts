@@ -65,6 +65,28 @@ describe('a game against the computer', () => {
     expect(listed[0]?.vsComputer).toBe(true)
   })
 
+  it('deals no civilization and does not move the computer until the person has named or left open both', async () => {
+    const { repo, post, create } = await setUp()
+    const id = await create({ askCivilizations: true })
+    const civsOf = async (computer: boolean): Promise<string[]> => (await repo.findGame(id))!.players
+      .find((player) => (player.playerId === COMPUTER_PLAYER_ID) === computer)!.items
+      .flatMap((item) => (item.kind === 'civ' ? [item.name] : []))
+
+    const waiting = (await (await post(`/api/games/${id}/computer`)).json()) as View
+    expect(waiting.computerToMove).toBe(false)
+    expect(waiting.civChoice?.civilizations).toContain('Spanish')
+    expect(await civsOf(true)).toEqual([])
+    expect((await post(`/api/games/${id}/civilizations`, { own: 'Atlantis' })).status).toBe(400)
+    expect((await post(`/api/games/${id}/civilizations`, { own: 5 })).status).toBe(400)
+
+    const answered = await post(`/api/games/${id}/civilizations`, { own: 'England', computer: 'Spanish' })
+    expect(answered.status).toBe(200)
+    expect((await answered.json()) as View).toMatchObject({ computerToMove: true })
+    expect(await civsOf(false)).toEqual(['England'])
+    expect(await civsOf(true)).toEqual(['Spanish'])
+    expect((await post(`/api/games/${id}/civilizations`)).status).toBe(409)
+  })
+
   it('is for one person, turn-based and without invitations', async () => {
     const { post } = await setUp()
     for (const payload of [{ numOfPlayers: 3 }, { live: true }, { invitedUsernames: ['berit'] }]) {

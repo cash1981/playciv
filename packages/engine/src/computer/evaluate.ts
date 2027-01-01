@@ -17,11 +17,13 @@ import { obsoletableWondersOf } from '../obsolete-wonders.js'
 import { figureKindOf } from '../disband.js'
 import { explorationSlotFor } from '../explore.js'
 import { isCapital, isWalled } from '../city-defence.js'
+import { MIC_BONUS_PER_MARKER, MIC_FULL } from '../combat-bonus.js'
+import { isLootSettled } from '../loot.js'
 import { isUnit } from '../item.js'
 import { figureBelongsTo, travelSpeedOf, cardWaterRulesOf } from '../movement.js'
 import type { WaterAllowed } from '../movement.js'
 import { researchTradeCostOf } from '../research-cost.js'
-import { gathersForCity, scoutDestinationsOf } from '../sot.js'
+import { INVESTMENT_CARDS, gathersForCity, scoutDestinationsOf } from '../sot.js'
 import { findPlayer } from '../state.js'
 import type { GameState, Playerhand } from '../state.js'
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
@@ -44,10 +46,16 @@ import { coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, incenseCult
 import type { Incense } from './strategy.js'
 import type { Weights } from './weights.js'
 
+/** The markers past which Endowment for the Arts gives no more. */
+const EFTA_FULL = Math.max(...(INVESTMENT_CARDS.find((card) => card.key === 'efta')?.thresholds ?? [0]))
+
 /** The three rank I barbarians of a village: 2 attack and 2 health each on average. */
 const BARBARIANS: Brought = { units: 12, bonus: 0 }
 
 const cellKey = (cell: Cell): string => `${cell.column}:${cell.row}`
+
+/** A city with less production in its outskirts than this is a weak one. */
+const STRONG_HAMMERS = 4
 
 const HAMMERS: Readonly<Record<Terrain, number>> = { forest: 2, mountain: 1, desert: 0, grassland: 0, water: 0 }
 
@@ -104,8 +112,23 @@ const gap = (a: Cell, b: Cell): number => Math.max(Math.abs(a.column - b.column)
 /** What an income of so much trade and production is worth in one turn. */
 const incomeOf = (trade: number, hammers: number, w: Weights): number => w.tradeIncome * trade + w.production * Math.min(hammers, 15)
 
+/** How much of a city's worth one with this much production in its outskirts has. */
+const cityQuality = (hammers: number, w: Weights): number => (hammers >= STRONG_HAMMERS ? 1 : 1 - (w.weakCity ?? 0))
+
+/** The player's cities, a weak one counting as less than one. */
+function citiesWorth(state: GameState, player: Playerhand, map: MapKnowledge, w: Weights): number {
+  return cityFootprintsOf(state, player.color?.toLowerCase() ?? '').reduce(
+    (sum, city) => sum + cityQuality(city.outskirts.reduce((total, cell) => total + (map.squares.get(cellKey(cell))?.hammers ?? 0), 0), w),
+    0,
+  )
+}
+
 /** The squares where a city could stand, by the terrain and the cities already there, with the income of the outskirts. */
-export function citySites(board: Board, map: MapKnowledge, w: Weights): readonly { readonly cell: Cell; readonly worth: number; readonly blocked: number }[] {
+export function citySites(
+  board: Board,
+  map: MapKnowledge,
+  w: Weights,
+): readonly { readonly cell: Cell; readonly worth: number; readonly blocked: number; readonly quality: number }[] {
   const cities: Cell[] = []
   const tokens = new Set<string>()
   const relics = new Set<string>()
@@ -121,7 +144,7 @@ export function citySites(board: Board, map: MapKnowledge, w: Weights): readonly
     }
     else if (piece.assetId === 'resources/hut' || piece.assetId === 'resources/village') settled.add(cellKey(cell))
   }
-  const sites: { cell: Cell; worth: number; blocked: number }[] = []
+  const sites: { cell: Cell; worth: number; blocked: number; quality: number }[] = []
   for (const { cell, terrain } of map.squares.values()) {
     if (terrain === 'water' || relics.has(cellKey(cell)) || cities.some((city) => gap(city, cell) < 3)) continue
     const outskirts = around(cell)
@@ -130,7 +153,9 @@ export function citySites(board: Board, map: MapKnowledge, w: Weights): readonly
     const blocked = [cell, ...outskirts].filter((square) => settled.has(cellKey(square))).length
     const near = outskirts.flatMap((square) => map.squares.get(cellKey(square)) ?? [])
     const sum = (of: (square: MapSquare) => number): number => near.reduce((total, square) => total + of(square), 0)
-    sites.push({ cell, worth: incomeOf(sum((square) => square.trade), sum((square) => square.hammers), w) * 0.3 ** blocked, blocked })
+    const hammers = sum((square) => square.hammers)
+    const quality = cityQuality(hammers, w)
+    sites.push({ cell, worth: incomeOf(sum((square) => square.trade), hammers, w) * 0.3 ** blocked * quality, blocked, quality })
   }
   return sites.sort((a, b) => b.worth - a.worth).slice(0, 12)
 }
@@ -361,7 +386,7 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
   if (scouts.length > 0) {
     const sites: readonly Goal[] =
       open > 0
-        ? citySites(board, map, w).map(({ cell, worth }) => ({ cell, worth: w.site * (worth * turnsLeft + w.city * fresh), site: true }))
+        ? citySites(board, map, w).map(({ cell, worth, quality }) => ({ cell, worth: w.site * (worth * turnsLeft + w.city * quality * fresh), site: true }))
         : []
     const gathers: readonly Goal[] = [...map.squares.values()]
       .filter(({ cell }) => cities.every((city) => gap(city.cell, cell) > 1))
@@ -459,7 +484,7 @@ function chanceOfLosing(state: GameState, player: Playerhand): number {
 const IN_REACH = 0.3
 
 /** What a player has, without looking at the other side. */
-function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKnowledge, own: boolean): number {
+function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKnowledge, own: boolean, races: Races = new Map()): number {
   const status = turnStatus(state)
   const turnsLeft = Math.max(1, w.horizon - status.currentTurn)
   const economy = economyOf(state, player)
@@ -483,11 +508,12 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
   const tradeIncome = economy.trade
   points += turnsLeft * w.tradeIncome * (Math.min(tradeIncome, 26) + 0.25 * Math.max(0, tradeIncome - 26))
   for (const hammers of economy.hammers) points += turnsLeft * w.production * (Math.min(hammers, 15) + 0.25 * Math.max(0, hammers - 15))
-  points += economy.hammers.length * w.city * freshness(turnsLeft)
+  const cityCount = citiesWorth(state, player, map, w)
+  points += cityCount * w.city * freshness(turnsLeft)
   if (own) points += grantsWorth(state, player, incense, w)
   if (own) {
     points += openingWorth(status.currentTurn, tradeIncome, player.socialPolicies.map((policy) => policy.name), w)
-    points += earlyCityWorth(status.currentTurn, economy.hammers.length, w)
+    points += earlyCityWorth(status.currentTurn, cityCount, w)
     points += techPathWorth(player.techsChosen, incense.sources > 0, w)
     points += incenseCultureWorth(player.techsChosen, incense, w)
   }
@@ -509,7 +535,13 @@ function standingOf(state: GameState, player: Playerhand, w: Weights, map: MapKn
 
   const force = forceOf(state, player)
   const useful = Math.min(force.units, 6) + 0.3 * Math.max(0, force.units - 6)
-  points += w.unit * useful * force.mean + w.combat * force.bonus
+  // Somebody racing to a victory is to be fought: what fights is worth more then
+  const arming = 1 + (own ? (w.arm ?? 0) * Math.max(0, ...races.values()) : 0)
+  // A marker on the Military-Industrial Complex counts before the second one makes it work, or it would never be begun
+  const halfway = own && player.stats.mic % 2 === 1 && player.stats.mic < MIC_FULL ? MIC_BONUS_PER_MARKER : 0
+  points += arming * (w.unit * useful * force.mean + w.combat * (force.bonus + halfway))
+  // Endowment for the Arts makes culture cheaper, which nothing here would see before it is paid
+  if (own) points += (w.arts ?? 0) * Math.min(player.stats.efta, EFTA_FULL) * (1 + culture / CULTURE_VICTORY_STEP)
 
   const armies = figuresOf(state, player, 'army', status.currentTurn).length
   const scouts = figuresOf(state, player, 'scout', status.currentTurn).length
@@ -547,6 +579,59 @@ export function nearnessToVictory(state: GameState, player: Playerhand): number 
     near(step, CULTURE_VICTORY_STEP, STEPS_AHEAD),
     near(late, 3, 3),
   )
+}
+
+/** The culture steps and coins from which a player is racing to a victory, long before it is near. */
+const RACING_FROM = 7
+
+/** How far `player` is on the way to a culture or economic victory, from 0 to 1. */
+export function raceOf(state: GameState, player: Playerhand): number {
+  const way = (at: number, end: number): number => Math.min(1, Math.max(0, at - RACING_FROM) / (end - RACING_FROM))
+  return Math.max(way(cultureMarkerOf(state, player)?.step ?? 0, CULTURE_VICTORY_STEP), way(economyOf(state, player).coins, COINS_FOR_ECONOMIC_VICTORY))
+}
+
+/** How far each player's rivals are on the way to a victory, by player id. */
+export type Races = ReadonlyMap<string, number>
+
+/**
+ * The rivals' races in the position moves are weighed from. Read there once: read after each move, taking a rival's coin would
+ * make the computer's own units worth less, and it would rather not.
+ */
+export const racesOf = (state: GameState, playerId: string): Races =>
+  new Map(state.players.filter((rival) => rival.playerId !== playerId).map((rival) => [rival.playerId, raceOf(state, rival)]))
+
+/** Every square a player's cities stand on: a metropolis covers two. */
+const centresOf = (state: GameState, owner: Playerhand): ReadonlySet<string> => {
+  const colour = owner.color?.toLowerCase() ?? ''
+  return new Set(state.board.pieces
+    .filter((piece) => piece.category === 'city' && colour !== '' && piece.assetId.toLowerCase().includes(colour))
+    .flatMap((piece) => (cityCenterCells(state.board, piece) ?? []).map(cellKey)))
+}
+
+/**
+ * What the attacker's armies promise against the defender's figures outside their cities, where beating them lets the winner
+ * loot what a victory is paid with. Loot won from them this turn counts in full, taken or not: or killing would look like losing
+ * the target, and an effect that uses the loot up would look worse than one that leaves some.
+ */
+function raidOn(state: GameState, attacker: Force, defender: Force, w: Weights, turnNumber: number): number {
+  const won = (state.lootClaims ?? []).some(
+    (claim) => claim.winnerId === attacker.player.playerId && claim.loserId === defender.player.playerId && !isLootSettled(state, claim),
+  )
+  if (won) return 1
+  // Armies on one square fight as one
+  const armies = [...new Map(figuresOf(state, attacker.player, 'army', turnNumber).map((army) => [cellKey(army.cell), army])).values()]
+  const theirs = figuresOf(state, defender.player, 'army', turnNumber)
+  const home = centresOf(state, defender.player)
+  let most = 0
+  for (const target of [...theirs, ...figuresOf(state, defender.player, 'scout', turnNumber)]) {
+    if (home.has(cellKey(target.cell))) continue
+    const guards = theirs.filter((army) => cellKey(army.cell) === cellKey(target.cell)).length
+    for (const army of armies) {
+      const chance = guards === 0 ? 1 : winChance(broughtBy(state, attacker, army.stack), broughtBy(state, defender, guards))
+      most = Math.max(most, chance * w.patience ** (steps(army.cell, target.cell) / army.speed))
+    }
+  }
+  return most
 }
 
 /** A player this few coins or culture steps short of winning can do it before anyone moves again. */
@@ -663,13 +748,7 @@ export function gainsFromMovingFirst(state: GameState, playerId: string, map: Ma
   const armies = figuresOf(state, player, 'army', currentTurn)
   const scouts = figuresOf(state, player, 'scout', currentTurn)
   // A figure in its own city is defended with it, and is attacked only as the city
-  const centres = (owner: Playerhand): ReadonlySet<string> => {
-    const colour = owner.color?.toLowerCase() ?? ''
-    return new Set(state.board.pieces
-      .filter((piece) => piece.category === 'city' && colour !== '' && piece.assetId.toLowerCase().includes(colour))
-      .flatMap((piece) => (cityCenterCells(state.board, piece) ?? []).map(cellKey)))
-  }
-  const home = centres(player)
+  const home = centresOf(state, player)
   const tokens = new Set(state.board.pieces.flatMap((piece) => {
     const cell = piece.assetId === 'resources/hut' || piece.assetId === 'resources/village' ? mapCellOf(state.board, piece) : null
     return cell === null ? [] : [cellKey(cell)]
@@ -680,7 +759,7 @@ export function gainsFromMovingFirst(state: GameState, playerId: string, map: Ma
   return ahead.some((rival) => {
     const theirs = forceOf(state, rival)
     const theirArmies = figuresOf(state, rival, 'army', currentTurn)
-    const theirHome = centres(rival)
+    const theirHome = centresOf(state, rival)
     const open = (figure: Figure): boolean => !theirHome.has(cellKey(figure.cell))
     const strikes = armies.some((army) => {
       const within = (cell: Cell): boolean => reaches(player, army, cell)
@@ -708,11 +787,11 @@ const VICTORY_REACHED = 100_000
 const PER_SCORE = 100
 
 /** The position as `playerId` sees it: their standing, the dangers between the two, and part of the opponent's standing against it. */
-export function evaluate(state: GameState, playerId: string, w: Weights, map: MapKnowledge): number {
+export function evaluate(state: GameState, playerId: string, w: Weights, map: MapKnowledge, races = racesOf(state, playerId)): number {
   const player = findPlayer(state, playerId)
   if (player === undefined) return 0
   const turnNumber = turnStatus(state).currentTurn
-  let points = standingOf(state, player, w, map, true)
+  let points = standingOf(state, player, w, map, true, races)
   const decided = (seat: Playerhand): number =>
     state.vsComputer === true && hasVictory(state, seat) ? VICTORY_REACHED + PER_SCORE * victoryScore(state, seat) : 0
   points += decided(player)
@@ -730,6 +809,9 @@ export function evaluate(state: GameState, playerId: string, w: Weights, map: Ma
     // Where the next turn may be the last one, whatever can reach them is what there is left to do
     const urgency = decided(rival) > 0 || victoryInReach(state, rival) ? LAST_CHANCE : 0
     points += w.conquest * (1 + nearness + urgency) * menaceOf(state, force, theirs, w, turnNumber)
+    // Worth it against anyone, for the units it costs them, and most against one racing to a victory, for the loot
+    const hunt = (w.attrit ?? 0) + (w.raid ?? 0) * (races.get(rival.playerId) ?? 0)
+    if (hunt > 0) points += hunt * w.conquest * raidOn(state, force, theirs, w, turnNumber)
     points -= guardedFear(cultureMarkerOf(state, player)?.step ?? 0, w) * menaceOf(state, theirs, force, w, turnNumber)
   }
   points += battleWorth(state, playerId, w)

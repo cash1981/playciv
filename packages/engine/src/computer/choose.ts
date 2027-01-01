@@ -13,11 +13,11 @@ import { battleWaitsFor, chooseBattleMove } from './battle.js'
 import { answersOf, boostMoves, buildMoves, openChoices, pairedCardMoves, phaseMoves, phaseToPlay, setupMoves } from './candidates.js'
 import { computerCancelOf } from './cancel.js'
 import { outOfTurnStrike, strikeMove } from './card-strikes.js'
-import { evaluate, readMap, replyRisk } from './evaluate.js'
+import { evaluate, racesOf, readMap, replyRisk } from './evaluate.js'
 import { winningMove } from './finish.js'
 import { planAhead } from './plan.js'
 import type { Follow, Tried } from './plan.js'
-import type { MapKnowledge } from './evaluate.js'
+import type { MapKnowledge, Races } from './evaluate.js'
 import { imagine } from './imagine.js'
 import { publicSeed } from './seed.js'
 import { applyComputerMove } from './moves.js'
@@ -55,12 +55,14 @@ interface Mind {
   /** Whether it counts what the opponent's next move could take from a figure it moves. */
   readonly wary: boolean
   map: MapKnowledge
+  /** How near the others are to a victory, in the position the move is chosen in. */
+  readonly races: Races
 }
 
 function scoreOf(before: GameState, after: GameState, mind: Mind): number {
   mind.map = readMap(after.board, mind.map)
   const { map, playerId, weights } = mind
-  let score = evaluate(after, playerId, weights, map)
+  let score = evaluate(after, playerId, weights, map, mind.races)
   for (const player of after.players) {
     if (victoriesReached(before, after, player.playerId).length > 0) score += player.playerId === playerId ? WON : -WON
   }
@@ -204,7 +206,8 @@ const holdsOldBarbarians = (state: GameState, player: Playerhand): boolean => pl
  */
 export function computerToMove(state: GameState, playerId: string): boolean {
   const player = findPlayer(state, playerId)
-  if (!state.active || player === undefined) return false
+  // The person has not said which civilizations to play: nothing starts until then
+  if (!state.active || player === undefined || state.civChoiceOpen === true) return false
   if (answersOf(state, player) !== null || computerCancelOf(state, playerId) !== null) return true
   if (state.battle !== null) return battleWaitsFor(state, playerId)
   return (
@@ -250,13 +253,13 @@ export function chooseComputerMove(
   effort: Effort = 'full',
 ): ComputerMove | null {
   const self = findPlayer(state, playerId)
-  if (!state.active || self === undefined) return null
+  if (!state.active || self === undefined || state.civChoiceOpen === true) return null
   const seed = publicSeed(state, playerId)
   if (effort === 'least') return answersOf(state, self) ?? quickMove(state, playerId, seed)
   const imagined = imagine(state, playerId, seed)
   const player = findPlayer(imagined, playerId)
   if (player === undefined) return null
-  const mind: Mind = { playerId, weights: weightsFor(weights, player.civilization?.name), wary: effort === 'full' || effort === 'deep', map: readMap(imagined.board) }
+  const mind: Mind = { playerId, weights: weightsFor(weights, player.civilization?.name), wary: effort === 'full' || effort === 'deep', map: readMap(imagined.board), races: racesOf(imagined, playerId) }
 
   const answer = answersOf(imagined, player)
   if (answer !== null) return answer

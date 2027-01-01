@@ -12,6 +12,7 @@ import type {
   TimeControl,
 } from '@civ/engine'
 import {
+  chooseCivilizations,
   TILE_CHOICE_RULE,
   REPUTATION_MINIMUMS,
   availablePlayerColors,
@@ -662,6 +663,8 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       // Beating the computer says nothing about how one plays other people
       unrated: unrated || vsComputer,
       vsComputer,
+      // The page that shows the question asks for it; anything else gets its civilization cards at once
+      askCivilizations: body['askCivilizations'] === true,
       ...(computerLevel === undefined ? {} : { computerLevel }),
       live,
       ...(typeof minReputation === 'number' ? { minReputation } : {}),
@@ -878,6 +881,24 @@ export function registerGameRoutes(app: App, context: AppContext): void {
       undefined,
       { after: ({ after }) => context.notifications.playerJoined(after, me.id) },
     )
+  })
+
+  /** The person's answer to which civilizations to play against the computer. Either field may be left out. */
+  app.post('/api/games/:gameId/civilizations', auth, async (c) => {
+    const gameId = c.req.param('gameId')
+    const body = asRecord(await c.req.json().catch(() => ({})))
+    // The question is answered once: something else than a name must not count as leaving it to the draw
+    if (['own', 'computer'].some((field) => body[field] !== undefined && typeof body[field] !== 'string')) {
+      return sendError(c, 400, 'BAD_REQUEST', 'own and computer are names of civilizations')
+    }
+    const own = optionalString(body, 'own')
+    const computer = optionalString(body, 'computer')
+    return applyToGame(context, c, gameId, (state) =>
+      chooseCivilizations(state, {
+        playerId: currentPlayer(c).id,
+        ...(own === undefined ? {} : { own }),
+        ...(computer === undefined ? {} : { computer }),
+      }))
   })
 
   app.post('/api/games/:gameId/withdraw', auth, async (c) => {

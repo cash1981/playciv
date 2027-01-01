@@ -1972,6 +1972,11 @@ export interface GameState {
   readonly vsComputer?: boolean
   /** How hard the computer of such a game plays; absent means normal. */
   readonly computerLevel?: ComputerLevel
+  /**
+   * Set while the person in a new game against the computer has not said which civilizations to play (`chooseCivilizations`).
+   * No civilization card is dealt and the computer waits.
+   */
+  readonly civChoiceOpen?: true
   /** Cancellations the computer tried and was refused, so that it does not ask again (issue #195). No view carries it. */
   readonly computerDeclined?: readonly string[]
   /** The ready check of a full live game that has not started yet; `null` or absent when none is running. */
@@ -2952,6 +2957,8 @@ export interface PlayerView {
   readonly vsComputer?: boolean
   /** Set only when its computer does not play at the normal level. */
   readonly computerLevel?: ComputerLevel
+  /** Set only for the person asked which civilizations to play against the computer: what they can ask for. */
+  readonly civChoice?: { readonly civilizations: readonly string[] }
   /** Set only for a live game that asks for a reputation to join. */
   readonly minReputation?: number
   /** Set only for a live game (issue #473), with the two below; a turn-based view carries none of the three. */
@@ -3294,6 +3301,9 @@ export function toPlayerView(
     ...(state.vsComputer === true ? { vsComputer: true } : {}),
     ...(state.continuedAs === undefined ? {} : { continuedAs: state.continuedAs }),
     ...(state.computerLevel === undefined ? {} : { computerLevel: state.computerLevel }),
+    ...(state.civChoiceOpen === true && player !== undefined
+      ? { civChoice: { civilizations: state.items.flatMap((item) => (item.kind === 'civ' ? [item.name] : [])).sort() } }
+      : {}),
     ...(state.minReputation === undefined ? {} : { minReputation: state.minReputation }),
     ...liveViewOf(state),
     ...(state.refusedPlayerIds?.includes(viewerId) === true ? { refusedYou: true as const } : {}),

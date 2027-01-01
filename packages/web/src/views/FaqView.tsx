@@ -54,7 +54,7 @@ export function FaqView(): React.JSX.Element {
 
         <CollapsiblePanel id="faq-computer" title="Can I play against the computer?" defaultOpen={false}>
           <p className="faq-answer">
-            Yes. Open Turn-based games, find the <strong>Play against the computer</strong> panel, choose Easy or Normal, and press <strong>Start game</strong>. Easy looks at only some of what it could do, Normal at all of it. The game starts at once, for you alone against the computer. A military victory ends it at once. After a culture, tech or economic victory the turn is played out, and among those who reached one the highest sum of techs, culture steps, coins and wonders wins; equal sums share the victory. It counts neither in the highscore nor in the rating.{' '}
+            Yes. Open Turn-based games, find the <strong>Play against the computer</strong> panel, choose Easy or Normal, and press <strong>Start game</strong>. Easy looks at only some of what it could do, Normal at all of it. The game starts at once, for you alone against the computer, and first asks which civilizations to play: name the computer&apos;s and your own, or leave either to the usual draw. A military victory ends it at once. After a culture, tech or economic victory the turn is played out, and among those who reached one the highest sum of techs, culture steps, coins and wonders wins; equal sums share the victory. It counts neither in the highscore nor in the rating.{' '}
             The computer thinks in your own browser and the game is saved only there; clearing the site data removes it. Under <strong>Offline play</strong> you can download the site, so those games work without a
             connection, and install it as an app.
           </p>

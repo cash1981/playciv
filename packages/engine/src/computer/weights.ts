@@ -86,6 +86,21 @@ export interface Weights {
   readonly lootRisk: number
   readonly techFirst: number
   readonly guard: number
+  /**
+   * Against an opponent on the way to a culture or economic victory (human, 2027-01-01): how much going after their figures
+   * counts, as a part of `conquest`, and how much more units and combat bonus are worth. And the part of its worth that a city
+   * with little production loses. 0 switches a piece off.
+   */
+  readonly raid: number
+  readonly arm: number
+  readonly weakCity: number
+  /**
+   * The same pull towards any opponent's figures, racing or not, as a part of `conquest`: every unit they lose makes their
+   * cities easier to take (a scout costs them no unit, but is free to take and may give loot). And what a marker on Endowment for the Arts counts as, more the further the computer is on the
+   * culture track.
+   */
+  readonly attrit: number
+  readonly arts: number
   /** What each tech is good for beyond its place in the pyramid. A tech not listed is worth nothing extra. */
   readonly techs: Readonly<Record<string, number>>
   /** The social policies, the best first when a slot opens. */

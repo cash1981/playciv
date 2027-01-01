@@ -68,6 +68,7 @@ import { HelpHint } from './HelpHint.js'
 import { AlertSoundSwitch } from './AlertSoundSwitch.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
+import { CivilizationQuestion } from './CivilizationQuestion.js'
 import { CollapsiblePanel } from './CollapsiblePanel.js'
 import { HouseRulesPanel } from './HouseRulesView.js'
 import { PaceBadge } from './PaceBadge.js'
@@ -1047,6 +1048,10 @@ export function GameView({
 
         <PageShortcuts actions={hasActionsPanel(displayedView)} />
       </div>
+
+      {!replaying && view?.civChoice !== undefined && (
+        <CivilizationQuestion gameId={gameId} civilizations={view.civChoice.civilizations} busy={busy} run={run} />
+      )}
 
       {!replaying && (
         <LivePanel

@@ -28,6 +28,9 @@ const GENERAL_BONUS = 4
 const MIC_INVESTMENTS_PER_STEP = 2
 const MIC_MAX_INVESTMENTS = 6
 const MIC_STEP_BONUS = 4
+/** The markers past which the card gives no more, and what each is worth of the bonus (for the computer). */
+export const MIC_FULL = MIC_MAX_INVESTMENTS
+export const MIC_BONUS_PER_MARKER = MIC_STEP_BONUS / MIC_INVESTMENTS_PER_STEP
 const FUNDAMENTALISM_BONUS = 4
 const FRENCH_BONUS = 2
 const STATUE_OF_ZEUS_ASSET_ID = 'wonders/statueofzeus'

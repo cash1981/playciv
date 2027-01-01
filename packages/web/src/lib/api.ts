@@ -907,6 +907,8 @@ export const api = {
       return await readLocal<GameSummary>(await localSend('POST', '/api/games', {
         ...(catalog === undefined ? {} : { catalog }),
         vsComputer: true,
+        // The game asks which civilizations to play before any card is dealt
+        askCivilizations: true,
         ...(level === 'normal' ? {} : { computerLevel: level }),
         ...(name.trim() === '' ? {} : { name }),
         color,
@@ -957,6 +959,9 @@ export const api = {
   join: (gameId: string, color?: string) =>
     post<PlayerView>(`/api/games/${gameId}/join`, color === undefined ? {} : { color }),
   withdraw: (gameId: string) => post<PlayerView>(`/api/games/${gameId}/withdraw`),
+  /** Which civilizations to play against the computer. A side left out is dealt two to choose one of, as usual. */
+  chooseCivilizations: (gameId: string, choice: { readonly own?: string; readonly computer?: string }) =>
+    post<PlayerView>(`/api/games/${gameId}/civilizations`, choice),
   endGame: (gameId: string, winner?: string) =>
     post<PlayerView>(`/api/games/${gameId}/end`, winner === undefined ? {} : { winner }),
   deleteGame: (gameId: string) => post<void>(`/api/games/${gameId}/delete`),

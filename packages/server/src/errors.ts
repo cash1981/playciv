@@ -35,10 +35,13 @@ export function statusFor(error: EngineError): number {
       return 412
     // Java: 409 Conflict — there is no current turn to end yet
     case 'GAME_NOT_STARTED':
+    case 'CIVILIZATIONS_NOT_ASKED':
+    case 'CIVILIZATIONS_UNANSWERED':
       return 409
     // The client asked for a piece that is not in the manifest
     case 'BOARD_ASSET_NOT_FOUND':
     // A player-stat update named an unknown stat or an invalid value
+    case 'CIVILIZATION_NOT_AVAILABLE':
     case 'UNKNOWN_STAT':
     case 'STAT_NOT_EDITABLE':
     case 'INVALID_STAT_VALUE':
