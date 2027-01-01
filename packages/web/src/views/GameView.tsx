@@ -47,7 +47,7 @@ import { ItemCard } from './ItemCard.js'
 import { LogPanel } from './LogPanel.js'
 import type { GameMenuActions } from './Navigation.js'
 import { OpponentHandPanel } from './OpponentHandPanel.js'
-import { PageShortcuts, PhaseSummary, handItemId } from './PhaseSummary.js'
+import { PageShortcuts, PhaseSummary, handItemId, showPanel } from './PhaseSummary.js'
 import { PhaseActionsPanel, currentPhaseOf, notYourTurnQuestion } from './PhaseTabs.js'
 import { PlayerStatusSidebar } from './PlayerStatusSidebar.js'
 import { MapPickerContext } from './mapPick.js'
@@ -62,6 +62,7 @@ import { TechPanel } from './TechPanel.js'
 import { focusPlayer } from './turnFocus.js'
 import { AutoRefreshSwitch } from './AutoRefresh.js'
 import { SaveGameButton } from './SaveGameButton.js'
+import { HelpHint } from './HelpHint.js'
 import { AlertSoundSwitch } from './AlertSoundSwitch.js'
 import { EndGameDialog } from './EndGameDialog.js'
 import { JoinGameDialog } from './JoinGameDialog.js'
@@ -957,6 +958,15 @@ export function GameView({
           {displayedView.vsComputer === true
             ? <span className="tag" role="status">{computer.playing ? 'The computer is playing …' : (isLocalGame(gameId) ? 'On this device · ' : '') + computerGameLabel(displayedView.computerLevel)}</span>
             : displayedView.unrated === true && <span className="tag">Unrated</span>}
+          {displayedView.vsComputer === true && isLocalGame(gameId) && (
+            <HelpHint label="Where this game is saved">
+              <p>This game runs in your browser and is saved only on this device.</p>
+              <p>
+                You will not find it on another device or in another browser, also when you sign in with the same account.
+                Clearing the site data removes it.
+              </p>
+            </HelpHint>
+          )}
           {computer.stopped && (
             <button type="button" className="small info" onClick={computer.retry}>Let the computer try again</button>
           )}
@@ -1159,7 +1169,7 @@ export function GameView({
 
       <PanelStack>
         {/* Your cards sit directly under Your actions; the log and the revealed feed are last. */}
-        <HandPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} />
+        <HandPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} replaying={replaying} />
         <DrawPanel gameId={gameId} busy={interactionBusy} run={run} view={displayedView} />
         {/* The pyramids to read, without going to Research; research itself stays there */}
         {hasActionsPanel(displayedView) && (
@@ -1506,7 +1516,7 @@ function DrawPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
  * beside it. Issue #190 grouped the Revealed/Discarded panel instead of this
  * one; the human asked for that to be reverted and the grouping moved here.
  */
-function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
+function HandPanel({ gameId, busy, run, view, replaying }: PanelProps & { readonly replaying: boolean }): React.JSX.Element {
   const items = view.you?.items ?? []
   const opponents = view.opponents
   const blockadedTypes = view.you?.blockadedGreatPersonTypes ?? []
@@ -1514,6 +1524,15 @@ function HandPanel({ gameId, busy, run, view }: PanelProps): React.JSX.Element {
     (item) => item.kind === 'cultureI' || item.kind === 'cultureII' || item.kind === 'cultureIII',
   ).length
   const cultureSize = view.you?.stats?.cultureHandSize
+  // A civilization to choose is in the hand: show it, whatever tab or collapsed state was left from an earlier game.
+  // Not for an earlier revision being looked at, where nothing can be chosen
+  const choosingCiv = !replaying && items.some((item) => item.kind === 'civ')
+  useEffect(() => {
+    if (!choosingCiv) return undefined
+    // The tabs register after the first render
+    const timer = window.setTimeout(() => showPanel('hand'), 0)
+    return () => window.clearTimeout(timer)
+  }, [choosingCiv])
 
   return (
     <CollapsiblePanel id="hand" title={`Your hand (${items.length})`} defaultOpen>

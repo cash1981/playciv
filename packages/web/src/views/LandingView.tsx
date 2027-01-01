@@ -5,8 +5,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { COMPUTER_LEVELS, REPUTATION_MINIMUMS, GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isComputerLevel, isGamePace } from '@civ/engine'
-import type { ComputerLevel, GamePace, TimeControl } from '@civ/engine'
+import { REPUTATION_MINIMUMS, GAME_PACE_INFO, GAME_PACES, PLAYER_COLORS, isGamePace } from '@civ/engine'
+import type { GamePace, TimeControl } from '@civ/engine'
 import { errorMessage, isUnauthorized } from '../App.js'
 import { useT } from '../i18n/index.js'
 import { useActivity } from '../lib/activity.js'
@@ -23,6 +23,7 @@ import { LobbyChat } from './LobbyChat.js'
 import { PaceIcon } from './PaceBadge.js'
 import { TIME_PRESETS, timeControlLabel } from './timeControl.js'
 import './LandingView.css'
+import { ComputerGamePanel } from './ComputerGamePanel.js'
 import { DeviceGames } from './DeviceGames.js'
 import { OfflinePanel } from './OfflinePanel.js'
 
@@ -51,7 +52,6 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
   const [name, setName] = useState('')
   const [numOfPlayers, setNumOfPlayers] = useState(4)
   const [color, setColor] = useState('Green')
-  const [level, setLevel] = useState<ComputerLevel>('normal')
   const [isPrivate, setIsPrivate] = useState(false)
   const [invited, setInvited] = useState<readonly string[]>([])
   const [houseRules, setHouseRules] = useState<HouseRulesSelection>(NO_HOUSE_RULES)
@@ -211,58 +211,6 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
       {player !== null && (
         <section className="panel">
           <h2>New game</h2>
-          {!live && (
-            <div className="row play-computer">
-              <label className="inline-label">
-                Difficulty
-                <select
-                  aria-label="Difficulty of the computer"
-                  value={level}
-                  onChange={(event) => { if (isComputerLevel(event.target.value)) setLevel(event.target.value) }}
-                >
-                  {COMPUTER_LEVELS.map((choice) => (
-                    <option key={choice} value={choice}>{choice[0]!.toUpperCase() + choice.slice(1)}</option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  void run(async () => {
-                    const rules = houseRuleCount(houseRules) > 0 ? toHouseRuleInputs(houseRules) : undefined
-                    const created = await api.createComputerGame(name, color, rules, level)
-                    setName('')
-                    setHouseRules(NO_HOUSE_RULES)
-                    onOpenGame(created.id)
-                  }).catch(() => undefined)
-                }}
-              >
-                Play against the computer
-              </button>
-              <button
-                type="button"
-                className="info"
-                disabled={busy}
-                onClick={() => {
-                  void run(async () => {
-                    const rules = houseRuleCount(houseRules) > 0 ? toHouseRuleInputs(houseRules) : undefined
-                    const created = await api.createLocalGame(name, color, rules, level)
-                    setName('')
-                    setHouseRules(NO_HOUSE_RULES)
-                    onOpenGame(created.id)
-                  }).catch(() => undefined)
-                }}
-              >
-                Play on this device
-              </button>
-              <span className="muted">
-                Either starts at once, in the colour and with the house rules chosen below, and does not count in the highscore.
-                On this device the computer thinks in your browser and the game is saved only here: clearing the site data
-                removes it.
-              </span>
-            </div>
-          )}
           <form
             className="new-game-form"
             onSubmit={(event) => {
@@ -468,6 +416,8 @@ export function LandingView({ player, onOpenGame, onSignIn, mode = 'turn' }: Pro
           )}
         </section>
       )}
+
+      {player !== null && !live && <ComputerGamePanel busy={busy} run={run} onOpenGame={onOpenGame} />}
 
       {!live && <HighscoreView />}
 

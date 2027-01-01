@@ -1033,6 +1033,53 @@ describe('primary game panel order', () => {
     }
   })
 
+  it('opens Your hand when a civilization waits to be chosen, also if it was collapsed before', async () => {
+    localStorage.setItem('civ.panel.hand', 'false')
+    const hand = (): HTMLElement => document.getElementById('hand-content') as HTMLElement
+    const you = (items: readonly unknown[]) => ({ you: { playerId: 'p1', username: 'viewer', items, pendingRewards: [] } })
+    try {
+      const first = await renderOrder(orderView(you([])))
+      expect(hand().hidden).toBe(true)
+      first.unmount()
+      await renderOrder(orderView(you([{ id: 'c1', kind: 'civ', name: 'Romans', sheetName: 'CIV', hidden: true, ownerId: 'p1', startingTech: { kind: 'tech', name: 'Code of Laws' } }])))
+      await waitFor(() => expect(hand().hidden).toBe(false))
+    } finally {
+      localStorage.removeItem('civ.panel.hand')
+    }
+  })
+
+  it('takes the tab to Your hand when a civilization waits to be chosen', async () => {
+    localStorage.setItem('civ.display', JSON.stringify({ panelLayout: 'tabs' }))
+    localStorage.setItem('civ.panel-tab', 'draw')
+    const civ = { id: 'c1', kind: 'civ', name: 'Romans', sheetName: 'CIV', hidden: true, ownerId: 'p1', startingTech: { kind: 'tech', name: 'Code of Laws' } }
+    try {
+      // Not `renderOrder`: with tabs the other panels' headings are hidden
+      vi.spyOn(api, 'game').mockResolvedValue(orderView({ you: { playerId: 'p1', username: 'viewer', items: [civ], pendingRewards: [] } }))
+      vi.spyOn(api, 'revisions').mockResolvedValue([])
+      render(<GameView gameId="game-1" player={{ username: 'viewer' } as unknown as PlayerDto} onUnauthorized={vi.fn()} onDeleted={vi.fn()} onWithdrawn={vi.fn()} onEnded={vi.fn()} />)
+      await waitFor(() => expect(document.getElementById('hand-tab')?.getAttribute('aria-selected')).toBe('true'))
+    } finally {
+      localStorage.removeItem('civ.display')
+      localStorage.removeItem('civ.panel-tab')
+    }
+  })
+
+  it('explains where a game on this device is saved, and says nothing about a hosted one', async () => {
+    const help = { name: 'Help: Where this game is saved' }
+    const hosted = await renderOrder(orderView({ vsComputer: true }))
+    expect(screen.queryByRole('button', help)).toBeNull()
+    hosted.unmount()
+    localStorage.setItem('playciv.localGames', JSON.stringify(['game-1']))
+    try {
+      // Its requests go to the worker, which is not here: the game is answered by the same stub
+      await renderOrder(orderView({ vsComputer: true }))
+      fireEvent.click(screen.getByRole('button', help))
+      expect(screen.getByText(/saved only on this device/)).toBeTruthy()
+    } finally {
+      localStorage.removeItem('playciv.localGames')
+    }
+  })
+
   it('leaves the chat panel out for a spectator without an account, and keeps the shortcuts', async () => {
     const { container } = await renderOrder(orderView(), null)
     expect(pageOrder(container)).not.toContain('Chat')

@@ -2487,6 +2487,15 @@ ul.history > li {
   cursor: pointer;
 }
 
+/* Up to this width a button in a row is at least 44 px high: the ? is as wide, so it stays round */
+@media (max-width: 900px) {
+  .row > .help-button {
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
 /* A card reference modal, shared by governments and social policies. */
 .reference-backdrop {
   position: fixed;

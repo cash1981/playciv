@@ -54,9 +54,8 @@ export function FaqView(): React.JSX.Element {
 
         <CollapsiblePanel id="faq-computer" title="Can I play against the computer?" defaultOpen={false}>
           <p className="faq-answer">
-            Yes. Open Turn-based games, choose Easy or Normal, and press <strong>Play against the computer</strong>. Easy looks at only some of what it could do, Normal at all of it. The game starts at once, for you alone against the computer. The first victory of any kind ends it, and it counts neither in the highscore nor in the rating.{' '}
-            Press <strong>Play on this device</strong> instead to have the computer think in your own browser and keep the game
-            there; clearing the site data removes it. Under <strong>Offline play</strong> you can download the site, so those games work without a
+            Yes. Open Turn-based games, find the <strong>Play against the computer</strong> panel, choose Easy or Normal, and press <strong>Start game</strong>. Easy looks at only some of what it could do, Normal at all of it. The game starts at once, for you alone against the computer. The first victory of any kind ends it, and it counts neither in the highscore nor in the rating.{' '}
+            The computer thinks in your own browser and the game is saved only there; clearing the site data removes it. Under <strong>Offline play</strong> you can download the site, so those games work without a
             connection, and install it as an app.
           </p>
           <p className="faq-answer">

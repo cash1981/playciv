@@ -15,7 +15,7 @@ const apiMocks = vi.hoisted(() => ({
   sendLobbyChat: vi.fn(),
   highscore: vi.fn(async () => ({ players: [] })),
   createGame: vi.fn(async () => ({ id: 'created' })),
-  createComputerGame: vi.fn(async () => ({ id: 'against-computer' })),
+  createLocalGame: vi.fn(async () => ({ id: 'against-computer' })),
   houseRuleCatalog: vi.fn(async () => [
     { id: 'c1', title: 'No Relics', description: 'Map tiles with relics are not used.' },
     { id: 'c2', title: 'Nerf Spain', description: 'Spain only gets free buildings in its capital.' },
@@ -159,15 +159,15 @@ describe('LandingView house rules (issue #402)', () => {
 })
 
 describe('playing against the computer (issue #195)', () => {
-  const button = () => screen.queryByRole('button', { name: 'Play against the computer' })
+  const button = () => screen.queryByRole('button', { name: 'Start game' })
 
   it('starts a game with one press, without a name, in the chosen colour', async () => {
     const onOpenGame = vi.fn()
     render(<LandingView player={player} onOpenGame={onOpenGame} onSignIn={() => {}} />)
-    fireEvent.change(screen.getByLabelText('Player color'), { target: { value: 'Red' } })
+    fireEvent.change(screen.getByLabelText('Your color against the computer'), { target: { value: 'Red' } })
     fireEvent.click(button() as HTMLElement)
     await waitFor(() => expect(onOpenGame).toHaveBeenCalledWith('against-computer'))
-    expect(apiMocks.createComputerGame).toHaveBeenCalledWith('', 'Red', undefined, 'normal')
+    expect(apiMocks.createLocalGame).toHaveBeenCalledWith('', 'Red', undefined, 'normal')
     expect(apiMocks.createGame).not.toHaveBeenCalled()
   })
 
@@ -175,7 +175,22 @@ describe('playing against the computer (issue #195)', () => {
     render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
     fireEvent.change(screen.getByLabelText('Difficulty of the computer'), { target: { value: 'easy' } })
     fireEvent.click(button() as HTMLElement)
-    await waitFor(() => expect(apiMocks.createComputerGame).toHaveBeenLastCalledWith('', 'Green', undefined, 'easy'))
+    await waitFor(() => expect(apiMocks.createLocalGame).toHaveBeenLastCalledWith('', 'Green', undefined, 'easy'))
+  })
+
+  it('sends its chosen house rules with the game', async () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Computer house rules:/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Nerf Spain/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done (1)' }))
+    fireEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(apiMocks.createLocalGame).toHaveBeenLastCalledWith('', 'Green', [{ catalogId: 'c2' }], 'normal'))
+  })
+
+  it('has its own house rules, apart from those of a new game', () => {
+    render(<LandingView player={player} onOpenGame={() => {}} onSignIn={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Computer house rules: None' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'House rules: None' })).toBeDefined()
   })
 
   it('is offered among the turn-based games only, and to those signed in', () => {
