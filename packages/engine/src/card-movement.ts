@@ -15,6 +15,7 @@
 import type { Cell } from './blockade.js'
 import type { Board, BoardPiece } from './board.js'
 import {
+  canCityMoveFigure,
   canCultureMoveFigure,
   figureSources,
   figuresAt,
@@ -41,14 +42,18 @@ export const CARD_MOVE_RULES: ReadonlyMap<string, CardMoveRule> = new Map<string
 
 export const cardMoveRuleOf = (name: string): CardMoveRule | undefined => CARD_MOVE_RULES.get(name)
 
-/** The figures a one-figure card may choose in `cell`: the owner's and not locked by Galileo. */
+/** Hannibal is a Great Person, not a movement card: a figure fresh from Friendly Barbarians stays (`canCityMoveFigure`). */
+const movableBy = (kind: CardMoveKind) => (kind === 'hannibal' ? canCityMoveFigure : canCultureMoveFigure)
+
+/** The figures a card may choose in `cell`: the owner's, and free to be moved by that kind of card. */
 export function cardMoveFigureChoices(
   board: Board,
   owner: FigureOwner,
   cell: Cell,
   turnNumber: number,
+  kind: CardMoveKind,
 ): readonly BoardPiece[] {
-  return figuresAt(board, owner, cell).filter((piece) => canCultureMoveFigure(piece, turnNumber))
+  return figuresAt(board, owner, cell).filter((piece) => movableBy(kind)(piece, turnNumber))
 }
 
 /** The source squares a card may use. A group card needs every target figure there to be eligible. */
@@ -60,8 +65,9 @@ export function cardMoveSources(
 ): readonly Cell[] {
   return figureSources(board, owner).filter((cell) => {
     const figures = figuresAt(board, owner, cell)
-    return kind === 'one'
-      ? figures.some((piece) => canCultureMoveFigure(piece, turnNumber))
-      : figures.every((piece) => canCultureMoveFigure(piece, turnNumber))
+    // Migrants and Hannibal may leave a figure behind; a group card takes the whole square
+    return kind === 'group'
+      ? figures.every((piece) => movableBy(kind)(piece, turnNumber))
+      : figures.some((piece) => movableBy(kind)(piece, turnNumber))
   })
 }

@@ -9,7 +9,7 @@
  * `assisted.ts` documents. Keep it that way.
  */
 
-import { boardAreas, findBoardAsset, indexUnderFigures, locationOf, remainingBoardAssetCount, supplyPoolOf } from './board.js'
+import { boardAreas, findBoardAsset, indexUnderFigures, locationOf, remainingBoardAssetCount, supplyPoolOf, supplyPieces, whiteFigureCivilization } from './board.js'
 import type { BoardAsset, BoardPiece } from './board.js'
 import type { BuildPayload } from './build-options.js'
 import type { CultureLevel } from './culture-track.js'
@@ -555,8 +555,9 @@ export function techBlock(player: Playerhand, techName: string): BlockedAvailabi
 /**
  * Mass Media: "Your culture events cannot be canceled, regardless of other game effects." A sentence for the player when `target`
  * has the tech revealed, so a cancel aimed at one of their culture events is refused; `undefined` otherwise. A hidden tech is
- * private and does not count. Only what always cancels a culture event is checked (Civil Service's Spy, Jousting Tourney,
- * Bread and Circuses); the cards that may cancel something else as well (Primetime TV, Mark Twain) do not say which they cancel.
+ * private and does not count. A cancellation from the log of a recorded culture event is refused for every canceller
+ * (`cancellationRefusal` in `twain.ts`), as is countering a cancellation made with their culture card (`cancellation.ts`);
+ * the log-only card plays that always cancel a culture event (`CULTURE_EVENT_CANCELS`) refuse a named owner too.
  */
 export function massMediaShield(target: Playerhand): string | undefined {
   return target.techsChosen.some((tech) => tech.name === 'Mass Media' && !tech.hidden)
@@ -599,17 +600,20 @@ export function grantUndoBlock(player: Playerhand, grantId: string): string | un
  * against what the board holds now, so a refusal changes nothing. `placeBack` itself never refuses.
  */
 export function restoreSupplyBlock(state: GameState, pieces: readonly BoardPiece[]): string | undefined {
-  const pools = new Map<string, { readonly asset: BoardAsset; count: number }>()
+  const pools = new Map<string, { readonly asset: BoardAsset; readonly ownerId: string | undefined; count: number }>()
   for (const piece of pieces) {
     const asset = findBoardAsset(piece.assetId)
     if (asset === undefined) continue
-    const key = supplyPoolOf(asset)
+    // A white figure that names its owner is counted against their supply alone (`whiteFigureIsOf`)
+    const ownerId = whiteFigureCivilization(asset.id) === undefined ? undefined : piece.ownerId ?? undefined
+    const key = `${supplyPoolOf(asset)} ${ownerId ?? ''}`
     const found = pools.get(key)
-    if (found === undefined) pools.set(key, { asset, count: 1 })
+    if (found === undefined) pools.set(key, { asset, ownerId, count: 1 })
     else found.count += 1
   }
-  for (const { asset, count } of pools.values()) {
-    const remaining = remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers)
+  for (const { asset, ownerId, count } of pools.values()) {
+    const supply = ownerId === undefined ? state.board.pieces : supplyPieces(state.board.pieces, ownerId)
+    const remaining = remainingBoardAssetCount(asset, supply, state.numOfPlayers)
     if (remaining !== undefined && remaining < count) {
       return (
         `Putting back ${count === 1 ? 'the' : count} ${asset.label}${count === 1 ? '' : ' pieces'} would use more of the supply than is left ` +

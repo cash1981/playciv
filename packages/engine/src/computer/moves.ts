@@ -44,6 +44,8 @@ export type ComputerMove =
   | { readonly kind: 'choosePolicy'; readonly name: string }
   | { readonly kind: 'revealPolicy'; readonly name: string }
   | { readonly kind: 'returnPolicy'; readonly name: string }
+  /** Bureaucracy: its button and the switch it allows, as one move, so that the switch is what is weighed. */
+  | { readonly kind: 'switchPolicy'; readonly from: string; readonly to: string }
   | { readonly kind: 'action'; readonly action: AssistedActionKind; readonly payload?: AssistedPayload }
   | ({ readonly kind: 'reposition'; readonly pieceId: string } & Square)
   | ({ readonly kind: 'placeGreatPerson'; readonly pieceId: string } & Square)
@@ -77,6 +79,8 @@ function placeGreatPerson(state: GameState, who: { readonly playerId: string; re
   return movePiece(state, { ...who, pieceId, x: centre.x - marker.width / 2, y: centre.y - marker.height / 2 })
 }
 
+const requestIdOf = (state: GameState): string => `computer-${state.log.length}-${state.assistedActions.length}`
+
 /** Runs `move` for `playerId`. The request id is made from the game itself, so the same move on the same game is the same request. */
 export function applyComputerMove(state: GameState, playerId: string, move: ComputerMove, at?: string): Result<GameState, EngineError> {
   const who = { playerId, ...(at === undefined ? {} : { at }) }
@@ -102,11 +106,19 @@ export function applyComputerMove(state: GameState, playerId: string, move: Comp
       return revealSocialPolicy(state, { playerId, name: move.name })
     case 'returnPolicy':
       return removeSocialPolicy(state, { playerId, name: move.name })
+    case 'switchPolicy': {
+      const used = performAssistedAction(state, { ...who, action: 'bureaucracy', requestId: requestIdOf(state) })
+      if (!used.ok) return used
+      const removed = removeSocialPolicy(used.value, { playerId, name: move.from })
+      if (!removed.ok) return removed
+      const chosen = chooseSocialPolicy(removed.value, { playerId, name: move.to })
+      return chosen.ok ? revealSocialPolicy(chosen.value, { playerId, name: move.to }) : chosen
+    }
     case 'action':
       return performAssistedAction(state, {
         ...who,
         action: move.action,
-        requestId: `computer-${state.log.length}-${state.assistedActions.length}`,
+        requestId: requestIdOf(state),
         ...(move.payload === undefined ? {} : { payload: move.payload }),
       })
     case 'placeGreatPerson':

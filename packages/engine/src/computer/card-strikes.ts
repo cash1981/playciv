@@ -17,7 +17,7 @@ import type { PlayableCard } from '../card-timing.js'
 import { cityLimitOf, foundCityCheck } from '../city-founding.js'
 import { cultureCardsHeld, cultureHandSizeOf } from '../culture-hand.js'
 import { figureKindOf } from '../disband.js'
-import { figureBelongsTo, figuresAt, travelSpeedOf } from '../movement.js'
+import { figureBelongsTo, figuresAt, loneSpeedOf, travelSpeedOf } from '../movement.js'
 import { findPlayer } from '../state.js'
 import type { GameState, Playerhand } from '../state.js'
 import { pyramidNoRoomReason } from '../tech-pyramid.js'
@@ -85,7 +85,7 @@ function figureThreat(table: Table, owner: Playerhand, piece: BoardPiece, cell: 
     if (foundCityCheck(state, owner, piece).ok) return 12
     return citySites(state.board, map, w).some((site) => steps(site.cell, cell) <= 3) ? 9 : 6
   }
-  const speed = Math.max(1, travelSpeedOf(owner as Parameters<typeof travelSpeedOf>[0], piece, turnNumber))
+  const speed = Math.max(1, loneSpeedOf(owner as Parameters<typeof loneSpeedOf>[0], piece, turnNumber))
   if (citiesOf(state, player).some((city) => steps(city.cell, cell) <= speed + 1)) return 9
   return figureCells(state, player).some((mine) => steps(mine, cell) <= speed) ? 7 : 4
 }

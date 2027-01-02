@@ -60,7 +60,7 @@ export interface MetropolisGrowth {
 }
 
 type Scene = Pick<GameState, 'board' | 'players'>
-type Grower = Pick<Playerhand, 'color' | 'civilization'>
+type Grower = Pick<Playerhand, 'playerId' | 'color' | 'civilization'>
 
 const HUT_ASSET = 'resources/hut'
 const VILLAGE_ASSET = 'resources/village'

@@ -3,6 +3,7 @@
  * a free unit card of any type they have unlocked, or a free army or scout placed on the square where the hut lay. A figure
  * needs room under the stacking limit there, a figure left in the supply and no other player's army on the square; without
  * room the player takes a unit. The hut card is discarded and its token removed when it is drawn (`actions/village-reward.ts`).
+ * A figure taken in the turn the hut was found cannot move until the next turn (`lockedTurn`); movement cards may move it.
  *
  * The answer is an assisted action with an undo: a unit card goes back to its deck, a placed figure is removed, and the offer
  * opens again.
@@ -25,6 +26,7 @@ import { err, ok } from './result.js'
 import { SHEET_LABEL } from './sheet-name.js'
 import type { BarbarianChoiceView, BarbarianOffer, BarbarianOfferView, GameState, Playerhand } from './state.js'
 import { placeUnchecked, removePiece } from './actions/board.js'
+import { turnStatus } from './turn.js'
 
 const KIND = 'claimBarbarian' as const
 const FIGURES = ['army', 'scout'] as const
@@ -136,7 +138,17 @@ const claimBarbarian: AssistedActionDefinition = {
       const placed = placeUnchecked(open, { playerId: player.playerId, assetId: asset.id, x, y, ...(context.at === undefined ? {} : { at: context.at }) })
       const entry = placed?.board.history.at(-1)
       if (placed === undefined || entry === undefined || entry.change.kind !== 'place') return fail(`The ${figure} could not be placed on ${offer.square}.`)
-      const logged = announce(placed, `${player.username} took a free ${figure} from the Friendly Barbarians found on ${offer.square} and placed it there`)
+      const turn = turnStatus(placed).currentTurn
+      const pieceId = entry.change.piece.id
+      const standing = offer.lockedTurn !== turn ? placed : {
+        ...placed,
+        board: {
+          ...placed.board,
+          pieces: placed.board.pieces.map((piece) =>
+            piece.id === pieceId ? { ...piece, movement: { turn, used: 0, locked: true, reason: 'barbarian' as const } } : piece),
+        },
+      }
+      const logged = announce(standing, `${player.username} took a free ${figure} from the Friendly Barbarians found on ${offer.square} and placed it there`)
       return ok({ state: logged, effect: { kind: 'barbarianClaim', offer, unit: null, figure: { kind: figure, pieceId: entry.change.piece.id, historyId: entry.id } }, logId: lastLogId(logged) })
     }
 

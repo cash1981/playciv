@@ -17,6 +17,7 @@
  */
 
 import { cityFootprintsOf, mapCellOf } from './blockade.js'
+import { builtArmyRefusal, hasFoughtWherePut, settleBuiltArmy } from './built-army.js'
 import type { BoardPiece } from './board.js'
 import { moveFigureWithMovementUnchecked } from './actions/board.js'
 import { figureSquaresFor, squareLabel } from './build-options.js'
@@ -30,7 +31,7 @@ import { figureSpotIn, movementOf } from './movement.js'
 import { err, ok } from './result.js'
 import type { Result } from './result.js'
 import { findPlayer, hasUserAccess } from './state.js'
-import type { AssistedActionRecord, GameState, Playerhand } from './state.js'
+import type { BuiltArmyFight, AssistedActionRecord, GameState, Playerhand } from './state.js'
 import { turnStatus } from './turn.js'
 
 /** A figure of the viewer's that can be put on another square, with the squares it can go to (its own is not among them). */
@@ -140,6 +141,9 @@ function inspect(state: GameState, player: Playerhand, pieceId: string): Inspect
   const piece = state.board.pieces.find((candidate) => candidate.id === pieceId)
   if (piece === undefined) return fail('That figure is not on the board.')
   const cell = mapCellOf(state.board, piece)
+  if (hasFoughtWherePut(state, pieceId, turnStatus(state).currentTurn)) {
+    return fail(`${piece.label} has fought where it was put, so it stays there.`)
+  }
   // Without the figure itself, so its own square is not full because of it
   const without: GameState = { ...state, board: { ...state.board, pieces: state.board.pieces.filter((candidate) => candidate.id !== pieceId) } }
 
@@ -272,6 +276,9 @@ export function repositionBuiltFigure(state: GameState, input: RepositionBuiltFi
     )
   }
 
+  const fighting = figure === 'army' ? builtArmyRefusal(state, input.playerId, target) : undefined
+  if (fighting !== undefined) return err(refused(fighting))
+
   const [spotX, spotY] = figureSpotIn(state.board, target, piece)
   const moved = moveFigureWithMovementUnchecked(state, {
     playerId: input.playerId,
@@ -311,7 +318,7 @@ export function repositionBuiltFigure(state: GameState, input: RepositionBuiltFi
     }),
     [entry.id],
   )
-  return ok({
+  const recorded: GameState = {
     ...logged,
     assistedActions: logged.assistedActions.map((candidate) => {
       if (candidate.id !== record.id) return candidate
@@ -333,5 +340,17 @@ export function repositionBuiltFigure(state: GameState, input: RepositionBuiltFi
         },
       }
     }),
+  }
+  if (figure !== 'army') return ok(recorded)
+  const settled = settleBuiltArmy(recorded, { playerId: input.playerId, pieceId: piece.id, historyId: entry.id, ...(input.at === undefined ? {} : { at: input.at }) })
+  const { fought } = settled
+  if (fought === undefined) return ok(settled.state)
+  return ok({
+    ...settled.state,
+    assistedActions: settled.state.assistedActions.map((candidate) =>
+      candidate.id === record.id && (candidate.effect.kind === 'build' || candidate.effect.kind === 'foundCity')
+        // Added, not replaced: a city's record covers every figure that stood on its square
+        ? { ...candidate, effect: { ...candidate.effect, fought: [...((candidate.effect as { readonly fought?: readonly BuiltArmyFight[] }).fought ?? []), fought] } as typeof candidate.effect }
+        : candidate),
   })
 }

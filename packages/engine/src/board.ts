@@ -251,6 +251,23 @@ export function whiteFigureCivilization(assetId: string): string | undefined {
   return WHITE_FIGURE_CIVILIZATION[assetId]
 }
 
+/**
+ * Whether a white figure is this player's: it is their civilization's. Where two players have that civilization, which only a
+ * mirrored benchmark match does (`scripts/mirror.ts`), each has a figure of their own, and `ownerId` names whose it is.
+ */
+export function whiteFigureIsOf(
+  player: { readonly playerId: string; readonly civilization: { readonly name: string } | null },
+  piece: Pick<BoardPiece, 'assetId' | 'ownerId'>,
+): boolean {
+  const civilization = whiteFigureCivilization(piece.assetId)
+  return civilization !== undefined && player.civilization?.name === civilization && (piece.ownerId ?? player.playerId) === player.playerId
+}
+
+/** The pieces that count against this player's supply: all of them, but a white figure named as another player's. */
+export function supplyPieces(pieces: readonly BoardPiece[], playerId: string): readonly BoardPiece[] {
+  return pieces.filter((piece) => whiteFigureCivilization(piece.assetId) === undefined || (piece.ownerId ?? playerId) === playerId)
+}
+
 /** The white figure a civilization gets on top of its colour's supply, if any. */
 export function whiteFigureFor(civilizationName: string): string | undefined {
   return Object.keys(WHITE_FIGURE_CIVILIZATION).find(
@@ -309,16 +326,18 @@ export interface PieceMovement {
    * Galileo's and Steam Power's City Management lock does not (unofficial rule 287). Older saves
    * and moves that clear the field leave it absent.
    */
-  readonly reason?: 'travel' | 'galileo' | 'steamPower'
+  readonly reason?: 'travel' | 'galileo' | 'steamPower' | 'barbarian'
   /** Locked because another of the player's figures moved, with this one part way through its move. */
   readonly endedByAnother?: true
+  /** It has moved as part of a group this turn, so Natural Religion gives it nothing for the rest of it (rulings 392 and 393). */
+  readonly grouped?: true
 }
 
 /** What the figure itself did: the record without an end another figure's move put on it. */
 export function ownMovement(movement: PieceMovement | null): PieceMovement | null {
   if (movement?.endedByAnother !== true) return movement
-  const { turn, used, reason } = movement
-  return { turn, used, locked: false, ...(reason === undefined ? {} : { reason }) }
+  const { turn, used, reason, grouped } = movement
+  return { turn, used, locked: false, ...(reason === undefined ? {} : { reason }), ...(grouped === undefined ? {} : { grouped }) }
 }
 
 /** A piece lying on the board. */

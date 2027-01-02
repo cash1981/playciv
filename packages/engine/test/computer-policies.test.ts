@@ -10,11 +10,15 @@ import { sotTurn } from './sot-fixture.js'
 import { CASH1981 } from './fixture.js'
 
 import { phaseMoves, setupMoves } from '../src/computer/candidates.js'
+import { chooseComputerMove } from '../src/computer/choose.js'
+import { DEFAULT_WEIGHTS } from '../src/computer/weights.js'
 import { applyComputerMove } from '../src/computer/moves.js'
 import { migrateGameState } from '../src/migrate.js'
 import { unwrap } from '../src/result.js'
 import { socialPolicySlots } from '../src/social-policy-slots.js'
 import type { GameState } from '../src/state.js'
+import { markPhasesDone } from '../src/actions/turn.js'
+import { turnStatus } from '../src/turn.js'
 import { findPlayer } from '../src/state.js'
 
 
@@ -77,4 +81,46 @@ describe('a game saved while Expansionism was misspelt', () => {
     expect(JSON.stringify([read.socialPolicies, read.players.map((p) => p.socialPolicies)])).not.toContain('Expansionsim')
     expect(player(read).socialPolicies.map((policy) => policy.name)).toEqual(['Expansionism'])
   })
+})
+
+describe('Bureaucracy', () => {
+  const researching = (techs: readonly string[]) => {
+    let state = sotTurn({ policies: ['Pacifism'], techs })
+    for (const { playerId } of state.players) {
+      state = unwrap(markPhasesDone(state, { playerId, turnNumber: turnStatus(state).currentTurn, upToPhase: 'MOVEMENT' }))
+    }
+    return state
+  }
+  const switches = (state: GameState) =>
+    phaseMoves(state, CASH1981, 'RESEARCH').flatMap((move) => (move.kind === 'switchPolicy' ? [move] : []))
+
+  it('offers a switch from the policy it holds to another, the other side of the card included', () => {
+    const state = researching(['Bureaucracy'])
+    const held = player(state).socialPolicies[0]!
+    expect(switches(state).every((move) => move.from === 'Pacifism' && move.to !== 'Pacifism')).toBe(true)
+    expect(switches(state).map((move) => move.to)).toContain(held.flipside)
+  })
+
+  it('switches once in a turn', () => {
+    const state = researching(['Bureaucracy'])
+    const [move] = switches(state)
+    const after = unwrap(applyComputerMove(state, CASH1981, move!))
+    expect(player(after).socialPolicies.map(({ name, hidden }) => ({ name, hidden }))).toEqual([{ name: move!.to, hidden: false }])
+    expect(switches(after)).toEqual([])
+  })
+
+  it('offers nothing without the tech', () => {
+    expect(switches(researching([]))).toEqual([])
+  })
+})
+
+describe('the computer with Bureaucracy', () => {
+  it('switches to a policy that is worth much more to it', () => {
+    let state = sotTurn({ policies: ['Pacifism'], techs: ['Bureaucracy'] })
+    for (const { playerId } of state.players) {
+      state = unwrap(markPhasesDone(state, { playerId, turnNumber: turnStatus(state).currentTurn, upToPhase: 'MOVEMENT' }))
+    }
+    const weights = { ...DEFAULT_WEIGHTS, civilizations: {}, policies: { Expansionism: 1000 } }
+    expect(chooseComputerMove(state, CASH1981, weights, 'full')).toEqual({ kind: 'switchPolicy', from: 'Pacifism', to: 'Expansionism' })
+  }, 60_000)
 })

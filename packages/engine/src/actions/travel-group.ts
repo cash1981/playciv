@@ -1,8 +1,8 @@
 /**
  * Figures standing on one square travel or explore together (issue #362).
  *
- * A group is a convenience, not a new rule: every figure that moves is checked and charged exactly as it would be alone,
- * with its own speed, so the slowest sets how far the group can go (exploring is charged to one of them only). The move
+ * Every figure that moves is checked and charged as one figure would be, with its speed in a group (Natural Religion's +1
+ * is only for an army that moves alone), so the slowest sets how far the group can go (exploring is charged to one only). The move
  * is all or nothing, and everything it makes on the board is one group, so a single Undo takes it all back and a single Redo brings it again (`tagBoardGroup`). The public log
  * has one line naming every figure. A hut, village, relic, another player's figures or a city centre to disband in are
  * handled as for one figure: the group ends its move there, and the token, relic or village fight is done once, by the
@@ -17,7 +17,7 @@ import { findPiece, locationOf } from '../board.js'
 import type { BoardPiece } from '../board.js'
 import type { EngineError } from '../errors.js'
 import { stackingLimitOf } from '../great-person-effects.js'
-import { figureBelongsTo, figureMovementOptions, mustGetAshore, occupancyOf } from '../movement.js'
+import { asGrouped, figureBelongsTo, figureMovementOptions, mustGetAshore, occupancyOf } from '../movement.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { GameState } from '../state.js'
@@ -163,7 +163,8 @@ export function exploreGroup(state: GameState, input: ExploreGroupInput): Result
   const locks = communismLocksOf(state)
   const forbidden = brandenburgForbiddenFor(state, input.playerId)
   const able = pieces.filter((piece) => {
-    const options = figureMovementOptions(state.board, movementPlayer, piece, turnNumber, locks, forbidden)
+    // At the group's speed: a figure of a group never has Natural Religion's +1
+    const options = figureMovementOptions(state.board, movementPlayer, asGrouped(piece, turnNumber), turnNumber, locks, forbidden)
     return options !== null && options.explore.some((cell) => cell.column === input.column && cell.row === input.row)
   })
   const start = mapCellOf(state.board, pieces[0] as BoardPiece)

@@ -397,6 +397,18 @@ describe('founding a city', () => {
     expect(error.reason).toMatch(/The hut card from C2 has left the hand/)
   })
 
+  // Unofficial ruling 404: a figure the Zulu get from a hut with a Start of Turn city may move that turn
+  it('leaves a Friendly Barbarian figure from a Zulu city free to move', () => {
+    const base = put(withScout({ civ: 'Zulu' }), CASH1981, 'resources/hut', 2, 1)
+    const index = base.items.findIndex((item) => item.sheetName === 'HUTS' && item.kind === 'hut' && item.name === 'Friendly Barbarian')
+    const items = [...base.items]
+    const [card] = items.splice(index, 1)
+    items.splice(items.findIndex((item) => item.sheetName === 'HUTS'), 0, card as (typeof items)[number])
+    const result = unwrap(found({ ...base, items }, scoutOf(base).id))
+    expect(result.barbarianOffers).toHaveLength(1)
+    expect(result.barbarianOffers?.[0]).not.toHaveProperty('lockedTurn')
+  })
+
   it('has the Zulu explore the huts next to the city at once, and the undo vote puts them back', () => {
     const state = put(withScout({ civ: 'Zulu' }), CASH1981, 'resources/hut', 2, 1)
     const hut = state.board.pieces.find((piece) => piece.assetId === 'resources/hut')

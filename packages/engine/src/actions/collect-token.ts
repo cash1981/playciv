@@ -29,7 +29,7 @@ export function collectMapToken(
   moved: GameState,
   playerId: string,
   token: MapToken,
-  options: { readonly at?: string | undefined; readonly chineseCulture: boolean },
+  options: { readonly at?: string | undefined; readonly chineseCulture: boolean; readonly figureMovesAtOnce?: boolean },
 ): GameState | undefined {
   const player = findPlayer(moved, playerId)
   if (player === undefined) return undefined
@@ -52,7 +52,7 @@ export function collectMapToken(
   // Immediate rewards spend the card and remove its token, leaving nothing in the hand to undo.
   const auto = autoVillageOf(card)
   if (auto !== undefined && (card.kind === 'village' || card.kind === 'hut')) {
-    const resolved = resolveAutoVillage(drawn.value, playerId, token, card, auto, squareLabel(token.cell), options.at)
+    const resolved = resolveAutoVillage(drawn.value, playerId, token, card, auto, squareLabel(token.cell), options.at, options.figureMovesAtOnce)
     if (resolved !== undefined) {
       const sealedLog = { ...resolved.state, log: resolved.state.log.map((line) => (line.item?.id === card.id && line.logType === 'ITEM' ? { ...line, undo: null, superseded: true } : line)) }
       // The Chinese still gain their 3 culture for a hut. The undo is refused anyway (the card is gone), so it is not recorded to take back

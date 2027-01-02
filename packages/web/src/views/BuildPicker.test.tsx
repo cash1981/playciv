@@ -83,7 +83,7 @@ const COLOSSUS: BuildChoice = {
   squares: [{ column: 3, row: 4, label: 'D5' }],
 }
 
-const BATTLE_NOTE = 'An enemy figure stands here. Placing the army here starts no battle and kills no scouts: start any battle yourself.'
+const BATTLE_NOTE = 'An enemy figure stands here. An army put here fights their army at once, or kills their scouts and takes loot.'
 
 const ARMY: BuildChoice = {
   assetId: 'figures/redarmy',

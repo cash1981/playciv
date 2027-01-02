@@ -6,6 +6,7 @@
  * Pottery (Granary) revealed, one coin on the sheet.
  */
 
+import { revealItem } from '../src/actions/player.js'
 import { describe, expect, it } from 'vitest'
 
 import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
@@ -630,5 +631,89 @@ describe('A. P. Giannini: a building that replaces one', () => {
       // Nothing was changed by the refusal
       expect(piecesOf(elsewhere, LIBRARY)).toHaveLength(1)
     })
+  })
+})
+
+describe('A. P. Giannini revealed after the coin is invested', () => {
+  it('gives the free building for it in the same Start of Turn', () => {
+    const card = withCardInHand(scene(), 'A. P. Giannini')
+    const state = unwrap(invest(card.state))
+    expect(status(state).status).toBe('unavailable')
+    const item = me(state).items.find((each) => each.id === card.itemId)!
+    const after = unwrap(revealItem(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber: item.itemNumber }))
+    expect(status(after).status).toBe('ready')
+    expect(after.log.at(-1)?.publicLog).toContain('a free building for the coin already invested')
+  })
+})
+
+describe('A. P. Giannini revealed after the holder has finished Start of Turn', () => {
+  it('still gives the building while someone else is in that phase, once', () => {
+    const card = withCardInHand(scene(), 'A. P. Giannini')
+    const done = unwrap(markPhasesDone(unwrap(invest(card.state)), { playerId: CASH1981, turnNumber: 1, upToPhase: 'SOT' }))
+    const item = me(done).items.find((each) => each.id === card.itemId)!
+    const after = unwrap(revealItem(done, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber: item.itemNumber }))
+    expect(status(after).status).toBe('ready')
+    const built = unwrap(freeBuild(after, firstSquare(after, LIBRARY)))
+    expect(libraries(built)).toHaveLength(1)
+    expect(status(built).status).not.toBe('ready')
+  })
+})
+
+describe('the undo of a reveal made after the coin was invested', () => {
+  function revealedLate(): GameState {
+    const card = withCardInHand(scene(), 'A. P. Giannini')
+    const afterInvest = unwrap(invest(card.state))
+    const item = me(afterInvest).items.find((each) => each.id === card.itemId)!
+    return unwrap(revealItem(afterInvest, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber: item.itemNumber }))
+  }
+  const revealEntry = (state: GameState) =>
+    [...state.log].reverse().find((entry) => entry.logType === 'REVEAL' && entry.item?.kind === 'greatperson')!
+  const investOf = (state: GameState) => state.assistedActions.find((record) => record.id === 'inv-1')!
+
+  it('takes back the free building he gave for that coin', () => {
+    const revealed = revealedLate()
+    expect(investOf(revealed).effect).toHaveProperty('gianniniLate')
+    let state = unwrap(initiateUndo(revealed, { logId: revealEntry(revealed).id, playerId: CASH1981 }))
+    for (const playerId of OTHERS) state = unwrap(vote(state, { logId: revealEntry(revealed).id, playerId, vote: true, at: AT }))
+    expect(investOf(state).effect).not.toHaveProperty('giannini')
+    expect(investOf(state).effect).not.toHaveProperty('gianniniLate')
+  })
+
+  it('is taken back when the card play that revealed him is undone', () => {
+    const card = withCardInHand(scene(), 'A. P. Giannini')
+    const played = unwrap(performAssistedAction(unwrap(invest(card.state)), {
+      playerId: CASH1981, action: 'playCard', requestId: 'play-g', at: AT, payload: { itemId: card.itemId, targets: [] },
+    }))
+    expect(investOf(played).effect).toHaveProperty('gianniniLate')
+    const undone = undoByVote(played, 'play-g')
+    expect(investOf(undone).effect).not.toHaveProperty('giannini')
+    expect(investOf(undone).effect).not.toHaveProperty('gianniniLate')
+  })
+
+  it('is refused at the last vote when the building was taken after the vote was asked', () => {
+    const revealed = revealedLate()
+    const id = revealEntry(revealed).id
+    let state = unwrap(initiateUndo(revealed, { logId: id, playerId: CASH1981 }))
+    state = unwrap(freeBuild(state, firstSquare(state, LIBRARY)))
+    for (const playerId of OTHERS.slice(0, -1)) state = unwrap(vote(state, { logId: id, playerId, vote: true, at: AT }))
+    const last = vote(state, { logId: id, playerId: OTHERS.at(-1)!, vote: true, at: AT })
+    expect(JSON.stringify(unwrapErr(last))).toContain('Undo that building first')
+  })
+
+  it('is refused for a reveal made before the coin too, while its building stands', () => {
+    const card = withCardInHand(scene(), 'A. P. Giannini')
+    const item = me(card.state).items.find((each) => each.id === card.itemId)!
+    const revealed = unwrap(revealItem(card.state, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber: item.itemNumber }))
+    const invested = unwrap(invest(revealed))
+    const built = unwrap(freeBuild(invested, firstSquare(invested, LIBRARY)))
+    const refused = unwrapErr(initiateUndo(built, { logId: revealEntry(built).id, playerId: CASH1981 }))
+    expect(JSON.stringify(refused)).toContain('Undo that building first')
+  })
+
+  it('is refused once that building stands', () => {
+    const revealed = revealedLate()
+    const built = unwrap(freeBuild(revealed, firstSquare(revealed, LIBRARY)))
+    const refused = unwrapErr(initiateUndo(built, { logId: revealEntry(built).id, playerId: CASH1981 }))
+    expect(JSON.stringify(refused)).toContain('Undo that building first')
   })
 })

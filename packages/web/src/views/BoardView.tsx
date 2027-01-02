@@ -1355,7 +1355,7 @@ export function BoardView({
       cell.contact !== true &&
       mover.assetId.endsWith('army') &&
       viewerColor !== null &&
-      occupancyOf(board, { color: viewerColor, civilization: viewerCivilization === null ? null : { name: viewerCivilization } }).foreign.has(`${cell.column},${cell.row}`) &&
+      occupancyOf(board, { playerId: youId ?? '', color: viewerColor, civilization: viewerCivilization === null ? null : { name: viewerCivilization } }).foreign.has(`${cell.column},${cell.row}`) &&
       !window.confirm(
         `Another player's scouts stand alone on ${cell.label}. Moving there ends the move: the scouts are killed at once, with no battle, and you get 1 loot from their owner to take (the Mongols 1 more) if they have anything to take. Continue?`,
       )
@@ -2516,7 +2516,9 @@ export function BoardView({
                     <span>{selected.label} is locked by Communism this turn and may not leave its square.</span>
                   ) : selectedMovement.locked ? (
                     <span>
-                      {selected.label} has no movement left this turn. Undo a move on the board to move it again.
+                      {selected.movement?.reason === 'barbarian'
+                        ? `${selected.label} came from Friendly Barbarians this turn and cannot move until the next turn.`
+                        : `${selected.label} has no movement left this turn. Undo a move on the board to move it again.`}
                       {selectedMovement.explore.length > 0 && ' It can still explore the squares marked Explore.'}
                     </span>
                   ) : selectedMovement.remaining === 0 ? (

@@ -15,14 +15,15 @@ import { computerCancelOf } from './cancel.js'
 import { outOfTurnStrike, strikeMove } from './card-strikes.js'
 import { evaluate, racesOf, readMap, replyRisk } from './evaluate.js'
 import { winningMove } from './finish.js'
-import { planAhead } from './plan.js'
+import { planAhead, PLAN_BUDGET } from './plan.js'
+import type { PlanBudget } from './plan.js'
 import type { Follow, Tried } from './plan.js'
 import type { MapKnowledge, Races } from './evaluate.js'
 import { imagine } from './imagine.js'
 import { publicSeed } from './seed.js'
 import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
-import { citiesFirst, keptToOpening, openingMove, withoutLaterRationalism } from './strategy.js'
+import { citiesFirst, keptToOpening, openingMove, spendsSavings, withoutLaterRationalism, worthBreakingSavings } from './strategy.js'
 import { shuffle } from '../random.js'
 import type { Result } from '../result.js'
 import { ok } from '../result.js'
@@ -40,8 +41,6 @@ const BATTLE_GUESSES = 8
  * `easy` looks at only some of the options. `little` looks at a few and `least` at none: for a server that has no time.
  */
 export type Effort = 'deep' | 'full' | 'easy' | 'little' | 'least'
-/** The guesses of the hidden part, besides the first, that `deep` judges a line on. */
-const OTHER_GUESSES = 2
 /** The options of a phase that `easy` and `little` look at. */
 const EASY_OPTIONS = 24
 const FEW_OPTIONS = 8
@@ -88,7 +87,11 @@ function rank(state: GameState, moves: readonly ComputerMove[], mind: Mind): rea
       const applied = applyComputerMove(state, mind.playerId, move)
       if (!applied.ok || applied.value === state) return []
       mind.map = seen
-      const score = scoreOf(state, applied.value, mind) - danger(move, applied.value)
+      const risk = danger(move, applied.value)
+      // The trade a level III tech is being saved with goes on nothing else, unless there is something that matters more
+      if (move.kind !== 'research' && spendsSavings(state, applied.value, mind.playerId) &&
+        !worthBreakingSavings(state, mind.playerId, move.kind === 'action' ? move.action : undefined, risk, mind.weights)) return []
+      const score = scoreOf(state, applied.value, mind) - risk
       mind.map = seen
       return [{ move, score, next: applied.value }]
     })
@@ -251,6 +254,7 @@ export function chooseComputerMove(
   playerId: string,
   weights: Weights = DEFAULT_WEIGHTS,
   effort: Effort = 'full',
+  budget: PlanBudget = PLAN_BUDGET,
 ): ComputerMove | null {
   const self = findPlayer(state, playerId)
   if (!state.active || self === undefined || state.civChoiceOpen === true) return null
@@ -295,11 +299,13 @@ export function chooseComputerMove(
   if (onwards !== undefined) return onwards.move
   if (cities.urged !== undefined) return cities.urged.move
   if (effort === 'deep' && cities.tried.length > 0) {
-    const planned = planAhead(imagined, cities.tried, Array.from({ length: OTHER_GUESSES }, (_, index) => imagine(state, playerId, seed + index + 1)), {
+    const planned = planAhead(imagined, cities.tried, Array.from({ length: budget.guesses }, (_, index) => imagine(state, playerId, seed + index + 1)), {
       playerId,
       phase,
       stay,
       margin: WORTH_DOING,
+      lines: budget.lines,
+      further: budget.further,
       next: (at) => {
         const further = weigh(at, phase, mind)
         const [step] = further.ranked
@@ -344,8 +350,9 @@ export function computerStep(
   at?: string,
   weights: Weights = DEFAULT_WEIGHTS,
   effort: Effort = 'full',
+  budget: PlanBudget = PLAN_BUDGET,
 ): Result<ComputerStep, EngineError> {
-  const move = chooseComputerMove(state, playerId, weights, effort)
+  const move = chooseComputerMove(state, playerId, weights, effort, budget)
   if (move === null) return ok({ state, move: null })
   const applied = applyComputerMove(state, playerId, move, at)
   if (applied.ok) return ok({ state: settleVictory(state, applied.value), move })

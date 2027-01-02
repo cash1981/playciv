@@ -1376,7 +1376,7 @@ describe('BoardView mobile placement', () => {
       placedBy: 'player-one',
     }
     const movementPlayer: MovementPlayer = {
-      color: 'Red',
+      playerId: 'p1', color: 'Red',
       civilization: null,
       stats: { mvmt: '2' },
       items: [],
@@ -1451,7 +1451,7 @@ describe('BoardView mobile placement', () => {
         width: army.width, height: army.height, rotation: 0, placedBy: 'player-one',
       })
       const movementPlayer: MovementPlayer = {
-        color: 'Red', civilization: null, stats: { mvmt: '3' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
+        playerId: 'p1', color: 'Red', civilization: null, stats: { mvmt: '3' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
       }
       const before = { ...createBoard(), pieces: [tileBack, at(1)] }
       const after = {
@@ -1532,7 +1532,7 @@ describe('BoardView mobile placement', () => {
         areas={[]}
         busy={false}
         movementPlayer={{
-          color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
+          playerId: 'p1', color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
         }}
         movementTurn={1}
         run={async action => { await action() }}
@@ -1631,7 +1631,7 @@ describe('BoardView mobile placement', () => {
           areas={[]}
           busy={false}
           movementPlayer={{
-            color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
+            playerId: 'p1', color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
           }}
           movementTurn={1}
           movementLocks={[{ column: 2, row: 2 }]}
@@ -1757,7 +1757,7 @@ describe('BoardView mobile placement', () => {
         areas={[]}
         busy={false}
         movementPlayer={{
-          color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
+          playerId: 'p1', color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
         }}
         movementTurn={1}
         run={async action => { await action() }}
@@ -1844,7 +1844,7 @@ describe('BoardView mobile placement', () => {
     const city = at('cities/redcity2', 'city-1', 1, 2)
     const army = at('figures/redarmy', 'army-1', 1, 1)
     const movementPlayer: MovementPlayer = {
-      color: 'Red',
+      playerId: 'p1', color: 'Red',
       civilization: null,
       stats: { mvmt: '2' },
       items: [],
@@ -1913,7 +1913,7 @@ describe('BoardView mobile placement', () => {
       }
     }
     const tileBack = { ...at('tiles/tileback', 'tile-back', 0, 0), x: 0, y: top }
-    const movementPlayer: MovementPlayer = { color: 'Red', civilization: { name: 'Russians' }, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [] }
+    const movementPlayer: MovementPlayer = { playerId: 'p1', color: 'Red', civilization: { name: 'Russians' }, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [] }
     const { container } = render(
       <BoardView
         gameId="game"
@@ -1967,7 +1967,7 @@ describe('BoardView mobile placement', () => {
       }
     }
     const tileBack = { ...at('tiles/tileback', 'tile-back', 0, 0), x: 0, y: top }
-    const movementPlayer: MovementPlayer = { color: 'Red', civilization: { name: 'Romans' }, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [] }
+    const movementPlayer: MovementPlayer = { playerId: 'p1', color: 'Red', civilization: { name: 'Romans' }, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [] }
     const { container } = render(
       <BoardView
         gameId="game"
@@ -2032,7 +2032,7 @@ describe('BoardView mobile placement', () => {
     const city = at('cities/bluecity2', 'city-1', 1, 2)
     const army = at(figure, 'army-1', 1, 1)
     const movementPlayer: MovementPlayer = {
-      color: 'Red',
+      playerId: 'p1', color: 'Red',
       civilization: { name: 'Russians' },
       stats: { mvmt: '2' },
       items: [],
@@ -2129,7 +2129,7 @@ describe('BoardView mobile placement', () => {
       placedBy: 'player-one',
     }
     const movementPlayer: MovementPlayer = {
-      color: 'Red',
+      playerId: 'p1', color: 'Red',
       civilization: null,
       stats: { mvmt: '2' },
       items: [],
@@ -2238,7 +2238,7 @@ describe('BoardView mobile placement', () => {
       placedBy: 'player-one',
     }
     const movementPlayer: MovementPlayer = {
-      color: 'Red',
+      playerId: 'p1', color: 'Red',
       civilization: null,
       stackingLimit: options.extraArmy === true ? 3 : 2,
       stats: { mvmt: '3' },
@@ -2428,7 +2428,7 @@ describe('BoardView mobile placement', () => {
     }
     const tileBack = { ...at('tiles/tileback', 'tile-back', 0, 0), x: 0, y: top }
     const movementPlayer: MovementPlayer = {
-      color: 'Red', civilization: null, stackingLimit: 2, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
+      playerId: 'p1', color: 'Red', civilization: null, stackingLimit: 2, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
     }
     const { container } = render(
       <BoardView
@@ -2713,7 +2713,7 @@ describe('BoardView mobile placement', () => {
       placedBy: 'player-two',
     }
     const movementPlayer: MovementPlayer = {
-      color: 'Red',
+      playerId: 'p1', color: 'Red',
       civilization: null,
       stats: { mvmt: '2' },
       items: [],
@@ -2788,7 +2788,7 @@ describe('BoardView mobile placement', () => {
       placedBy: 'player-one',
     })
     const movementPlayer: MovementPlayer = {
-      color: 'Red',
+      playerId: 'p1', color: 'Red',
       civilization: null,
       stats: { mvmt: '2' },
       items: [],
@@ -2857,7 +2857,7 @@ describe('BoardView mobile placement', () => {
       placedBy: 'player-one',
     })
     const movementPlayer: MovementPlayer = {
-      color: 'Red',
+      playerId: 'p1', color: 'Red',
       civilization: null,
       stats: { mvmt: '2' },
       items: [],
@@ -2920,7 +2920,7 @@ describe('BoardView mobile placement', () => {
       rotation: 0,
       placedBy,
     })
-    const movementPlayer: MovementPlayer = { color: 'Red', civilization: null, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [] }
+    const movementPlayer: MovementPlayer = { playerId: 'p1', color: 'Red', civilization: null, stats: { mvmt: '2' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [] }
     const { container } = render(
       <BoardView
         gameId="game"
@@ -2992,6 +2992,7 @@ describe('BoardView mobile placement', () => {
       placedBy: 'player-one',
     })
     const movementPlayer: MovementPlayer = {
+      playerId: 'p1',
       color: 'Red',
       civilization: civilization === null ? null : { name: civilization },
       stats: { mvmt: '2' },
@@ -3072,7 +3073,7 @@ describe('BoardView mobile placement', () => {
       placedBy: 'player-one',
     }
     const movementPlayer: MovementPlayer = {
-      color: 'Red',
+      playerId: 'p1', color: 'Red',
       civilization: null,
       stats: { mvmt: '2' },
       items: [],
@@ -5041,7 +5042,7 @@ describe('the route of a movement culture card on the map', () => {
         busy={false}
         cardRoute={cardRoute}
         movementPlayer={{
-          color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
+          playerId: 'p1', color: 'Red', civilization: null, stats: { mvmt: '4' }, items: [], socialPolicies: [], techsChosen: [], playerTurns: [],
         }}
         movementTurn={1}
         run={async (action) => { await action() }}

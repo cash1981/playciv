@@ -1014,7 +1014,7 @@ const invest: AssistedActionDefinition = {
         card: card.key,
         grantId: grant?.id ?? null,
         advance: advance !== null && advance.ok ? advance.value.effect : null,
-        // A. P. Giannini must be faceup now: revealing him after the coin is invested earns nothing for it
+        // A. P. Giannini faceup now; revealed later in this Start of Turn, he marks the invest then (`late-reveal.ts`)
         ...(activeGreatPerson(state, player, GIANNINI) ? { giannini: true as const } : {}),
       },
       logId: lastLogId(logged),
@@ -1077,6 +1077,16 @@ const invest: AssistedActionDefinition = {
 const GIANNINI = 'A. P. Giannini'
 const GIANNINI_KEY = 'giannini'
 
+/** The turn record for a building owed by a reveal after the player's Start of Turn, while someone is still in theirs. */
+function afterOwnStartOfTurn(state: GameState, player: Playerhand): { readonly turn: PlayerTurn } | undefined {
+  const status = turnStatus(state)
+  const owed = status.players.some((each) => each.phase === 'SOT') && state.assistedActions.some(
+    (record) => record.status === 'applied' && record.playerId === player.playerId && record.turnNumber === status.currentTurn &&
+      record.effect.kind === 'invest' && record.effect.gianniniLate !== undefined)
+  const turn = player.playerTurns.find((candidate) => candidate.turnNumber === status.currentTurn)
+  return owed && turn !== undefined && !turn.usedActions.includes(GIANNINI_KEY) ? { turn } : undefined
+}
+
 /**
  * Whether the player may take the free building now: the Start of Turn is open and the key free, his card is
  * faceup, an invest of this turn was made while it was, and a legal choice exists. Giannini adds no coin of
@@ -1084,7 +1094,9 @@ const GIANNINI_KEY = 'giannini'
  * allows one coin a turn).
  */
 function gianniniGate(state: GameState, player: Playerhand): { readonly blocked: BlockedAvailability } | { readonly turn: PlayerTurn } {
-  const open = startOfTurnGate(state, player, { usageKey: GIANNINI_KEY, label: 'The free building', strict: true })
+  const own = startOfTurnGate(state, player, { usageKey: GIANNINI_KEY, label: 'The free building', strict: true })
+  // Revealed after the player's own Start of Turn was done, he still gives the building while the table is in that phase
+  const open = 'blocked' in own && own.blocked.status === 'wrong-phase' ? afterOwnStartOfTurn(state, player) ?? own : own
   if ('blocked' in open) return open
   if (!activeGreatPerson(state, player, GIANNINI)) {
     return { blocked: blocked('unavailable', `${GIANNINI} must be faceup in your hand, and his type not blockaded.`) }

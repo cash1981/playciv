@@ -716,7 +716,7 @@ describe('blockade', () => {
       )
       const square = choiceOf(options, ARMY)?.squares.find((candidate) => candidate.label === 'C2')
       expect(square?.note, enemy).toBe(
-        'An enemy figure stands here. Placing the army here starts no battle and kills no scouts: start any battle yourself.',
+        'An enemy figure stands here. An army put here fights their army at once, or kills their scouts and takes loot.',
       )
       expect(buildSquareRefusal(state, me(state), cityOf(state).id, ARMY, C2), enemy).toBeUndefined()
     }
@@ -727,13 +727,15 @@ describe('blockade', () => {
     expect(squares.filter((square) => square.note !== undefined).map((square) => square.label)).toEqual(['C2'])
   })
 
-  it('an army put on a blockaded square says so in the line, and undo takes it away', () => {
+  it('an army put on an enemy army starts the battle at once, and undo takes both back', () => {
     const state = blockaded(ready())
     const done = build(state, ARMY, C2)
-    expect(lastLine(done)).toBe('cash1981 built an army in City B2 on square C2 (an enemy figure is there, so the outcome is to be settled by hand)')
+    expect(done.log.at(-2)?.publicLog).toBe('cash1981 built an army in City B2 on square C2')
+    expect(lastLine(done)).toBe('cash1981 has initiated a battle against Karandras1')
     expect(mapCellOf(done.board, piecesOf(done, 'figures/redarmy')[0] as BoardPiece)).toEqual(C2)
     const undone = undoByVote(done, 'req-1')
     expect(piecesOf(undone, 'figures/redarmy')).toEqual([])
+    expect(undone.battle).toBeNull()
   })
 
   it('a blockaded scout square is also counted in the reason when it is the only one left', () => {

@@ -198,7 +198,7 @@ describe('marking phases done and not done', () => {
       kind: 'system',
       turnNumber: 1,
       phase: 'CM',
-      message: `Turn 1 - ${game.name1} marked all phases up to city management done`,
+      message: `Turn 1 - ${game.name1} marked all phases up to city management done (${view.you?.playerTurns[0]?.tradeCollected} trade)`,
     })
   })
 

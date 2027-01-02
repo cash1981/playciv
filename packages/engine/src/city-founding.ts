@@ -10,7 +10,7 @@
  */
 
 import { cityFootprintsOf, mapCellOf, pieceColorOf } from './blockade.js'
-import { isMapCell, mapTop, whiteFigureCivilization } from './board.js'
+import { isMapCell, mapTop, whiteFigureCivilization, whiteFigureIsOf } from './board.js'
 import type { BoardPiece } from './board.js'
 import { squareLabel } from './build-options.js'
 import { hasHouseRule } from './house-rules.js'
@@ -61,10 +61,9 @@ function neighbours(cell: Cell): readonly Cell[] {
 }
 
 /** Whether a figure piece is the player's own: their colour, or the white figure of their civilization. */
-export function isOwnFigure(_state: Pick<GameState, 'board' | 'players'>, player: Pick<Playerhand, 'civilization' | 'color'>, piece: BoardPiece): boolean {
+export function isOwnFigure(_state: Pick<GameState, 'board' | 'players'>, player: Pick<Playerhand, 'playerId' | 'civilization' | 'color'>, piece: BoardPiece): boolean {
   if (piece.category !== 'figure') return false
-  const white = whiteFigureCivilization(piece.assetId)
-  if (white !== undefined) return white === player.civilization?.name
+  if (whiteFigureCivilization(piece.assetId) !== undefined) return whiteFigureIsOf(player, piece)
   const colour = player.color?.toLowerCase()
   return colour !== undefined && pieceColorOf(piece) === colour
 }

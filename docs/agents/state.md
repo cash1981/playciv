@@ -72,7 +72,7 @@ deployment reports do not establish present health.
   a player who researched, and city trade is collected once when Trade starts.
 - Cancellation (#301, #336): Twain and the culture cancellations act at once;
   nothing pauses. The action is picked with a Cancel button in the log, and a
-  culture cancellation can be countered the same way. Writing, Civil Service and
+  culture cancellation can be countered the same way, unless its player has Mass Media. Writing, Civil Service and
   Mass Media cancel with a Spy, and can be countered; Twain, Primetime TV and
   Mass Media also cancel a recorded resource ability, whose cost stays spent. King's Protect button
   undoes a cancellation of his holder's city action and keeps Twain in hand.

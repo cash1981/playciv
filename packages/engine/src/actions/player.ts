@@ -20,6 +20,7 @@ import {
   remainingBoardAssetCount,
   startingCorner,
   whiteFigureFor,
+  supplyPieces,
 } from '../board.js'
 import {
   activeWonderOwnerIds,
@@ -32,6 +33,7 @@ import {
 import { cultureCardsHeld, cultureHandSizeOf, isCultureHandOver } from '../culture-hand.js'
 import { applyCoinPurchase, upgradeBuildingsOnReveal } from '../assisted.js'
 import { payArchimedesOnReveal } from '../archimedes.js'
+import { countEarlierOnReveal } from '../late-reveal.js'
 import { tradeCeilingOf } from '../limits.js'
 import { researchTradeCostOf } from '../research-cost.js'
 import { PORCELAIN_TOWER_ASSET_ID, ownsActiveWonder } from '../wonder-effects.js'
@@ -647,7 +649,17 @@ export function revealItem(state: GameState, input: RevealItemInput): ActionResu
       ...player,
       items: player.items.map((item) => (item.id === revealed.id ? revealed : item)),
     })
-    return ok(appendItemLog(next, 'REVEAL', player.username, player.playerId, revealed))
+    const logged = appendItemLog(next, 'REVEAL', player.username, player.playerId, revealed)
+    if (revealed.kind !== 'greatperson') return ok(logged)
+    // Kept secret until it was needed: it also counts for what happened earlier in the phase
+    const earlier = countEarlierOnReveal(logged, player.playerId, revealed)
+    if (earlier.said === '') return ok(logged)
+    return ok(appendLog(earlier.state, {
+      username: player.username,
+      playerId: player.playerId,
+      publicLog: `${player.username}'s ${revealed.name} counts for the whole phase${earlier.said}`,
+      privateLog: '',
+    }))
   }
 
   return revealCivilization(state, player, revealed)
@@ -865,7 +877,7 @@ function placeWhiteFigure(
   if (asset === undefined) return state
 
   // The supply is one: a second reveal, or a figure already placed by hand, must not add another
-  if (remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers) === 0) return state
+  if (remainingBoardAssetCount(asset, supplyPieces(state.board.pieces, player.playerId), state.numOfPlayers) === 0) return state
 
   const area = playerAreas(state.board, state.players).find(
     (candidate) => candidate.playerId === player.playerId,

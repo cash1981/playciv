@@ -421,7 +421,9 @@ Printed texts are in `packages/engine/src/data/`.
 - **Mass Media's shield** (human text: "regardless of other game effects"): a revealed Mass Media makes its owner's
   culture-card events an invalid target for every canceller, with nothing paid. A hidden Mass Media does not shield (it is
   private and not in play), nor does it shield city actions or resource abilities. The legacy log-only plays of Jousting
-  Tourney and Bread and Circuses also refuse a named player with Mass Media revealed.
+  Tourney and Bread and Circuses also refuse a named player with Mass Media revealed. It covers every culture card its
+  holder plays, so a cancellation they made with one cannot be countered (human 2027-01-02; unofficial ruling 173). A
+  culture card spent as a resource is not a played card. Regression: `cancellation.test.ts`.
 - **United Nations** (human): culture events cannot target its owner against their will. The game cannot ask, so a culture
   event that names an owner or moves their figures needs the player's confirmation that each owner agreed, and the log says
   so. A blockaded wonder protects nobody.
@@ -1068,12 +1070,21 @@ at its Start of Turn, on an empty square only.
   its credit stands. Anarchy is not enforced for the capital, so her anarchy clause needs nothing.
 - **Akira Kurosawa:** 1 culture to his holder for every city another player devotes, Garcia's included. Undo takes back what
   is still there and says when it was spent.
+- **A Great Person revealed late counts for the whole phase** (human, 2027-01-02; `late-reveal.ts`): they are kept secret
+  until needed, so revealing or playing one also counts what happened earlier in that phase, also when the holder's own turn
+  of it is over. Akira Kurosawa is paid for the cities already devoted in this City Management (each payment is written on
+  its devotion, and goes back with the devotion, or with the reveal or play that showed him); Jim Henson takes a wound for
+  each wonder already built in this City Management; A. P. Giannini owes the free building for a coin already invested in
+  this Start of Turn, which can be built while anyone is still in that phase. Nothing is counted once everyone has left the
+  phase, or for a card that is blockaded when revealed and freed later. Charles Darwin is a choice made on the devotion
+  itself and is not applied afterwards. Undoing that reveal or card play takes all of it back; the reveal cannot be
+  undone while the free building it gave stands. Regression: `late-reveal.test.ts`, `great-person-giannini.test.ts`.
 - **Charles Darwin:** once per turn, Devote may turn the city's culture into as much trade, up to the track end. A devotion
   changed by Darwin or Kurosawa blocks undoing that card play until the devotion is undone.
-- **A. P. Giannini:** faceup and unblockaded when a coin is invested, he gives one free building in Start of Turn (investing
-  is once per turn, so at most one a turn). Choice and placement follow Build; no cost, and it is not a city action. Undoing
-  the investment or his reveal is refused while the building stands; undoing the building restores what it replaced when
-  that can stand again.
+- **A. P. Giannini:** faceup and unblockaded when a coin is invested, or revealed later in that Start of Turn, he gives one
+  free building in Start of Turn (investing is once per turn, so at most one a turn). Choice and placement follow Build; no
+  cost, and it is not a city action. Undoing the investment or the card play that revealed him is refused while the building
+  stands; undoing the building restores what it replaced when that can stand again.
 - **Frida Kahlo** discards the culture cards the player ticks (none allowed) and draws up to the hand size from the deck of
   the area the culture marker is in; refused on the start space. With Mysticism each place is a draw of two, keep one. The
   public line names discards in full and draws by number only, and the private log repeats both, so an opponent can later
@@ -1117,6 +1128,11 @@ its lead army is on the square. The board Undo of the move calls the battle off 
     Movement and marker together. Saves from before this change carry no marker and are left as typed: a player who has
     Henry Ford revealed and never typed his point must add it by hand, and one who typed it must take it off by hand when he
     is blockaded or goes. The sidebar's Movement tooltip lists what the number contains.
+  - Natural Religion's +1 is only for an army that moves alone (rulings 392 to 394, reported by the human 2027-01-02): a
+    group travels without it, as does any figure that has travelled or explored in a group this turn
+    (`PieceMovement.grouped`; a group moved by a culture card is not marked). A figure that explores with a group has moved,
+    also when another paid the movement. The player
+    panel writes it after a plus sign, "3+1", also when a tech raised the base. Regression: `group-natural-religion.test.ts`.
   - Revealed Natural Religion gives an army +1 outside Anarchy unless Movement already has a `+` term; while it is active
     any `+` term is read as its bonus, so a scout with a typed `+1` loses a point. Its first reveal, not under Anarchy,
     writes the bonus into Movement (`2` becomes `2+1`; a typed `+` is left alone).
@@ -1287,6 +1303,10 @@ its lead army is on the square. The board Undo of the move calls the battle off 
     square. A figure is refused when the square is at the stacking limit, no such figure is left in the supply or another
     player's army stands there; the player then takes a unit. The answer has an undo (card back in its deck, or figure removed;
     it is not offered if the figure has moved) which reopens the offer. The Chinese still gain 3 culture for the hut. "No thanks" declines it (also undoable).
+    A figure taken in the turn the hut was found cannot move until the next turn (official FAQ; human 2027-01-02): travel,
+    exploring, Galileo, Steam Power and Hannibal are refused, Migrants, Colonists and Immigrants may move it (unofficial rulings 286 and
+    403). Another player's Disoriented, Lost or Out of Position still moves it: the rulings speak of the owner's own moves.
+    The Zulu who find the hut with a Start of Turn city may move it at once (404). Regression: `village-reward.test.ts`.
     The Draw buttons resolve Native Art and Great Person villages immediately (`drawResolvingVillage`). A City-state or
     Friendly Barbarian from a Draw button stays in the hand. The Teacher hut remains a Start of Turn action (`sot:teacher`).
 - **Relic markers** (F&F p. 9, W&W): tiles 15a, 16a, 17a, 22b and 23b carry Atlantis, the School of Confucius, the Seven
@@ -1320,7 +1340,8 @@ resource token does not block.
 - **Steam Power** (City Management, a Silk; text from the card art): all figures in one square move to an explored water
   square and are locked; a water source may name itself (rule 193+). The stacking limit applies; armies may land on other
   players' figures, a group with a scout may not (rule 196). Communism-locked sources and Brandenburg outskirts are refused.
-- Galileo and Steam Power refuse a source holding a figure already moved this turn rather than leave it behind.
+- Galileo and Steam Power refuse a source holding a figure already moved this turn, or new from Friendly Barbarians,
+  rather than leave it behind. Hannibal leaves such a figure and may move the others.
 - **Movement culture cards:** Migrants (2), Colonists (4) and Immigrants (6) move one own figure by travel rules;
   Disoriented (2), Lost (3) and Out of Position (4) move every figure of another player in a square (never water, as
   printed). Destinations must be empty. They cross like travel, other players' figures only with Flight (human), skip the
@@ -1547,6 +1568,15 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   can be played as a resource pays any of the four too, Incense included: FAQ 2.0 counts such a card as spending a
   resource for the ability. Spy and Uranium requests get no wildcard.
 - **Americans:** the free Great Person is drawn in setup.
+- **An army built onto another player's army fights it at once** (FAQ: "the battle takes place immediately"; rulings 19,
+  167 and 190; reported by the human 2027-01-02; `built-army.ts`), the builder attacking; onto their scouts alone, the
+  scouts are destroyed and looted. The same goes for a built figure moved there while City Management is open, and for one
+  put next to a city just founded. A figure that has fought where it was put stays there. While another battle is on the
+  build is refused, except onto the square of the builder's own battle (Engineering's second army). Taking the build back
+  calls off a battle nothing has been played in; once it has been fought, or the army killed scouts, there is no refund (a
+  culture card that cancels the action still rewinds the game). Such an army can still be removed by hand, as any piece, with nothing
+  refunded, and no undo vote is opened on it. Where armies of more than one other player stand, no battle starts by itself
+  and the build note says so. Regression: `built-army.test.ts`.
 - **Egyptians' free build** (FAQ, rulings 80, 81, 164): once per turn in City Management, a free unlocked building or City
   Walls. It takes the city's action and the Building Program marker but uses no production, trade or caravan, is never split
   with Engineering, and refuses wonders, figures and units.
@@ -1608,6 +1638,10 @@ Shipyard fills a square (ruling 215). A water square a scout gathers counts as e
 is sent to, although the scout stands on it (ruling 216, which also names the English army). The bonus is part of normal
 Trade collection and of Egypt's starting trade once the wonder is placed. Governments, techs, policies, other wonders and
 card abilities are not counted here.
+
+**The log** (human, 2027-01-02): the line that marks the Trade phase done ends with the trade collected for that turn, as
+"(6 trade)", although the collection was made when Start of Turn ended. It is what went in (the track's ceiling counts), and
+nothing is said once the player has set the number by hand. Regression: `trade-phase-log.test.ts`.
 
 Source: `packages/engine/src/trade-offers.ts`, `trade-collection.ts`, `trade-estimate.ts`, `city-production.ts`,
 `limits.ts`, `actions/new-turn.ts`, `web/src/views/TradeOffers.tsx`.
@@ -2188,6 +2222,16 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   one tree of moves, the opponent's included, judged by the evaluation. It is deterministic (a number of rounds, no clock) and
   is run by `benchmark:computer --a search`. It gets into a level only when it is shown to play better: on 42 games it won
   20 against the raider and normal 21, at many times the thinking time.
+- **Changes are measured on a mirrored match** (human, 2027-01-02; `scripts/mirror.ts`, `benchmark:computer --mirror`): both
+  seats play the same civilization, each map tile lies on two squares that mirror each other, with the same in its huts and
+  villages, and every seed gives other tiles. A tile with a relic is not dealt, as a relic exists once. Cards drawn into a hand
+  are still luck, so a seed is also played with the strategies swapped.
+- **A white figure may name its owner** (2027-01-02; `whiteFigureIsOf`): it belongs to its civilization's player, and where two
+  players have that civilization, which only the mirrored match does, to the one in its `ownerId`, with a supply of one each.
+  No real game sets it on a figure, so nothing changes there. The mirrored match sets it, which lets Russia and Spain play
+  themselves.
+- **It switches a social policy with Bureaucracy** (human, 2027-01-02): the button and the switch are one move, weighed like
+  any other, once in a turn, and the other side of the same card is among the choices.
 - **Training per civilization** adjusts a factor on the plain numbers and points on each tech and social policy, within a
   factor of 0.5 to 2 and 12 points (2026-12-30). What no training found, as the Greek opening, stays when a civilization's
   trained numbers are checked and dropped: the check compares the numbers with and without it (2026-12-31).
@@ -2198,6 +2242,20 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   tech before the culture steps that cost trade, and more care for defence on the way to a culture victory. Each is something
   `evaluate` values, with its own number in the weights: 0 switches it off, and training tunes it. It is advice, not a rule, so
   a better move elsewhere can outweigh it.
+- **Irrigation waits for its city** (human, 2027-01-02; `strategy.ts`): the computer researches it only when the third city
+  can be founded at the next Start of Turn, and no longer waits once the whole map is uncovered with no place left. While
+  there is a place, another level II tech does not take the only free level II room of the pyramid, so that a level I tech it
+  can use is bought meanwhile; the fourth and last room of that row is never reserved. With two cities it sends a figure to a
+  third place before it has the tech. This is a rule for research, not a value: a free tech is chosen as before.
+  Regression: `computer-irrigation.test.ts`.
+- **Trade is saved for a level III tech** (human, 2027-01-02; `strategy.ts`): when the pyramid has room for one and the
+  trade in hand pays for it, now or with one more turn's collection, the computer buys no cheaper tech before it has it
+  (Irrigation with its city ready excepted) and spends no trade that would put it out of reach: not on a hurried building,
+  unit, figure or wonder, a culture step or an ability. It does spend it when someone is about to win, on a culture step
+  once it owns a level III tech, and on what makes it much safer (by more than an army is worth; the easy computer does
+  not look at danger, so it does not). Its scoring also
+  counts a level III tech one collection away, so that gaining trade is not marked down. This applies to every level III
+  tech the pyramid has room for, not only the first. Regression: `computer-saving.test.ts`.
 - **While a city is missing in turns 1 to 3, its armies move before its scout** (`citiesFirst`): first what an army can
   uncover (human, 2026-12-30: there may be a better place under it, and a second city early matters much). An army that can
   open a tile does, else one army steps to where it can and opens it. Only then does a scout that can reach a place for a

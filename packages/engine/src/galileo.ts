@@ -21,7 +21,7 @@ import { columnLabel, isMapCell } from './board.js'
 import type { Board, BoardPiece } from './board.js'
 import { isEmptySquare } from './empty-square.js'
 import { isExploredCell } from './explore.js'
-import { canCultureMoveFigure, figureBelongsTo } from './movement.js'
+import { canCityMoveFigure, figureBelongsTo } from './movement.js'
 import type { MovementPlayer } from './movement.js'
 
 export const GALILEO_NAME = 'Galileo Galilei'
@@ -81,7 +81,7 @@ export function galileoSources(board: Board, player: MovementPlayer, turnNumber?
     if (cell === null) continue
     if (
       turnNumber !== undefined &&
-      galileoFiguresAt(board, player, cell).some((figure) => !canCultureMoveFigure(figure, turnNumber))
+      galileoFiguresAt(board, player, cell).some((figure) => !canCityMoveFigure(figure, turnNumber))
     ) {
       continue
     }

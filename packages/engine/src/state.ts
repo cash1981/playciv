@@ -734,6 +734,17 @@ export interface CultureAdvanceEffect {
   readonly marker?: GreatPersonMarker | null
 }
 
+/**
+ * What an army put on another player's figures without walking there did: started a battle (`battleId`), joined the builder's
+ * own (`joined`), or killed lone scouts (`scouts`).
+ */
+export interface BuiltArmyFight {
+  readonly pieceId: string
+  readonly battleId?: string
+  readonly joined?: true
+  readonly scouts?: true
+}
+
 /** What an action changed, enough to reverse it. Server side only, never in a view. */
 export type AssistedEffect =
   | { readonly kind: CultureCardKind; readonly culture: number; readonly spent: SpentResource }
@@ -782,6 +793,8 @@ export type AssistedEffect =
       readonly advance: CultureAdvanceEffect | null
       /** A. P. Giannini was faceup and active when the coin was invested: one free building is owed (`gianniniBuild`). */
       readonly giannini?: true
+      /** He was revealed after the invest (`late-reveal.ts`): the building is owed also when the Start of Turn is done. */
+      readonly gianniniLate?: string
     }
   | {
       /** A. P. Giannini's free building after an invest: the city, the building and the square, and the piece it put on the board. */
@@ -851,6 +864,8 @@ export type AssistedEffect =
        * the board history entries of its moves and the square it stands on after the last one. They belong to the city like `historyId`, so the board Undo leaves them alone.
        */
       readonly placed?: readonly { readonly pieceId: string; readonly historyIds: readonly string[]; readonly column: number; readonly row: number }[]
+      /** Figures that fought where they were put next to the city (`built-army.ts`). */
+      readonly fought?: readonly BuiltArmyFight[]
     }
   | {
       /** The choice made for a Friendly Barbarian offer; the offer is kept as it stood, so an undo opens it again. */
@@ -1267,6 +1282,8 @@ export type AssistedEffect =
        * figure; these entries belong to the build like `historyId`, so the board Undo leaves them alone.
        */
       readonly repositioned?: readonly string[]
+      /** An army only: it fought where it was put (`built-army.ts`), so it stays there and may not be refunded. */
+      readonly fought?: readonly BuiltArmyFight[]
       /**
        * A wonder is not placed but moved out of the market: where it stood there, and the
        * board history entry that made the player its owner. Absent for a building and a figure.
@@ -1313,6 +1330,8 @@ export type AssistedEffect =
       readonly wonderDiscount?: number
       /** Jim Henson took a wound marker for this wonder, so an undo takes it off again. */
       readonly hensonWound?: true
+      /** He was revealed after the build (`late-reveal.ts`): the undo of that reveal takes the wound off too. */
+      readonly hensonLate?: string
       /** Education added a coin for this wonder (once per turn, max 4), so an undo takes it off again. */
       readonly educationCoin?: TechCoinGrant
       /** The free culture advance the Romans get for a wonder, so an undo takes it back. Absent for other builds and civs. */
@@ -1735,6 +1754,11 @@ export interface BarbarianOffer {
   readonly square: string
   readonly column: number
   readonly row: number
+  /**
+   * The turn in which a figure taken from this offer may not move. Absent when it may move at once: the Zulu found the hut
+   * with a city in Start of Turn (and on offers saved before this field).
+   */
+  readonly lockedTurn?: number
 }
 
 /** One answer to a barbarian offer, and why it is stopped now (`null` when it can be chosen). */
@@ -1763,6 +1787,8 @@ export interface KurosawaPayment {
   readonly culture: number
   /** The Akira Kurosawa play that caused this payment. */
   readonly cardActionId?: string
+  /** Paid when he was revealed after the devotion (`late-reveal.ts`): the undo of that play takes it back. */
+  readonly late?: true
 }
 
 /** The wonder a wonder build drew into the market, for its undo: the card, the piece that was placed and the history entry that placed it. */

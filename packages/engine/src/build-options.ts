@@ -26,6 +26,7 @@ import type { EngineeringSecondBuild } from './assisted-core.js'
 import { UNIT_TYPES, unitLevelFromTechs } from './build-item.js'
 import type { BuildItem, PlacedBuildItem, SquarelessBuildItem, UnitType } from './build-item.js'
 import { cityFootprintsOf, cityStateHolderColour, mapCellOf, pieceColorOf } from './blockade.js'
+import { enemyArmiesOn } from './built-army.js'
 import type { Cell, CityFootprintView } from './blockade.js'
 import {
   BUILDABLE_BUILDINGS,
@@ -458,6 +459,7 @@ interface FigureRules {
   readonly colour: string
   /** The Russian player's white army stands with their own figures. */
   readonly russian: boolean
+  readonly playerId: string
   /** Total figures, armies and scouts together, that may share a square (`stats.stacking`). */
   readonly stacking: number
   /** A revealed Sailing, Steam Power or Flight. */
@@ -477,13 +479,15 @@ function figureRulesOf(
     kind,
     colour: player.color.toLowerCase(),
     russian: player.civilization?.name === RUSSIANS,
+    playerId: player.playerId,
     stacking: stackingLimitOf(state, player),
     water: WATER_TECHS.some((tech) => techs.revealed.has(tech)),
   }
 }
 
 const isFriendlyFigure = (piece: BoardPiece, rules: FigureRules): boolean =>
-  pieceColorOf(piece) === rules.colour || (rules.russian && piece.assetId === WHITE_ARMY_ID)
+  pieceColorOf(piece) === rules.colour ||
+  (rules.russian && piece.assetId === WHITE_ARMY_ID && (piece.ownerId ?? rules.playerId) === rules.playerId)
 
 /**
  * Why an army or a scout cannot be put on a map square, or `undefined` when it
@@ -513,16 +517,15 @@ function figureSquareProblem(
   return undefined
 }
 
-/**
- * An army put in a square where an enemy figure stands. The rulebook settles what
- * happens when an army moves there (scouts killed, a battle against an army) but
- * not placement by production, so Build does not decide the outcome: it only says
- * so. A move starts the battle or kills the scouts; a placement does neither.
- */
-const ENEMY_FIGURE_NOTE = 'An enemy figure stands here. Placing the army here starts no battle and kills no scouts: start any battle yourself.'
+/** An army put in a square where an enemy figure stands fights at once or kills the scouts there (`built-army.ts`). */
+const ENEMY_FIGURE_NOTE = 'An enemy figure stands here. An army put here fights their army at once, or kills their scouts and takes loot.'
 
-const enemyFigureNoteOf = (footprint: CityFootprintView, rules: FigureRules, cell: Cell): string | undefined =>
-  rules.kind === 'army' && footprint.hasEnemyFigureAt(cell) ? ENEMY_FIGURE_NOTE : undefined
+const SEVERAL_ENEMIES_NOTE = 'Armies of more than one player stand here, so no battle starts by itself: start it yourself.'
+
+const enemyFigureNoteOf = (state: GameState, rules: FigureRules, footprint: CityFootprintView, cell: Cell): string | undefined => {
+  if (rules.kind !== 'army' || !footprint.hasEnemyFigureAt(cell)) return undefined
+  return enemyArmiesOn(state, rules.playerId, cell).length > 1 ? SEVERAL_ENEMIES_NOTE : ENEMY_FIGURE_NOTE
+}
 
 /** The squares of a city's outskirts that are on the map, in reading order. A city at the edge has outskirts off the map, which are not squares at all. */
 function mapOutskirts(board: Board, footprint: CityFootprintView): readonly Cell[] {
@@ -1348,7 +1351,7 @@ function optionsForCity(
         problems.push(problem)
         continue
       }
-      const note = enemyFigureNoteOf(footprint, rules, cell)
+      const note = enemyFigureNoteOf(state, rules, footprint, cell)
       squares.push({
         column: cell.column,
         row: cell.row,
@@ -1456,7 +1459,7 @@ export function figureSquaresFor(
   const scene = sceneOf(state)
   return figureCellsOf(scene, player, footprint, rules, techs.revealed.has(NAVY_TECH)).flatMap(({ cell, problem }) => {
     if (problem !== undefined) return []
-    const note = enemyFigureNoteOf(footprint, rules, cell)
+    const note = enemyFigureNoteOf(state, rules, footprint, cell)
     return [{ column: cell.column, row: cell.row, label: squareLabel(cell), ...(note === undefined ? {} : { note }) }]
   })
 }

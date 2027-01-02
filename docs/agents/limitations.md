@@ -100,7 +100,7 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - Reaction choices show the current hand; the server also checks historical availability on submission. King is tested only
   against the saved state just before the cancellation he undoes.
 - Only recorded abilities that spent a resource can be selected (a note-only or free ability cannot). A Spy that is only a
-  piece on the board (no item) cannot pay a cancel. Mass Media's immunity of its holder's culture events is not enforced.
+  piece on the board (no item) cannot pay a cancel.
 - The United Nations is the player's own confirmation that its owner agreed, not an in-game approval request, and it is asked
   only for a named player or the figures a group move takes; a culture event aimed at an unstructured building or square
   stays manual.
@@ -196,6 +196,9 @@ Observations, not an authorized backlog. Recheck the cited code before acting.
 - It looks only a few moves ahead: within its phase, and into its next one as if the opponent did nothing in between. As a
   reply it sees only what enemy armies can reach and win, not the rest of the opponent's turn. It has no plan against a
   culture or tech victory beyond attacking.
+- **It does not foresee the opponent's research:** their trade is not weighed for what they can learn next, so it does not get
+  ready for a likely tech, such as by upgrading the unit that beats what Metalworking or Metal Casting would give them. Their
+  face-down techs are guessed at random among those that fit their pyramid.
 - **The tree search (`search.ts`) is a prototype:** it does not decide battles, setup or choices, and no level uses it.
 - **Unmeasured:** time per decision on the Workers Paid plan and in a browser, and play against a person.
 - **The advice's strength is unmeasured:** no finished match shows that the computer with it beats the computer without it.

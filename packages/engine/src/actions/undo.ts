@@ -15,6 +15,7 @@
 import { freeBuildingTechBlock } from '../house-free-building.js'
 import { placeBack } from '../assisted-core.js'
 import { collectedTokenOf } from '../assisted-resources.js'
+import { builtArmyUndoBlock } from '../built-army.js'
 import { assistedRecordOf, assistedSubject, reverseAssistedAction } from '../assisted.js'
 import { grantsAfterTechRemoved } from '../sot.js'
 import { setupStarted } from '../setup.js'
@@ -52,6 +53,7 @@ import { castVote, createUndo, resultOfVotes } from '../undo.js'
 
 import { markFollowsCard, removePieceAsSystem } from './board.js'
 import { DEFAULT_STARTING_UNITS, STARTING_UNITS } from './player.js'
+import { revealUndoBlock, undoEarlierOnReveal } from '../late-reveal.js'
 
 type ActionResult = Result<GameState, EngineError>
 
@@ -161,6 +163,11 @@ export function initiateUndo(state: GameState, input: InitiateUndoInput): Action
   if (!hasUserAccess(state, input.playerId)) {
     return err({ kind: 'PLAYER_NOT_FOUND', playerId: input.playerId })
   }
+  const owner = entry.item.ownerId ?? entry.playerId
+  const held = entry.logType === 'REVEAL' && entry.item.kind === 'greatperson' && owner !== null
+    ? revealUndoBlock(state, owner, entry.item)
+    : undefined
+  if (held !== undefined) return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: input.logId, reason: held })
 
   const player = findPlayer(state, input.playerId) as Playerhand
   const next = withLogEntry(state, {
@@ -200,6 +207,9 @@ function initiateAssistedUndo(
   if (record.status === 'cancelled') {
     return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: input.logId, reason: 'That action was cancelled with Mark Twain, so it cannot be undone.' })
   }
+  // A vote that could never pass is not opened
+  const fought = builtArmyUndoBlock(state, record)
+  if (fought !== undefined) return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: input.logId, reason: fought })
   if (entry.undo !== null) {
     return err({ kind: 'UNDO_ALREADY_INITIATED', logId: input.logId })
   }
@@ -279,7 +289,17 @@ export function vote(state: GameState, input: VoteInput): ActionResult {
     return undoCivReveal(next, ownerId, entry.item, setup, input.logId)
   }
 
-  const undone = putItemBack(next, ownerId, entry.item, entry.logType)
+  if (entry.logType === 'REVEAL' && entry.item.kind === 'greatperson') {
+    // The free building may have been taken since the vote was asked
+    const held = revealUndoBlock(state, ownerId, entry.item)
+    if (held !== undefined) return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: input.logId, reason: held })
+  }
+
+  const back = putItemBack(next, ownerId, entry.item, entry.logType)
+  // A Great Person's reveal also counted for what happened earlier in the phase: that goes back with it
+  const undone = back.ok && entry.logType === 'REVEAL' && entry.item.kind === 'greatperson'
+    ? ok(undoEarlierOnReveal(back.value, ownerId, entry.item))
+    : back
   const player = findPlayer(next, ownerId)
   const { item, tokenPiece } = entry
   if (!undone.ok || tokenPiece === undefined || player === undefined) return undone
