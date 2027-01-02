@@ -20,7 +20,7 @@ import { isCapital, isWalled } from '../city-defence.js'
 import { MIC_BONUS_PER_MARKER, MIC_FULL } from '../combat-bonus.js'
 import { isLootSettled } from '../loot.js'
 import { isUnit } from '../item.js'
-import { figureBelongsTo, travelSpeedOf, cardWaterRulesOf } from '../movement.js'
+import { figureBelongsTo, loneSpeedOf, cardWaterRulesOf } from '../movement.js'
 import type { WaterAllowed } from '../movement.js'
 import { researchTradeCostOf } from '../research-cost.js'
 import { INVESTMENT_CARDS, gathersForCity, scoutDestinationsOf } from '../sot.js'
@@ -249,7 +249,7 @@ function figuresOf(state: GameState, player: Playerhand, kind: 'army' | 'scout',
   const figures = state.board.pieces.flatMap((piece) => {
     if (piece.category !== 'figure' || figureKindOf(piece) !== kind || !figureBelongsTo(player, piece)) return []
     const cell = mapCellOf(state.board, piece)
-    return cell === null ? [] : [{ piece, cell, speed: Math.max(1, travelSpeedOf(player as Parameters<typeof travelSpeedOf>[0], piece, turnNumber)) }]
+    return cell === null ? [] : [{ piece, cell, speed: Math.max(1, loneSpeedOf(player as Parameters<typeof loneSpeedOf>[0], piece, turnNumber)) }]
   })
   return figures.map((figure) => ({ ...figure, stack: figures.filter((other) => cellKey(other.cell) === cellKey(figure.cell)).length }))
 }
@@ -829,7 +829,10 @@ function battleStrengths(state: GameState, playerId: string): {
   const { battle } = state
   const player = findPlayer(state, playerId)
   if (player === undefined || battle === null || battle.attacker.playerId !== playerId || battle.attacker.kind !== 'player') return null
-  const army = state.board.pieces.find((piece) => piece.category === 'figure' && figureBelongsTo(player, piece) && (piece.movement?.locked ?? false))
+  // An army built or put onto theirs has not moved, so it is named by the battle's record and not by a locked move
+  const putThere = state.startedBattles?.find((started) => started.battleId === battle.id)?.moverId
+  const army = state.board.pieces.find((piece) => piece.category === 'figure' && figureBelongsTo(player, piece) && (piece.movement?.locked ?? false)) ??
+    state.board.pieces.find((piece) => piece.id === putThere)
   const armies = figuresOf(state, player, 'army', 0)
   const stack = army === undefined ? 1 : armies.find(({ piece }) => piece.id === army.id)?.stack ?? 1
   const mine = brought(forceOf(state, player), battleHandSizeNow(state, battle, playerId))

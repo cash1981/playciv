@@ -67,6 +67,7 @@ import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { Item } from '../item.js'
 import type { EndedBattle, GameState, Playerhand, StartedBattle } from '../state.js'
+import type { Battle } from '../battle.js'
 import { initiateBattle } from './arena.js'
 import { redoScoutKill, scoutKillUndoBlock, undoScoutKill, undoneScoutKillEndingAt } from '../loot-board.js'
 import { findPlayer, hasUserAccess, withPlayer } from '../state.js'
@@ -76,6 +77,7 @@ import { repositionableFiguresOf } from '../build-reposition.js'
 import { stackingLimitOf } from '../great-person-effects.js'
 import {
   lockedReason,
+  asGrouped,
   checkRoute,
   destinationTo,
   figureBelongsTo,
@@ -663,6 +665,8 @@ export interface TravelFigureInput {
   readonly pieceId: string
   /** The figures moving together when this is one step of a stack's move; alone when absent. The caller's, never a request's. */
   readonly together?: readonly string[]
+  /** For a walk made again: it was part of a group's move. */
+  readonly grouped?: boolean
   /** False when the caller writes the public log line itself (a group move names all its figures in one). */
   readonly announce?: boolean
 
@@ -789,6 +793,8 @@ export function placeWalkedFigure(
     readonly playerId: string
     readonly pieceId: string
     readonly route: readonly Cell[]
+    /** The walk was part of a group's move. */
+    readonly grouped?: boolean
     readonly at?: string
     readonly stills?: (pieceId: string) => boolean
   },
@@ -804,7 +810,13 @@ export function placeWalkedFigure(
     x,
     y,
     movementFrom: piece.movement ?? null,
-    movementTo: { turn: turnNumber, used: (movementOf(piece, turnNumber)?.used ?? 0) + input.route.length, locked: false, reason: 'travel' },
+    movementTo: {
+      turn: turnNumber,
+      used: (movementOf(piece, turnNumber)?.used ?? 0) + input.route.length,
+      locked: false,
+      reason: 'travel',
+      ...(input.grouped === true || movementOf(piece, turnNumber)?.grouped === true ? { grouped: true as const } : {}),
+    },
     route: input.route,
     ...(input.stills === undefined ? {} : { stills: input.stills }),
     description: `moved ${piece.label} to ${squareName(square)}`,
@@ -842,10 +854,13 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
     ...player,
     stackingLimit: stackingLimitOf(state, player),
   }
+  // A step of a group's move: the figure walks at the group's speed, and stays a figure that moved in one this turn
+  const walker = input.grouped === true || (input.together?.length ?? 0) > 1 ? asGrouped(piece, turnNumber) : piece
+  const grouped = movementOf(walker, turnNumber)?.grouped === true
   const options = figureMovementOptions(
     state.board,
     movementPlayer,
-    piece,
+    walker,
     turnNumber,
     communismLocksOf(state),
     brandenburgForbiddenFor(state, input.playerId),
@@ -862,7 +877,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
   let route: readonly Cell[] | undefined
   if (input.route !== undefined) {
     // An explicit route is charged at its own length and must end where the request says.
-    const checked = checkRoute(state.board, movementPlayer, piece, turnNumber, input.route, locks, forbidden)
+    const checked = checkRoute(state.board, movementPlayer, walker, turnNumber, input.route, locks, forbidden)
     if (!checked.ok) return err({ kind: 'FIGURE_MOVE_ILLEGAL', reason: checked.reason })
     if (checked.destination.column !== input.column || checked.destination.row !== input.row) {
       return err({
@@ -906,7 +921,7 @@ export function travelFigure(state: GameState, input: TravelFigureInput): Action
   // Movement is a pool: the figure may move again while it has speed left. It is locked once the pool is
   // spent, or at once when the move ended on a hut, a village or another player's figures.
   const locked = destination.ends === true || input.endsMove === true || used >= options.speed
-  const movement: PieceMovement = { turn: turnNumber, used, locked, reason: 'travel' }
+  const movement: PieceMovement = { turn: turnNumber, used, locked, reason: 'travel', ...(grouped ? { grouped } : {}) }
   const areas = areasFor(state)
   const moved = moveFigureWithMovementUnchecked(state, {
     playerId: input.playerId,
@@ -1738,24 +1753,28 @@ export function tagStartedBattle(state: GameState, endedBefore: EndedBattle | nu
   }
 }
 
-/**
- * The Undo of a move that started a battle takes the battle back too, while it is the same battle and nothing has happened in
- * it: an empty arena, no unit gone from it, no battle card, wound, heal or pass, and no assisted action (a free-unit card, say)
- * logged since the move. The ended battle it replaced can then be undone again. A battle that has begun stays on.
- */
-function endStartedBattle(state: GameState, started: StartedBattle, assistedSince: boolean): GameState {
-  const battle = state.battle
-  if (battle === null || battle.id !== started.battleId) return state
-  const begun =
+/** Whether anything has been played in the battle itself. */
+export function battleHasBegun(battle: Battle): boolean {
+  return (
     battle.arena.length > 0 ||
     battle.departedUnits.length > 0 ||
     (battle.cardBonuses ?? []).length > 0 ||
     (battle.sunTzu ?? []).length > 0 ||
     (battle.zhukov ?? []).length > 0 ||
     (battle.techWounds ?? []).length > 0 ||
-    (battle.heals ?? []).length > 0 ||
-    assistedSince
-  if (begun) return state
+    (battle.heals ?? []).length > 0
+  )
+}
+
+/**
+ * The Undo of a move that started a battle takes the battle back too, while it is the same battle and nothing has happened in
+ * it: an empty arena, no unit gone from it, no battle card, wound, heal or pass, and no assisted action (a free-unit card, say)
+ * logged since the move. The ended battle it replaced can then be undone again. A battle that has begun stays on.
+ */
+export function endStartedBattle(state: GameState, started: StartedBattle, assistedSince: boolean, said = 'took the move back'): GameState {
+  const battle = state.battle
+  if (battle === null || battle.id !== started.battleId) return state
+  if (battleHasBegun(battle) || assistedSince) return state
   const attacker = battle.attacker.kind === 'player' ? findPlayer(state, battle.attacker.playerId) : undefined
   const ended: GameState = { ...state, battle: null, endedBattle: started.endedBefore }
   return attacker === undefined
@@ -1763,7 +1782,7 @@ function endStartedBattle(state: GameState, started: StartedBattle, assistedSinc
     : appendLog(ended, {
         username: attacker.username,
         playerId: attacker.playerId,
-        publicLog: `${attacker.username} took the move back; the battle it started is called off`,
+        publicLog: `${attacker.username} ${said}; the battle it started is called off`,
       })
 }
 

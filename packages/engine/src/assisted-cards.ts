@@ -15,6 +15,7 @@
 
 import { tradeCeilingOf } from './limits.js'
 import { DARWIN_NAME, KUROSAWA_NAME, payKurosawa, takeBackKurosawa } from './assisted-arts.js'
+import { countEarlierInPhase, takeBackEarlierInPhase } from './late-reveal.js'
 import { cityActionsOf } from './city-actions.js'
 import { BATTLE_CARDS, applyBattleCard, battleCardBlock, battleCardUndoBlock, undoBattleCard, zhukovDealt } from './battle-cards.js'
 import { applyGustavus, gustavusBlock, gustavusChoiceOf, undoGustavus } from './gustavus.js'
@@ -1687,6 +1688,10 @@ function playTheCard(state: GameState, player: Playerhand, context: ApplyContext
         ? `, targeting ${joinNames(targets.map((target) => target.username))}`
         : '') +
     (agreed.length === 0 ? '' : `, with the agreement of ${joinNames(agreed.map((holder) => holder.username))} (United Nations)`)
+  // A Great Person that stays also counts for what happened earlier in the phase
+  const earlier = card.kind === 'greatPerson' && !card.discards
+    ? countEarlierInPhase(after, player.playerId, card.name, context.requestId)
+    : { state: after, said: '' }
   // A played card is open information, so one line serves the log of everyone and the player's own,
   // and the card is named with its own item number as well as the cards its effect moves
   const playedText =
@@ -1695,8 +1700,9 @@ function playTheCard(state: GameState, player: Playerhand, context: ApplyContext
     aimed +
     (gifted === null ? '' : ', who gets a coin token') +
     (card.discards && card.kind === 'greatPerson' ? ' and discarded it' : '') +
-    (automated.value === null ? '' : automated.value.said)
-  const logged = appendLog(after, {
+    (automated.value === null ? '' : automated.value.said) +
+    earlier.said
+  const logged = appendLog(earlier.state, {
     username: player.username,
     playerId: player.playerId,
     publicLog: playedText,
@@ -1853,7 +1859,7 @@ export const playCard: AssistedActionDefinition = {
         ((effect.name === DARWIN_NAME && other.effect.kind === 'devoteToTheArts' && other.effect.darwinActivationId === record.id) ||
           (effect.name === KUROSAWA_NAME &&
             'kurosawa' in other.effect &&
-            other.effect.kurosawa?.some((payment) => payment.cardActionId === record.id) === true)),
+            other.effect.kurosawa?.some((payment) => payment.cardActionId === record.id && payment.late !== true) === true)),
     )
     if (dependentAction !== undefined) {
       return blockedBy(`${effect.name} has already affected a devotion. Undo that devotion first.`)
@@ -2369,6 +2375,8 @@ export const playCard: AssistedActionDefinition = {
         ),
       }),
     ))
-    return ok({ state: back, text: `${player.username}'s use of ${effect.name} was undone: ${effect.item.hidden ? 'the card is facedown again' : 'the card stays faceup'}${gainUndoneText(statsBeforeGain, hand)}${tableUndone}` })
+    // What the play gave for earlier in the phase goes back last, from the finished state, as it may be the player's own
+    const earlier = takeBackEarlierInPhase(back, record.id)
+    return ok({ state: earlier.state, text: `${player.username}'s use of ${effect.name} was undone: ${effect.item.hidden ? 'the card is facedown again' : 'the card stays faceup'}${gainUndoneText(statsBeforeGain, hand)}${earlier.said}${tableUndone}` })
   },
 }

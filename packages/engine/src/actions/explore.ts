@@ -96,6 +96,7 @@ export function exploreSquare(state: GameState, input: ExploreSquareInput): Resu
     used: (saved?.used ?? 0) + 1,
     locked: saved?.locked ?? false,
     ...(saved?.reason === undefined ? {} : { reason: saved.reason }),
+    ...(saved?.grouped === undefined ? {} : { grouped: saved.grouped }),
   }
   const square = `${columnLabel(target.column)}${target.row + 1}`
   const spent = moveFigureWithMovementUnchecked(state, {

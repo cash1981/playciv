@@ -143,7 +143,9 @@ export function markPhasesDone(state: GameState, input: MarkPhasesDoneInput): Ac
       ? `${TURN_PHASE_LABEL[input.upToPhase]} phase`
       : `all phases up to ${TURN_PHASE_LABEL[input.upToPhase]}`
   const collected = collectTradeAtTradeStart(state, player, updated, newlyDone)
-  const message = `Turn ${input.turnNumber} - ${player.username} marked ${what} done`
+  // Ending Trade says what the turn's collection brought in (human, 2027-01-02); nothing when the number was set by hand
+  const gained = newlyDone.includes('TRADE') ? collected.turn.tradeCollected : undefined
+  const message = `Turn ${input.turnNumber} - ${player.username} marked ${what} done${gained === undefined ? '' : ` (${gained} trade)`}`
   const marked = appendLog(withPlayerTurn(opened, collected.player, collected.turn), {
     username: player.username,
     playerId: player.playerId,

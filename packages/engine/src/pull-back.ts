@@ -322,13 +322,15 @@ export function pullBackTo(state: GameState, baseline: GameState | undefined, re
     // A walk made again ends the moves it ended the first time, and that of every figure that has not moved since
     const ended = endedBy(state.board, walk)
     const stills = (pieceId: string): boolean => ended.has(pieceId) || !movedSince.has(pieceId)
+    const first = state.board.history[walk.index]?.change
+    const grouped = first?.kind === 'move' && first.movement?.to?.grouped === true
     const input: TravelFigureInput = {
-      playerId: target.owner.playerId, pieceId: walk.pieceId, column: end.column, row: end.row, announce: false, replayed: true, stills,
+      playerId: target.owner.playerId, pieceId: walk.pieceId, column: end.column, row: end.row, announce: false, replayed: true, stills, ...(grouped ? { grouped } : {}),
       ...(walk.routed ? { route: cells } : {}), ...(at === undefined ? {} : { at }),
     }
     // A Defection strikes a figure wherever on its way it is, so there it need not be allowed to stop
     const moved = last && pieceIds !== undefined
-      ? placeWalkedFigure(next, { playerId: target.owner.playerId, pieceId: walk.pieceId, route: cells, stills, ...(at === undefined ? {} : { at }) })
+      ? placeWalkedFigure(next, { playerId: target.owner.playerId, pieceId: walk.pieceId, route: cells, stills, ...(grouped ? { grouped } : {}), ...(at === undefined ? {} : { at }) })
       : last ? walkAsFarAsSquare(next, input) : travelFigure(next, input)
     if (!moved.ok) failed.add(walk.pieceId)
     else {

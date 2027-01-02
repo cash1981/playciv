@@ -26,6 +26,7 @@
  */
 
 import { iconLeftFor } from './harvest-squares.js'
+import { builtArmyRefusal, builtArmyUndoBlock, callOffBuiltBattle, settleBuiltArmy } from './built-army.js'
 import { earnTechCoin, returnTechCoin } from './tech-coins.js'
 import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, putPieceBackKeepingSheet, removePiece, setWonderOwner } from './actions/board.js'
 import { availableKingId, holdsFaceupKing } from './twain.js'
@@ -951,6 +952,8 @@ function applyBuild(
     made = flipped.value
   } else {
     if (square === undefined) return err(failed('Pick one of the highlighted squares.'))
+    const fighting = payload.item.kind === 'army' ? builtArmyRefusal(state, player.playerId, square) : undefined
+    if (fighting !== undefined) return err(failed(fighting))
     // A building or wonder of the player's own on the square is taken off first, then the new piece goes on the empty square
     let base = state
     if (square.replaces !== undefined) {
@@ -1018,10 +1021,7 @@ function applyBuild(
   const where =
     made.kind === 'placed'
       ? ` on square ${made.square.label}` +
-        (replaced === undefined ? '' : replacingText(square?.replaces)) +
-        (payload.item.kind === 'army' && square?.note !== undefined
-          ? ' (an enemy figure is there, so the outcome is to be settled by hand)'
-          : '')
+        (replaced === undefined ? '' : replacingText(square?.replaces))
       : made.kind === 'walls'
         ? ', turning the city marker over to its walled side'
         : ''
@@ -1132,10 +1132,15 @@ function applyBuild(
       advance = taken.value.effect
     }
   }
+  // An army put on another player's figures fights them, or kills their lone scouts, at once
+  const settled = payload.item.kind === 'army'
+    ? settleBuiltArmy(refilled, { playerId: player.playerId, pieceId: made.piece.id, historyId: made.historyId, ...at })
+    : { state: refilled, fought: undefined }
   return ok({
-    state: refilled,
+    state: settled.state,
     effect: {
       kind: 'build',
+      ...(settled.fought === undefined ? {} : { fought: [settled.fought] }),
       cityPieceId: city.cityPieceId,
       item: payload.item,
       square: made.square,
@@ -2309,6 +2314,20 @@ export function assistedSubject(state: GameState, record: AssistedActionRecord):
  * was reversed. The original line stays. An action already undone is refused.
  */
 export function reverseAssistedAction(
+  state: GameState,
+  recordId: string,
+  at?: string,
+  removedByHand = false,
+  withItsBuild = false,
+): Result<GameState, EngineError> {
+  const record = state.assistedActions.find((candidate) => candidate.id === recordId)
+  const killed = record?.status === 'applied' ? builtArmyUndoBlock(state, record) : undefined
+  if (record !== undefined && killed !== undefined) return err({ kind: 'ASSISTED_UNDO_BLOCKED', logId: record.logId, reason: killed })
+  const reversed = reverseRecord(state, recordId, at, removedByHand, withItsBuild)
+  return record === undefined || !reversed.ok ? reversed : ok(callOffBuiltBattle(state, reversed.value, record))
+}
+
+function reverseRecord(
   state: GameState,
   recordId: string,
   at?: string,

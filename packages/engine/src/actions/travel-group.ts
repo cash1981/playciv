@@ -1,8 +1,8 @@
 /**
  * Figures standing on one square travel or explore together (issue #362).
  *
- * A group is a convenience, not a new rule: every figure that moves is checked and charged exactly as it would be alone,
- * with its own speed, so the slowest sets how far the group can go (exploring is charged to one of them only). The move
+ * Every figure that moves is checked and charged as one figure would be, with its speed in a group (Natural Religion's +1
+ * is only for an army that moves alone), so the slowest sets how far the group can go (exploring is charged to one only). The move
  * is all or nothing, and everything it makes on the board is one group, so a single Undo takes it all back and a single Redo brings it again (`tagBoardGroup`). The public log
  * has one line naming every figure. A hut, village, relic, another player's figures or a city centre to disband in are
  * handled as for one figure: the group ends its move there, and the token, relic or village fight is done once, by the

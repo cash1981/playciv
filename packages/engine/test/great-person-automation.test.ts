@@ -4,6 +4,7 @@
  * printed ability it covers.
  */
 
+import { revealItem } from '../src/actions/player.js'
 import { describe, expect, it } from 'vitest'
 
 import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
@@ -423,6 +424,34 @@ describe('Jacques Cousteau', () => {
     expect(playHarbors(state, itemId, [at(2, 0), at(0, 0), at(1, 0), at(2, 1)]).ok).toBe(false)
     expect(JSON.stringify(playHarbors(state, itemId, [at(0, 2)]))).toContain('Harbor')
     expect(playHarbors(state, itemId, [{ cityPieceId: 'nobody', column: 2, row: 0 }]).ok).toBe(false)
+  })
+})
+
+describe('Jim Henson revealed after a wonder of the same City Management', () => {
+  /** A rushed wonder, and Henson still hidden in the hand. */
+  function wonderBuilt(): { readonly state: GameState; readonly itemNumber: number } {
+    const drawn = unwrap(drawWonderToBoard(withStats(cityManagement(scene()), { trade: 60 }), CASH1981, 'ANCIENT_WONDERS'))
+    const choice = buildOptionsOf(drawn, me(drawn))[0]!.choices.find((each) => each.item.kind === 'wonder')!
+    const payload: BuildPayload = { cityPieceId: placedCity(drawn).id, item: { kind: 'wonder', assetId: choice.assetId }, target: choice.squares[0]!, rush: true }
+    const built = unwrap(performAssistedAction(drawn, { playerId: CASH1981, action: 'build', requestId: 'build-h', at: AT, payload }))
+    const card = withCardInHand(built, 'Jim Henson')
+    return { state: card.state, itemNumber: me(card.state).items.find((item) => item.id === card.itemId)!.itemNumber }
+  }
+
+  it('takes a wound for it, which goes with the build', () => {
+    const { state, itemNumber } = wonderBuilt()
+    const after = unwrap(revealItem(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber }))
+    expect(me(after).hensonWounds).toBe(1)
+    expect(me(undoByVote(after, 'build-h')).hensonWounds).toBe(0)
+  })
+
+  it('gives the wound back when the reveal is undone', () => {
+    const { state, itemNumber } = wonderBuilt()
+    const after = unwrap(revealItem(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber }))
+    const entry = after.log.find((each) => each.logType === 'REVEAL' && each.item?.kind === 'greatperson')!
+    let next = unwrap(initiateUndo(after, { logId: entry.id, playerId: CASH1981 }))
+    for (const playerId of [KARANDRAS1, ITCHI, CHUL]) next = unwrap(vote(next, { logId: entry.id, playerId, vote: true, at: AT }))
+    expect(me(next).hensonWounds).toBe(0)
   })
 })
 

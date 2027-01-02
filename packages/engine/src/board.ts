@@ -312,13 +312,15 @@ export interface PieceMovement {
   readonly reason?: 'travel' | 'galileo' | 'steamPower' | 'barbarian'
   /** Locked because another of the player's figures moved, with this one part way through its move. */
   readonly endedByAnother?: true
+  /** It has moved as part of a group this turn, so Natural Religion gives it nothing for the rest of it (rulings 392 and 393). */
+  readonly grouped?: true
 }
 
 /** What the figure itself did: the record without an end another figure's move put on it. */
 export function ownMovement(movement: PieceMovement | null): PieceMovement | null {
   if (movement?.endedByAnother !== true) return movement
-  const { turn, used, reason } = movement
-  return { turn, used, locked: false, ...(reason === undefined ? {} : { reason }) }
+  const { turn, used, reason, grouped } = movement
+  return { turn, used, locked: false, ...(reason === undefined ? {} : { reason }), ...(grouped === undefined ? {} : { grouped }) }
 }
 
 /** A piece lying on the board. */

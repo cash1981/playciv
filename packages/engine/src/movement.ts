@@ -168,6 +168,12 @@ export function figureBelongsTo(player: FigureOwner, piece: BoardPiece): boolean
 
 const isArmy = (piece: BoardPiece): boolean => piece.assetId.endsWith('army')
 
+/** The figure as it moves in a group, for this turn: what it has walked stays, and it is no longer moving alone. */
+export function asGrouped(piece: BoardPiece, turnNumber: number): BoardPiece {
+  const saved = movementOf(piece, turnNumber) ?? { turn: turnNumber, used: 0, locked: false }
+  return { ...piece, movement: { ...saved, grouped: true } }
+}
+
 /** A revealed social policy of the player; a chosen but hidden one has no effect. */
 const hasPolicy = (player: MovementPlayer, name: string): boolean =>
   player.socialPolicies.some((policy) => policy.name === name && !policy.hidden)
@@ -181,8 +187,9 @@ const hasRevealedTech = (player: MovementPlayer, name: string): boolean =>
 
 /**
  * The player's travel speed: the larger of the typed base and what the revealed techs give (`techSpeedOf`), plus the typed
- * bonus (Natural Religion as typed, `3+1`), Spain's +1, plus Natural Religion for an army (group movement is not implemented, so every army move is
- * individual), doubled by Captain James Cook for this turn. Henry Ford's +1 is not added here: it is written into the typed
+ * bonus (Natural Religion as typed, `3+1`), Spain's +1, plus Natural Religion for an army, doubled by Captain James Cook
+ * for this turn. Natural Religion counts only for an army that moves alone: one in a group (`asGrouped`) gets what a
+ * scout gets. Henry Ford's +1 is not added here: it is written into the typed
  * Movement while his card is faceup in the hand (`reconcileHenryFordMovement`).
  */
 export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNumber: number): number {
@@ -192,6 +199,7 @@ export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNum
   // existing way of recording it (issue #102, `3+1`), so that expression is the
   // army's speed and already includes the bonus: a scout gives one point of it
   // back. Without a `+` the engine adds the bonus to an army itself.
+  const walksAlone = isArmy(piece) && movementOf(piece, turnNumber)?.grouped !== true
   const spain = typed.spain
   const typedBonus = typed.bonus
   let bonus = typedBonus
@@ -199,8 +207,8 @@ export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNum
   if (hasPolicy(player, 'Natural Religion') && inAnarchy(player)) bonus = 0
   if (naturalReligion) {
     if (typedBonus === 0) {
-      if (isArmy(piece)) bonus = 1
-    } else if (!isArmy(piece)) {
+      if (walksAlone) bonus = 1
+    } else if (!walksAlone) {
       bonus = Math.max(0, typedBonus - 1)
     }
   }
@@ -209,6 +217,12 @@ export function travelSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNum
     .find((turn) => turn.turnNumber === turnNumber)
     ?.usedActions.includes('card:Captain James Cook')
   return cook === true ? speed * 2 : speed
+}
+
+/** The speed the figure has when it sets out alone, as it may again next turn: for estimates of how soon it gets somewhere. */
+export function loneSpeedOf(player: MovementPlayer, piece: BoardPiece, turnNumber: number): number {
+  const { movement: _moved, ...fresh } = piece
+  return travelSpeedOf(player, fresh, turnNumber)
 }
 
 /** How the player treats water: neither, crossing only (England), or crossing and ending. */
@@ -698,7 +712,7 @@ export function groupMovementOptions(
   forbiddenCells: readonly Cell[] = [],
 ): FigureMovementOptions | null {
   if (pieces.length < 2) return null
-  const all = pieces.map((piece) => figureMovementOptions(board, player, piece, turnNumber, lockedCells, forbiddenCells))
+  const all = pieces.map((piece) => figureMovementOptions(board, player, asGrouped(piece, turnNumber), turnNumber, lockedCells, forbiddenCells))
   const cells = pieces.map((piece) => mapCellOf(board, piece))
   const start = cells[0]
   if (
@@ -768,7 +782,8 @@ export function planGroupRoute(
   forbiddenCells: readonly Cell[] = [],
 ): RouteResult {
   let failure: RouteResult = { ok: false, reason: 'No figure to move.' }
-  for (const lead of pieces) {
+  const together = pieces.map((piece) => asGrouped(piece, turnNumber))
+  for (const lead of together) {
     const planned = planRoute(board, player, lead, turnNumber, via, to, lockedCells, forbiddenCells)
     if (!planned.ok) {
       if (!failure.ok && failure.reason === 'No figure to move.') failure = planned
@@ -777,7 +792,7 @@ export function planGroupRoute(
     if (!groupRoom(board, player, pieces.length)(planned.destination)) {
       return { ok: false, reason: `${planned.destination.label} has no room for all ${pieces.length} figures under the stacking limit.` }
     }
-    const refused = pieces
+    const refused = together
       .filter((piece) => piece.id !== lead.id)
       .map((piece) => checkRoute(board, player, piece, turnNumber, planned.route, lockedCells, forbiddenCells))
       .find((checked) => !checked.ok)

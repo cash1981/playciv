@@ -160,6 +160,16 @@ describe('PlayerStatusSidebar', () => {
     expect(movement('Bob')?.textContent).toContain('4')
   })
 
+  it("keeps Natural Religion's point after a plus sign when a tech raises the base", () => {
+    const base = makeView()
+    const view = {
+      ...base,
+      you: { ...base.you, stats: { ...DEFAULT_PLAYER_STATS, mvmt: '2+1' }, techsChosen: [{ name: 'Horseback Riding', hidden: false }] },
+    } as unknown as PlayerView
+    render(<PlayerStatusSidebar {...READ_ONLY} view={view} />)
+    expect(within(block('Alice')).getByRole('img', { name: 'Movement' }).closest('li')?.textContent).toContain('3+1')
+  })
+
   it('shows the speed a revealed tech gives as the Movement value, when it is more than what is typed, and not a hidden tech', () => {
     const base = makeView()
     const view = {

@@ -64,7 +64,8 @@ describe('markPhasesDone', () => {
     const state = unwrap(markPhasesDone(firstCivGame(), { playerId: CASH1981, turnNumber: 1, upToPhase: 'CM' }))
     expect(done(state, CASH1981)).toEqual({ SOT: true, TRADE: true, CM: true, MOVEMENT: false, RESEARCH: false })
     expect(state.publicTurns['1cash1981']?.done.CM).toBe(true)
-    expect(state.log.at(-1)?.publicLog).toBe('Turn 1 - cash1981 marked all phases up to city management done')
+    const collected = state.players.find((p) => p.playerId === CASH1981)?.playerTurns.find((turn) => turn.turnNumber === 1)?.tradeCollected
+    expect(state.log.at(-1)?.publicLog).toBe(`Turn 1 - cash1981 marked all phases up to city management done (${collected} trade)`)
     expect(state.log.at(-1)?.logType).toBe('CM')
   })
 

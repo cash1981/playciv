@@ -302,7 +302,6 @@ type FigureKind = (typeof FIGURES)[number]
 interface GardensSquare {
   readonly cell: Cell
   readonly cityPieceId: string
-  readonly hasEnemyFigure: boolean
 }
 
 /** The square of the player's Hanging Gardens and the city whose outskirts it is in, or a sentence saying why there is none. */
@@ -320,7 +319,7 @@ function gardensSquareOf(state: GameState, player: Playerhand): GardensSquare | 
           footprint.outskirts.some((outskirt) => outskirt.column === cell.column && outskirt.row === cell.row),
         )
   if (city === undefined) return 'The Hanging Gardens are not in the outskirts of one of your cities.'
-  return { cell, cityPieceId: city.piece.id, hasEnemyFigure: city.hasEnemyFigureAt(cell) }
+  return { cell, cityPieceId: city.piece.id }
 }
 
 /** Why the figure cannot be put on the square now, or `undefined` when it can. */
@@ -397,13 +396,12 @@ const hangingGardensFigure: AssistedActionDefinition = {
     if (landed === null || landed.column !== square.cell.column || landed.row !== square.cell.row) {
       return err(failed(`The ${figure} could not be placed on ${where}.`))
     }
-    const note = figure === 'army' && square.hasEnemyFigure ? '. An enemy figure stands there: start any battle yourself' : ''
     const done = finish(
       placed,
       player,
       open.turn,
       HANGING_GARDENS,
-      `${player.username} built ${figure === 'army' ? 'an army' : 'a scout'} on ${where} for free with The Hanging Gardens${note}`,
+      `${player.username} built ${figure === 'army' ? 'an army' : 'a scout'} on ${where} for free with The Hanging Gardens`,
       [entry.id],
       context.at,
       context.requestId,

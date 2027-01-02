@@ -1070,12 +1070,20 @@ at its Start of Turn, on an empty square only.
   its credit stands. Anarchy is not enforced for the capital, so her anarchy clause needs nothing.
 - **Akira Kurosawa:** 1 culture to his holder for every city another player devotes, Garcia's included. Undo takes back what
   is still there and says when it was spent.
+- **A Great Person revealed late counts for the whole phase** (human, 2027-01-02; `late-reveal.ts`): they are kept secret
+  until needed, so revealing or playing one also counts what happened earlier in that phase, also when the holder's own turn
+  of it is over. Akira Kurosawa is paid for the cities already devoted in this City Management (each payment is written on
+  its devotion, and goes back with the devotion, or with the reveal or play that showed him); Jim Henson takes a wound for
+  each wonder already built in this City Management; A. P. Giannini owes the free building for a coin already invested in
+  this Start of Turn, which can be built while anyone is still in that phase. Nothing is counted once everyone has left the
+  phase, or for a card that is blockaded when revealed and freed later. Charles Darwin is a choice made on the devotion
+  itself and is not applied afterwards. Regression: `late-reveal.test.ts`, `great-person-giannini.test.ts`.
 - **Charles Darwin:** once per turn, Devote may turn the city's culture into as much trade, up to the track end. A devotion
   changed by Darwin or Kurosawa blocks undoing that card play until the devotion is undone.
-- **A. P. Giannini:** faceup and unblockaded when a coin is invested, he gives one free building in Start of Turn (investing
-  is once per turn, so at most one a turn). Choice and placement follow Build; no cost, and it is not a city action. Undoing
-  the investment or his reveal is refused while the building stands; undoing the building restores what it replaced when
-  that can stand again.
+- **A. P. Giannini:** faceup and unblockaded when a coin is invested, or revealed later in that Start of Turn, he gives one
+  free building in Start of Turn (investing is once per turn, so at most one a turn). Choice and placement follow Build; no
+  cost, and it is not a city action. Undoing the investment or the card play that revealed him is refused while the building
+  stands; undoing the building restores what it replaced when that can stand again.
 - **Frida Kahlo** discards the culture cards the player ticks (none allowed) and draws up to the hand size from the deck of
   the area the culture marker is in; refused on the start space. With Mysticism each place is a draw of two, keep one. The
   public line names discards in full and draws by number only, and the private log repeats both, so an opponent can later
@@ -1119,6 +1127,10 @@ its lead army is on the square. The board Undo of the move calls the battle off 
     Movement and marker together. Saves from before this change carry no marker and are left as typed: a player who has
     Henry Ford revealed and never typed his point must add it by hand, and one who typed it must take it off by hand when he
     is blockaded or goes. The sidebar's Movement tooltip lists what the number contains.
+  - Natural Religion's +1 is only for an army that moves alone (rulings 392 to 394, reported by the human 2027-01-02): a
+    group travels without it, as does any figure that has travelled in a group this turn (`PieceMovement.grouped`; a group
+    moved by a culture card is not marked). The player
+    panel writes it after a plus sign, "3+1", also when a tech raised the base. Regression: `group-natural-religion.test.ts`.
   - Revealed Natural Religion gives an army +1 outside Anarchy unless Movement already has a `+` term; while it is active
     any `+` term is read as its bonus, so a scout with a typed `+1` loses a point. Its first reveal, not under Anarchy,
     writes the bonus into Movement (`2` becomes `2+1`; a typed `+` is left alone).
@@ -1554,6 +1566,13 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   can be played as a resource pays any of the four too, Incense included: FAQ 2.0 counts such a card as spending a
   resource for the ability. Spy and Uranium requests get no wildcard.
 - **Americans:** the free Great Person is drawn in setup.
+- **An army built onto another player's army fights it at once** (FAQ: "the battle takes place immediately"; rulings 19,
+  167 and 190; reported by the human 2027-01-02; `built-army.ts`), the builder attacking; onto their scouts alone, the
+  scouts are destroyed and looted. The same goes for a built figure moved there while City Management is open, and for one
+  put next to a city just founded. A figure that has fought where it was put stays there. While another battle is on the
+  build is refused, except onto the square of the builder's own battle (Engineering's second army). Taking the build back
+  calls off a battle nothing has been played in; once it has been fought, or the army killed scouts, there is no refund (a
+  culture card that cancels the action still rewinds the game). Regression: `built-army.test.ts`.
 - **Egyptians' free build** (FAQ, rulings 80, 81, 164): once per turn in City Management, a free unlocked building or City
   Walls. It takes the city's action and the Building Program marker but uses no production, trade or caravan, is never split
   with Engineering, and refuses wonders, figures and units.
@@ -1615,6 +1634,10 @@ Shipyard fills a square (ruling 215). A water square a scout gathers counts as e
 is sent to, although the scout stands on it (ruling 216, which also names the English army). The bonus is part of normal
 Trade collection and of Egypt's starting trade once the wonder is placed. Governments, techs, policies, other wonders and
 card abilities are not counted here.
+
+**The log** (human, 2027-01-02): the line that marks the Trade phase done ends with the trade collected for that turn, as
+"(6 trade)", although the collection was made when Start of Turn ended. It is what went in (the track's ceiling counts), and
+nothing is said once the player has set the number by hand. Regression: `trade-phase-log.test.ts`.
 
 Source: `packages/engine/src/trade-offers.ts`, `trade-collection.ts`, `trade-estimate.ts`, `city-production.ts`,
 `limits.ts`, `actions/new-turn.ts`, `web/src/views/TradeOffers.tsx`.

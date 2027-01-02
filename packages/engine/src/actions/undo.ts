@@ -52,6 +52,7 @@ import { castVote, createUndo, resultOfVotes } from '../undo.js'
 
 import { markFollowsCard, removePieceAsSystem } from './board.js'
 import { DEFAULT_STARTING_UNITS, STARTING_UNITS } from './player.js'
+import { undoEarlierOnReveal } from '../late-reveal.js'
 
 type ActionResult = Result<GameState, EngineError>
 
@@ -279,7 +280,11 @@ export function vote(state: GameState, input: VoteInput): ActionResult {
     return undoCivReveal(next, ownerId, entry.item, setup, input.logId)
   }
 
-  const undone = putItemBack(next, ownerId, entry.item, entry.logType)
+  const back = putItemBack(next, ownerId, entry.item, entry.logType)
+  // A Great Person's reveal also counted for what happened earlier in the phase: that goes back with it
+  const undone = back.ok && entry.logType === 'REVEAL' && entry.item.kind === 'greatperson'
+    ? ok(undoEarlierOnReveal(back.value, ownerId, entry.item))
+    : back
   const player = findPlayer(next, ownerId)
   const { item, tokenPiece } = entry
   if (!undone.ok || tokenPiece === undefined || player === undefined) return undone

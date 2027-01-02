@@ -6,6 +6,7 @@
  * Pottery (Granary) revealed, one coin on the sheet.
  */
 
+import { revealItem } from '../src/actions/player.js'
 import { describe, expect, it } from 'vitest'
 
 import { placePiece, undoLastBoardChange } from '../src/actions/board.js'
@@ -630,5 +631,30 @@ describe('A. P. Giannini: a building that replaces one', () => {
       // Nothing was changed by the refusal
       expect(piecesOf(elsewhere, LIBRARY)).toHaveLength(1)
     })
+  })
+})
+
+describe('A. P. Giannini revealed after the coin is invested', () => {
+  it('gives the free building for it in the same Start of Turn', () => {
+    const card = withCardInHand(scene(), 'A. P. Giannini')
+    const state = unwrap(invest(card.state))
+    expect(status(state).status).toBe('unavailable')
+    const item = me(state).items.find((each) => each.id === card.itemId)!
+    const after = unwrap(revealItem(state, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber: item.itemNumber }))
+    expect(status(after).status).toBe('ready')
+    expect(after.log.at(-1)?.publicLog).toContain('a free building for the coin already invested')
+  })
+})
+
+describe('A. P. Giannini revealed after the holder has finished Start of Turn', () => {
+  it('still gives the building while someone else is in that phase, once', () => {
+    const card = withCardInHand(scene(), 'A. P. Giannini')
+    const done = unwrap(markPhasesDone(unwrap(invest(card.state)), { playerId: CASH1981, turnNumber: 1, upToPhase: 'SOT' }))
+    const item = me(done).items.find((each) => each.id === card.itemId)!
+    const after = unwrap(revealItem(done, { playerId: CASH1981, sheetName: 'GREAT_PERSON', itemNumber: item.itemNumber }))
+    expect(status(after).status).toBe('ready')
+    const built = unwrap(freeBuild(after, firstSquare(after, LIBRARY)))
+    expect(libraries(built)).toHaveLength(1)
+    expect(status(built).status).not.toBe('ready')
   })
 })

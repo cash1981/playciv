@@ -343,3 +343,46 @@ describe('review comments on the pull request', () => {
     expect(mapCellOf(next.board, pieceOf(next, 'figures/redarmy'))).toEqual({ column: target.column, row: target.row })
   })
 })
+
+describe('a figure put next to a new city onto a lone enemy scout', () => {
+  it('kills it and stays, so it cannot go on to kill another', () => {
+    const founded = foundWithScout(scene())
+    const [a, b] = toPlayerView(founded, CASH1981).you?.repositionableFigures?.[0]?.squares ?? []
+    const scouts = put(put(founded, KARANDRAS1, 'figures/bluescout', a!.column, a!.row), KARANDRAS1, 'figures/bluescout', b!.column, b!.row)
+    const placed = unwrap(place(scouts, { column: a!.column, row: a!.row }))
+    expect(placed.board.pieces.filter((piece) => piece.assetId === 'figures/bluescout')).toHaveLength(1)
+    expect(place(placed, { column: b!.column, row: b!.row }).ok).toBe(false)
+  })
+})
+
+describe('two armies on the square of a new city', () => {
+  const twoArmies = (): { founded: GameState; first: string; second: string; squares: readonly { column: number; row: number }[] } => {
+    const base = put(scene(), CASH1981, 'figures/redarmy', B2.column, B2.row)
+    // The fixture leaves Chul's colour as it was, which may be another player's
+    const founded = foundWithScout({ ...base, players: base.players.map((p) => (p.playerId === CHUL ? { ...p, color: 'Yellow' } : p)) })
+    const [first, second] = founded.board.pieces.filter((piece) => piece.assetId === 'figures/redarmy').map((piece) => piece.id)
+    return { founded, first: first!, second: second!, squares: toPlayerView(founded, CASH1981).you?.repositionableFigures?.[0]?.squares ?? [] }
+  }
+  const move = (state: GameState, pieceId: string, to: { column: number; row: number }) =>
+    repositionBuiltFigure(state, { playerId: CASH1981, pieceId, column: to.column, row: to.row, at: AT })
+
+  it('keeps both where they fought', () => {
+    const { founded, first, second, squares: [a, b, c] } = twoArmies()
+    const scouts = put(put(founded, KARANDRAS1, 'figures/bluescout', a!.column, a!.row), KARANDRAS1, 'figures/bluescout', b!.column, b!.row)
+    const placed = unwrap(move(unwrap(move(scouts, first, a!)), second, b!))
+    expect(move(placed, first, c!).ok).toBe(false)
+    expect(move(placed, second, c!).ok).toBe(false)
+  })
+
+  it('lets the second join the battle of the first, and the city vote then calls it off', () => {
+    const { founded, first, second, squares: [a] } = twoArmies()
+    const attacked = unwrap(move(put(founded, KARANDRAS1, 'figures/bluearmy', a!.column, a!.row), first, a!))
+    const joined = unwrap(move(attacked, second, a!))
+    expect(joined.battle?.id).toBe(attacked.battle?.id)
+    expect(move(joined, second, B2).ok).toBe(false)
+    const entry = joined.log.find((candidate) => candidate.assistedActionId === 'found-1')!
+    let voted = unwrap(initiateUndo(joined, { logId: entry.id, playerId: CASH1981 }))
+    for (const playerId of [KARANDRAS1, ITCHI, CHUL]) voted = unwrap(vote(voted, { logId: entry.id, playerId, vote: true, at: AT }))
+    expect(voted.battle).toBeNull()
+  })
+})

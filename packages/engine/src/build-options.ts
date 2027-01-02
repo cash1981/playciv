@@ -513,13 +513,8 @@ function figureSquareProblem(
   return undefined
 }
 
-/**
- * An army put in a square where an enemy figure stands. The rulebook settles what
- * happens when an army moves there (scouts killed, a battle against an army) but
- * not placement by production, so Build does not decide the outcome: it only says
- * so. A move starts the battle or kills the scouts; a placement does neither.
- */
-const ENEMY_FIGURE_NOTE = 'An enemy figure stands here. Placing the army here starts no battle and kills no scouts: start any battle yourself.'
+/** An army put in a square where an enemy figure stands fights at once or kills the scouts there (`built-army.ts`). */
+const ENEMY_FIGURE_NOTE = 'An enemy figure stands here. An army put here fights their army at once, or kills their scouts and takes loot.'
 
 const enemyFigureNoteOf = (footprint: CityFootprintView, rules: FigureRules, cell: Cell): string | undefined =>
   rules.kind === 'army' && footprint.hasEnemyFigureAt(cell) ? ENEMY_FIGURE_NOTE : undefined
