@@ -50,6 +50,7 @@ import {
   playerAreas,
   START_PLAYER_ID,
   whiteFigureCivilization,
+  supplyPieces,
 } from '../board.js'
 import { cityFootprintsOf, mapCellOf, pieceColorOf } from '../blockade.js'
 import { replaySheet, replaySheetApplied, sheetChangesOf, withSheetChanges } from '../coin-marker.js'
@@ -377,7 +378,7 @@ export function placePiece(state: GameState, input: PlacePieceInput): ActionResu
       civilization: owningCivilization,
     })
   }
-  const remaining = remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers)
+  const remaining = remainingBoardAssetCount(asset, supplyPieces(state.board.pieces, input.playerId), state.numOfPlayers)
   if (remaining !== undefined && remaining === 0) {
     return err({
       kind: 'BOARD_ASSET_LIMIT_REACHED',

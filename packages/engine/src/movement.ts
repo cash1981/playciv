@@ -17,7 +17,7 @@
 import { cityCenterCells, mapCellOf, pieceColorOf } from './blockade.js'
 import type { Cell } from './blockade.js'
 import type { Board, BoardPiece, PieceMovement } from './board.js'
-import { columnLabel, isMapCell, mapTop, whiteFigureCivilization } from './board.js'
+import { columnLabel, isMapCell, mapTop, whiteFigureCivilization, whiteFigureIsOf } from './board.js'
 import { WATER_TECHS } from './build-options.js'
 import { enemyCityCentres } from './disband.js'
 import { terrainAt } from './terrain.js'
@@ -29,6 +29,7 @@ import { exploreTargetsFrom, isUnexploredCell } from './explore.js'
  * the client can pass its own view of the seat without importing private fields.
  */
 export interface MovementPlayer {
+  readonly playerId: string
   readonly color: string | null
   readonly civilization: { readonly name: string } | null
   readonly stats: { readonly mvmt: string; readonly henryFordInMovement?: 'written' | 'blockaded' }
@@ -156,13 +157,12 @@ export function splitMovement(
 }
 
 /** What figure ownership needs to know: the seat's colour and civilization. */
-export type FigureOwner = Pick<MovementPlayer, 'color' | 'civilization'>
+export type FigureOwner = Pick<MovementPlayer, 'playerId' | 'color' | 'civilization'>
 
 /** Whether the piece is this player's own army or scout: its colour, or the white figure of its civ. */
 export function figureBelongsTo(player: FigureOwner, piece: BoardPiece): boolean {
   if (piece.category !== 'figure') return false
-  const white = whiteFigureCivilization(piece.assetId)
-  if (white !== undefined) return player.civilization?.name === white
+  if (whiteFigureCivilization(piece.assetId) !== undefined) return whiteFigureIsOf(player, piece)
   return player.color !== null && pieceColorOf(piece) === player.color.toLowerCase()
 }
 

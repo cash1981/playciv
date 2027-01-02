@@ -67,6 +67,10 @@ function civilizationColor(
     ?.color?.toLowerCase()
 }
 
+/** The colour of the player a white figure names as its owner (`whiteFigureIsOf`), lower case. */
+const namedColor = (state: Pick<BlockadeScene, 'players'>, playerId: string): string | undefined =>
+  state.players.find((player) => player.playerId === playerId)?.color?.toLowerCase()
+
 /** A map square as column and row numbers, zero based from the map's top left corner. */
 export interface Cell {
   readonly column: number
@@ -142,6 +146,8 @@ function cityFootprint(board: Board, piece: BoardPiece, color: string): CityFoot
 
 /** Marks a white figure in the per-square colour sets, followed by its civ. */
 const WHITE_PREFIX = 'white:'
+/** A white figure that names its owner (`whiteFigureIsOf`), kept under their player id. */
+const NAMED_PREFIX = 'named:'
 
 /** What the board alone says: the cities on the map, and the colours of the figures in each square. */
 interface BoardLayout {
@@ -174,7 +180,7 @@ function readLayout(board: Board): BoardLayout {
     const seen = figureColors.get(keyOf(cell)) ?? new Set<string | undefined>()
     // A white figure is kept under its owning civ, resolved to a colour on use
     const whiteOwner = whiteFigureCivilization(piece.assetId)
-    seen.add(whiteOwner === undefined ? color : `${WHITE_PREFIX}${whiteOwner}`)
+    seen.add(whiteOwner === undefined ? color : piece.ownerId == null ? `${WHITE_PREFIX}${whiteOwner}` : `${NAMED_PREFIX}${piece.ownerId}`)
     figureColors.set(keyOf(cell), seen)
   }
   return { cities, figureColors }
@@ -267,6 +273,11 @@ class BlockadeIndex {
   /** The same question for a square, whether or not a piece stands in it. */
   hasEnemyFigureAt(cell: Cell, color: string): boolean {
     for (const figure of this.layout.figureColors.get(keyOf(cell)) ?? []) {
+      if (figure?.startsWith(NAMED_PREFIX)) {
+        const owner = namedColor(this.state, figure.slice(NAMED_PREFIX.length))
+        if (owner !== undefined && owner !== color) return true
+        continue
+      }
       if (figure?.startsWith(WHITE_PREFIX)) {
         // A white figure is its civ's extra army or scout (Russia, Spain).
         // Without such a player it is nobody's, so an enemy to all. A player
@@ -428,7 +439,8 @@ export function cityStateHolderColour(
 
   const colourOf = (piece: BoardPiece): string | undefined => {
     const whiteOwner = whiteFigureCivilization(piece.assetId)
-    return whiteOwner === undefined ? pieceColorOf(piece) : civilizationColor(state, whiteOwner)
+    if (whiteOwner === undefined) return pieceColorOf(piece)
+    return piece.ownerId == null ? civilizationColor(state, whiteOwner) : namedColor(state, piece.ownerId)
   }
 
   /** The colours with an army or scout in the target's square, in stacking order. */

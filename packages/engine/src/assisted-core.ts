@@ -9,7 +9,7 @@
  * `assisted.ts` documents. Keep it that way.
  */
 
-import { boardAreas, findBoardAsset, indexUnderFigures, locationOf, remainingBoardAssetCount, supplyPoolOf } from './board.js'
+import { boardAreas, findBoardAsset, indexUnderFigures, locationOf, remainingBoardAssetCount, supplyPoolOf, supplyPieces, whiteFigureCivilization } from './board.js'
 import type { BoardAsset, BoardPiece } from './board.js'
 import type { BuildPayload } from './build-options.js'
 import type { CultureLevel } from './culture-track.js'
@@ -600,17 +600,20 @@ export function grantUndoBlock(player: Playerhand, grantId: string): string | un
  * against what the board holds now, so a refusal changes nothing. `placeBack` itself never refuses.
  */
 export function restoreSupplyBlock(state: GameState, pieces: readonly BoardPiece[]): string | undefined {
-  const pools = new Map<string, { readonly asset: BoardAsset; count: number }>()
+  const pools = new Map<string, { readonly asset: BoardAsset; readonly ownerId: string | undefined; count: number }>()
   for (const piece of pieces) {
     const asset = findBoardAsset(piece.assetId)
     if (asset === undefined) continue
-    const key = supplyPoolOf(asset)
+    // A white figure that names its owner is counted against their supply alone (`whiteFigureIsOf`)
+    const ownerId = whiteFigureCivilization(asset.id) === undefined ? undefined : piece.ownerId ?? undefined
+    const key = `${supplyPoolOf(asset)} ${ownerId ?? ''}`
     const found = pools.get(key)
-    if (found === undefined) pools.set(key, { asset, count: 1 })
+    if (found === undefined) pools.set(key, { asset, ownerId, count: 1 })
     else found.count += 1
   }
-  for (const { asset, count } of pools.values()) {
-    const remaining = remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers)
+  for (const { asset, ownerId, count } of pools.values()) {
+    const supply = ownerId === undefined ? state.board.pieces : supplyPieces(state.board.pieces, ownerId)
+    const remaining = remainingBoardAssetCount(asset, supply, state.numOfPlayers)
     if (remaining !== undefined && remaining < count) {
       return (
         `Putting back ${count === 1 ? 'the' : count} ${asset.label}${count === 1 ? '' : ' pieces'} would use more of the supply than is left ` +

@@ -56,7 +56,7 @@ import { startOfTurnGate, statGainAction } from './assisted-sot.js'
 import { wonderBlock } from './assisted-wonder-free.js'
 import type { StatGainSpec } from './assisted-sot.js'
 import { greatPersonBlockadeReason, isGreatPersonBlockaded } from './blockade.js'
-import { findBoardAsset, remainingBoardAssetCount, whiteFigureFor } from './board.js'
+import { findBoardAsset, remainingBoardAssetCount, whiteFigureFor, supplyPieces } from './board.js'
 import { coinSourcesOf, totalCoins } from './coins.js'
 import { cultureHandBlock, cultureHandWarning } from './culture-hand.js'
 import { cultureMarkerOf, rewardDrawCount } from './culture-track.js'
@@ -253,7 +253,7 @@ export function unbuiltArmies(state: GameState, player: Playerhand): number {
   ]
   return ids.reduce((total, id) => {
     const asset = findBoardAsset(id)
-    return total + (asset === undefined ? 0 : (remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers) ?? 0))
+    return total + (asset === undefined ? 0 : (remainingBoardAssetCount(asset, supplyPieces(state.board.pieces, player.playerId), state.numOfPlayers) ?? 0))
   }, 0)
 }
 

@@ -458,6 +458,7 @@ interface FigureRules {
   readonly colour: string
   /** The Russian player's white army stands with their own figures. */
   readonly russian: boolean
+  readonly playerId: string
   /** Total figures, armies and scouts together, that may share a square (`stats.stacking`). */
   readonly stacking: number
   /** A revealed Sailing, Steam Power or Flight. */
@@ -477,13 +478,15 @@ function figureRulesOf(
     kind,
     colour: player.color.toLowerCase(),
     russian: player.civilization?.name === RUSSIANS,
+    playerId: player.playerId,
     stacking: stackingLimitOf(state, player),
     water: WATER_TECHS.some((tech) => techs.revealed.has(tech)),
   }
 }
 
 const isFriendlyFigure = (piece: BoardPiece, rules: FigureRules): boolean =>
-  pieceColorOf(piece) === rules.colour || (rules.russian && piece.assetId === WHITE_ARMY_ID)
+  pieceColorOf(piece) === rules.colour ||
+  (rules.russian && piece.assetId === WHITE_ARMY_ID && (piece.ownerId ?? rules.playerId) === rules.playerId)
 
 /**
  * Why an army or a scout cannot be put on a map square, or `undefined` when it

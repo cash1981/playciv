@@ -10,8 +10,9 @@
  *
  * A civilization may also have an opening (`keptToOpening`, `openingMove`), named in `data/computer-civilizations.json`.
  *
- * Only the computer's own standing is judged by it, never the opponent's. All but the openings and one other piece are values;
- * that one is the order the figures move in while a city is missing (`citiesFirst`), which no value can see.
+ * Only the computer's own standing is judged by it, never the opponent's. All but the openings and three other pieces are values:
+ * the order the figures move in while a city is missing (`citiesFirst`), which no value can see, when Irrigation is bought
+ * (`waitsForIrrigation`), and saving trade for a level III tech (`waitsForSavings`).
  */
 
 import { availableActionsFor } from '../assisted.js'
@@ -25,9 +26,15 @@ import { stackingLimitOf } from '../great-person-effects.js'
 import { figureMovementOptions } from '../movement.js'
 import type { MovementPlayer } from '../movement.js'
 import { findPlayer } from '../state.js'
-import type { GameState } from '../state.js'
+import type { GameState, Playerhand } from '../state.js'
+import { pyramidNoRoomReason } from '../tech-pyramid.js'
+import { tradeCeilingOf } from '../limits.js'
+import { researchTradeCostOf } from '../research-cost.js'
+import { PORCELAIN_TOWER_ASSET_ID, ownsActiveWonder } from '../wonder-effects.js'
 import { tradeAroundCitiesOf } from '../trade-collection.js'
 import { turnStatus } from '../turn.js'
+import { citySites, readMap, victoryInReach } from './evaluate.js'
+import { DEFAULT_WEIGHTS } from './weights.js'
 import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
 import type { Opening, Weights } from './weights.js'
@@ -57,6 +64,136 @@ export function openingWorth(turn: number, trade: number, policies: readonly str
 export function earlyCityWorth(turn: number, cities: number, w: Weights): number {
   const early = turn <= 3 ? 1 : turn <= 5 ? 0.5 : 0
   return early * w.earlyCity * Math.min(cities, WANTED_CITIES)
+}
+
+const IRRIGATION = 'Irrigation'
+
+/** `player` as they would be with Irrigation revealed. */
+const irrigated = (player: Playerhand): Playerhand =>
+  ({ ...player, techsChosen: [...player.techsChosen, { name: IRRIGATION, level: 2, hidden: false } as Playerhand['techsChosen'][number]] })
+
+/** Cities may not share their outskirts: three squares or more apart, diagonals included (base rulebook p. 13). */
+const apart = (a: Cell, b: Cell): boolean => Math.max(Math.abs(a.column - b.column), Math.abs(a.row - b.row)) >= 3
+
+/**
+ * The cities the computer sends its figures out for. With two standing, the third is planned for ahead of the Irrigation it
+ * takes, so that a figure is on the place before the tech is bought.
+ */
+export function plannedCityLimit(state: GameState, player: Playerhand): number {
+  const limit = cityLimitOf(player)
+  return limit < WANTED_CITIES && ownCityPieces(state, player).length >= limit ? WANTED_CITIES : limit
+}
+
+/** Whether Irrigation bought now would be used in the next Start of Turn: figures stand where the third city can be founded. */
+export function irrigationReady(state: GameState, player: Playerhand): boolean {
+  const owner = irrigated(player)
+  const taken: Cell[] = []
+  for (const figure of foundingFiguresOf(state, owner)) {
+    const cell = mapCellOf(state.board, figure)
+    if (cell !== null && foundCityCheck(state, owner, figure).ok && taken.every((other) => apart(cell, other))) taken.push(cell)
+  }
+  return ownCityPieces(state, player).length + taken.length >= WANTED_CITIES
+}
+
+/** What fills the tech pyramid: the techs, and the cards placed in it (Sir Isaac Newton). */
+export const occupantsOf = (player: Playerhand): Parameters<typeof pyramidNoRoomReason>[0] =>
+  [...player.techsChosen, ...player.pyramidPlacements] as Parameters<typeof pyramidNoRoomReason>[0]
+
+/** The level II row holds four: once three are in it, the last room is left to no one tech. */
+const RESERVED_BELOW = 3
+
+const landOf = new WeakMap<GameState['board'], { readonly site: boolean; readonly unknown: boolean }>()
+
+/** Whether the explored map has a place for another city, and whether there is still something beside the unknown. */
+function landFor(board: GameState['board']): { readonly site: boolean; readonly unknown: boolean } {
+  let land = landOf.get(board)
+  if (land === undefined) {
+    const map = readMap(board)
+    land = { site: citySites(board, map, DEFAULT_WEIGHTS).length > 0, unknown: map.frontier.length > 0 }
+    landOf.set(board, land)
+  }
+  return land
+}
+
+/**
+ * Whether this tech is to wait (human, 2027-01-02): Irrigation until its city can be founded, while there can be a place for
+ * one. While there is such a place, another level II tech also leaves the only free level II room of the pyramid, so that a
+ * level I tech the computer can use is bought meanwhile. Never the row's last room: a city it cannot reach would close it.
+ */
+export function waitsForIrrigation(state: GameState, player: Playerhand, tech: { readonly name: string; readonly level: number }): boolean {
+  if (tech.name !== IRRIGATION && tech.level !== 2) return false
+  if (player.techsChosen.some((owned) => owned.name === IRRIGATION)) return false
+  if (tech.name === IRRIGATION) {
+    if (irrigationReady(state, player)) return false
+    const land = landFor(state.board)
+    return land.site || land.unknown
+  }
+  const occupants = occupantsOf(player)
+  const onlyRoom = occupants.filter((each) => each.level === 2).length < RESERVED_BELOW &&
+    pyramidNoRoomReason([...occupants, { level: 2 } as (typeof occupants)[number]], 2) !== undefined
+  return onlyRoom && landFor(state.board).site
+}
+
+/** The level of tech worth waiting a turn's trade for. */
+export const SAVED_FOR = 3
+
+/**
+ * The level III tech the computer is saving its trade for (human, 2027-01-02: it matters much more than a building hurried
+ * now): the pyramid has room, Research is still to come, and the trade it has, or will have with one more turn's collection,
+ * pays for it. `trade` counts the collection still coming in this Start of Turn.
+ */
+function savingOf(state: GameState, player: Playerhand): { readonly cost: number; readonly trade: number; readonly income: number } | undefined {
+  const turn = turnStatus(state)
+  if (player.techsChosen.some((tech) => player.researchTurns[tech.name] === turn.currentTurn)) return undefined
+  if (pyramidNoRoomReason(occupantsOf(player), SAVED_FOR) !== undefined) return undefined
+  const cost = researchTradeCostOf(SAVED_FOR, player.civilization?.name, ownsActiveWonder(state, player.playerId, PORCELAIN_TOWER_ASSET_ID))
+  if (cost === null || !state.techs.some((tech) => tech.level === SAVED_FOR && !player.techsChosen.some((owned) => owned.name === tech.name))) return undefined
+  const income = tradeAroundCitiesOf(state, player)
+  const collecting = turn.players.find((each) => each.playerId === player.playerId)?.phase === 'SOT'
+  const trade = Math.min(tradeCeilingOf(player.civilization?.name), player.stats.trade + (collecting ? income : 0))
+  return trade + income >= cost ? { cost, trade, income } : undefined
+}
+
+/** The trade a level III tech one collection away can be counted with, while it is being saved for. */
+export function savedTrade(state: GameState, player: Playerhand): number | undefined {
+  const saving = savingOf(state, player)
+  return saving === undefined || saving.trade >= saving.cost ? undefined : saving.trade + saving.income
+}
+
+/** A cheaper tech is not bought while one more collection reaches level III; Irrigation with its city ready is. */
+export function waitsForSavings(state: GameState, player: Playerhand, tech: { readonly name: string; readonly level: number }): boolean {
+  if (tech.level >= SAVED_FOR) return false
+  if (tech.name === IRRIGATION && irrigationReady(state, player)) return false
+  const saving = savingOf(state, player)
+  return saving !== undefined && saving.trade < saving.cost
+}
+
+/** Whether paying `trade` would put the level III tech out of reach, now or at the next collection. */
+export function breaksSavings(state: GameState, player: Playerhand, trade: number): boolean {
+  const saving = savingOf(state, player)
+  if (saving === undefined || trade <= 0) return false
+  const left = saving.trade - trade
+  return saving.trade >= saving.cost ? left < saving.cost : left + saving.income < saving.cost
+}
+
+/** Whether what led from `before` to `after` spent trade the player is saving for a level III tech (`breaksSavings`). */
+export function spendsSavings(before: GameState, after: GameState, playerId: string): boolean {
+  const player = findPlayer(before, playerId)
+  const left = findPlayer(after, playerId)?.stats.trade
+  return player !== undefined && left !== undefined && breaksSavings(before, player, player.stats.trade - left)
+}
+
+/**
+ * Whether a move may spend the saved trade after all: someone is about to win (then the tech can wait, or never comes), it
+ * is a culture step and a level III tech is owned already, or it makes the player much safer, by more than an army is worth
+ * (`risk` is how much more a rival could take after the move, `replyRisk`).
+ */
+export function worthBreakingSavings(state: GameState, playerId: string, action: string | undefined, risk: number, w: Weights): boolean {
+  const player = findPlayer(state, playerId)
+  if (player === undefined) return true
+  if (risk < -(w.army ?? 0)) return true
+  if (action === 'cultureAdvance' && player.techsChosen.some((tech) => tech.level === SAVED_FOR)) return true
+  return state.players.some((each) => victoryInReach(state, each))
 }
 
 /** The techs of the advised path as a whole, so that each is judged by what it adds to those already owned. */
@@ -178,9 +315,6 @@ function canExplore(state: GameState, playerId: string, pieceId: string): boolea
   return (options?.explore.length ?? 0) > 0
 }
 
-/** Cities may not share their outskirts: three squares or more apart, diagonals included (base rulebook p. 13). */
-const apart = (a: Cell, b: Cell): boolean => Math.max(Math.abs(a.column - b.column), Math.abs(a.row - b.row)) >= 3
-
 /**
  * "Explore with the army, so that the scout can build a new city." While a city is missing in the opening, what an army can uncover
  * comes first (the human, 2026-12-30): there may be a better place under it, and opening it costs no scout anything. An army that
@@ -197,7 +331,7 @@ export function citiesFirst<T extends TriedMove>(
 ): { readonly urged?: T; readonly tried: readonly T[] } {
   const player = findPlayer(state, playerId)
   if (player === undefined || w.earlyCity <= 0 || turnStatus(state).currentTurn > 3) return { tried }
-  const missing = Math.min(cityLimitOf(player), WANTED_CITIES) - ownCityPieces(state, player).length
+  const missing = Math.min(plannedCityLimit(state, player), WANTED_CITIES) - ownCityPieces(state, player).length
   // Scouts before armies: under the Republic an army can found a city too, and it is the one with other things to do
   const isArmy = (assetId: string): boolean => assetId.endsWith('army')
   const settlers = [...foundingFiguresOf(state, player)].sort((a, b) => Number(isArmy(a.assetId)) - Number(isArmy(b.assetId)))
@@ -208,7 +342,9 @@ export function citiesFirst<T extends TriedMove>(
   const siteOf = (after: GameState, pieceId: string): Cell | null => {
     const figure = after.board.pieces.find((piece) => piece.id === pieceId)
     const owner = findPlayer(after, playerId)
-    if (figure === undefined || owner === undefined || !foundCityCheck(after, owner, figure).ok) return null
+    // The place counts before the Irrigation that the third city takes is bought
+    const settled = owner !== undefined && plannedCityLimit(after, owner) > cityLimitOf(owner) ? irrigated(owner) : owner
+    if (figure === undefined || settled === undefined || !foundCityCheck(after, settled, figure).ok) return null
     return mapCellOf(after.board, figure)
   }
   // Only as many wait as cities are missing, each on a place that leaves room for the others

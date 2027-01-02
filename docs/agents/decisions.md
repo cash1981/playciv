@@ -2218,6 +2218,16 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   one tree of moves, the opponent's included, judged by the evaluation. It is deterministic (a number of rounds, no clock) and
   is run by `benchmark:computer --a search`. It gets into a level only when it is shown to play better: on 42 games it won
   20 against the raider and normal 21, at many times the thinking time.
+- **Changes are measured on a mirrored match** (human, 2027-01-02; `scripts/mirror.ts`, `benchmark:computer --mirror`): both
+  seats play the same civilization, each map tile lies on two squares that mirror each other, with the same in its huts and
+  villages, and every seed gives other tiles. A tile with a relic is not dealt, as a relic exists once. Cards drawn into a hand
+  are still luck, so a seed is also played with the strategies swapped.
+- **A white figure may name its owner** (2027-01-02; `whiteFigureIsOf`): it belongs to its civilization's player, and where two
+  players have that civilization, which only the mirrored match does, to the one in its `ownerId`, with a supply of one each.
+  No real game sets it on a figure, so nothing changes there. The mirrored match sets it, which lets Russia and Spain play
+  themselves.
+- **It switches a social policy with Bureaucracy** (human, 2027-01-02): the button and the switch are one move, weighed like
+  any other, once in a turn, and the other side of the same card is among the choices.
 - **Training per civilization** adjusts a factor on the plain numbers and points on each tech and social policy, within a
   factor of 0.5 to 2 and 12 points (2026-12-30). What no training found, as the Greek opening, stays when a civilization's
   trained numbers are checked and dropped: the check compares the numbers with and without it (2026-12-31).
@@ -2228,6 +2238,20 @@ Asked for by the human (issue #195, 2026-12-25): one person against the computer
   tech before the culture steps that cost trade, and more care for defence on the way to a culture victory. Each is something
   `evaluate` values, with its own number in the weights: 0 switches it off, and training tunes it. It is advice, not a rule, so
   a better move elsewhere can outweigh it.
+- **Irrigation waits for its city** (human, 2027-01-02; `strategy.ts`): the computer researches it only when the third city
+  can be founded at the next Start of Turn, and no longer waits once the whole map is uncovered with no place left. While
+  there is a place, another level II tech does not take the only free level II room of the pyramid, so that a level I tech it
+  can use is bought meanwhile; the fourth and last room of that row is never reserved. With two cities it sends a figure to a
+  third place before it has the tech. This is a rule for research, not a value: a free tech is chosen as before.
+  Regression: `computer-irrigation.test.ts`.
+- **Trade is saved for a level III tech** (human, 2027-01-02; `strategy.ts`): when the pyramid has room for one and the
+  trade in hand pays for it, now or with one more turn's collection, the computer buys no cheaper tech before it has it
+  (Irrigation with its city ready excepted) and spends no trade that would put it out of reach: not on a hurried building,
+  unit, figure or wonder, a culture step or an ability. It does spend it when someone is about to win, on a culture step
+  once it owns a level III tech, and on what makes it much safer (by more than an army is worth; the easy computer does
+  not look at danger, so it does not). Its scoring also
+  counts a level III tech one collection away, so that gaining trade is not marked down. This applies to every level III
+  tech the pyramid has room for, not only the first. Regression: `computer-saving.test.ts`.
 - **While a city is missing in turns 1 to 3, its armies move before its scout** (`citiesFirst`): first what an army can
   uncover (human, 2026-12-30: there may be a better place under it, and a second city early matters much). An army that can
   open a tile does, else one army steps to where it can and opens it. Only then does a scout that can reach a place for a
