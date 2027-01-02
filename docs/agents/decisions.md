@@ -1901,6 +1901,10 @@ Source: `packages/server/src/auth.ts`, `routes/auth.ts`, `notifications.ts`, `tu
 
 - Content-hashed `/assets/` files are cached for a year; `index.html` keeps the host default (`max-age=0, must-revalidate`).
 - The build writes a build id and `/version.json`; the page offers, never forces, a reload when the deployed id differs.
+- **Pages are read at `https://www.playciv.app`** (human, 2027-01-02): a browser stores the games played on the device and
+  the session apart for each address, and Chrome shows both as `playciv.app`. A page opened at `playciv.app`, or over
+  http, is sent there with a 302; the API and a page's own files are not. Games saved on the device at `playciv.app` are
+  not moved. A Cloudflare rule sending `www` the other way would make a loop. Regression: `worker/test/redirect.test.ts`.
 - Unverified until deployed: that `_headers` applies to the Worker's asset responses.
 - In development the web app imports the engine from `packages/engine/dist`; engine changes need
   `pnpm --filter @civ/engine build` (or `tsc --watch`) and a reload.

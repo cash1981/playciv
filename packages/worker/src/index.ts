@@ -3,7 +3,7 @@
  *
  * Serves the built SPA (`packages/web/dist`) as static assets, and runs the
  * Hono API itself against the D1 binding for every `/api/*` request, so
- * `playciv.app` stays a single origin with no CORS and no second host. This
+ * the site stays a single origin with no CORS and no second host. This
  * replaced the Render proxy when MongoDB was dropped — D1 queries run on
  * workerd, the MongoDB cursor queries never did. See `docs/agents/decisions.md`.
  *
@@ -53,6 +53,21 @@ interface Env {
   readonly APP_ORIGIN?: string
 }
 
+/** The one address pages are read at: a browser keeps the games saved on the device apart for each address. */
+const SITE_ORIGIN = 'https://www.playciv.app'
+
+/**
+ * Sends a page asked for at `playciv.app`, or over plain http, on to {@link SITE_ORIGIN}. Only a page being opened: the
+ * API and the files of a page already open there are still answered, as a redirect to another origin would break it. A
+ * 302, which no browser remembers, so that it can be taken back.
+ */
+function toSiteOrigin(request: Request, url: URL): Response | undefined {
+  const elsewhere = url.hostname === 'playciv.app' || (url.hostname === 'www.playciv.app' && url.protocol === 'http:')
+  if (!elsewhere || (request.method !== 'GET' && request.method !== 'HEAD')) return undefined
+  const opened = request.headers.get('sec-fetch-mode') === 'navigate' || (request.headers.get('accept') ?? '').includes('text/html')
+  return opened ? Response.redirect(`${SITE_ORIGIN}${url.pathname}${url.search}`, 302) : undefined
+}
+
 // One app per binding. An isolate handles many requests, and the routes are
 // stateless, so rebuilding the Hono app on every request is wasted work. Keyed
 // by the binding object because `env` itself is not guaranteed to be stable.
@@ -100,7 +115,7 @@ export default {
     const url = new URL(request.url)
 
     if (!url.pathname.startsWith('/api/')) {
-      return env.ASSETS.fetch(request)
+      return toSiteOrigin(request, url) ?? env.ASSETS.fetch(request)
     }
 
     const watched = liveSocketGameId(url.pathname)
