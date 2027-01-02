@@ -1735,6 +1735,11 @@ export interface BarbarianOffer {
   readonly square: string
   readonly column: number
   readonly row: number
+  /**
+   * The turn in which a figure taken from this offer may not move. Absent when it may move at once: the Zulu found the hut
+   * with a city in Start of Turn (and on offers saved before this field).
+   */
+  readonly lockedTurn?: number
 }
 
 /** One answer to a barbarian offer, and why it is stopped now (`null` when it can be chosen). */

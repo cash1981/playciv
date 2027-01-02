@@ -27,6 +27,7 @@ import { draw } from './draw.js'
 import { nativeArtCulture, resolveManualNativeArt, resolveNativeArt } from './native-art.js'
 import type { DrawInput } from './draw.js'
 import { placeUnchecked, removePiece } from './board.js'
+import { turnStatus } from '../turn.js'
 
 export type AutoVillage = 'citystate' | 'greatperson' | 'barbarian' | { readonly nativeArt: 3 | 6 }
 
@@ -61,6 +62,7 @@ export function resolveAutoVillage(
   kind: AutoVillage,
   square: string,
   at: string | undefined,
+  figureMovesAtOnce = false,
 ): ResolvedVillage | undefined {
   const player = findPlayer(drawn, playerId)
   if (player === undefined) return undefined
@@ -78,7 +80,7 @@ export function resolveAutoVillage(
       kind === 'citystate'
         ? placeCityState(spent, player, token, square, at)
         : kind === 'barbarian'
-          ? offerBarbarian(spent, player, token, square)
+          ? offerBarbarian(spent, player, token, square, figureMovesAtOnce)
           : gainFromVillage(spent, player, `the village on ${square}`, at)
   }
   if (worked === undefined) return undefined
@@ -127,9 +129,12 @@ function placeCityState(state: GameState, player: Playerhand, token: MapToken, s
 }
 
 /** A Friendly Barbarian: the choice is the player's, so an offer is opened where the hut lay (`assisted-barbarian.ts`). */
-function offerBarbarian(state: GameState, player: Playerhand, token: MapToken, square: string): Worked {
+function offerBarbarian(state: GameState, player: Playerhand, token: MapToken, square: string, figureMovesAtOnce: boolean): Worked {
   const [id, rng] = nextId(state.rng)
-  const offer: BarbarianOffer = { id, playerId: player.playerId, square, column: token.cell.column, row: token.cell.row }
+  const offer: BarbarianOffer = {
+    id, playerId: player.playerId, square, column: token.cell.column, row: token.cell.row,
+    ...(figureMovesAtOnce ? {} : { lockedTurn: turnStatus(state).currentTurn }),
+  }
   const opened = withBarbarianOffers({ ...state, rng }, [...(state.barbarianOffers ?? []), offer])
   const line = `found Friendly Barbarians in the hut on ${square}: a free unit, or a free army or scout there`
   return { state: appendPublicLog(opened, player.username, player.playerId, line), countedIds: [] }

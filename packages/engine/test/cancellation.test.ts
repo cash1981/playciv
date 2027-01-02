@@ -124,6 +124,19 @@ describe('cancellation', () => {
       expect(targetsOf(current, ids['joust'] ?? '')).toEqual([])
     })
 
+    // Unofficial ruling 173: no card or tech cancels any culture card the holder plays, a cancellation included
+    it.each([['tv', A], ['counter', C]] as const)('keeps a cancellation made with the holder\'s culture card against %s', (card, owner) => {
+      const { baseline, ids } = cultureScene()
+      const shielded = unwrap(revealTech(unwrap(chooseTech(baseline, { playerId: B, techName: 'Mass Media' })), { playerId: B, techName: 'Mass Media' }))
+      const current = act(shielded, A, ids['event'] ?? '', 'target')
+      const first = unwrap(cancel(current, shielded, ids['joust'] ?? ''))
+      const before = JSON.stringify(first)
+      expect(counter(first, current, owner, ids[card] ?? '')).toMatchObject({ ok: false, error: { reason: expect.stringContaining('Mass Media') } })
+      expect(JSON.stringify(first)).toBe(before)
+      const listed = toPlayerView(first, owner).cancellations?.responseCards.find((c) => c.itemId === ids[card])
+      expect(listed?.targets).toEqual([])
+    })
+
     it('does not protect a hidden Mass Media', () => {
       const { baseline, current, ids } = withMassMedia(false)
       expect(cancel(current, baseline, ids['joust'] ?? '').ok).toBe(true)

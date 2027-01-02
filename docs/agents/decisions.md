@@ -421,7 +421,9 @@ Printed texts are in `packages/engine/src/data/`.
 - **Mass Media's shield** (human text: "regardless of other game effects"): a revealed Mass Media makes its owner's
   culture-card events an invalid target for every canceller, with nothing paid. A hidden Mass Media does not shield (it is
   private and not in play), nor does it shield city actions or resource abilities. The legacy log-only plays of Jousting
-  Tourney and Bread and Circuses also refuse a named player with Mass Media revealed.
+  Tourney and Bread and Circuses also refuse a named player with Mass Media revealed. It covers every culture card its
+  holder plays, so a cancellation they made with one cannot be countered (human 2027-01-02; unofficial ruling 173). A
+  culture card spent as a resource is not a played card. Regression: `cancellation.test.ts`.
 - **United Nations** (human): culture events cannot target its owner against their will. The game cannot ask, so a culture
   event that names an owner or moves their figures needs the player's confirmation that each owner agreed, and the log says
   so. A blockaded wonder protects nobody.
@@ -1287,6 +1289,10 @@ its lead army is on the square. The board Undo of the move calls the battle off 
     square. A figure is refused when the square is at the stacking limit, no such figure is left in the supply or another
     player's army stands there; the player then takes a unit. The answer has an undo (card back in its deck, or figure removed;
     it is not offered if the figure has moved) which reopens the offer. The Chinese still gain 3 culture for the hut. "No thanks" declines it (also undoable).
+    A figure taken in the turn the hut was found cannot move until the next turn (official FAQ; human 2027-01-02): travel,
+    exploring, Galileo, Steam Power and Hannibal are refused, Migrants, Colonists and Immigrants may move it (unofficial rulings 286 and
+    403). Another player's Disoriented, Lost or Out of Position still moves it: the rulings speak of the owner's own moves.
+    The Zulu who find the hut with a Start of Turn city may move it at once (404). Regression: `village-reward.test.ts`.
     The Draw buttons resolve Native Art and Great Person villages immediately (`drawResolvingVillage`). A City-state or
     Friendly Barbarian from a Draw button stays in the hand. The Teacher hut remains a Start of Turn action (`sot:teacher`).
 - **Relic markers** (F&F p. 9, W&W): tiles 15a, 16a, 17a, 22b and 23b carry Atlantis, the School of Confucius, the Seven
@@ -1320,7 +1326,8 @@ resource token does not block.
 - **Steam Power** (City Management, a Silk; text from the card art): all figures in one square move to an explored water
   square and are locked; a water source may name itself (rule 193+). The stacking limit applies; armies may land on other
   players' figures, a group with a scout may not (rule 196). Communism-locked sources and Brandenburg outskirts are refused.
-- Galileo and Steam Power refuse a source holding a figure already moved this turn rather than leave it behind.
+- Galileo and Steam Power refuse a source holding a figure already moved this turn, or new from Friendly Barbarians,
+  rather than leave it behind. Hannibal leaves such a figure and may move the others.
 - **Movement culture cards:** Migrants (2), Colonists (4) and Immigrants (6) move one own figure by travel rules;
   Disoriented (2), Lost (3) and Out of Position (4) move every figure of another player in a square (never water, as
   printed). Destinations must be empty. They cross like travel, other players' figures only with Flight (human), skip the

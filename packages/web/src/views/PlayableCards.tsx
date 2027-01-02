@@ -328,16 +328,16 @@ export function PlayCardControl({
       : cardMove?.kind === 'one'
         ? cardMoveSources(view.board, viewer, turnNumber, 'one')
         : cardMove?.kind === 'hannibal'
-          ? cardMoveSources(view.board, viewer, turnNumber, 'one')
+          ? cardMoveSources(view.board, viewer, turnNumber, 'hannibal')
           : groupSourceCells
   ).filter((cell) => !isLockedSquare(cell))
   const moveFigureChoices =
     cardMove?.kind === 'one' && moveFrom !== null
-      ? cardMoveFigureChoices(view.board, viewer, moveFrom, turnNumber)
+      ? cardMoveFigureChoices(view.board, viewer, moveFrom, turnNumber, 'one')
       : []
   const hannibalSourceFigures =
     cardMove?.kind === 'hannibal' && moveFrom !== null
-      ? cardMoveFigureChoices(view.board, viewer, moveFrom, turnNumber)
+      ? cardMoveFigureChoices(view.board, viewer, moveFrom, turnNumber, 'hannibal')
       : []
   const hannibalDestinationCount =
     cardMove?.kind === 'hannibal' && moveTo !== null
@@ -755,7 +755,7 @@ export function PlayCardControl({
       return
     }
     if (cardMove?.kind === 'hannibal') {
-      const sourceFigures = cardMoveFigureChoices(view.board, viewer, from, turnNumber)
+      const sourceFigures = cardMoveFigureChoices(view.board, viewer, from, turnNumber, 'hannibal')
       const room = Math.max(0, viewer.stackingLimit - figuresAt(view.board, viewer, to).length)
       const selected = sourceFigures.slice(0, room)
       if (selected.length === 0) {
@@ -819,7 +819,7 @@ export function PlayCardControl({
       return
     }
     if (cardMove?.kind === 'one') {
-      const choices = cardMoveFigureChoices(view.board, viewer, from, turnNumber)
+      const choices = cardMoveFigureChoices(view.board, viewer, from, turnNumber, 'one')
       if (choices.length === 0) {
         setMoveHint('No figure there may be moved by this card.')
         return

@@ -309,7 +309,7 @@ export interface PieceMovement {
    * Galileo's and Steam Power's City Management lock does not (unofficial rule 287). Older saves
    * and moves that clear the field leave it absent.
    */
-  readonly reason?: 'travel' | 'galileo' | 'steamPower'
+  readonly reason?: 'travel' | 'galileo' | 'steamPower' | 'barbarian'
   /** Locked because another of the player's figures moved, with this one part way through its move. */
   readonly endedByAnother?: true
 }

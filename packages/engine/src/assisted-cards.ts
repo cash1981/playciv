@@ -79,7 +79,7 @@ import { brandenburgForbiddenFor } from './brandenburg.js'
 import { communismLocksOf } from './communism.js'
 import type { BoardPiece, PieceMovement } from './board.js'
 import {
-  canCultureMoveFigure,
+  canCityMoveFigure,
   cardWaterRulesOf,
   checkCardRoute,
   figuresAt,
@@ -1222,8 +1222,8 @@ function automate(
       if (figures.length === 0) {
         return err(`No figure of yours stands on ${squareLabel(from)}.`)
       }
-      if (figures.some((figure) => !canCultureMoveFigure(figure, turnStatus(state).currentTurn))) {
-        return err(`A figure on ${squareLabel(from)} has already been moved by Galileo or Steam Power this turn and cannot move again.`)
+      if (figures.some((figure) => !canCityMoveFigure(figure, turnStatus(state).currentTurn))) {
+        return err(`A figure on ${squareLabel(from)} cannot move again this turn: Galileo or Steam Power moved it, or it just came from Friendly Barbarians.`)
       }
       if (communismLocksOf(state).some((cell) => sameCell(cell, from))) {
         return err(`${squareLabel(from)} is locked by Communism; no figure may leave it this turn.`)
@@ -1308,7 +1308,7 @@ function automate(
         return err('Choose a source square with your figures and another square with your figures.')
       }
       if (sameCell(from, to)) return err('Hannibal moves figures to another square.')
-      const sourceFigures = cardMoveFigureChoices(state.board, player, from, turnStatus(state).currentTurn)
+      const sourceFigures = cardMoveFigureChoices(state.board, player, from, turnStatus(state).currentTurn, 'hannibal')
       if (sourceFigures.length === 0) return err(`No movable figure of yours stands on ${squareLabel(from)}.`)
       if (communismLocksOf(state).some((cell) => sameCell(cell, from))) {
         return err(`${squareLabel(from)} is locked by Communism; no figure may leave it this turn.`)
@@ -1364,7 +1364,7 @@ function automate(
       if (communismLocksOf(state).some((cell) => sameCell(cell, from))) {
         return err(`${squareLabel(from)} is locked by Communism; no figure may leave it this turn.`)
       }
-      const choices = cardMoveFigureChoices(state.board, player, from, turnNumber)
+      const choices = cardMoveFigureChoices(state.board, player, from, turnNumber, 'one')
       const figureId = payload?.figureId
       const figure =
         figureId === undefined

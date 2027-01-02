@@ -6,7 +6,7 @@
  */
 import { reverseAssistedAction } from './assisted.js'
 import { angkorSecondOf } from './assisted-angkor.js'
-import { cityActionOf, playerOf, resourceAbilityOf, techBlock, useTurnAction } from './assisted-core.js'
+import { cityActionOf, massMediaShield, playerOf, resourceAbilityOf, techBlock, useTurnAction } from './assisted-core.js'
 import { currentTurnOf } from './assisted-tech-abilities.js'
 import { itemPaymentIds, joinList, kremlinItemChoices, paymentFailureText, spendResource } from './assisted-resources.js'
 import type { ResourcePaymentChoice, SpendChoice } from './assisted-resources.js'
@@ -162,20 +162,28 @@ function canCancel(name: string, record: AssistedActionRecord, playerId: string,
   return name === 'Jousting Tourney' || name === 'Primetime TV' || name === 'Civil Service'
 }
 
+/** Why Mass Media keeps this cancellation standing: it was made with a culture card by a player who has the tech revealed. */
+function counterShield(state: GameState, event: CancellationEvent): string | undefined {
+  if (event.tech !== undefined || !event.card.kind.startsWith('culture')) return undefined
+  const canceller = playerOf(state, event.playerId)
+  return canceller === undefined ? undefined : massMediaShield(canceller)
+}
+
 /**
  * Whether a reaction can undo the latest event. An event of a culture card is a culture event: Jousting Tourney,
  * Primetime TV, Civil Service and another player's Twain stop it, and Bread and Circuses when it cancelled a card the
  * canceller played. An event of a tech is a resource ability: Primetime
  * TV, Mass Media and another player's Twain stop it; so do Jousting Tourney and Civil Service when a culture card paid its
  * Spy (the card is what is cancelled), and Bread and Circuses when that card was A Gift from Afar whose coin went to the
- * canceller. King only protects his holder's city action from a cancellation.
+ * canceller. King only protects his holder's city action from a cancellation. A culture card played as a cancellation by a
+ * player with Mass Media cannot be canceled by any of them (`counterShield`).
  */
 function canCounter(name: string, event: CancellationEvent, playerId: string, state: GameState): boolean {
   if (name === KING_NAME) {
     const record = state.assistedActions.find((r) => r.logId === event.targetLogId)
     return event.kind === 'cancel' && record !== undefined && cityActionOf(record) !== undefined && record.playerId === playerId
   }
-  if (event.kind === 'protect') return false
+  if (event.kind === 'protect' || counterShield(state, event) !== undefined) return false
   const twain = name === TWAIN_NAME && event.playerId !== playerId
   if (event.tech !== undefined) {
     const card = event.payment?.kind === 'card'
@@ -494,6 +502,9 @@ export function applyCancellation(
     if (!sameRoster(baseline, state)) return reject('Player membership changed since this cancellation. A table-agreed manual correction is required.')
     const reaction = reactionFrom(state, baseline, input.playerId, input.command)
     if (!reaction.ok) return reject(reaction.error)
+    // King does not cancel: he protects his holder's city action
+    const shield = reaction.value.name === KING_NAME ? undefined : counterShield(state, latest)
+    if (shield !== undefined) return reject(shield)
     if (!canCounter(reaction.value.name, latest, input.playerId, state)) return reject('The printed card text does not permit this target.')
     const protect = reaction.value.name === KING_NAME
     // Back to the game as it was: its own turn is the boundary for what was written, not the turn of the action

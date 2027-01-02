@@ -2516,7 +2516,9 @@ export function BoardView({
                     <span>{selected.label} is locked by Communism this turn and may not leave its square.</span>
                   ) : selectedMovement.locked ? (
                     <span>
-                      {selected.label} has no movement left this turn. Undo a move on the board to move it again.
+                      {selected.movement?.reason === 'barbarian'
+                        ? `${selected.label} came from Friendly Barbarians this turn and cannot move until the next turn.`
+                        : `${selected.label} has no movement left this turn. Undo a move on the board to move it again.`}
                       {selectedMovement.explore.length > 0 && ' It can still explore the squares marked Explore.'}
                     </span>
                   ) : selectedMovement.remaining === 0 ? (

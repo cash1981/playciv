@@ -87,7 +87,7 @@ export const steamPower: AssistedActionDefinition = {
     const turnNumber = turnStatus(state).currentTurn
     const figures = steamPowerFiguresAt(state.board, player, from, turnNumber)
     if (figures.length === 0) {
-      return err(rejected('steamPower', blocked('unavailable', `None of your figures can be moved from ${squareLabel(from)}: it holds no figure of yours, or one that Galileo or Steam Power already moved this turn.`)))
+      return err(rejected('steamPower', blocked('unavailable', `None of your figures can be moved from ${squareLabel(from)}: it holds no figure of yours, or one that cannot move again this turn.`)))
     }
     if (communismLocksOf(state).some((cell) => sameCell(cell, from))) {
       return err(rejected('steamPower', blocked('unavailable', `${squareLabel(from)} is locked by Communism; no figure may leave it this turn.`)))

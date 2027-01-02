@@ -181,7 +181,8 @@ export const foundCity: AssistedActionDefinition = {
     const huts: { readonly historyId: string; readonly pieceId: string; readonly from: { readonly x: number; readonly y: number }; readonly itemId: string }[] = []
     for (const token of mapTokensOf(working.board)) {
       if (token.sheet !== 'HUTS' || !check.zuluHuts.includes(squareLabel(token.cell))) continue
-      const next = collectMapToken(working, player.playerId, token, { at: context.at, chineseCulture: false })
+      // A Start of Turn city, so a figure from Friendly Barbarians may still move this turn (unofficial ruling 404)
+      const next = collectMapToken(working, player.playerId, token, { at: context.at, chineseCulture: false, figureMovesAtOnce: true })
       const collection = next?.tokenCollections?.at(-1)
       if (next === undefined || collection === undefined) continue
       working = next

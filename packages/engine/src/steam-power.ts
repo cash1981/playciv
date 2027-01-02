@@ -16,7 +16,7 @@ import type { Cell } from './blockade.js'
 import type { Board, BoardPiece } from './board.js'
 import { columnLabel, isMapCell, mapTop } from './board.js'
 import { isExploredCell } from './explore.js'
-import { canCultureMoveFigure, figureBelongsTo, figuresAt, metropolisSquares, occupancyOf } from './movement.js'
+import { canCityMoveFigure, figureBelongsTo, figuresAt, metropolisSquares, occupancyOf } from './movement.js'
 import type { FigureOwner } from './movement.js'
 import { terrainAt } from './terrain.js'
 
@@ -29,8 +29,8 @@ const isScout = (piece: BoardPiece): boolean => piece.assetId.endsWith('scout')
 
 /**
  * The figures Steam Power moves from `cell`: all of the owner's figures there ("move all of your
- * figures in one square"). Empty when any of them was already moved by Galileo or Steam Power this
- * turn, since the square cannot then be moved as a whole.
+ * figures in one square"). Empty when any of them cannot move again this turn (moved by Galileo or
+ * Steam Power, or new from Friendly Barbarians), since the square cannot then be moved as a whole.
  */
 export const steamPowerFiguresAt = (
   board: Board,
@@ -39,7 +39,7 @@ export const steamPowerFiguresAt = (
   turnNumber: number,
 ): readonly BoardPiece[] => {
   const figures = figuresAt(board, owner, cell)
-  return figures.every((piece) => canCultureMoveFigure(piece, turnNumber)) ? figures : []
+  return figures.every((piece) => canCityMoveFigure(piece, turnNumber)) ? figures : []
 }
 
 /** The squares whose figures Steam Power can move as a whole. */

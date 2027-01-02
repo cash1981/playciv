@@ -87,7 +87,9 @@ export const movementOf = (piece: BoardPiece, turnNumber: number): PieceMovement
 export const lockedReason = (label: string, movement: PieceMovement): string =>
   movement.endedByAnother === true
     ? `${label} stopped when another of your figures moved. Undo that move to move it again.`
-    : `${label} has no movement left this turn. Undo a move on the board to move it again.`
+    : movement.reason === 'barbarian'
+      ? `${label} came from Friendly Barbarians this turn and cannot move until the next turn.`
+      : `${label} has no movement left this turn. Undo a move on the board to move it again.`
 
 /** The total of a Movement expression such as `3+1`. */
 export function movementTotal(expression: string): number {
@@ -857,6 +859,13 @@ export const movedByGalileoThisTurn = (piece: BoardPiece, turnNumber: number): b
 /** Whether a movement culture card may pick the figure this turn. */
 export const canCultureMoveFigure = (piece: BoardPiece, turnNumber: number): boolean =>
   !movedByGalileoThisTurn(piece, turnNumber)
+
+/**
+ * Whether Galileo or Steam Power may pick the figure this turn. They are not movement cards, so a figure that came from
+ * Friendly Barbarians this turn stays where it is (official FAQ; unofficial rulings 286 and 403).
+ */
+export const canCityMoveFigure = (piece: BoardPiece, turnNumber: number): boolean =>
+  canCultureMoveFigure(piece, turnNumber) && movementOf(piece, turnNumber)?.reason !== 'barbarian'
 
 /**
  * Who moves for a movement culture card, and their stacking limit. With it the path crosses squares as ordinary travel

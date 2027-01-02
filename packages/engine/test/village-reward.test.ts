@@ -7,7 +7,7 @@ import { withPieceInArea } from './assisted-fixture.js'
 import { describe, expect, it } from 'vitest'
 
 import { performAssistedAction, reverseAssistedAction } from '../src/assisted.js'
-import { placePiece, removePiece, undoLastBoardChange } from '../src/actions/board.js'
+import { placePiece, removePiece, travelFigure, undoLastBoardChange } from '../src/actions/board.js'
 import { draw } from '../src/actions/draw.js'
 import { discardItem, revealItem } from '../src/actions/player.js'
 import { initiateUndo } from '../src/actions/undo.js'
@@ -22,6 +22,11 @@ import { unwrap } from '../src/result.js'
 import { findPlayer, toPlayerView } from '../src/state.js'
 import type { GameState, Playerhand } from '../src/state.js'
 import { mapTokensOf } from '../src/zheng-he.js'
+import { figureMovementOptions } from '../src/movement.js'
+import { cardMoveFigureChoices, cardMoveSources } from '../src/card-movement.js'
+import { galileoFiguresAt, galileoSources } from '../src/galileo.js'
+import { steamPowerFiguresAt } from '../src/steam-power.js'
+import { turnStatus } from '../src/turn.js'
 
 import { CASH1981, KARANDRAS1, firstCivGame } from './fixture.js'
 
@@ -391,6 +396,53 @@ describe('a Great Person village with a choice (Greeks)', () => {
     expect(kept.board.pieces.length).toBe(before + 1)
     // No assisted action owns that marker: the board Undo must not take it off and leave the card in the hand
     expect(undoLastBoardChange(kept, CASH1981).ok).toBe(false)
+  })
+})
+
+// Official FAQ: a figure gained from the barbarian hut cannot move until the next turn
+describe('a figure from Friendly Barbarians', () => {
+  const taken = (choice: 'army' | 'scout') => {
+    const { state, armyId } = scene('Friendly Barbarian', 'resources/hut')
+    const moved = collect(state, armyId)
+    const offer = moved.barbarianOffers?.[0]
+    const claimed = unwrap(performAssistedAction(moved, { playerId: CASH1981, action: 'claimBarbarian', requestId: 'take', payload: { offerId: offer?.id ?? '', choice } }))
+    const figure = claimed.board.pieces.at(-1) as BoardPiece
+    return { claimed, figure }
+  }
+  const turn = (state: GameState) => turnStatus(state).currentTurn
+  const optionsOf = (state: GameState, figure: BoardPiece, turnNumber: number) =>
+    figureMovementOptions(state.board, { ...me(state), stackingLimit: 2 }, figure, turnNumber)
+
+  it.each(['army', 'scout'] as const)('cannot travel or explore with the new %s this turn, and can the next', (choice) => {
+    const { claimed, figure } = taken(choice)
+    expect(figure.movement).toEqual({ turn: turn(claimed), used: 0, locked: true, reason: 'barbarian' })
+    expect(optionsOf(claimed, figure, turn(claimed))).toMatchObject({ destinations: [], explore: [] })
+    const refused = travelFigure(claimed, { playerId: CASH1981, pieceId: figure.id, column: 2, row: 1 })
+    expect(refused.ok).toBe(false)
+    if (!refused.ok) expect(describeError(refused.error)).toContain('cannot move until the next turn')
+    expect(optionsOf(claimed, figure, turn(claimed) + 1)?.destinations.length).toBeGreaterThan(0)
+  })
+
+  it('may be moved by a movement card, but not by Galileo, Steam Power or Hannibal', () => {
+    const { claimed, figure } = taken('army')
+    const cell = { column: 3, row: 1 }
+    const board = claimed.board
+    expect(cardMoveFigureChoices(board, me(claimed), cell, turn(claimed), 'one').map((p) => p.id)).toContain(figure.id)
+    expect(cardMoveFigureChoices(board, me(claimed), cell, turn(claimed), 'hannibal').map((p) => p.id)).not.toContain(figure.id)
+    // Hannibal may still move the army that walked there, so the square stays a source for him
+    expect(cardMoveSources(board, me(claimed), turn(claimed), 'hannibal')).toContainEqual(cell)
+    expect(galileoFiguresAt(board, me(claimed), cell).map((p) => p.id)).toContain(figure.id)
+    expect(galileoSources(board, me(claimed), turn(claimed))).not.toContainEqual(cell)
+    expect(steamPowerFiguresAt(board, me(claimed), cell, turn(claimed))).toEqual([])
+    expect(steamPowerFiguresAt(board, me(claimed), cell, turn(claimed) + 1).length).toBeGreaterThan(0)
+  })
+
+  it('may move at once when the hut was not found on the move, as with a Zulu city', () => {
+    const { state, armyId } = scene('Friendly Barbarian', 'resources/hut')
+    const moved = collect(state, armyId)
+    const offers = (moved.barbarianOffers ?? []).map(({ lockedTurn: _lockedTurn, ...offer }) => offer)
+    const claimed = unwrap(performAssistedAction({ ...moved, barbarianOffers: offers }, { playerId: CASH1981, action: 'claimBarbarian', requestId: 'take', payload: { offerId: offers[0]?.id ?? '', choice: 'army' } }))
+    expect(claimed.board.pieces.at(-1)?.movement).toBeUndefined()
   })
 })
 
