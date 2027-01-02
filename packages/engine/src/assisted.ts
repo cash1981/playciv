@@ -26,7 +26,7 @@
  */
 
 import { iconLeftFor } from './harvest-squares.js'
-import { builtArmyRefusal, builtArmyUndoBlock, callOffBuiltBattle, settleBuiltArmy } from './built-army.js'
+import { builtArmyFoughtBlock, builtArmyRefusal, builtArmyUndoBlock, callOffBuiltBattle, settleBuiltArmy } from './built-army.js'
 import { earnTechCoin, returnTechCoin } from './tech-coins.js'
 import { flipPieceUnchecked, movePieceUnchecked, placeUnchecked, putPieceBackKeepingSheet, removePiece, setWonderOwner } from './actions/board.js'
 import { availableKingId, holdsFaceupKing } from './twain.js'
@@ -2515,6 +2515,8 @@ export function takeBackOpenBuild(
     const holder = playerOf(state, record.playerId)
     if (holder === undefined || !reverseAdvanceEffect(state, holder, record, record.effect.advance, input.at ?? null).ok) return undefined
   }
+  // An army that has fought is not refunded: it is removed as any other
+  if (builtArmyFoughtBlock(state, record) !== undefined) return undefined
   // Military Tradition gave a free unit for this army: the army is removed as any other, and the unit stays
   if (militaryTraditionUndoBlock(state, record) !== undefined) return undefined
   // Engineering's second build stands on this one: it cannot go back alone, so the piece is removed as any other

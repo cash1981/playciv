@@ -695,6 +695,8 @@ export interface TravelFigureInput {
 }
 
 export interface MoveFigureWithMovementInput {
+  /** Movement bookkeeping of figures that stay where they are, written in the same history entry. */
+  readonly companions?: readonly { readonly pieceId: string; readonly from: PieceMovement | null; readonly to: PieceMovement }[]
   readonly playerId: string
   readonly pieceId: string
   readonly x: number
@@ -757,7 +759,10 @@ export function moveFigureWithMovementUnchecked(
           return { ...rest, x, y }
         })()
       : { ...piece, x, y, movement: input.movementTo }
-  const stilled = input.stills === undefined ? [] : partWay(state, input.playerId, piece.id, input.stills)
+  const stilled = [
+    ...(input.stills === undefined ? [] : partWay(state, input.playerId, piece.id, input.stills)),
+    ...(input.companions ?? []),
+  ]
   const others = state.board.pieces
     .filter((candidate) => candidate.id !== piece.id)
     .map((candidate) => {

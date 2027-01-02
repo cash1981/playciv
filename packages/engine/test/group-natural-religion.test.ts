@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { placePiece, travelFigure } from '../src/actions/board.js'
+import { placePiece, redoLastBoardChange, travelFigure, undoLastBoardChange } from '../src/actions/board.js'
 import { exploreGroup, travelGroup } from '../src/actions/travel-group.js'
 import { markPhasesDone } from '../src/actions/turn.js'
 import { SQUARE_SIZE, findBoardAsset, mapTop, ownMovement } from '../src/board.js'
@@ -104,6 +104,20 @@ describe('a group move on the board', () => {
       { playerId: CASH1981, pieceIds: ids, column: 1, row: 0 },
     ))
     expect(explored.board.pieces.filter((piece) => ids.includes(piece.id)).map((piece) => piece.movement?.grouped)).toEqual([true, true])
+  })
+
+  it('marks every figure that explores as a group, until the board Undo', () => {
+    const { state, ids } = armies(false)
+    const explored = unwrap(exploreGroup(state, { playerId: CASH1981, pieceIds: ids, column: 1, row: 0 }))
+    const grouped = (game: GameState) => ids.map((id) => game.board.pieces.find((piece) => piece.id === id)?.movement?.grouped === true)
+    expect(grouped(explored)).toEqual([true, true])
+    // Neither may then walk on alone at three squares
+    for (const id of ids) {
+      expect(travelFigure(coverMap(explored), { playerId: CASH1981, pieceId: id, column: 1, row: 4, route: down(3) }).ok).toBe(false)
+    }
+    const undone = unwrap(undoLastBoardChange(explored, CASH1981))
+    expect(grouped(undone)).toEqual([false, false])
+    expect(grouped(unwrap(redoLastBoardChange(undone, CASH1981)))).toEqual([true, true])
   })
 
   it('lets one of them walk three squares alone', () => {

@@ -1077,7 +1077,8 @@ at its Start of Turn, on an empty square only.
   each wonder already built in this City Management; A. P. Giannini owes the free building for a coin already invested in
   this Start of Turn, which can be built while anyone is still in that phase. Nothing is counted once everyone has left the
   phase, or for a card that is blockaded when revealed and freed later. Charles Darwin is a choice made on the devotion
-  itself and is not applied afterwards. Regression: `late-reveal.test.ts`, `great-person-giannini.test.ts`.
+  itself and is not applied afterwards. Undoing that reveal or card play takes all of it back; the reveal cannot be
+  undone while the free building it gave stands. Regression: `late-reveal.test.ts`, `great-person-giannini.test.ts`.
 - **Charles Darwin:** once per turn, Devote may turn the city's culture into as much trade, up to the track end. A devotion
   changed by Darwin or Kurosawa blocks undoing that card play until the devotion is undone.
 - **A. P. Giannini:** faceup and unblockaded when a coin is invested, or revealed later in that Start of Turn, he gives one
@@ -1128,8 +1129,9 @@ its lead army is on the square. The board Undo of the move calls the battle off 
     Henry Ford revealed and never typed his point must add it by hand, and one who typed it must take it off by hand when he
     is blockaded or goes. The sidebar's Movement tooltip lists what the number contains.
   - Natural Religion's +1 is only for an army that moves alone (rulings 392 to 394, reported by the human 2027-01-02): a
-    group travels without it, as does any figure that has travelled in a group this turn (`PieceMovement.grouped`; a group
-    moved by a culture card is not marked). The player
+    group travels without it, as does any figure that has travelled or explored in a group this turn
+    (`PieceMovement.grouped`; a group moved by a culture card is not marked). A figure that explores with a group has moved,
+    also when another paid the movement. The player
     panel writes it after a plus sign, "3+1", also when a tech raised the base. Regression: `group-natural-religion.test.ts`.
   - Revealed Natural Religion gives an army +1 outside Anarchy unless Movement already has a `+` term; while it is active
     any `+` term is read as its bonus, so a scout with a typed `+1` loses a point. Its first reveal, not under Anarchy,
@@ -1572,7 +1574,9 @@ Source: `engine/src/assisted-tech-abilities.ts`, `assisted-atomic-theory.ts`, `a
   put next to a city just founded. A figure that has fought where it was put stays there. While another battle is on the
   build is refused, except onto the square of the builder's own battle (Engineering's second army). Taking the build back
   calls off a battle nothing has been played in; once it has been fought, or the army killed scouts, there is no refund (a
-  culture card that cancels the action still rewinds the game). Regression: `built-army.test.ts`.
+  culture card that cancels the action still rewinds the game). Such an army can still be removed by hand, as any piece, with nothing
+  refunded, and no undo vote is opened on it. Where armies of more than one other player stand, no battle starts by itself
+  and the build note says so. Regression: `built-army.test.ts`.
 - **Egyptians' free build** (FAQ, rulings 80, 81, 164): once per turn in City Management, a free unlocked building or City
   Walls. It takes the city's action and the Building Program marker but uses no production, trade or caravan, is never split
   with Engineering, and refuses wonders, figures and units.

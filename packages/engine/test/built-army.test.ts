@@ -95,8 +95,11 @@ describe('an army built onto another army', () => {
     const built = unwrap(buildArmy(withEnemy('army'), first!.column, first!.row))
     const begun: GameState = { ...built, battle: { ...built.battle!, cardBonuses: [{}] as never } }
     for (const state of [begun, { ...built, battle: null }]) {
-      expect(undoByVote(state, 'req-1').ok).toBe(false)
-      expect(takeBackOpenBuild(state, { playerId: CASH1981, pieceId: ours(state)[0]!.id, at: AT })!.ok).toBe(false)
+      // No vote is opened that could never pass
+      const entry = state.log.find((candidate) => candidate.assistedActionId === 'req-1')!
+      expect(unwrapErr(initiateUndo(state, { logId: entry.id, playerId: CASH1981 })).kind).toBe('ASSISTED_UNDO_BLOCKED')
+      // The army is removed by hand as any other piece, with nothing refunded
+      expect(takeBackOpenBuild(state, { playerId: CASH1981, pieceId: ours(state)[0]!.id, at: AT })).toBeUndefined()
     }
     expect(undoLastBoardChange(built, CASH1981).ok).toBe(false)
   })
@@ -107,6 +110,24 @@ describe('an army built onto another army', () => {
     expect(builtArmyRefusal(built, CASH1981, second!)).toContain('End the battle that is on first')
     // The action's own time, so that a cancellation takes the battle's line as part of it
     expect(built.log.at(-1)?.createdAt).toBe(AT)
+  })
+
+  it('says that no battle starts by itself when two other players have armies there', () => {
+    const state = put(withEnemy('army'), 'figures/greenarmy', first!.column, first!.row, ITCHI)
+    const note = armySquares(state).squares.find((square) => square.column === first!.column && square.row === first!.row)?.note
+    expect(note).toContain('no battle starts by itself')
+    expect(unwrap(buildArmy(state, first!.column, first!.row)).battle).toBeNull()
+  })
+
+  it('asks for a joining army back first, by hand as by vote', () => {
+    const one = unwrap(buildArmy(withEnemy('army'), first!.column, first!.row))
+    const firstId = ours(one)[0]!.id
+    // A second city's army on the same square: its record is what the refusal reads
+    const record = one.assistedActions.find((each) => each.id === 'req-1')!
+    const joining = { ...record, id: 'req-2', effect: { ...record.effect, pieceId: 'other', fought: [{ pieceId: 'other', battleId: one.battle!.id, joined: true }] } } as unknown as typeof record
+    const both: GameState = { ...one, assistedActions: [...one.assistedActions, joining] }
+    const refused = takeBackOpenBuild(both, { playerId: CASH1981, pieceId: firstId, at: AT })!
+    expect(JSON.stringify(unwrapErr(refused))).toContain('joined the battle first')
   })
 
   it('is refused while another battle is on', () => {

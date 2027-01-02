@@ -2376,7 +2376,7 @@ export const playCard: AssistedActionDefinition = {
       }),
     ))
     // What the play gave for earlier in the phase goes back last, from the finished state, as it may be the player's own
-    const earlier = takeBackEarlierInPhase(back, record.id)
+    const earlier = takeBackEarlierInPhase(back, record.playerId, effect.name, record.id)
     return ok({ state: earlier.state, text: `${player.username}'s use of ${effect.name} was undone: ${effect.item.hidden ? 'the card is facedown again' : 'the card stays faceup'}${gainUndoneText(statsBeforeGain, hand)}${earlier.said}${tableUndone}` })
   },
 }

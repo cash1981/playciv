@@ -1082,7 +1082,7 @@ function afterOwnStartOfTurn(state: GameState, player: Playerhand): { readonly t
   const status = turnStatus(state)
   const owed = status.players.some((each) => each.phase === 'SOT') && state.assistedActions.some(
     (record) => record.status === 'applied' && record.playerId === player.playerId && record.turnNumber === status.currentTurn &&
-      record.effect.kind === 'invest' && record.effect.gianniniLate === true)
+      record.effect.kind === 'invest' && record.effect.gianniniLate !== undefined)
   const turn = player.playerTurns.find((candidate) => candidate.turnNumber === status.currentTurn)
   return owed && turn !== undefined && !turn.usedActions.includes(GIANNINI_KEY) ? { turn } : undefined
 }

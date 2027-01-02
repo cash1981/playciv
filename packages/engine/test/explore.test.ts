@@ -444,7 +444,9 @@ describe('tile choice', () => {
     expect(after).toEqual(expect.arrayContaining(rest))
     expect(after).not.toEqual(rest)
     expect(picked.items.filter(i => i.sheetName !== 'TILES')).toEqual(state.items.filter(i => i.sheetName !== 'TILES'))
-    expect(input.pieceIds.map(id => picked.board.pieces.find(p => p.id === id)?.movement?.used)).toEqual([1, undefined])
+    expect(input.pieceIds.map(id => picked.board.pieces.find(p => p.id === id)?.movement?.used)).toEqual([1, 0])
+    // The one that paid nothing explored with the group all the same
+    expect(input.pieceIds.map(id => picked.board.pieces.find(p => p.id === id)?.movement?.grouped)).toEqual([true, true])
     expect(chooseTile(picked, CASH1981, state.rev, choice).ok).toBe(false)
     const undone = unwrap(undoBoardChange({ ...picked, rev: picked.rev + 1 }, CASH1981))
     expect(undone.pendingTileOffer?.ids).toEqual(offered.pendingTileOffer?.ids)

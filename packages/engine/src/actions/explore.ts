@@ -14,7 +14,7 @@ import { mapCellOf } from '../blockade.js'
 import { communismLocksOf } from '../communism.js'
 import { explorationSlotFor, exploreTargetsFrom, isExploredCell } from '../explore.js'
 import { stackingLimitOf } from '../great-person-effects.js'
-import { figureBelongsTo, figureMovementOptions, movementOf } from '../movement.js'
+import { asGrouped, figureBelongsTo, figureMovementOptions, movementOf } from '../movement.js'
 import { columnLabel, slotOrigin, findPiece, locationOf } from '../board.js'
 import type { PieceMovement, Rotation } from '../board.js'
 import type { EngineError } from '../errors.js'
@@ -91,13 +91,19 @@ export function exploreSquare(state: GameState, input: ExploreSquareInput): Resu
   }
 
   const saved = movementOf(piece, turnNumber)
+  // Exploring as a group is a group move for every figure in it, also for those that pay nothing
+  const group = (input.together?.length ?? 0) > 1 ? input.together ?? [] : []
   const movement: PieceMovement = {
     turn: turnNumber,
     used: (saved?.used ?? 0) + 1,
     locked: saved?.locked ?? false,
     ...(saved?.reason === undefined ? {} : { reason: saved.reason }),
-    ...(saved?.grouped === undefined ? {} : { grouped: saved.grouped }),
+    ...(group.length > 0 || saved?.grouped === true ? { grouped: true as const } : {}),
   }
+  const companions = state.board.pieces.flatMap((other) => {
+    if (other.id === piece.id || !group.includes(other.id) || movementOf(other, turnNumber)?.grouped === true) return []
+    return [{ pieceId: other.id, from: other.movement ?? null, to: asGrouped(other, turnNumber).movement! }]
+  })
   const square = `${columnLabel(target.column)}${target.row + 1}`
   const spent = moveFigureWithMovementUnchecked(state, {
     playerId: input.playerId,
@@ -107,6 +113,7 @@ export function exploreSquare(state: GameState, input: ExploreSquareInput): Resu
     movementFrom: piece.movement ?? null,
     movementTo: movement,
     stills: (id) => !(input.together ?? [piece.id]).includes(id),
+    companions,
     description: `explored ${square} with ${piece.label} at ${locationOf(state.board, areasFor(state), piece)} (1 movement)`,
     ...(input.at === undefined ? {} : { at: input.at }),
   })

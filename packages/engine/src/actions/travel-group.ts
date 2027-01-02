@@ -17,7 +17,7 @@ import { findPiece, locationOf } from '../board.js'
 import type { BoardPiece } from '../board.js'
 import type { EngineError } from '../errors.js'
 import { stackingLimitOf } from '../great-person-effects.js'
-import { figureBelongsTo, figureMovementOptions, mustGetAshore, occupancyOf } from '../movement.js'
+import { asGrouped, figureBelongsTo, figureMovementOptions, mustGetAshore, occupancyOf } from '../movement.js'
 import type { Result } from '../result.js'
 import { err, ok } from '../result.js'
 import type { GameState } from '../state.js'
@@ -163,7 +163,8 @@ export function exploreGroup(state: GameState, input: ExploreGroupInput): Result
   const locks = communismLocksOf(state)
   const forbidden = brandenburgForbiddenFor(state, input.playerId)
   const able = pieces.filter((piece) => {
-    const options = figureMovementOptions(state.board, movementPlayer, piece, turnNumber, locks, forbidden)
+    // At the group's speed: a figure of a group never has Natural Religion's +1
+    const options = figureMovementOptions(state.board, movementPlayer, asGrouped(piece, turnNumber), turnNumber, locks, forbidden)
     return options !== null && options.explore.some((cell) => cell.column === input.column && cell.row === input.row)
   })
   const start = mapCellOf(state.board, pieces[0] as BoardPiece)

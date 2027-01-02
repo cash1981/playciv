@@ -12,14 +12,19 @@ import { battleSquareOf, killScoutsAlone } from './loot-board.js'
 import { figureBelongsTo } from './movement.js'
 import type { AssistedActionRecord, BuiltArmyFight, GameState } from './state.js'
 
+/** The other players who have an army on the cell. */
+export function enemyArmiesOn(state: GameState, playerId: string, cell: { readonly column: number; readonly row: number }) {
+  return state.players.filter((other) => other.playerId !== playerId && state.board.pieces.some((piece) => {
+    const at = piece.category === 'figure' && !piece.assetId.endsWith('scout') ? mapCellOf(state.board, piece) : null
+    return at !== null && at.column === cell.column && at.row === cell.row && figureBelongsTo(other, piece)
+  }))
+}
+
 /** Why an army cannot be put on the cell now: it would fight at once, and another battle is still on. */
 export function builtArmyRefusal(state: GameState, playerId: string, cell: { readonly column: number; readonly row: number }): string | undefined {
   const battle = state.battle
   if (battle === null) return undefined
-  const enemies = state.players.filter((other) => other.playerId !== playerId && state.board.pieces.some((piece) => {
-    const at = piece.category === 'figure' && !piece.assetId.endsWith('scout') ? mapCellOf(state.board, piece) : null
-    return at !== null && at.column === cell.column && at.row === cell.row && figureBelongsTo(other, piece)
-  }))
+  const enemies = enemyArmiesOn(state, playerId, cell)
   // An army that joins the builder's own battle on its square is one more in it (ruling 167, Engineering)
   const square = battle.attacker.kind === 'player' && battle.attacker.playerId === playerId ? battleSquareOf(state, battle)?.cell : undefined
   const joins = square !== undefined && square.column === cell.column && square.row === cell.row &&
@@ -72,12 +77,21 @@ function fightUnderWay(state: GameState, battleId: string): boolean {
   })
 }
 
-/** Why the record cannot be taken back: its army killed scouts, or its battle has been fought. */
-export function builtArmyUndoBlock(state: GameState, record: AssistedActionRecord): string | undefined {
+/** Why the record is never refunded: its army killed scouts, or its battle has been fought. */
+export function builtArmyFoughtBlock(state: GameState, record: AssistedActionRecord): string | undefined {
   for (const fight of foughtOf(record)) {
     if (fight.scouts === true) return 'The army killed scouts where it was put, so this cannot be taken back.'
+    if (fight.battleId !== undefined && fightUnderWay(state, fight.battleId)) return 'The army has fought where it was put, so this cannot be taken back.'
+  }
+  return undefined
+}
+
+/** Why the record cannot be taken back now: {@link builtArmyFoughtBlock}, or another army has joined its battle. */
+export function builtArmyUndoBlock(state: GameState, record: AssistedActionRecord): string | undefined {
+  const fought = builtArmyFoughtBlock(state, record)
+  if (fought !== undefined) return fought
+  for (const fight of foughtOf(record)) {
     if (fight.battleId === undefined) continue
-    if (fightUnderWay(state, fight.battleId)) return 'The army has fought where it was put, so this cannot be taken back.'
     const joinedBy = fight.joined !== true && state.assistedActions.some((other) =>
       other.id !== record.id && other.status === 'applied' && foughtOf(other).some((each) => each.joined === true && each.battleId === fight.battleId))
     if (joinedBy) return 'Take back the army that joined the battle first.'

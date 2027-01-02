@@ -26,6 +26,7 @@ import type { EngineeringSecondBuild } from './assisted-core.js'
 import { UNIT_TYPES, unitLevelFromTechs } from './build-item.js'
 import type { BuildItem, PlacedBuildItem, SquarelessBuildItem, UnitType } from './build-item.js'
 import { cityFootprintsOf, cityStateHolderColour, mapCellOf, pieceColorOf } from './blockade.js'
+import { enemyArmiesOn } from './built-army.js'
 import type { Cell, CityFootprintView } from './blockade.js'
 import {
   BUILDABLE_BUILDINGS,
@@ -519,8 +520,12 @@ function figureSquareProblem(
 /** An army put in a square where an enemy figure stands fights at once or kills the scouts there (`built-army.ts`). */
 const ENEMY_FIGURE_NOTE = 'An enemy figure stands here. An army put here fights their army at once, or kills their scouts and takes loot.'
 
-const enemyFigureNoteOf = (footprint: CityFootprintView, rules: FigureRules, cell: Cell): string | undefined =>
-  rules.kind === 'army' && footprint.hasEnemyFigureAt(cell) ? ENEMY_FIGURE_NOTE : undefined
+const SEVERAL_ENEMIES_NOTE = 'Armies of more than one player stand here, so no battle starts by itself: start it yourself.'
+
+const enemyFigureNoteOf = (state: GameState, rules: FigureRules, footprint: CityFootprintView, cell: Cell): string | undefined => {
+  if (rules.kind !== 'army' || !footprint.hasEnemyFigureAt(cell)) return undefined
+  return enemyArmiesOn(state, rules.playerId, cell).length > 1 ? SEVERAL_ENEMIES_NOTE : ENEMY_FIGURE_NOTE
+}
 
 /** The squares of a city's outskirts that are on the map, in reading order. A city at the edge has outskirts off the map, which are not squares at all. */
 function mapOutskirts(board: Board, footprint: CityFootprintView): readonly Cell[] {
@@ -1346,7 +1351,7 @@ function optionsForCity(
         problems.push(problem)
         continue
       }
-      const note = enemyFigureNoteOf(footprint, rules, cell)
+      const note = enemyFigureNoteOf(state, rules, footprint, cell)
       squares.push({
         column: cell.column,
         row: cell.row,
@@ -1454,7 +1459,7 @@ export function figureSquaresFor(
   const scene = sceneOf(state)
   return figureCellsOf(scene, player, footprint, rules, techs.revealed.has(NAVY_TECH)).flatMap(({ cell, problem }) => {
     if (problem !== undefined) return []
-    const note = enemyFigureNoteOf(footprint, rules, cell)
+    const note = enemyFigureNoteOf(state, rules, footprint, cell)
     return [{ column: cell.column, row: cell.row, label: squareLabel(cell), ...(note === undefined ? {} : { note }) }]
   })
 }

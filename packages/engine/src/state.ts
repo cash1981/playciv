@@ -734,7 +734,6 @@ export interface CultureAdvanceEffect {
   readonly marker?: GreatPersonMarker | null
 }
 
-/** What an action changed, enough to reverse it. Server side only, never in a view. */
 /**
  * What an army put on another player's figures without walking there did: started a battle (`battleId`), joined the builder's
  * own (`joined`), or killed lone scouts (`scouts`).
@@ -746,6 +745,7 @@ export interface BuiltArmyFight {
   readonly scouts?: true
 }
 
+/** What an action changed, enough to reverse it. Server side only, never in a view. */
 export type AssistedEffect =
   | { readonly kind: CultureCardKind; readonly culture: number; readonly spent: SpentResource }
   | {
@@ -794,7 +794,7 @@ export type AssistedEffect =
       /** A. P. Giannini was faceup and active when the coin was invested: one free building is owed (`gianniniBuild`). */
       readonly giannini?: true
       /** He was revealed after the invest (`late-reveal.ts`): the building is owed also when the Start of Turn is done. */
-      readonly gianniniLate?: true
+      readonly gianniniLate?: string
     }
   | {
       /** A. P. Giannini's free building after an invest: the city, the building and the square, and the piece it put on the board. */
@@ -1331,7 +1331,7 @@ export type AssistedEffect =
       /** Jim Henson took a wound marker for this wonder, so an undo takes it off again. */
       readonly hensonWound?: true
       /** He was revealed after the build (`late-reveal.ts`): the undo of that reveal takes the wound off too. */
-      readonly hensonLate?: true
+      readonly hensonLate?: string
       /** Education added a coin for this wonder (once per turn, max 4), so an undo takes it off again. */
       readonly educationCoin?: TechCoinGrant
       /** The free culture advance the Romans get for a wonder, so an undo takes it back. Absent for other builds and civs. */
