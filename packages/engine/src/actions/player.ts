@@ -20,6 +20,7 @@ import {
   remainingBoardAssetCount,
   startingCorner,
   whiteFigureFor,
+  supplyPieces,
 } from '../board.js'
 import {
   activeWonderOwnerIds,
@@ -865,7 +866,7 @@ function placeWhiteFigure(
   if (asset === undefined) return state
 
   // The supply is one: a second reveal, or a figure already placed by hand, must not add another
-  if (remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers) === 0) return state
+  if (remainingBoardAssetCount(asset, supplyPieces(state.board.pieces, player.playerId), state.numOfPlayers) === 0) return state
 
   const area = playerAreas(state.board, state.players).find(
     (candidate) => candidate.playerId === player.playerId,

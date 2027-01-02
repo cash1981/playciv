@@ -1355,7 +1355,7 @@ export function BoardView({
       cell.contact !== true &&
       mover.assetId.endsWith('army') &&
       viewerColor !== null &&
-      occupancyOf(board, { color: viewerColor, civilization: viewerCivilization === null ? null : { name: viewerCivilization } }).foreign.has(`${cell.column},${cell.row}`) &&
+      occupancyOf(board, { playerId: youId ?? '', color: viewerColor, civilization: viewerCivilization === null ? null : { name: viewerCivilization } }).foreign.has(`${cell.column},${cell.row}`) &&
       !window.confirm(
         `Another player's scouts stand alone on ${cell.label}. Moving there ends the move: the scouts are killed at once, with no battle, and you get 1 loot from their owner to take (the Mongols 1 more) if they have anything to take. Continue?`,
       )

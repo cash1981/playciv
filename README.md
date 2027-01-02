@@ -61,11 +61,15 @@ from the last checkpoint. `--processes 4` leaves more of the machine for other w
 ```bash
 pnpm --silent benchmark:computer --pairs 4 --seed-prefix baseline --a full --b little > /tmp/playciv-benchmark.json
 pnpm --silent benchmark:computer --seed baseline-2 --seats ba --a full --b little
+# the same civilization on a mirrored map, eight games at a time, with side a looking further ahead
+pnpm --silent benchmark:computer --mirror --pairs 100 --jobs 8 --a deep --b deep --a-plan 6,4,3 > /tmp/playciv-mirror.json
 ```
 
 The benchmark uses the headless engine without training or writing weights. It plays each indexed seed (`baseline-0`,
 `baseline-1`, …) with the strategies in both seat orders. Repeat `--seed` to supply specific seeds. The default is four pairs
-with a 30-turn limit; set `--max-turns` to change it. Strategies use the decision efforts `deep` (normal, plans ahead),
+with a 30-turn limit; set `--max-turns` to change it. `--mirror` gives both seats the same civilization (`--civilization` names it) on a
+map that is the same from both sides, new for each seed; tiles with a relic are not dealt. `--a-plan` and `--b-plan` set how
+far `deep` looks, as moves followed, moves added to each, and other guesses of what is hidden (`3,2,2` when left out). Strategies use the decision efforts `deep` (normal, plans ahead),
 `easy` (easy), `full` (the same without planning), or the two a server falls back on, `little` and `least`, or `raider`, a sparring opponent that attacks whenever it can at
 fair odds and only exists for the benchmark (`--a raider --b deep`), or `search`, the tree search prototype. Both use the bundled weights unless you pass `--a-weights` or `--b-weights` with a JSON profile.
 

@@ -18,6 +18,8 @@ export interface SelfPlayInput {
   readonly numOfPlayers?: number
   /** The civilization of a seat, by name, for comparing weights on one; `null` or absent leaves it to the deal. */
   readonly civilizations?: readonly [string | null, string | null]
+  /** Changes the dealt game before it is played, for a match set up by hand. */
+  readonly prepare?: (dealt: GameState) => GameState
   /** Who decides for a seat; the computer with that seat's weights when absent. Lets two versions of it meet. */
   readonly step?: (state: GameState, seat: number, playerId: string) => ReturnType<typeof computerStep>
   readonly onMove?: (state: GameState, playerId: string, move: ComputerMove) => void
@@ -71,7 +73,7 @@ function withCivilizations(dealt: GameState, civilizations: readonly [string | n
   }, dealt)
 }
 
-export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide, onMove, numOfPlayers = 2 }: SelfPlayInput): SelfPlayResult {
+export function selfPlay({ seed, weights, maxTurns, civilizations, prepare, step: decide, onMove, numOfPlayers = 2 }: SelfPlayInput): SelfPlayResult {
   const seats = SEATS.slice(0, numOfPlayers)
   const dealt = dealStartingCivs(
     createGame({
@@ -81,7 +83,8 @@ export function selfPlay({ seed, weights, maxTurns, civilizations, step: decide,
       players: seats.map((playerId, seat) => ({ playerId, username: NAMES[seat]!, color: COLORS[seat]!, ...(seat === 0 ? { gameCreator: true, yourTurn: true } : {}) })),
     }),
   )
-  let state: GameState = { ...(civilizations === undefined ? dealt : withCivilizations(dealt, civilizations)), vsComputer: true }
+  const seated = civilizations === undefined ? dealt : withCivilizations(dealt, civilizations)
+  let state: GameState = { ...(prepare === undefined ? seated : prepare(seated)), vsComputer: true }
   let moves = 0
   let stuck: string | null = null
   // Every state by its number, which the self-play counts as the server does: a cancellation goes back to one of them

@@ -34,6 +34,7 @@ import {
   playerAreas,
   remainingBoardAssetCount,
   whiteFigureFor,
+  supplyPieces,
 } from './board.js'
 import type { BoardPiece, Rotation } from './board.js'
 import { buildSquareRefusal, figureAssetIdOf, squareCentre, squareLabel } from './build-options.js'
@@ -356,7 +357,8 @@ const rewardPending = (player: Playerhand, record: AssistedActionRecord): boolea
 /** Whether the colour (or white) figure is on the map: a figure placed by hand counts as done. */
 function figureOnMap(state: GameState, player: Playerhand, figure: SetupFigure): boolean {
   const assetId = figureAssetOf(player, figure)
-  return assetId !== undefined && state.board.pieces.some((piece) => piece.category === 'figure' && piece.assetId === assetId && isOnMap(state, piece))
+  const pieces = supplyPieces(state.board.pieces, player.playerId)
+  return assetId !== undefined && pieces.some((piece) => piece.category === 'figure' && piece.assetId === assetId && isOnMap(state, piece))
 }
 
 function figureAssetOf(player: Playerhand, figure: SetupFigure): string | undefined {
@@ -427,8 +429,9 @@ function figureSupplyBlock(state: GameState, player: Playerhand, figure: SetupFi
   const assetId = figureAssetOf(player, figure)
   const asset = assetId === undefined ? undefined : findBoardAsset(assetId)
   if (asset === undefined) return 'That figure has no artwork to put on the board.'
-  if (figure === 'white' && state.board.pieces.some((piece) => piece.assetId === asset.id)) return undefined
-  if ((remainingBoardAssetCount(asset, state.board.pieces, state.numOfPlayers) ?? 1) <= 0) return `No ${asset.label.toLowerCase()} is left in the supply.`
+  if (figure === 'white' && supplyPieces(state.board.pieces, player.playerId).some((piece) => piece.assetId === asset.id)) return undefined
+  const pieces = supplyPieces(state.board.pieces, player.playerId)
+  if ((remainingBoardAssetCount(asset, pieces, state.numOfPlayers) ?? 1) <= 0) return `No ${asset.label.toLowerCase()} is left in the supply.`
   return undefined
 }
 
@@ -951,7 +954,7 @@ export function placeSetupFigure(state: GameState, input: PlaceSetupFigureInput)
   const y = centre.y - asset.height / 2
 
   // The white figure lies in the player's area from the reveal: it is moved. A colour figure is made from the supply
-  const waiting = input.figure === 'white' ? state.board.pieces.find((piece) => piece.assetId === asset.id && !isOnMap(state, piece)) : undefined
+  const waiting = input.figure === 'white' ? supplyPieces(state.board.pieces, player.playerId).find((piece) => piece.assetId === asset.id && !isOnMap(state, piece)) : undefined
   let placed: GameState | undefined
   let pieceId: string | undefined
   if (waiting !== undefined) {

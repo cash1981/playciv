@@ -16,7 +16,7 @@ import {
   mapCellOf,
   pieceColorOf,
 } from './blockade.js'
-import { whiteFigureCivilization } from './board.js'
+import { whiteFigureCivilization, whiteFigureIsOf } from './board.js'
 import type { BoardPiece } from './board.js'
 import {
   activeWonderOwnerIds,
@@ -100,7 +100,7 @@ export function figuresOnMap(
     if (piece.category !== 'figure' || !piece.assetId.endsWith(type)) return false
     if (mapCellOf(state.board, piece) === null) return false
     const white = whiteFigureCivilization(piece.assetId)
-    return white === undefined ? colour !== undefined && pieceColorOf(piece) === colour : white === player.civilization?.name
+    return white === undefined ? colour !== undefined && pieceColorOf(piece) === colour : whiteFigureIsOf(player, piece)
   })
 }
 
@@ -110,12 +110,11 @@ export const ENGLAND = 'England'
  * Whether the piece is one of the player's figures that gathers its square for a city: a scout, and for the English an army
  * too ("armies may gather icons and resources as though they were scouts"). The colour is the player's, or the white scout of the Spanish.
  */
-export function gathersForCity(player: Pick<Playerhand, 'civilization' | 'color'>, piece: BoardPiece): boolean {
+export function gathersForCity(player: Pick<Playerhand, 'playerId' | 'civilization' | 'color'>, piece: BoardPiece): boolean {
   if (piece.category !== 'figure') return false
   const gathers = piece.assetId.endsWith('scout') || (piece.assetId.endsWith('army') && player.civilization?.name === ENGLAND)
   if (!gathers) return false
-  const white = whiteFigureCivilization(piece.assetId)
-  if (white !== undefined) return white === player.civilization?.name
+  if (whiteFigureCivilization(piece.assetId) !== undefined) return whiteFigureIsOf(player, piece)
   const colour = player.color?.toLowerCase()
   return colour !== undefined && pieceColorOf(piece) === colour
 }

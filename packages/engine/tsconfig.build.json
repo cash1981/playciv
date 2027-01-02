@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "noEmit": false },
-  "include": ["src/**/*.ts", "scripts/benchmark-computer.ts", "scripts/sparring.ts"]
+  "include": ["src/**/*.ts", "scripts/benchmark-computer.ts", "scripts/mirror.ts", "scripts/search-step.ts", "scripts/sparring.ts"]
 }

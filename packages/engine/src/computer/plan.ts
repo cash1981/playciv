@@ -11,12 +11,16 @@ import type { TurnPhase } from '../turn.js'
 import { applyComputerMove } from './moves.js'
 import type { ComputerMove } from './moves.js'
 
-/** The moves it follows, and how many moves it adds to each. */
-const LINES = 3
-const FURTHER = 2
+/** How far `deep` looks: the moves it follows, the moves it adds to each, and the other guesses it judges a line on. */
+export interface PlanBudget {
+  readonly lines: number
+  readonly further: number
+  readonly guesses: number
+}
+export const PLAN_BUDGET: PlanBudget = { lines: 3, further: 2, guesses: 2 }
 
 /** Moves that use up something there is only so much of in a turn, so they cannot be made round and round. */
-const SPENDING: ReadonlySet<string> = new Set(['travel', 'explore', 'research', 'build', 'devoteToTheArts', 'harvest', 'startBuildingProgram'])
+const SPENDING: ReadonlySet<string> = new Set(['travel', 'explore', 'research', 'build', 'devoteToTheArts', 'harvest', 'startBuildingProgram', 'switchPolicy'])
 export const spends = (move: ComputerMove): boolean => SPENDING.has(move.kind === 'action' ? move.action : move.kind)
 
 /** A move that has been tried: what it leads to and what that is worth. */
@@ -40,6 +44,9 @@ export interface Planner {
   /** What leaving every move is worth, and how much more than nothing a gain must be. */
   readonly stay: number
   readonly margin: number
+  /** The moves to follow, and to add to each; {@link PLAN_BUDGET} when absent. */
+  readonly lines?: number
+  readonly further?: number
   /** The best move from a position, when it is worth making. */
   readonly next: (state: GameState) => Tried | undefined
   /** What would come after the phase is ended, up to what it would do in its own next one: what a move now may pay off in. */
@@ -59,7 +66,7 @@ export interface Planner {
  * followed when it spends something: a free one that changes nothing that is valued could be made for ever.
  */
 export function planAhead(root: GameState, candidates: readonly Tried[], others: readonly GameState[], planner: Planner): ComputerMove | null {
-  const { playerId, phase, stay, margin } = planner
+  const { playerId, phase, stay, margin, lines = PLAN_BUDGET.lines, further: added = PLAN_BUDGET.further } = planner
   const applied = (state: GameState, move: ComputerMove, by: string = playerId): GameState | null => {
     const after = applyComputerMove(state, by, move)
     return after.ok ? after.value : null
@@ -92,7 +99,7 @@ export function planAhead(root: GameState, candidates: readonly Tried[], others:
   const gainOf = (first: Tried): number => {
     const moves: ComputerMove[] = [first.move, ...(first.rest ?? [])]
     let at = first.next
-    for (let further = 0; further < FURTHER && at.active; further++) {
+    for (let further = 0; further < added && at.active; further++) {
       const step = planner.next(at)
       if (step === undefined) break
       moves.push(step.move, ...(step.rest ?? []))
@@ -108,7 +115,7 @@ export function planAhead(root: GameState, candidates: readonly Tried[], others:
 
   let best: ComputerMove | null = null
   let most = margin
-  for (const candidate of candidates.filter(({ move, score }) => score > stay + margin || spends(move)).slice(0, LINES)) {
+  for (const candidate of candidates.filter(({ move, score }) => score > stay + margin || spends(move)).slice(0, lines)) {
     const gain = gainOf(candidate)
     if (gain > most) {
       best = candidate.move

@@ -48,7 +48,7 @@ import { SUN_TZU } from '../battle-cards.js'
 import { CARDS_WITH_OWN_BUTTON } from '../card-timing.js'
 import type { PlayCardPayload } from '../assisted-core.js'
 import { applyComputerMove } from './moves.js'
-import { WANTED_CITIES } from './strategy.js'
+import { WANTED_CITIES, occupantsOf, waitsForIrrigation, waitsForSavings } from './strategy.js'
 import type { ComputerMove } from './moves.js'
 
 const action = (kind: AssistedActionKind, payload?: AssistedPayload): ComputerMove =>
@@ -75,6 +75,18 @@ function policyMoves(state: GameState, player: Playerhand): readonly ComputerMov
   if (socialPolicySlots(state, player).free <= 0) return []
   const held = new Set(player.socialPolicies.flatMap((policy) => [policy.name, policy.flipside]))
   return state.socialPolicies.filter((policy) => !held.has(policy.name)).map(({ name }) => ({ kind: 'choosePolicy', name }))
+}
+
+/** With Bureaucracy ready, each policy it holds for each other one it could have instead, the other side included. */
+function switchPolicyMoves(state: GameState, player: Playerhand): readonly ComputerMove[] {
+  const ready = availableActionsFor(state, player.playerId).some((candidate) => candidate.action === 'bureaucracy' && candidate.status === 'ready')
+  if (!ready) return []
+  return player.socialPolicies.flatMap(({ name: from }) => {
+    const kept = new Set(player.socialPolicies.filter((policy) => policy.name !== from).flatMap((policy) => [policy.name, policy.flipside]))
+    return state.socialPolicies
+      .filter((policy) => policy.name !== from && !kept.has(policy.name))
+      .map(({ name: to }): ComputerMove => ({ kind: 'switchPolicy', from, to }))
+  })
 }
 
 /** The setup steps still to do. Squares are weighed by the evaluation, so all are offered. */
@@ -302,9 +314,6 @@ function freeResourceMoves(state: GameState, player: Playerhand): readonly Compu
     .map((kind) => action('germanResource', { marketResource: resourceName(kind) }))
     .filter((move) => applyComputerMove(state, player.playerId, move).ok)
 }
-
-const occupantsOf = (player: Playerhand): Parameters<typeof pyramidNoRoomReason>[0] =>
-  [...player.techsChosen, ...player.pyramidPlacements] as Parameters<typeof pyramidNoRoomReason>[0]
 
 /** Buttons that need another player, an answer or a judgement the evaluation cannot make: left alone. */
 const LEFT_ALONE: ReadonlySet<string> = new Set([
@@ -542,7 +551,8 @@ function researchMoves(state: GameState, player: Playerhand): readonly ComputerM
   const refused = researchRefusalsOf(state, player)
   const known = new Set(player.techsChosen.map((tech) => tech.name))
   return state.techs
-    .filter((tech) => !known.has(tech.name) && !(tech.name in refused) && pyramidNoRoomReason(occupantsOf(player), tech.level) === undefined)
+    .filter((tech) => !known.has(tech.name) && !(tech.name in refused) && pyramidNoRoomReason(occupantsOf(player), tech.level) === undefined &&
+      !waitsForIrrigation(state, player, tech) && !waitsForSavings(state, player, tech))
     .map((tech) => ({ kind: 'research', techName: tech.name }))
 }
 
@@ -600,6 +610,6 @@ export function phaseMoves(state: GameState, playerId: string, phase: TurnPhase,
     case 'MOVEMENT':
       return [...always, ...movementMoves(state, player)]
     case 'RESEARCH':
-      return [...always, ...researchMoves(state, player)]
+      return [...always, ...researchMoves(state, player), ...switchPolicyMoves(state, player)]
   }
 }

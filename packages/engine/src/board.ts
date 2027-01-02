@@ -251,6 +251,23 @@ export function whiteFigureCivilization(assetId: string): string | undefined {
   return WHITE_FIGURE_CIVILIZATION[assetId]
 }
 
+/**
+ * Whether a white figure is this player's: it is their civilization's. Where two players have that civilization, which only a
+ * mirrored benchmark match does (`scripts/mirror.ts`), each has a figure of their own, and `ownerId` names whose it is.
+ */
+export function whiteFigureIsOf(
+  player: { readonly playerId: string; readonly civilization: { readonly name: string } | null },
+  piece: Pick<BoardPiece, 'assetId' | 'ownerId'>,
+): boolean {
+  const civilization = whiteFigureCivilization(piece.assetId)
+  return civilization !== undefined && player.civilization?.name === civilization && (piece.ownerId ?? player.playerId) === player.playerId
+}
+
+/** The pieces that count against this player's supply: all of them, but a white figure named as another player's. */
+export function supplyPieces(pieces: readonly BoardPiece[], playerId: string): readonly BoardPiece[] {
+  return pieces.filter((piece) => whiteFigureCivilization(piece.assetId) === undefined || (piece.ownerId ?? playerId) === playerId)
+}
+
 /** The white figure a civilization gets on top of its colour's supply, if any. */
 export function whiteFigureFor(civilizationName: string): string | undefined {
   return Object.keys(WHITE_FIGURE_CIVILIZATION).find(

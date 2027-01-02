@@ -7,7 +7,6 @@ import { cityCenterCells, cityFootprintsOf, mapCellOf } from '../blockade.js'
 import type { Cell } from '../blockade.js'
 import { CULTURE_VICTORY_STEP, isMapCell, mapTop } from '../board.js'
 import type { Board, BoardPiece } from '../board.js'
-import { cityLimitOf } from '../city-founding.js'
 import { cityGatheringOf } from '../city-gather.js'
 import { cityProductionsOf } from '../city-production.js'
 import { coinSourcesOf, totalCoins } from '../coins.js'
@@ -23,6 +22,7 @@ import { isUnit } from '../item.js'
 import { figureBelongsTo, travelSpeedOf, cardWaterRulesOf } from '../movement.js'
 import type { WaterAllowed } from '../movement.js'
 import { researchTradeCostOf } from '../research-cost.js'
+import { PORCELAIN_TOWER_ASSET_ID, ownsActiveWonder } from '../wonder-effects.js'
 import { INVESTMENT_CARDS, gathersForCity, scoutDestinationsOf } from '../sot.js'
 import { findPlayer } from '../state.js'
 import type { GameState, Playerhand } from '../state.js'
@@ -42,7 +42,7 @@ import { COINS_FOR_ECONOMIC_VICTORY, hasVictory, victoryScore } from '../victory
 import { grantedTechs, openGrants } from './candidates.js'
 import { battleHandSize, battleHandSizeNow, fightersOf, strengthOf, winChance } from './battle.js'
 import type { Brought } from './battle.js'
-import { coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, incenseCultureWorth, openingWorth, techPathWorth } from './strategy.js'
+import { SAVED_FOR, coinSafety, cultureStepsWorth, earlyCityWorth, guardedFear, incenseCultureWorth, occupantsOf, openingWorth, plannedCityLimit, techPathWorth, savedTrade, waitsForIrrigation } from './strategy.js'
 import type { Incense } from './strategy.js'
 import type { Weights } from './weights.js'
 
@@ -198,13 +198,18 @@ function gainOfTech(state: GameState, player: Playerhand, tech: { readonly name:
 /** The best tech `trade` would buy now, in points. */
 function researchPromise(state: GameState, player: Playerhand, trade: number, incense: Incense, w: Weights): number {
   const known = new Set(player.techsChosen.map((tech) => tech.name))
-  const occupants = player.techsChosen as Parameters<typeof pyramidNoRoomReason>[0]
+  const occupants = occupantsOf(player)
   const room = [1, 2, 3, 4, 5].map((level) => pyramidNoRoomReason(occupants, level) === undefined)
+  // While saving, the level III tech one collection away is what the trade is for: spending it any other way loses that
+  const saved = savedTrade(state, player)
+  const porcelainTower = ownsActiveWonder(state, player.playerId, PORCELAIN_TOWER_ASSET_ID)
   let best = 0
   for (const tech of state.techs) {
     if (known.has(tech.name) || room[tech.level - 1] !== true) continue
-    const cost = researchTradeCostOf(tech.level, player.civilization?.name)
-    if (cost === null || cost > trade) continue
+    const cost = researchTradeCostOf(tech.level, player.civilization?.name, porcelainTower)
+    const reach = tech.level === SAVED_FOR && saved !== undefined ? saved : trade
+    // Trade is not worth saving for a tech that is to wait
+    if (cost === null || cost > reach || waitsForIrrigation(state, player, tech)) continue
     best = Math.max(best, gainOfTech(state, player, tech, incense, w))
   }
   return PROMISED * best
@@ -381,7 +386,7 @@ function promiseOf(state: GameState, force: Force, w: Weights, map: MapKnowledge
     consider(army, [...huts, ...frontier, ...villages.map(({ cell, person }) => ({ cell, worth: chance * (w.village + person) - lost }))], 0)
   }
   const cities = citiesOf(state, player)
-  let open = cityLimitOf(player) - cities.length
+  let open = plannedCityLimit(state, player) - cities.length
   const scouts = figuresOf(state, player, 'scout', turnNumber)
   if (scouts.length > 0) {
     const sites: readonly Goal[] =

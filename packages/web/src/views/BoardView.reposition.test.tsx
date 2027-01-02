@@ -45,7 +45,7 @@ function pieceOn(assetId: string, id: string, column: number, row: number, categ
 }
 
 const movementPlayer: MovementPlayer = {
-  color: 'Red',
+  playerId: 'p1', color: 'Red',
   civilization: null,
   stats: { mvmt: '2' },
   items: [],
